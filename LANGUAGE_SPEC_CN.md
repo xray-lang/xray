@@ -4156,10 +4156,10 @@ enum Expr {
 
 直接按值递归的 enum payload 会导致无限大小，必须编译拒绝（`E0352`）。递归数据结构必须显式间接化，有两种手段：
 
-- **class 节点**：class 是引用类型，字段只占一个指针宽度，因此 `Binary(left: ExprNode, ...)` 布局有限。
+- **class 节点**：class 是引用类型，字段只占一个指针宽度，因此 `Binary { op: string, left: ExprNode, right: ExprNode }` 布局有限。
 - **容器槽**：`Array<Expr>`、`Map<K, Expr>` 等容器把元素存在自己的存储里，payload 只保存容器句柄。
 
-`T?` 不构成间接化——nullable 不改变 payload 的按值布局，`Binary(left: Expr?, ...)` 同样被 `E0352` 拒绝。
+`T?` 不构成间接化——nullable 不改变 payload 的按值布局，`Binary { op: string, left: Expr?, right: Expr? }` 同样被 `E0352` 拒绝。
 
 #### 5.6.3 构造与解构
 

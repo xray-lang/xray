@@ -4179,10 +4179,10 @@ enum Expr {
 
 A directly recursive enum payload would have infinite size and is rejected at compile time (`E0352`). Recursive data structures must use explicit indirection, in one of two forms:
 
-- **Class node**: classes are reference types, so the field costs one pointer and `Binary(left: ExprNode, ...)` has a finite layout.
+- **Class node**: classes are reference types, so the field costs one pointer and `Binary { op: string, left: ExprNode, right: ExprNode }` has a finite layout.
 - **Container slot**: `Array<Expr>`, `Map<K, Expr>`, and other containers keep elements in their own storage, so the payload holds only the container handle.
 
-`T?` is not indirection — nullable does not change the by-value layout of the payload, so `Binary(left: Expr?, ...)` is rejected by `E0352` as well.
+`T?` is not indirection — nullable does not change the by-value layout of the payload, so `Binary { op: string, left: Expr?, right: Expr? }` is rejected by `E0352` as well.
 
 #### 5.6.3 Construction and destructuring
 
