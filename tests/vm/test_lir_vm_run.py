@@ -256,6 +256,11 @@ def main():
         run('remainder-minus-one', 'fn r(n:i64)->i64{return n%(-1)}\n'
             'print(r(-9223372036854775807-1))\nprint(r(-7))\nprint(r(7))\n'
             'print(r(9223372036854775807))\nprint(r(0))\n', stdout=b'0\n0\n0\n0\n0\n')
+        # A dispatched method whose body instantiates a generic class is not itself generic.
+        run('method-generic-call-site', 'class Box<T> {\nvalue: T\ninit(value: T) { this.value = value }\n'
+            'get() -> T { return this.value }\n}\nclass Holder {\nn: i64\ninit(n: i64) { this.n = n }\n'
+            'total() -> i64 {\nconst b = Box<i64>(2)\nreturn this.n + b.get()\n}\n}\n'
+            'const h = Holder(40)\nprint(h.total())\n', stdout=b'42\n')
         run('malformed', 'fn broken(\n', 1, b'source')
         missing = root / 'missing.xr'
         result = subprocess.run([args.driver, str(missing)], capture_output=True, timeout=15)
