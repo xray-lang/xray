@@ -369,6 +369,57 @@ static void owner_transfers(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* A Map read whose Map and key reach an inner loop unchanged keeps its
+ * first result for that entry of the loop, whether the key is a literal made
+ * inside the loop or a value from before it. Each entry reads its own Map;
+ * a read of a Map the loop writes is not kept. */
+static void kept_map_reads(void) {
+    XrRbcProgram *program = callable(
+        "fn kept(n:i64)->i64 {\n"
+        "    const k=\"y\"\n"
+        "    var t=0\n"
+        "    var r=0\n"
+        "    while (r<3) {\n"
+        "        const m={\"x\": 2+r*10, \"y\": 3}\n"
+        "        var i=0\n"
+        "        while (i<n) {\n"
+        "            t=t+m[\"x\"]+m[k]\n"
+        "            i=i+1\n"
+        "        }\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nkept(2)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t counts[XR_RBC_OP_COUNT] = {0};
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
+            ++counts[module->functions[f].code[pc] & 255u];
+    CHECK(counts[XR_RBC_MAP_MEMO] == 2 && counts[XR_RBC_MAP_MEMO_KEEP] == 2);
+    CHECK(run(program, 2) == 90 && run(program, 0) == 0 && run(program, 4) == 180);
+    xr_rbc_program_destroy(program);
+
+    program = callable(
+        "fn written(n:i64)->i64 {\n"
+        "    var m={\"x\": 2}\n"
+        "    var t=0\n"
+        "    var i=0\n"
+        "    while (i<n) {\n"
+        "        t=t+m[\"x\"]\n"
+        "        m[\"x\"]=i\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nwritten(3)\n");
+    module = xr_rbc_program_view(program);
+    size_t kept = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
+            kept += (module->functions[f].code[pc] & 255u) == XR_RBC_MAP_MEMO;
+    CHECK(!kept && run(program, 3) == 3 && run(program, 1) == 2);
+    xr_rbc_program_destroy(program);
+}
+
 /* Inside one block a repeated held read shares the earlier result until a
  * write intervenes, x*7 - x*4 becomes one product, and an unused read still
  * checks its index. */
@@ -1193,6 +1244,7 @@ int main(int argc, char **argv) {
     owner_calls();
     owner_transfers();
     numbered_values();
+    kept_map_reads();
     local_array_updates();
     inline_array_push_generic();
     numerical_oracles();

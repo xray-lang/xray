@@ -131,7 +131,9 @@
     X(OWNER_ARRAY_HOLD, ABX) \
     X(OWNER_ARRAY_UNHOLD, ABX) \
     X(OWNER_ADOPT, ABX) \
-    X(OWNER_STRING_APPEND, ABX)
+    X(OWNER_STRING_APPEND, ABX) \
+    X(MAP_MEMO, ABC) \
+    X(MAP_MEMO_KEEP, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

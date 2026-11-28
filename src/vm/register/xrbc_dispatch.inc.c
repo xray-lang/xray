@@ -121,6 +121,22 @@ XR_RBC_CASE(LOADI) {
     XR_RBC_REG(XR_RBC_A()) = (uint64_t) value;
     XR_RBC_NEXT();
 }
+/* A Map read that finds the same entry on every iteration of one entry
+ * into its loop keeps its first result: register A is set once register
+ * A + 1 holds it. A kept result goes to register B and the C words that read
+ * and keep it are skipped. */
+XR_RBC_CASE(MAP_MEMO) {
+    if (XR_RBC_REG(XR_RBC_A())) {
+        XR_RBC_REG(XR_RBC_B()) = XR_RBC_REG(XR_RBC_A() + 1u);
+        pc += XR_RBC_C();
+    }
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(MAP_MEMO_KEEP) {
+    XR_RBC_REG(XR_RBC_A() + 1u) = XR_RBC_REG(XR_RBC_B());
+    XR_RBC_REG(XR_RBC_A()) = 1;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(SPILL) {
     size_t index = frame->spill_base + (instruction >> 16);
     stack->spills[index] = XR_RBC_SLOT(XR_RBC_A());

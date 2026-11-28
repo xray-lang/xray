@@ -768,6 +768,11 @@ static void test_rejections(void) {
     reject_prepare(&module, 0, args, 2);
     emit(code, 0, XR_RBC_LT, 0, 1, 0);
     reject_prepare(&module, 0, args, 2);
+    // Kept Map read words exist only in compiler-owned code.
+    emit(code, 0, XR_RBC_MAP_MEMO, 0, 1, 0);
+    reject_prepare(&module, 0, args, 2);
+    emit(code, 0, XR_RBC_MAP_MEMO_KEEP, 0, 1, 0);
+    reject_prepare(&module, 0, args, 2);
     code[0] = 255;
     reject_prepare(&module, 0, args, 2);
     emit(code, 0, XR_RBC_RET0, 0, 0, 0);

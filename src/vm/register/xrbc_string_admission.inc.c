@@ -321,6 +321,14 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (!rbc_bits_destination(s, v.a)) return false;
             s->state[v.a] = RBC_BITS; break;
         case XR_RBC_PRINT_LITERAL: break;
+        case XR_RBC_MAP_MEMO:
+            if (s->state[v.a] != RBC_BITS || s->state[v.a + 1u] != RBC_BITS || !rbc_bits_destination(s, v.b))
+                return false;
+            s->state[v.b] = RBC_BITS; break;
+        case XR_RBC_MAP_MEMO_KEEP:
+            if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a) || !rbc_bits_destination(s, v.a + 1u))
+                return false;
+            s->state[v.a] = s->state[v.a + 1u] = RBC_BITS; break;
         case XR_RBC_NEG: case XR_RBC_FNEG:
         case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
         case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:

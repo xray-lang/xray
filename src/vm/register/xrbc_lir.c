@@ -20,6 +20,7 @@
 #include "lir/xlir_verify.h"
 #include "lir/xlir_state.h"
 #include "lir/xlir_array.h"
+#include "lir/xlir_loop_reads.h"
 #include "lir/xlir_map.h"
 #include "xray_native_map.h"
 #include "lir/xlir_view.h"
@@ -169,6 +170,12 @@ typedef struct {
     XrRbcCompileStatus status;
     bool map_scratch, string_scratch, control_scratch, state_scratch, state_ref_scratch, binding_scratch;
     bool array_scratch[XR_RBC_ARRAY_FAMILY_COUNT];
+    /* Map reads kept across one entry into their loop: read r owns the set
+     * flag memo_base + 2r and the kept result after it. memo_open is one past
+     * the position of the MAP_MEMO word awaiting its read, or zero. */
+    XrLirLoopReads loop_reads;
+    uint32_t memo_base;
+    size_t memo_open;
 } RbcLirCompiler;
 
 static XrRbcCompileStatus rbc_lir_error(XrRbcCompileDiagnostic *d,
@@ -991,6 +998,23 @@ static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     return true;
 }
 
+/* Each Map read that repeats unchanged across a loop gets a set flag and a
+ * kept result right after the value slots, when both still fit. */
+static bool rbc_lir_memo_layout(RbcLirCompiler *c, uint64_t *registers) {
+    if (!c->typed_values) return true;
+    XrLirStatus status = xr_lir_loop_reads(c->input, c->function, &c->loop_reads);
+    if (status == XR_LIR_OUT_OF_MEMORY)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
+    uint64_t memo = 2u * (uint64_t)c->loop_reads.count;
+    if (status != XR_LIR_OK || !memo || *registers + memo > XR_RBC_REGISTER_COUNT_MAX) {
+        xr_lir_loop_reads_free(&c->loop_reads);
+        return true;
+    }
+    c->memo_base = c->slot_count;
+    c->slot_count += (uint32_t)memo;
+    *registers += memo;
+    return true;
+}
 static bool rbc_lir_layout(RbcLirCompiler *c) {
     uint32_t window = 0;
     for(uint32_t b=0;b<c->view.block_count;++b) {
@@ -1111,6 +1135,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
     uint64_t registers = (uint64_t) c->slot_count + c->scratch_count + window;
     if (registers > XR_RBC_REGISTER_COUNT_MAX)
         return rbc_lir_spill_slots(c,window);
+    if (!rbc_lir_memo_layout(c, &registers)) return false;
     c->register_count = registers ? (uint32_t) registers : 1;
     return true;
 }
@@ -1240,9 +1265,19 @@ static bool rbc_lir_comparison(RbcLirCompiler *c, const XrLirInstructionView *i)
         rbc_lir_emit(c, XR_RBC_LOADI, result, 0, 0, inverse ? 0 : 1);
 }
 
+/* An edge that enters the loop of a kept Map read clears what an earlier
+ * entry kept. Both registers are written so every path into the loop holds
+ * plain bits in them. */
+static bool rbc_lir_memo_enter(RbcLirCompiler *c, uint32_t target) {
+    for (uint32_t r = 0; r < c->loop_reads.count; ++r)
+        if (xr_lir_loop_read_entry(&c->loop_reads, r, c->diagnostic->block, target) &&
+            (!rbc_lir_emit(c, XR_RBC_LOADI, c->memo_base + 2u * r, 0, 0, 0) ||
+             !rbc_lir_emit(c, XR_RBC_LOADI, c->memo_base + 2u * r + 1u, 0, 0, 0))) return false;
+    return true;
+}
 static bool rbc_lir_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal) {
     bool scratch = false;
-    return rbc_lir_copies(c, edge, ordinal, true, &scratch) &&
+    return rbc_lir_copies(c, edge, ordinal, true, &scratch) && rbc_lir_memo_enter(c, edge.target) &&
         rbc_lir_jump(c, edge.target);
 }
 
@@ -1743,6 +1778,60 @@ static bool rbc_lir_cells_compact(RbcLirCompiler *c) {
     c->cell_count=count;
     return true;
 }
+/* The kept read at an instruction: its ordinal + 1 when the result lives in
+ * a plain register and the loop is entered through an edge. */
+static uint32_t rbc_lir_memo_read(const RbcLirCompiler *c, XrLirBlock block, uint32_t ordinal,
+    const XrLirInstructionView *i) {
+    uint32_t read = xr_lir_loop_read(&c->loop_reads, block.id, ordinal);
+    if (!read || !c->value_code || !i->result || i->result > c->value_code->value_count ||
+        c->loop_reads.header[c->loop_reads.loop[read - 1]] == c->view.entry) return 0;
+    XrRbcValueLocation at = c->value_code->locations[i->result];
+    return at.kind == XR_RBC_VALUE_REGISTER && at.index < c->register_count ? read : 0;
+}
+/* Opens a MAP_MEMO word before a kept read, or before the cached literal key
+ * that immediately precedes it, since a kept result needs neither; close
+ * says the instruction is the read itself. */
+static bool rbc_lir_memo_open(RbcLirCompiler *c, XrLirBlock block, uint32_t n, const XrLirBlockView *bv,
+    const XrLirInstructionView *i, bool *close) {
+    if (!c->loop_reads.count) return true;
+    uint32_t read = rbc_lir_memo_read(c, block, n, i);
+    const XrLirInstructionView *at = i;
+    XrLirInstructionView next;
+    *close = read != 0;
+    if (!read && i->op == XR_LIR_STRING_LITERAL && n + 1 < bv->instruction_count && c->homes &&
+        i->result && i->result <= c->homes->value_count && c->homes->values[i->result].literal_cache_borrow &&
+        xr_lir_instruction_view(c->input, block, n + 1, &next) == XR_LIR_OK &&
+        next.operand_count == 2 && next.operands[1] == i->result) {
+        read = rbc_lir_memo_read(c, block, n + 1, &next);
+        at = &next;
+    }
+    if (c->memo_open) {
+        if (!*close) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "kept Map read lost its literal key");
+        return true;
+    }
+    if (!read) return true;
+    c->memo_open = c->code_count + 1;
+    return rbc_lir_emit(c, XR_RBC_MAP_MEMO, c->memo_base + 2u * (read - 1), c->value_code->locations[at->result].index,
+        0, 0);
+}
+/* Closes the open MAP_MEMO after its read: the skipped words must be exactly
+ * an optional literal check and one read word, otherwise the word becomes a
+ * no-op and the read simply runs every time. */
+static bool rbc_lir_memo_close(RbcLirCompiler *c) {
+    size_t at = c->memo_open - 1, span = c->code_count - at;
+    c->memo_open = 0;
+    uint32_t word = c->code[at], flag = (word >> 8) & 255u, result = (word >> 16) & 255u;
+    uint32_t read = c->code[c->code_count - 1] & 255u, literal = span == 3 ? c->code[at + 1] & 255u : 0;
+    bool exact = (span == 2 || (span == 3 && (literal == XR_RBC_STRING_LITERAL_MAP_READ ||
+        literal == XR_RBC_STRING_LITERAL_BORROW))) &&
+        (read == XR_RBC_OWNER_MAP_INDEX || read == XR_RBC_MAP_READ || read == XR_RBC_VALUE_ACCESS);
+    if (!exact) {
+        c->code[at] = (uint32_t)XR_RBC_MOV | flag << 8 | flag << 16;
+        return true;
+    }
+    c->code[at] = word | (uint32_t)span << 24;
+    return rbc_lir_emit(c, XR_RBC_MAP_MEMO_KEEP, flag, result, 0, 0);
+}
 static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     if(!rbc_lir_output_values(c->input,c->function,&c->view,&c->output,c->diagnostic)) {
         c->status=c->diagnostic->status;return false;
@@ -1818,7 +1907,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             c->diagnostic->block = block.id;
             c->diagnostic->instruction = n + 1;
             rbc_lir_error(c->diagnostic, XR_RBC_COMPILE_OK, "", i.source);
-            if (!rbc_lir_spilled_instruction(c, &i)) return false;
+            bool close = false;
+            if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) || !rbc_lir_spilled_instruction(c, &i) ||
+                (close && !rbc_lir_memo_close(c))) return false;
         }
     }
     for (size_t i = 0; i < c->patch_count; ++i) {
@@ -2170,6 +2261,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         xr_free(c.aggregate_scratch);
         xr_free(c.immediates);
         xr_free(c.value_edges);
+        xr_lir_loop_reads_free(&c.loop_reads);
         if (!success) {
             rbc_lir_value_code_free(c.value_code);
             xr_free(c.code);

@@ -389,6 +389,23 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_LOADI:
         if (a >= registers) return false;
         break;
+    /* A kept Map read skips exactly the words that perform it: an optional
+     * literal keeper check, the read itself and the keep that follows. */
+    case XR_RBC_MAP_MEMO: {
+        if (!xr_rbc_module_code_owner(module) || a + 1u >= registers || b >= registers || c < 2u || c > 3u ||
+            remaining <= c + 1u ||
+            function->code[pc + c] != ((uint32_t)XR_RBC_MAP_MEMO_KEEP | a << 8 | b << 16)) return false;
+        for (uint32_t w = 1; w < c; ++w) {
+            uint32_t skipped = function->code[pc + w] & 255u;
+            bool read = w + 1u == c;
+            if (read ? skipped != XR_RBC_OWNER_MAP_INDEX && skipped != XR_RBC_MAP_READ && skipped != XR_RBC_VALUE_ACCESS :
+                skipped != XR_RBC_STRING_LITERAL_MAP_READ && skipped != XR_RBC_STRING_LITERAL_BORROW) return false;
+        }
+        break;
+    }
+    case XR_RBC_MAP_MEMO_KEEP:
+        if (!xr_rbc_module_code_owner(module) || a + 1u >= registers || b >= registers || c) return false;
+        break;
     case XR_RBC_PRINT_LITERAL:
         if (a || index >= module->literal_count) return false;
         break;
