@@ -134,7 +134,9 @@ static void c_held_text_reads(LirC *c, const XrLirInstructionView *v) {
             c_held_text_flush(c, v->operands[a]);
 }
 /* A literal suffix is copied from its constant bytes; any other suffix from
- * its backing, which a held chain never aliases. */
+ * its backing, which a held chain never aliases. A suffix carried unchanged
+ * through a loop is a literal made before it, copied the same way, or a
+ * String whose bytes and lengths are read once per entry into the loop. */
 static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t held = v->operands[0];
     switch (v->op) {
@@ -155,8 +157,15 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hr%" PRIu32 ";\n", v->result, held);
         return;
     case XR_LIR_STRING_HELD_APPEND: {
-        const XrLirInstructionView *literal = xr_lir_internal_value_definition(
-            &c->request->module->functions[c->function.id - 1], v->operands[1]);
+        const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
+        const XrLirInstructionView *literal = xr_lir_internal_value_definition(function, v->operands[1]);
+        uint32_t read = xr_lir_loop_read(&c->loop_reads, c->block, c->instruction - 1);
+        bool kept = read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_APPEND_SUFFIX &&
+            !(literal && literal->op == XR_LIR_STRING_LITERAL);
+        if (kept) {
+            const XrLirInstructionView *outer = xr_lir_internal_value_definition(function, c->loop_reads.source[read - 1]);
+            if (outer && outer->op == XR_LIR_STRING_LITERAL) { literal = outer; kept = false; }
+        }
         bool constant = literal && literal->op == XR_LIR_STRING_LITERAL;
         size_t length = 0, runes = 0;
         if (constant) {
@@ -171,25 +180,43 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
                 c_format(c, "    xrl_hn%" PRIu32 " += %zu; xrl_hr%" PRIu32 " += %zu;\n", held, length, held, runes);
                 c_held_text_store(c, held);
             }
+        } else if (kept) {
+            uint32_t r = read - 1;
+            c_format(c, "    if (!xrl_mm%" PRIu32 ") { const XrtStringBacking *xrl_suffix = (const XrtStringBacking *)", r);
+            c_value(c, v->operands[1]);
+            c_format(c, ";\n      xrl_sb%" PRIu32 " = (const unsigned char *)xrl_suffix->bytes; xrl_sn%" PRIu32
+                " = xrl_suffix->length; xrl_sr%" PRIu32 " = xrl_suffix->runes;\n", r, r, r);
+            c_format(c, "      xrt_string_bytes_words(xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 "); xrl_mm%"
+                PRIu32 " = true; }\n", r, r, r, r);
+            c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_sn%" PRIu32 " < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
+                held, r, held, held);
+            c_format(c, "    xrt_string_bytes_put(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_hc%" PRIu32 " - xrl_hn%" PRIu32
+                ", xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 ");\n", held, held, held, held, r, r, r);
+            c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn%" PRIu32 "; xrl_hr%" PRIu32 " += xrl_sr%" PRIu32 ";\n",
+                held, r, held, r);
+            c_held_text_store(c, held);
         } else {
+            /* The suffix fields are read once: the byte copy may alias any
+             * object, so reading them after it would load them again. */
             c_text(c, "    { const XrtStringBacking *xrl_suffix = (const XrtStringBacking *)"); c_value(c, v->operands[1]);
-            c_format(c, ";\n    if (xrl_hu%" PRIu32 " && xrl_suffix->length < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
+            c_text(c, ";\n    size_t xrl_sn = xrl_suffix->length, xrl_sr = xrl_suffix->runes;\n");
+            c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_sn < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
                 held, held, held);
-            c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_suffix->bytes, xrl_suffix->length);\n",
-                held, held);
-            c_format(c, "    xrl_hn%" PRIu32 " += xrl_suffix->length; xrl_hr%" PRIu32 " += xrl_suffix->runes;\n",
-                held, held);
+            c_format(c, "    xrt_string_bytes_copy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32
+                ", (const unsigned char *)xrl_suffix->bytes, xrl_sn);\n", held, held);
+            c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", held, held);
             c_held_text_store(c, held);
         }
         const XrLirValueHome *home = &c->homes->values[held];
         c_text(c, "    } else {\n");
+        if (constant) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
         c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
             "xrl_frame, %zu, (const XrtStringBacking *)", home->first_owner, home->temporary_first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_held_text_load(c, held);
-        c_text(c, constant ? "    }\n" : "    } }\n");
+        c_text(c, constant || kept ? "    }\n" : "    } }\n");
         c_held_unshared(c, held);
         return;
     }

@@ -15,7 +15,8 @@
  *   thread through the loop, and whose Map and key nothing inside the loop
  *   uses except to read or to carry them on, finds the same entry on every
  *   iteration of one entry into the loop. A String literal the loop makes
- *   itself is a key with the same bytes on every iteration.
+ *   itself is a key with the same bytes on every iteration. Likewise a held
+ *   append whose suffix threads through the loop copies the same String.
  */
 #include "xlir_loop_reads.h"
 #include "xlir_map.h"
@@ -221,6 +222,7 @@ static bool loop_use_reads(const Loops *c, const XrLirInstructionView *v, uint32
     uint32_t role = loop_map_role(c, v);
     if (role && xr_lir_map_reads_key(role) && operand < 2) return true;
     if (role == XR_LIR_MAP_OP_LEN && !operand) return true;
+    if (v->op == XR_LIR_STRING_HELD_APPEND && operand == 1) return true;
     return xr_lir_string_read_operand(c->m, v, operand);
 }
 
@@ -299,8 +301,19 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
         XrLirBlockView block = loop_block(c, b);
         for (uint32_t i = 0; i + 1 < block.instruction_count; ++i) {
             XrLirInstructionView v = loop_view(c, b, i);
-            if (loop_map_role(c, &v) != XR_LIR_MAP_OP_INDEX || v.type != XR_LIR_I64 || v.operand_count != 2 ||
-                c->assigned[first[b] + i]) continue;
+            if (c->assigned[first[b] + i]) continue;
+            if (v.op == XR_LIR_STRING_HELD_APPEND && v.operand_count == 2) {
+                uint32_t suffix = loop_class(c, inside, v.operands[1]);
+                if (!loop_value_class(suffix) || c->bad[suffix]) continue;
+                c->assigned[first[b] + i] = 1;
+                uint32_t read = (*pending_reads)++;
+                out->read[first[b] + i] = read + 1;
+                out->loop[read] = loop;
+                out->kind[read] = XR_LIR_LOOP_READ_APPEND_SUFFIX;
+                out->source[read] = suffix;
+                continue;
+            }
+            if (loop_map_role(c, &v) != XR_LIR_MAP_OP_INDEX || v.type != XR_LIR_I64 || v.operand_count != 2) continue;
             uint32_t map = loop_class(c, inside, v.operands[0]), key = loop_class(c, inside, v.operands[1]);
             if (!loop_value_class(map) || c->bad[map] || key == LOOP_TOP || key == LOOP_BOTTOM ||
                 (loop_value_class(key) && c->bad[key])) continue;
@@ -308,6 +321,7 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
             uint32_t read = (*pending_reads)++;
             out->read[first[b] + i] = read + 1;
             out->loop[read] = loop;
+            out->kind[read] = XR_LIR_LOOP_READ_MAP_INDEX;
         }
     }
 }
@@ -348,10 +362,12 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
     }
     out->read = loop_storage(total + 1, sizeof(*out->read));
     out->loop = loop_storage(total + 1, sizeof(*out->loop));
+    out->kind = loop_storage(total + 1, sizeof(*out->kind));
+    out->source = loop_storage(total + 1, sizeof(*out->source));
     out->header = loop_storage(c.loop_count, sizeof(*out->header));
     out->inside = loop_storage((uint64_t)c.loop_count * ((uint64_t)c.n + 1), sizeof(*out->inside));
     c.assigned = loop_storage(total + 1, sizeof(*c.assigned));
-    if (!out->read || !out->loop || !out->header || !out->inside || !c.assigned) {
+    if (!out->read || !out->loop || !out->kind || !out->source || !out->header || !out->inside || !c.assigned) {
         loops_free(&c); return XR_LIR_OUT_OF_MEMORY;
     }
     out->block_count = c.n;
@@ -374,6 +390,7 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
 }
 XR_FUNC void xr_lir_loop_reads_free(XrLirLoopReads *reads) {
     if (!reads) return;
-    xr_free(reads->first); xr_free(reads->read); xr_free(reads->loop); xr_free(reads->header); xr_free(reads->inside);
+    xr_free(reads->first); xr_free(reads->read); xr_free(reads->loop); xr_free(reads->kind); xr_free(reads->source);
+    xr_free(reads->header); xr_free(reads->inside);
     *reads = (XrLirLoopReads){0};
 }

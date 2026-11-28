@@ -1,0 +1,56 @@
+// A suffix carried unchanged through a loop is appended the same way on
+// every iteration, whatever its length: short suffixes are written as whole
+// words while the String has room, and the growth path takes over when it
+// runs out. A literal made before the loop, a parameter, a suffix that
+// differs between entries into the loop and multi-byte characters all keep
+// their exact bytes and character counts.
+
+fn grow(piece: string, n: i64) -> string {
+    var text = ""
+    var i = 0
+    while (i < n) {
+        text += piece
+        i = i + 1
+    }
+    return text
+}
+
+fn main() {
+    const pieces = ["a", "bcd", "efghijk", "lmnopqrs", "tuvwxyz01", "0123456789abcdef", "0123456789abcdefg",
+        "the quick brown fox jumps over the lazy dog", "é", "日本語", "ab😀"]
+    var p = 0
+    while (p < len(pieces)) {
+        const text = grow(pieces[p], 37)
+        print(len(text))
+        print(text == grow(pieces[p], 36) + pieces[p])
+        print(text.slice(0, len(pieces[p]) * 2))
+        p = p + 1
+    }
+
+    const piece = "xy"
+    var local = ""
+    var i = 0
+    while (i < 100) {
+        local += piece
+        i = i + 1
+    }
+    print(len(local))
+    print(local.slice(194, 200))
+
+    var joined = ""
+    var r = 0
+    while (r < 4) {
+        var part = "<"
+        part += pieces[r]
+        part += ">"
+        var j = 0
+        while (j < 3) {
+            joined += part
+            j = j + 1
+        }
+        r = r + 1
+    }
+    print(joined)
+    print(len(joined))
+}
+main()

@@ -10,19 +10,29 @@
 #define XLIR_LOOP_READS_H
 #include "xlir.h"
 
-/* An i64 Map index inside a natural loop whose Map and key both reach the
- * loop unchanged, through parameters that only ever carry them around, and
- * that nothing inside the loop writes, retires or passes elsewhere. Within
- * one entry of that loop every execution of the index reads the same entry,
- * so a backend may keep the first result until an edge enters the loop
- * again; every such edge leaves a plain or conditional branch. The first
- * execution still performs the read and its missing-key failure. */
+/* A read inside a natural loop of values that reach the loop unchanged,
+ * through parameters that only ever carry them around, and that nothing
+ * inside the loop writes, retires or passes elsewhere. Within one entry of
+ * that loop every execution reads the same thing, so a backend may keep what
+ * the first execution read until an edge enters the loop again; every such
+ * edge leaves a plain or conditional branch.
+ *
+ * An i64 Map index finds the same entry: the first execution still performs
+ * the lookup and its missing-key failure. A held String append reads the
+ * same suffix String, named by the value defined before the loop that the
+ * suffix carries. */
+typedef enum XrLirLoopReadKind {
+    XR_LIR_LOOP_READ_MAP_INDEX = 1,
+    XR_LIR_LOOP_READ_APPEND_SUFFIX
+} XrLirLoopReadKind;
 typedef struct XrLirLoopReads {
     uint32_t count;       /* reads found */
     uint32_t block_count, loop_count;
     size_t *first;        /* flat offset of each one-based block's instructions */
     uint32_t *read;       /* flat instruction -> read ordinal + 1, or zero */
     uint32_t *loop;       /* read ordinal -> its loop */
+    uint8_t *kind;        /* read ordinal -> XrLirLoopReadKind */
+    uint32_t *source;     /* read ordinal -> a suffix's value from before the loop */
     uint32_t *header;     /* loop -> header block */
     uint8_t *inside;      /* loop * (block_count + 1) + block -> in that loop */
 } XrLirLoopReads;

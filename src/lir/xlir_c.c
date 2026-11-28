@@ -61,6 +61,9 @@ typedef struct LirC {
     XrLirFunctionView view;
     uint32_t block, instruction, scratch;
     XrLirLoopReads loop_reads; /* the function being emitted */
+    /* Value -> a cached String literal used only as the constant suffix of
+     * held appends, created only where a runtime append needs its String. */
+    uint8_t *deferred_literals;
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
@@ -102,6 +105,7 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_values_call_landing(LirC *, uint32_t, uint32_t);
 static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
@@ -902,10 +906,53 @@ static bool c_literal_value(LirC *c, uint32_t id) {
 }
 /* A Map index that repeats unchanged across its loop keeps its first result
  * until an edge enters the loop again. */
+/* A cached literal whose only uses are the suffix of held appends and drops
+ * is copied from its constant bytes on the fast path; only the runtime
+ * append reads its String. */
+static bool c_deferred_literals(LirC *c) {
+    xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
+    if (!c->homes || !c->homes->values || c->homes->value_count != c->view.value_count) return true;
+    void *storage = NULL;
+    XrCompileResourceStatus status = xr_compile_resources_calloc(c->request->resources,
+        (size_t)c->view.value_count + 1, 1, &storage);
+    c->deferred_literals = storage;
+    if (!c_resource(c, status)) return false;
+    uint8_t *deferred = storage;
+    for (int pass = 0; pass < 2; ++pass)
+        for (uint32_t b = 0; b < c->view.block_count; ++b) {
+            XrLirBlock block; XrLirBlockView view;
+            xr_lir_block_at(c->request->module, c->function, b, &block);
+            xr_lir_block_view(c->request->module, block, &view);
+            for (uint32_t i = 0; i < view.instruction_count; ++i) {
+                XrLirInstructionView v;
+                xr_lir_instruction_view(c->request->module, block, i, &v);
+                if (!pass) {
+                    if (v.op == XR_LIR_STRING_LITERAL && v.result && v.result <= c->view.value_count &&
+                        c->homes->values[v.result].literal_cache_borrow) deferred[v.result] = 1;
+                    continue;
+                }
+                for (uint32_t a = 0; a < v.operand_count; ++a)
+                    if (v.operands[a] <= c->view.value_count && deferred[v.operands[a]] &&
+                        !(v.op == XR_LIR_STRING_HELD_APPEND && a == 1) && v.op != XR_LIR_STRING_DROP)
+                        deferred[v.operands[a]] = 0;
+                for (uint32_t e = 0; e < v.edge_count; ++e)
+                    for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
+                        if (v.edges[e].arguments[a] <= c->view.value_count) deferred[v.edges[e].arguments[a]] = 0;
+            }
+        }
+    c->deferred_literals = deferred;
+    return true;
+}
 static void c_loop_reads_declarations(LirC *c) {
     for (uint32_t r = 0; r < c->loop_reads.count && c_request_poll(c); ++r)
-        c_format(c, "    bool xrl_mm%" PRIu32 " = false; int64_t xrl_mv%" PRIu32 " = 0; (void)xrl_mm%" PRIu32
-            "; (void)xrl_mv%" PRIu32 ";\n", r, r, r, r);
+        if (c->loop_reads.kind[r] == XR_LIR_LOOP_READ_APPEND_SUFFIX)
+            c_format(c, "    bool xrl_mm%" PRIu32 " = false; const unsigned char *xrl_sb%" PRIu32 " = NULL; size_t xrl_sn%"
+                PRIu32 " = 0, xrl_sr%" PRIu32 " = 0; uint64_t xrl_sw%" PRIu32 "[2] = {0, 0}; (void)xrl_mm%" PRIu32
+                "; (void)xrl_sb%" PRIu32 "; (void)xrl_sn%" PRIu32 "; (void)xrl_sr%" PRIu32 "; (void)xrl_sw%" PRIu32 ";\n",
+                r, r, r, r, r, r, r, r, r, r);
+        else
+            c_format(c, "    bool xrl_mm%" PRIu32 " = false; int64_t xrl_mv%" PRIu32 " = 0; (void)xrl_mm%" PRIu32
+                "; (void)xrl_mv%" PRIu32 ";\n", r, r, r, r);
 }
 static void c_loop_reads_edge(LirC *c, uint32_t target) {
     for (uint32_t r = 0; r < c->loop_reads.count && c_request_poll(c); ++r)
@@ -1535,6 +1582,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
             return;
         }
+        if (!c_deferred_literals(c)) return;
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
             XrLirType type = c->view.parameter_types[p];
@@ -1563,6 +1611,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         c_text(c, "}\n\n");
         xr_lir_loop_reads_free(&c->loop_reads);
+        xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
@@ -1789,6 +1838,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.callable_events);
     xr_compile_resources_free(c.cell_events);
     xr_lir_loop_reads_free(&c.loop_reads);
+    xr_compile_resources_free(c.deferred_literals);
     c_values_destroy(&c);
     return c.status;
 }

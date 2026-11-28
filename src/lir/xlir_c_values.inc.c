@@ -542,7 +542,7 @@ static void c_values_root(LirC *c) {
             "    xrt_run_standalone(&xrt_standalone_source_map, xrl_invoke, &result);\n"));
     c_text(c, "    return result;\n}\n");
 }
-static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, uint32_t source, bool now) {
     if (!c->homes || !c->homes->values || !c->homes->owned_frame_needed) {
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation cache"); return;
     }
@@ -560,6 +560,7 @@ static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint
     if (xr_lir_literal_view(c->request->module, literal, &bytes, &length) != XR_LIR_OK) {
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal cache has no admitted byte source"); return;
     }
+    if (!now && c->deferred_literals && c->deferred_literals[v->result]) return;
     c_values_ensure(c, source);
     c_format(c, "    if (!*(XrtManagedHeader **)((unsigned char *)xrl_payload + %zu))\n", offset);
     c_format(c, "        xrt_native_string_create(xrl_frame, %zu, (const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n",
@@ -571,6 +572,14 @@ static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint
         home->first_owner);
     c_format(c, "        (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, NULL);\n", slot);
     c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
+}
+static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_values_string_literal_at(c, v, source, false);
+}
+/* Creates a deferred literal's String where a runtime append reads it. */
+static void c_values_literal_keeper(LirC *c, const XrLirInstructionView *literal, uint32_t source) {
+    if (c->deferred_literals && c->deferred_literals[literal->result])
+        c_values_string_literal_at(c, literal, source, true);
 }
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_CLASS_IS) {
