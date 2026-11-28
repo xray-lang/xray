@@ -46,14 +46,16 @@ static inline XrLirStatus lir_copy_array_value(const XrLirModule *input,
     XrLirValue source, XrLirValue target) {
     XrLirType type = XR_LIR_TYPE_INVALID;
     XrLirStatus status = xr_lir_value_type(input, source, &type);
+    if (status == XR_LIR_OK && type == XR_LIR_STRING && xr_lir_value_held(input, source))
+        return xr_lir_set_held((XrLirModule *)target.module, target);
     if (status != XR_LIR_OK || (type != XR_LIR_ARRAY && type != XR_LIR_ARRAY_CELL &&
         type != XR_LIR_ARRAY_REF)) return status;
     XrLirArrayShape shape = {0};
     status = xr_lir_array_shape_view(input, source, &shape);
     if (status == XR_LIR_OK)
         status = xr_lir_set_array_shape((XrLirModule *)target.module, target, &shape);
-    if (status == XR_LIR_OK && xr_lir_array_held(input, source))
-        status = xr_lir_set_array_held((XrLirModule *)target.module, target);
+    if (status == XR_LIR_OK && xr_lir_value_held(input, source))
+        status = xr_lir_set_held((XrLirModule *)target.module, target);
     return status;
 }
 #endif // XLIR_ARRAY_COPY_H

@@ -1,0 +1,9 @@
+loop:11:xababababab
+35
+copy:5:start
+after:10:start-more
+self:8:abababab
+mid:4:é-é-
+utf8:6:é-é-é-
+empty:4:eüüü
+repeat:8:abababab

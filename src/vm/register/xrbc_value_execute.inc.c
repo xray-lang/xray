@@ -762,33 +762,6 @@ static XrtManagedStatus rbc_value_edge_stage(const XrRbcModule *module,XrRbcStac
     }
     return XRT_MANAGED_OK;
 }
-/* Called only after checking the exact ordinary move. Once the capacity
- * helper changes bytes, the caller publishes that move without a fallback. */
-static XR_NOINLINE uint64_t rbc_value_append_window(XrRbcStack *stack, RbcValueActivation *activation,
-    const XrLirHomeEdge *edge, const uint32_t *pair, uint64_t bits) {
-    const XrRbcValueCode *code = activation->code;
-    const XrLirValueHomes *homes = code->homes;
-    XR_DCHECK(edge->string_window && edge->string_window <= homes->string_window_count,
-        "the sealed latch names its own String window");
-    const XrLirStringWindow *window = &homes->string_windows[edge->string_window - 1];
-    XR_DCHECK(window->latch_empty_first <= homes->string_window_slot_count &&
-        window->empty_count <= homes->string_window_slot_count - window->latch_empty_first &&
-        window->latch_owner == homes->values[homes->transfers[edge->first].source].first_owner &&
-        window->latch_target_owner == homes->values[homes->transfers[edge->first].target].first_owner,
-        "the String window starts and ends at the actual selected owner slots");
-    if (pair[0] != window->next_index || pair[1] != window->latch_index || bits > INT64_MAX) return bits;
-    uint64_t limit_bits = window->limit_bits;
-    if (!window->constant_limit) {
-        XrRbcRegister *limit = rbc_value_register(stack, activation, window->limit);
-        if (!limit) return bits;
-        limit_bits = limit->bits;
-    }
-    if (limit_bits > INT64_MAX || bits >= limit_bits) return bits;
-    uint64_t remaining = limit_bits - bits;
-    size_t count = remaining > SIZE_MAX ? SIZE_MAX : (size_t)remaining;
-    return bits + xrt_native_string_append_window(activation->frame, window->latch_owner,
-        window->suffix_owner, count, homes->string_window_slots + window->latch_empty_first, window->empty_count);
-}
 
 /* This edge moves one complete Header and otherwise transports raw scalar
  * bits. Snapshot all changed destinations before publishing any of them. */
@@ -855,7 +828,6 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
     size_t moves = 0;
     if (access.count > 2 && !rbc_value_snapshot_edge_scalars(stack, activation, access, transfer.target, &moves))
         return false;
-    if (pair && edge->string_window) bits = rbc_value_append_window(stack, activation, edge, pair, bits);
     *destination = *source;
     *source = NULL;
     if (scalar) scalar->bits = bits;
@@ -2094,6 +2066,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_ARRAY_UNHOLD:
     case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         status=rbc_value_array_held(module,stack,activation,access,pc,source);
+        break;
+    case XR_RBC_VALUE_STRING_HOLD:
+    case XR_RBC_VALUE_STRING_UNHOLD:
+    case XR_RBC_VALUE_STRING_HELD_APPEND:
+        status=rbc_value_string_held(activation,access,source);
         break;
     case XR_RBC_VALUE_MAP:
         status=rbc_value_map_step(module,stack,activation,access,source);

@@ -567,7 +567,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.window=c->slots[i->operands[0]];
         break;
     case XR_LIR_STRING_PRINT: access.operation = XR_RBC_VALUE_STRING_PRINT; break;
-    case XR_LIR_STRING_LEN: access.operation = XR_RBC_VALUE_STRING_LENGTH; break;
+    case XR_LIR_STRING_LEN: case XR_LIR_STRING_HELD_LEN: access.operation = XR_RBC_VALUE_STRING_LENGTH; break;
+    case XR_LIR_STRING_HOLD: access.operation = XR_RBC_VALUE_STRING_HOLD; break;
+    case XR_LIR_STRING_UNHOLD: access.operation = XR_RBC_VALUE_STRING_UNHOLD; break;
+    case XR_LIR_STRING_HELD_APPEND: access.operation = XR_RBC_VALUE_STRING_HELD_APPEND; break;
     case XR_LIR_STRING_BYTE_LEN: access.operation = XR_RBC_VALUE_STRING_BYTE_LENGTH; break;
     case XR_LIR_STRING_INDEX_OF:
         access.operation = XR_RBC_VALUE_STRING_INDEX_OF;

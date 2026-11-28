@@ -188,7 +188,7 @@ static XrLirStatus rebuild_parameters(Rebuild *c) {
                 (XrLirValue){c->input, c->source.id, view.parameters[p]}, c->values[view.parameters[p]]);
             if (status == XR_LIR_OK && c->plan && c->plan->held &&
                 c->plan->held(c->plan->context, block.id, view.parameters[p]))
-                status = xr_lir_set_array_held(c->output, c->values[view.parameters[p]]);
+                status = xr_lir_set_held(c->output, c->values[view.parameters[p]]);
             if (status != XR_LIR_OK) return status;
             if (c->types[p] == XR_LIR_STATE_REF) {
                 XrLirStateReference shape;

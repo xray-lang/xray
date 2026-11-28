@@ -683,6 +683,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
     case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
     case XR_LIR_PARAMETER_ADOPT: return i->type == XR_LIR_ARRAY;
+    case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
+        return true;
     case XR_LIR_VIEW_FRAME_ENTER: case XR_LIR_VIEW_FRAME_LEAVE: return false;
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
@@ -887,7 +889,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
         /* A held value's register is its borrowed view, never an owner. */
-        if (xr_lir_array_held(c->input, (XrLirValue){c->input, c->function.id, value}) ||
+        if (xr_lir_value_held(c->input, (XrLirValue){c->input, c->function.id, value}) ||
             xr_lir_array_shape_view(c->input, (XrLirValue){c->input, c->function.id, value}, &shape) != XR_LIR_OK)
             return XR_RBC_BITS;
         uint32_t family = rbc_lir_array_family(shape.element);

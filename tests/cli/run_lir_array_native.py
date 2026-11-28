@@ -197,16 +197,21 @@ def main() -> None:
                             "xrt_native_array_push_local_i64(", "xrt_array_i64_region_repeat_affine(",
                             "XRT_ARRAY_I64_REGION_RECONSTRUCT(", "xrt_array_i64_pair_store("):
                 assert retired not in generated_text, (name, retired)
+        # Every owned append runs on a held String: an inline copy with the
+        # ordinary in-place append as its only runtime path.
+        if name.startswith("string_append_"):
+            assert "xrt_native_string_append_window(" not in generated_text, name
         if name == "string_append_assignment":
-            assert generated_text.count("xrt_native_string_append_owned(") == 4
+            assert generated_text.count("xrt_native_string_append_owned(") == 0
+            assert generated_text.count("xrt_native_string_append_place(") == 4
             assert generated_text.count("xrt_native_string_concat_create(") == 1
         if name == "string_append_grouping":
-            assert generated_text.count("xrt_native_string_append_owned(") == 5
-            assert generated_text.count("xrt_native_string_append_window(") == 3
+            assert generated_text.count("xrt_native_string_append_owned(") == 0
+            assert generated_text.count("xrt_native_string_append_place(") == 5
             assert generated_text.count("xrt_native_string_concat_create(") == 2
         if name == "string_append_invariant":
-            assert generated_text.count("xrt_native_string_append_window(") == 9
-            assert generated_text.count("xrt_native_string_append_owned(") == 12
+            assert generated_text.count("xrt_native_string_append_owned(") == 0
+            assert generated_text.count("xrt_native_string_append_place(") == 12
         if name in ("map_local_forwarding", "panic_map_stationary_cleanup", "map_edit_lifetime"):
             assert "xrt_managed_frame_try_forward(" not in generated_text
             assert "xrt_place_copy_replace(" in generated_text

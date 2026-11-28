@@ -881,12 +881,12 @@ static void string_forward(CArrayFixture *c, XrLirBlock block, XrLirBlock target
         .edge_count=1,.edges={{target,values,2}}}));
 }
 
-static void string_forwarding_window(uint32_t blocks, bool side_entry) {
+static void string_forwarding_routes(uint32_t blocks, bool side_entry) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     OK(xr_lir_string_catalog_install(c.module,false,false,false));
     XrLirType count=XR_LIR_I64, carries[]={XR_LIR_STRING,XR_LIR_I64};
     XrLirFunction f={0};
-    OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="string_window",.name_length=13,
+    OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="string_routes",.name_length=13,
         .parameters=&count,.parameter_count=1,.result=XR_LIR_I64},&f));
     OK(xr_lir_define_function(c.module,f));
     XrLirBlock entry={0}, header={0}, route[17]={0}, exit={0};
@@ -940,23 +940,10 @@ static void string_forwarding_window(uint32_t blocks, bool side_entry) {
     size_t baseline=live, bytes=home_live_bytes(); attempts=0;
     HOME(xr_lir_value_homes_create(&request,&homes));
     size_t sites=attempts;
-    const XrLirStringWindow *window=xr_lir_value_homes_string_window(homes,header.id);
-    if (side_entry) CHECK(!window && !homes->string_window_slot_count && !homes->string_window_slots);
-    else {
-        CHECK(window && window->empty_count==2u*blocks+5u && homes->string_window_slot_count==2u*window->empty_count);
-        CHECK(window->header_owner==homes->values[header_owner.id].first_owner &&
-            window->latch_owner==homes->values[appended.id].first_owner);
-        const size_t *start=homes->string_window_slots+window->header_empty_first;
-        const size_t *end=homes->string_window_slots+window->latch_empty_first;
-        for (size_t n=0;n<window->empty_count;++n) {
-            CHECK(start[n]<homes->frame.slot_count && end[n]<homes->frame.slot_count);
-            CHECK(end[n]==(start[n]==window->latch_owner ? window->header_owner : start[n]));
-        }
-        for (uint32_t n=0;n<=blocks;++n) {
-            const XrLirValueHome *home=&homes->values[route_owner[n].id];
-            CHECK(start[2u*n]==home->temporary_first_owner && start[2u*n+1u]==home->first_owner);
-        }
-    }
+    /* Every route block forwards the one live String through its own homes. */
+    for (uint32_t n=0;n<=blocks;++n)
+        CHECK(homes->values[route_owner[n].id].owner_count==1u);
+    CHECK(homes->values[header_owner.id].owner_count==1u && homes->values[appended.id].owner_count==1u);
     xr_lir_value_homes_destroy(homes); homes=NULL;
     CHECK(live==baseline && home_live_bytes()==bytes);
     if (!side_entry && blocks==16) {
@@ -966,22 +953,15 @@ static void string_forwarding_window(uint32_t blocks, bool side_entry) {
                 attempts>=point && live==baseline && home_live_bytes()==bytes);
         }
         fail_at=SIZE_MAX;
-        HOME(xr_lir_value_homes_create(&request,&homes));
-        window=xr_lir_value_homes_string_window(homes,header.id); CHECK(window && window->empty_count==37);
-        size_t first=window->header_empty_first;
-        xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts); xr_lir_module_destroy(c.module);
-        CHECK(homes->string_window_slots[first+34]==window->latch_owner);
-        xr_lir_value_homes_destroy(homes);
-    } else {
-        xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts); xr_lir_module_destroy(c.module);
     }
+    xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts); xr_lir_module_destroy(c.module);
     CHECK(xrt_billing_owner_stats(billing).blocks==1); xrt_billing_owner_drop(billing);
 }
 
 int main(void) {
     borrowed_map_stages();
     string_projections();
-    string_forwarding_window(0,false); string_forwarding_window(16,false); string_forwarding_window(16,true);
+    string_forwarding_routes(0,false); string_forwarding_routes(16,false); string_forwarding_routes(16,true);
     scoped_cells();
     slice_homes();
     set_homes();

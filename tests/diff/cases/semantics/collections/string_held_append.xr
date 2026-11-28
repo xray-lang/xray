@@ -1,0 +1,58 @@
+// A String that only its own appends touch is extended in place. Every other
+// use sees an ordinary String: a copy taken before an append keeps the old
+// text, appending a String to itself doubles it, and lengths count
+// characters, not bytes.
+
+fn show(label: string, text: string) {
+    print("${label}:${len(text)}:${text}")
+}
+
+fn repeat(piece: string, n: i64) -> string {
+    var out = ""
+    var i = 0
+    while (i < n) {
+        out += piece
+        i = i + 1
+    }
+    return out
+}
+
+fn main() {
+    var a = "x"
+    var i = 0
+    var acc = 0
+    while (i < 5) {
+        a += "ab"
+        acc = acc + len(a)
+        i = i + 1
+    }
+    show("loop", a)
+    print(acc)
+
+    var b = "start"
+    const before = b
+    b += "-more"
+    show("copy", before)
+    show("after", b)
+
+    var c = "ab"
+    c += c
+    c += c
+    show("self", c)
+
+    var d = ""
+    var k = 0
+    while (k < 6) {
+        if (k % 2 == 0) { d += "é" } else { d += "-" }
+        if (k == 3) { show("mid", d) }
+        k = k + 1
+    }
+    show("utf8", d)
+
+    var e = "e"
+    e += ""
+    e += repeat("ü", 3)
+    show("empty", e)
+    show("repeat", repeat("ab", 4))
+}
+main()

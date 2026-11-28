@@ -483,8 +483,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_BINDING_WRITE: return rbc_value_flow_binding(state,code,access.source,true) &&
         rbc_value_flow_read(state,code,access.other,&incoming);
     case XR_RBC_VALUE_BINDING_DROP: return rbc_value_flow_binding(state,code,access.source,false);
-    case XR_RBC_VALUE_PARAMETER_ADOPT:
+    case XR_RBC_VALUE_PARAMETER_ADOPT: case XR_RBC_VALUE_STRING_HOLD: case XR_RBC_VALUE_STRING_UNHOLD:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_write(state,code,access.result,incoming);
+    case XR_RBC_VALUE_STRING_HELD_APPEND:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming);
     case XR_RBC_VALUE_STRING_LITERAL: case XR_RBC_VALUE_STRING_CONCAT:
     case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE:
         return !rbc_value_function(state->module,code,access.result,false) ||

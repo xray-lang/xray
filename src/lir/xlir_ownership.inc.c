@@ -131,7 +131,8 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
         return XR_LIR_OWNERSHIP_RETURN_TRANSFER;
     if (xr_lir_string_role(m,v) == XR_LIR_STRING_OP_APPEND_OWNED) return XR_LIR_OWNERSHIP_APPEND_TRANSFER;
     /* Hold and unhold move the same owner into and out of its held chain. */
-    if (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD) return XR_LIR_OWNERSHIP_HOLD_TRANSFER;
+    if (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD ||
+        v->op == XR_LIR_STRING_HOLD || v->op == XR_LIR_STRING_UNHOLD) return XR_LIR_OWNERSHIP_HOLD_TRANSFER;
     if (v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_ARRAY_DROP ||
         v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_SET_DROP)
         return XR_LIR_OWNERSHIP_RELEASE;

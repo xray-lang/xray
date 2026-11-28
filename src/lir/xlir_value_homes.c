@@ -33,8 +33,6 @@ XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
     xr_free((void *)homes->edges); xr_free((void *)homes->calls);
     xr_free((void *)homes->arguments); xr_free((void *)homes->frame.owned_offsets);
     xr_free((void *)homes->bindings); xr_free((void *)homes->workspaces);
-    xr_free((void *)homes->string_windows);
-    xr_free((void *)homes->string_window_slots);
     xr_free(homes);
 }
 
@@ -386,7 +384,7 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
                 if (values[operand].literal_cache_owner == SIZE_MAX) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
-                    lir_home_borrows_literal_key(c->input, &v)))
+                    v.op == XR_LIR_STRING_HELD_APPEND || lir_home_borrows_literal_key(c->input, &v)))
                     uses[operand] |= BORROW;
                 else uses[operand] |= OTHER;
             }
@@ -467,13 +465,16 @@ static bool lir_home_chain_bindings(LirHomeCompiler *c, const XrLirOwnershipPlan
  * replacing it. Like a Cell round trip, the result continues the operand's
  * chain instead of starting an independent definition, so a whole held
  * chain can keep its owner in one slot. */
+static bool lir_home_hold_op(XrLirOp op) {
+    return op == XR_LIR_ARRAY_HOLD || op == XR_LIR_ARRAY_UNHOLD || op == XR_LIR_STRING_HOLD || op == XR_LIR_STRING_UNHOLD;
+}
 static bool lir_home_chain_holds(LirHomeCompiler *c, const XrLirFunctionData *f, LirHomeChain *chains,
     const bool *split) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t n = 0; n < block->instruction_count; ++n) {
             const XrLirInstructionView *i = &block->instructions[n].view;
-            if (i->op != XR_LIR_ARRAY_HOLD && i->op != XR_LIR_ARRAY_UNHOLD) continue;
+            if (!lir_home_hold_op(i->op)) continue;
             if (!i->result || i->operand_count != 1)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "held Array transfer lost its owner");
             if (split && split[i->result]) continue;
@@ -532,6 +533,8 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_I64:
     case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
     case XR_LIR_STRING_REPLACE:
+    /* A held segment split from its owner chain starts at hold or unhold. */
+    case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
         return true;
     default:
         return false;
@@ -616,7 +619,7 @@ static bool lir_home_hold_splits(const XrLirFunctionData *f, LirHomeChain *chain
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
             const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-            if ((i->op != XR_LIR_ARRAY_HOLD && i->op != XR_LIR_ARRAY_UNHOLD) || !chains[i->result].parent ||
+            if (!lir_home_hold_op(i->op) || !chains[i->result].parent ||
                 !chains[lir_home_chain_root(chains, i->result)].rejected) continue;
             if (!split && !(split = xr_calloc(count, sizeof(*split)))) return false;
             split[i->result] = true;
@@ -1049,8 +1052,6 @@ static bool lir_home_direct_header_move(const LirHomeBuilder *b, const XrLirHome
     return true;
 }
 
-#include "xlir_value_string_windows.inc.c"
-
 XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHomesRequest *request,
     XrLirValueHomes **output) {
     if (!request || !request->module || request->function.module != request->module || !request->layouts ||
@@ -1084,7 +1085,6 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     XrLirHomeEdge *edges = b.edges.data;
     for (size_t n = 0; n < b.edges.count; ++n)
         edges[n].direct_header_move = lir_home_direct_header_move(&b, &edges[n]);
-    if (!lir_home_string_windows(&b)) { xr_lir_value_homes_destroy(b.homes); return b.compiler.status; }
     bool typed = b.homes->event_count || b.homes->unmodeled || b.homes->frame.payload_size ||
         b.homes->bindings || b.homes->call_count;
     for (size_t v = 1; !typed && v <= b.homes->value_count; ++v) typed = b.homes->values[v].type != 0;

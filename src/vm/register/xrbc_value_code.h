@@ -93,7 +93,11 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE,
     /* A consumed formal's reference moves from the caller's actual home into
      * result's home without a reference-count change. */
-    XR_RBC_VALUE_PARAMETER_ADOPT
+    XR_RBC_VALUE_PARAMETER_ADOPT,
+    /* Held Strings. HOLD and UNHOLD move source's owner into result's home.
+     * HELD_APPEND appends other's bytes to source's held owner, in place when
+     * it is unshared with room and otherwise through the ordinary append. */
+    XR_RBC_VALUE_STRING_HOLD, XR_RBC_VALUE_STRING_UNHOLD, XR_RBC_VALUE_STRING_HELD_APPEND
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -202,7 +206,7 @@ static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAc
         access.count != 1 || access.other || access.window || !code->arguments ||
         access.first > code->argument_count || code->argument_count - access.first < 2) return false;
     const XrLirHomeEdge *edge = &homes->edges[access.index];
-    if (!edge->direct_header_move || edge->string_window || edge->count != 1 || !homes->transfers ||
+    if (!edge->direct_header_move || edge->count != 1 || !homes->transfers ||
         edge->first >= homes->transfer_count) return false;
     const XrLirHomeTransfer *transfer = &homes->transfers[edge->first];
     return code->arguments[access.first] == transfer->source && code->arguments[access.first + 1] == transfer->target;

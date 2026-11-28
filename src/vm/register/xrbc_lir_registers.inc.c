@@ -189,9 +189,14 @@ static bool rbc_lir_common_value(RbcLirCompiler *c, uint32_t value) {
             c->homes->bindings[value].source==value)));
 }
 /* A held Array keeps its owner in its common home and its borrowed view in
- * an ordinary bits register, so it needs both. */
+ * an ordinary bits register, so it needs both. A held String has no view: it
+ * stays an ordinary String owner whose appends prove only the absence of
+ * aliases. */
 static bool rbc_lir_held(RbcLirCompiler *c, uint32_t value) {
-    return c->typed_values && xr_lir_array_held(c->input, (XrLirValue){c->input, c->function.id, value});
+    XrLirValue handle = {c->input, c->function.id, value};
+    XrLirType type = XR_LIR_TYPE_INVALID;
+    return c->typed_values && xr_lir_value_held(c->input, handle) &&
+        xr_lir_value_type(c->input, handle, &type) == XR_LIR_OK && type == XR_LIR_ARRAY;
 }
 #include "xrbc_lir_spill_edges.inc.c"
 static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget) {
@@ -361,7 +366,7 @@ static bool rbc_lir_split_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLi
     if (!planned) return true;
     if (!c->value_edges) return false;
     uint32_t index = c->value_edges[((size_t)c->diagnostic->block - 1) * 2 + ordinal - 1];
-    return index != UINT32_MAX && index < c->homes->edge_count && !c->homes->edges[index].string_window;
+    return index != UINT32_MAX && index < c->homes->edge_count;
 }
 static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal, bool emit,
     bool *scratch) {

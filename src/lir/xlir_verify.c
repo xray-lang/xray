@@ -673,6 +673,26 @@ static bool lir_call_consumes(const XrLirModule *m, const XrLirInstructionView *
     return false;
 }
 
+/* Held operations take their held owner as operand zero; hold takes it unheld. */
+static bool lir_held_operation(XrLirOp op) {
+    return (op >= XR_LIR_ARRAY_UNHOLD && op <= XR_LIR_ARRAY_HELD_LEN) ||
+        op == XR_LIR_STRING_UNHOLD || op == XR_LIR_STRING_HELD_APPEND || op == XR_LIR_STRING_HELD_LEN;
+}
+static bool lir_held_write(XrLirOp op) {
+    return op == XR_LIR_ARRAY_HELD_SET || op == XR_LIR_ARRAY_HELD_PUSH || op == XR_LIR_STRING_HELD_APPEND;
+}
+/* Held String operations read and write a String owner and borrow a String suffix. */
+static bool lir_held_string_instruction(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    if (f->values[v->operands[0] - 1].type != XR_LIR_STRING || v->edge_count) return false;
+    switch (v->op) {
+    case XR_LIR_STRING_HOLD: return v->type == XR_LIR_STRING && v->bits <= 1; /* 1: the chain appends */
+    case XR_LIR_STRING_UNHOLD: return v->type == XR_LIR_STRING;
+    case XR_LIR_STRING_HELD_APPEND: return v->type == XR_LIR_UNIT && f->values[v->operands[1] - 1].type == XR_LIR_STRING;
+    case XR_LIR_STRING_HELD_LEN: return v->type == XR_LIR_I64;
+    default: return false;
+    }
+}
+
 /* Hold and unhold keep the operand's exact shape; the element operations read
  * and write its fixed scalar element type through an I64 index. */
 static bool lir_held_instruction(const XrLirFunctionData *f, const XrLirInstructionView *v) {
@@ -738,7 +758,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
-        v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD && v->bits)
+        v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
+        v->op != XR_LIR_STRING_HOLD && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
@@ -774,6 +795,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) {
         if (!lir_held_instruction(f, v)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) {
+        if (!lir_held_string_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_PARAMETER_ADOPT) {
@@ -1710,7 +1735,7 @@ static XrLirStatus lir_held_writers(const XrLirFunctionData *f, uint32_t functio
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            if (v->op == XR_LIR_ARRAY_HOLD) writable[v->result - 1] = v->bits == 1;
+            if (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_STRING_HOLD) writable[v->result - 1] = v->bits == 1;
         }
     for (bool changed = true; changed;) {
         changed = false;
@@ -1734,10 +1759,11 @@ static XrLirStatus lir_held_writers(const XrLirFunctionData *f, uint32_t functio
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            if ((v->op == XR_LIR_ARRAY_HELD_SET || v->op == XR_LIR_ARRAY_HELD_PUSH) && !writable[v->operands[0] - 1]) {
+            if (lir_held_write(v->op) && !writable[v->operands[0] - 1]) {
                 xr_free(writable);
-                return xr_lir_internal_error(d, "held Array write without a unique hold", function, b + 1, i + 1,
-                    &v->source);
+                return xr_lir_internal_error(d, v->op == XR_LIR_STRING_HELD_APPEND ?
+                    "held String append without an appending hold" : "held Array write without a unique hold",
+                    function, b + 1, i + 1, &v->source);
             }
         }
     xr_free(writable);
@@ -1755,7 +1781,7 @@ static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function
         for (uint32_t b = 0; b < f->block_count; ++b)
             for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
                 XrLirOp op = f->blocks[b].instructions[i].view.op;
-                if (op >= XR_LIR_ARRAY_UNHOLD && op <= XR_LIR_ARRAY_HELD_LEN)
+                if (lir_held_operation(op))
                     return xr_lir_internal_error(d, "held Array operation outside a held chain", function, b + 1, i + 1,
                         &f->blocks[b].instructions[i].view.source);
             }
@@ -1765,11 +1791,11 @@ static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
-            bool held_operation = v->op >= XR_LIR_ARRAY_UNHOLD && v->op <= XR_LIR_ARRAY_HELD_LEN;
+            bool held_operation = lir_held_operation(v->op);
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 bool held = f->values[v->operands[a] - 1].held;
                 bool allowed = held_operation && !a;
-                if (held != allowed || (v->op == XR_LIR_ARRAY_HOLD && held))
+                if (held != allowed || ((v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_STRING_HOLD) && held))
                     return xr_lir_internal_error(d, held ? "held Array has an alias outside its chain" :
                         "held Array operation uses an unheld value", function, b + 1, i + 1, &v->source);
             }

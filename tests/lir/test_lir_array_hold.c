@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_lir_array_hold.c - Held Array chains: shape, aliasing and ownership
+ * test_lir_array_hold.c - Held Array and String chains: shape, aliasing and ownership
  */
 #include "lir/xlir_array.h"
 #include "lir/xlir_builder.h"
@@ -50,7 +50,7 @@ static XrLirBlock block(Hold *h, XrLirType element, bool held, XrLirValue out[2]
     OK(xr_lir_add_block(h->m, h->f, types, count, &b));
     for (uint32_t n = 0; n < count; ++n) OK(xr_lir_block_parameter(h->m, b, n, &out[n]));
     OK(xr_lir_set_array_shape(h->m, out[0], &(XrLirArrayShape){element}));
-    if (held) OK(xr_lir_set_array_held(h->m, out[0]));
+    if (held) OK(xr_lir_set_held(h->m, out[0]));
     return b;
 }
 static void branch(Hold *h, XrLirBlock from, XrLirBlock to, XrLirValue *arguments, uint32_t count) {
@@ -127,6 +127,76 @@ static XrLirStatus hold_build(HoldMode mode, XrLirModule **output, char reason[1
     return status;
 }
 
+typedef enum TextMode {
+    TEXT_VALID,
+    TEXT_READ_ONLY_HOLD,   /* an append reaches a hold that does not append */
+    TEXT_HELD_SUFFIX,      /* the suffix is the held chain itself */
+    TEXT_UNHELD_READ,      /* an ordinary String read uses the held owner */
+    TEXT_MODE_COUNT
+} TextMode;
+
+/* entry: copy the borrowed text and hold it; loop: append the text n times;
+ * exit: held length, unhold, drop. */
+static XrLirStatus text_build(TextMode mode, XrLirModule **output, char reason[192]) {
+    Hold h = {0};
+    OK(xr_lir_array_module_create(NULL, &h.m));
+    const XrLirType parameters[] = {XR_LIR_STRING, XR_LIR_I64};
+    OK(xr_lir_declare_function(h.m, &(XrLirFunctionSpec){.name="text",.name_length=4,.parameters=parameters,
+        .parameter_count=2,.result=XR_LIR_I64}, &h.f));
+    OK(xr_lir_define_function(h.m, h.f));
+    XrLirValue text = {0}, n = {0};
+    OK(xr_lir_function_parameter(h.m, h.f, 0, &text)); OK(xr_lir_function_parameter(h.m, h.f, 1, &n));
+    XrLirBlock entry = {0}; OK(xr_lir_add_block(h.m, h.f, NULL, 0, &entry)); OK(xr_lir_set_entry(h.m, h.f, entry));
+    const XrLirType types[] = {XR_LIR_STRING, XR_LIR_I64};
+    XrLirBlock header = {0}, loop = {0}, done = {0};
+    XrLirValue head[2], body[2], tail[1];
+    OK(xr_lir_add_block(h.m, h.f, types, 2, &header)); OK(xr_lir_add_block(h.m, h.f, types, 2, &loop));
+    OK(xr_lir_add_block(h.m, h.f, types, 1, &done));
+    for (uint32_t p = 0; p < 2; ++p) {
+        OK(xr_lir_block_parameter(h.m, header, p, &head[p])); OK(xr_lir_block_parameter(h.m, loop, p, &body[p]));
+    }
+    OK(xr_lir_block_parameter(h.m, done, 0, &tail[0]));
+    OK(xr_lir_set_held(h.m, head[0])); OK(xr_lir_set_held(h.m, body[0])); OK(xr_lir_set_held(h.m, tail[0]));
+
+    XrLirValue owner = value(&h, entry, (XrLirInstruction){.op=XR_LIR_STRING_RETAIN,.type=XR_LIR_STRING,
+        .operands=&text,.operand_count=1});
+    XrLirValue chain = value(&h, entry, (XrLirInstruction){.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,
+        .bits=mode == TEXT_READ_ONLY_HOLD ? 0 : 1,.operands=&owner,.operand_count=1});
+    XrLirValue start[] = {chain, number(&h, entry, XR_LIR_I64, 0)};
+    branch(&h, entry, header, start, 2);
+
+    XrLirValue compare[] = {head[1], n};
+    XrLirValue more = value(&h, header, (XrLirInstruction){.op=XR_LIR_ICMP,.type=XR_LIR_I1,.predicate=XR_LIR_LT,
+        .operands=compare,.operand_count=2});
+    if (h.emit == XR_LIR_OK)
+        h.emit = xr_lir_set_terminator(h.m, header, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+            .operands=&more,.operand_count=1,.edge_count=2,.edges={{loop,head,2},{done,head,1}}});
+
+    XrLirValue append[] = {body[0], mode == TEXT_HELD_SUFFIX ? body[0] : text};
+    effect(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,.operands=append,.operand_count=2});
+    if (mode == TEXT_UNHELD_READ)
+        (void)value(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=body,.operand_count=1});
+    XrLirValue step[] = {body[1], number(&h, loop, XR_LIR_I64, 1)};
+    XrLirValue next[] = {body[0], value(&h, loop, (XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,
+        .operands=step,.operand_count=2})};
+    branch(&h, loop, header, next, 2);
+
+    XrLirValue length = value(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_HELD_LEN,.type=XR_LIR_I64,
+        .operands=tail,.operand_count=1});
+    XrLirValue unheld = value(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
+        .operands=tail,.operand_count=1});
+    effect(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&unheld,.operand_count=1});
+    if (h.emit == XR_LIR_OK)
+        h.emit = xr_lir_set_terminator(h.m, done, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+            .operands=&length,.operand_count=1});
+    XrLirDiagnostic diagnostic = {0};
+    XrLirStatus status = h.emit == XR_LIR_OK ? xr_lir_module_finish(h.m, &diagnostic) : h.emit;
+    snprintf(reason, 192, "%s", h.emit == XR_LIR_OK ? diagnostic.message : "construction refused");
+    if (status == XR_LIR_OK) *output = h.m;
+    else xr_lir_module_destroy(h.m);
+    return status;
+}
+
 typedef struct Text { char bytes[4096]; size_t length; } Text;
 static bool text_write(void *context, const char *bytes, size_t length) {
     Text *t = context;
@@ -168,7 +238,32 @@ int main(void) {
             fprintf(stderr, "held mode %d: status %d, reason \"%s\"\n", (int)mode, (int)status, reason);
         CHECK(status != XR_LIR_OK && !rejected && !strcmp(reason, reasons[mode]));
     }
-    puts("held Array chains: hold, held operations and unhold verify; aliases, mismatched edges, element types "
-        "and writes through a non-unique hold refuse");
+    module = NULL;
+    OK(text_build(TEXT_VALID, &module, reason));
+    Text text = {0};
+    OK(xr_lir_print(module, text_write, &text));
+    CHECK(strstr(text.bytes, "string_hold") && strstr(text.bytes, ": string held, ") &&
+        strstr(text.bytes, "string_held_append") && strstr(text.bytes, "string_held_len") &&
+        strstr(text.bytes, "string_unhold"));
+    copy = NULL;
+    OK(xr_lir_rebuild(module, &copy));
+    Text rebuilt = {0};
+    OK(xr_lir_print(copy, text_write, &rebuilt));
+    CHECK(!strcmp(text.bytes, rebuilt.bytes));
+    xr_lir_module_destroy(copy);
+    xr_lir_module_destroy(module);
+    static const char *const text_reasons[TEXT_MODE_COUNT] = {
+        [TEXT_READ_ONLY_HOLD] = "held String append without an appending hold",
+        [TEXT_HELD_SUFFIX] = "held Array has an alias outside its chain",
+        [TEXT_UNHELD_READ] = "held Array has an alias outside its chain"};
+    for (TextMode mode = TEXT_READ_ONLY_HOLD; mode < TEXT_MODE_COUNT; ++mode) {
+        XrLirModule *rejected = NULL;
+        XrLirStatus status = text_build(mode, &rejected, reason);
+        if (status == XR_LIR_OK || strcmp(reason, text_reasons[mode]))
+            fprintf(stderr, "held text mode %d: status %d, reason \"%s\"\n", (int)mode, (int)status, reason);
+        CHECK(status != XR_LIR_OK && !rejected && !strcmp(reason, text_reasons[mode]));
+    }
+    puts("held Array and String chains: hold, held operations and unhold verify; aliases, mismatched edges, element "
+        "types, writes through a non-unique hold and appends through a read-only hold refuse");
     return 0;
 }

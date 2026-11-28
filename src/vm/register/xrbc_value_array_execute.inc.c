@@ -303,6 +303,41 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
     registers[access.window].array=(XrtManagedHeader *)header;
     return XRT_MANAGED_OK;
 }
+/* A held String keeps its backing fields current, so its owner home is
+ * always an ordinary String; holding only proves the absence of aliases. */
+static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    bool append=access.operation==XR_RBC_VALUE_STRING_HELD_APPEND;
+    uint32_t owner=append ? access.source : access.result;
+    const XrLirValueHome *home=rbc_value_home(activation->code,owner);
+    XrtPlace place;
+    XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,owner),false,0,&place);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!append) {
+        if (rbc_value_home(activation->code,access.source)->first_owner==home->first_owner) return XRT_MANAGED_OK;
+        XrtPlace origin;
+        status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&origin);
+        return status==XRT_MANAGED_OK ? xrt_place_move_replace(place,origin,NULL) : status;
+    }
+    const XrtStringBacking *suffix=NULL;
+    const XrtManagedHeader *header=NULL;
+    status=rbc_value_string_borrow(activation,access.other,&suffix);
+    if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&header);
+    if (status!=XRT_MANAGED_OK) return status;
+    XrtStringBacking *text=(XrtStringBacking *)header;
+    if (xr_signed_rc_read(&text->managed.references)==1 && suffix->length<text->capacity-text->length) {
+        memcpy(text->bytes+text->length,suffix->bytes,suffix->length);
+        text->length+=suffix->length;
+        text->runes+=suffix->runes;
+        text->bytes[text->length]=0;
+        atomic_store_explicit(&text->cached_hash,0,memory_order_relaxed);
+        return XRT_MANAGED_OK;
+    }
+    const XrtBackingTypes *types=NULL;
+    status=xrt_native_values_backings(xrt_value_root_current(source),&types);
+    if (status!=XRT_MANAGED_OK) return status;
+    activation->backings_ready=true;
+    return xrt_string_backing_append_place(place,activation->frame,home->temporary_first_owner,types,suffix);
+}
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.operation!=XR_RBC_VALUE_ARRAY) return rbc_value_binding_step(module,stack,activation,access,source);

@@ -195,3 +195,11 @@ XR_LIR_OP(ARRAY_HELD_LEN, "array_held_len", 1)
 /* A consumed formal enters its activation through exactly one adopt in the
  * entry block. The result owns the caller's transferred reference unchanged. */
 XR_LIR_OP(PARAMETER_ADOPT, "adopt", 1)
+/* A held String is a sole owner without alias between hold and unhold, like
+ * a held Array. Its backing fields stay current after every append, so
+ * unhold writes nothing back. Held append copies the suffix in place when the
+ * owner is unique and has room, and otherwise replaces the owner first. */
+XR_LIR_OP(STRING_HOLD, "string_hold", 1)
+XR_LIR_OP(STRING_UNHOLD, "string_unhold", 1)
+XR_LIR_OP(STRING_HELD_APPEND, "string_held_append", 2)
+XR_LIR_OP(STRING_HELD_LEN, "string_held_len", 1)

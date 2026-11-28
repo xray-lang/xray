@@ -36,7 +36,8 @@ static void c_array_admit_shapes(LirC *c) {
     }
 }
 static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN)) return true;
+    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) ||
+        (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN)) return true;
     XrLirArrayIntrinsic shape = {0};
     return v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE ||
         c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
@@ -343,7 +344,8 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
 }
 
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) {
+    if ((v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) ||
+        (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN)) {
         c_held_instruction(c, v, source);
         return;
     }

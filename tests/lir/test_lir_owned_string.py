@@ -554,15 +554,18 @@ def main():
                     ' ++observed_literals;\n if(!length)++observed_empty;\n'
                     ' else if(length==3 && !memcmp(bytes,"\\303\\251\\0",3)){++observed_suffix;suffix_slot=slot;}else abort();\n'
                     ' xrt_native_string_create(frame,slot,bytes,length,source);}\n'
-                    'static void observe_append(XrtManagedFrame *frame,const XrtStringAppendOwned *append,uint32_t source){\n'
+                    # A held append copies the literal inline; only its first append to
+                    # the shared empty literal reaches the runtime, borrowing the keeper.
+                    'static void observe_append(XrtPlace binding,XrtManagedFrame *frame,size_t workspace,\n'
+                    '    const XrtStringBacking *suffix,uint32_t source){\n'
                     ' XrtManagedHeader *keeper=NULL;\n'
                     ' if(xrt_managed_slot_borrow(frame,suffix_slot,&keeper)!=XRT_MANAGED_OK || !keeper ||\n'
-                    '    append->suffix!=(const XrtStringBacking *)keeper)abort();\n'
-                    ' ++observed_appends;xrt_native_string_append_owned(frame,append,source);}\n'
+                    '    suffix!=(const XrtStringBacking *)keeper)abort();\n'
+                    ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
                     '#define xrt_native_string_create(frame,slot,bytes,length,source) observe_literal((frame),(slot),(bytes),(length),(source))\n'
-                    '#define xrt_native_string_append_owned observe_append\n'
+                    '#define xrt_native_string_append_place observe_append\n'
                     f'#include "{generated.name}"\n'
-                    '#undef xrt_native_string_append_owned\n#undef xrt_native_string_create\n', encoding='ascii')
+                    '#undef xrt_native_string_append_place\n#undef xrt_native_string_create\n', encoding='ascii')
                 observed_main = folder / 'literal-cache-main.c'
                 observed_main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
                     'extern unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\nint main(void){\n'
