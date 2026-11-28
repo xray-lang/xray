@@ -369,6 +369,56 @@ static void owner_transfers(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* Inside one block a repeated held read shares the earlier result until a
+ * write intervenes, x*7 - x*4 becomes one product, and an unused read still
+ * checks its index. */
+static void numbered_values(void) {
+    XrRbcProgram *program = callable(
+        "fn bits(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2,3,4]\n"
+        "    var i=0\n"
+        "    var t=0\n"
+        "    while (i<len(a)) {\n"
+        "        a[i]=a[i]*7-a[i]*4+1\n"
+        "        const before=a[i]\n"
+        "        a[i]=before+n\n"
+        "        t=t+a[i]+before\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nbits(5)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t gets = 0, products = 0, other_products = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
+            uint32_t word = module->functions[f].code[pc], op = word & 255u;
+            gets += op == XR_RBC_ARRAY_HELD_GET;
+            if (op == XR_RBC_MULI) {
+                if ((word >> 24) == 3) ++products; else ++other_products;
+            }
+            other_products += op == XR_RBC_MUL;
+        }
+    CHECK(gets == 3 && products == 1 && !other_products);
+    CHECK(run(program, 5) == 88 && run(program, 0) == 68);
+    xr_rbc_program_destroy(program);
+
+    program = callable(
+        "fn unused(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2]\n"
+        "    var i=0\n"
+        "    while (i<1) {\n"
+        "        const ignored=a[n]*0\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return i\n"
+        "}\nunused(1)\n");
+    uint64_t argument = 1, bits = 0;
+    CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 1);
+    argument = 5;
+    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+}
+
 static void local_array_updates(void) {
     XrRbcProgram *program = callable(
         "fn bump(x:i64)->i64 {\n"
@@ -1142,6 +1192,7 @@ int main(int argc, char **argv) {
     local_string_words();
     owner_calls();
     owner_transfers();
+    numbered_values();
     local_array_updates();
     inline_array_push_generic();
     numerical_oracles();
