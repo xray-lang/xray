@@ -202,7 +202,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_value(c,v->operands[0]);
         c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
         c_values_publish_leaf(c,v->result,source);
-        c_array_local_ready(c);
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     }
@@ -221,7 +220,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         }
         c_format(c,", %" PRIu32 "}, UINT32_C(%" PRIu32 "));\n",v->operand_count,source);
         c_values_publish_leaf(c,v->result,source);
-        c_array_local_ready(c);
         /* Both setup and publication must succeed before later instructions
          * run. This function's Frame cannot leave until a terminating return.
          * Merely emitting an ensure inside conditional C proves nothing. */
@@ -257,32 +255,18 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (!binding->type || workspace->type!=binding->type) {
             c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation workspace lost its exact binding type"); return;
         }
-        bool local=c_array_local_begin(c,v,shape,workspace);
-        size_t window = local && shape->operation == XR_LIR_ARRAY_OP_PUSH ? c_array_push_window_at(c) : 0;
-        if (window) {
-            c_format(c,"    if (xrl_ap_%zu_ready) {\n    xrt_native_array_push_local_i64(",window-1);
-            c_value(c,v->operands[0]);
-            c_format(c,", %zu, xrl_array_update.item.value.i64, UINT32_C(%" PRIu32 "));\n    } else {\n",
-                workspace->first_owner,source);
-        }
         c_text(c,"    xrt_native_array_update_place("); c_value(c,v->operands[0]);
-        if (local) c_format(c,", %s, xrl_frame, %zu, &xrl_array_update, UINT32_C(%" PRIu32 "));\n",kind,workspace->first_owner,source);
-        else {
-            c_format(c,", %s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ",kind,workspace->first_owner,
-                shape->operation==XR_LIR_ARRAY_OP_SET ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
-            if (shape->operation==XR_LIR_ARRAY_OP_SET) c_value(c,v->operands[1]); else c_text(c,"0");
-            c_text(c,", "); c_array_item(c,element,v->operands[v->operand_count-1]);
-            c_format(c,"}, UINT32_C(%" PRIu32 "));\n",source);
-        }
-        if (window) c_text(c,"    }\n");
-        c_array_local_ready(c);
-        if (local) c_text(c,"    }\n    }\n");
+        c_format(c,", %s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ",kind,workspace->first_owner,
+            shape->operation==XR_LIR_ARRAY_OP_SET ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+        if (shape->operation==XR_LIR_ARRAY_OP_SET) c_value(c,v->operands[1]); else c_text(c,"0");
+        c_text(c,", "); c_array_item(c,element,v->operands[v->operand_count-1]);
+        c_format(c,"}, UINT32_C(%" PRIu32 "));\n",source);
         return;
     }
     case XR_LIR_ARRAY_OP_REPEAT:
         c_format(c,"    xrt_native_array_repeat(xrl_frame, %zu, &(XrtArrayItem)",home->temporary_first_owner);
         c_array_item(c,element,v->operands[1]); c_text(c,", "); c_value(c,v->operands[0]);
-        c_format(c,", UINT32_C(%" PRIu32 "));\n",source); c_values_publish_leaf(c,v->result,source); c_array_local_ready(c); return;
+        c_format(c,", UINT32_C(%" PRIu32 "));\n",source); c_values_publish_leaf(c,v->result,source); return;
     case XR_LIR_ARRAY_OP_RESERVE:
         c_format(c,"    xrt_native_array_reserve(xrl_frame, %zu, ",home->temporary_first_owner);
         c_value(c,v->operands[0]); c_format(c,", %s, ",kind); c_value(c,v->operands[1]);
@@ -322,8 +306,7 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
         c_error(c, XR_LIR_C_INVALID_LIR, "checked empty Array has no physical array family");
         return;
     }
-    bool locations = c->header_edges || c->binding_forwarding || c->array_local ||
-        c_array_region_present(c) || c_array_push_present(c);
+    bool locations = c->header_edges || c->binding_forwarding;
     c_text(c, "    { XrtManagedStatus status = XRT_MANAGED_OK;\n"
         "      if (!xrl_frame) {\n"
         "        status = xrt_native_managed_root_checked(&xrl_root);\n"
@@ -334,9 +317,6 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
             "          if (status == XRT_MANAGED_OK) {\n"
             "            xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n",
             c->function.id);
-        if (c->array_local)
-            c_format(c,"            xrl_array_local_prepare_%" PRIu32
-                "(xrl_frame, xrl_payload, &xrl_frame_locations, &xrl_array_locals);\n", c->function.id);
         c_text(c, "          }\n");
     } else
         c_format(c, "          status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32
@@ -350,7 +330,7 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
             home->first_owner, kind);
     c_format(c, "      if (status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint64_t)status; goto bb%" PRIu32
         "; }\n", failure.parameters[0], instruction->edges[1].target);
-    c_array_local_ready(c);
+   
     c_format(c, "      goto bb%" PRIu32 ";\n    }\n", instruction->edges[0].target);
 }
 

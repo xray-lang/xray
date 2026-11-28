@@ -138,10 +138,6 @@ XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBac
  * written back first; the backing may move, so the caller reloads its view. */
 XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
-/* Only generated code with an admitted local capacity window can call this
- * receiver. It may move the backing when growing. All old backing borrows have
- * ended, and the binding and empty workspace belong to the same live Frame. */
-XRAY_API void xrt_native_array_push_local_i64(XrtPlace, size_t workspace, int64_t item, uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

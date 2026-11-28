@@ -17,7 +17,6 @@ from xraytest.artifacts import complete_native_artifacts
 from lir_slice_native_observer import slice_boundary_observer_source
 from lir_header_edge_native_observer import header_edge_observer_source
 from lir_array_forward_native_observer import array_forward_observer_source
-from lir_array_local_native_observer import array_local_observer_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cli"))
 from owned_case_workers import SpawnGate, run_ordered
@@ -222,16 +221,6 @@ def forward_observer(args, generated, client, binary, command, work, run):
     return record
 
 
-def local_observer(args, generated, client, binary, command, work, run):
-    record = native_observer(args, generated, client, binary, command, work, run,
-                             array_local_observer_source(generated), '-array-local-observer')
-    cases = record['cases']
-    assert [(row['operation'], row['mode']) for row in cases] == [(op, mode) for op in range(2) for mode in range(12)]
-    assert all(row['fast'] == (row['mode'] == 0) and row['bytes'] == row['controlBytes'] and
-               row['blocks'] == row['controlBlocks'] for row in cases), cases
-    return record
-
-
 def run_case(args, name, answer, work, run):
     generated, client = work / (name + '.c'), work / (name + '-client.c')
     binary = work / (name + ('.exe' if os.name == 'nt' else ''))
@@ -247,9 +236,6 @@ def run_case(args, name, answer, work, run):
     if name == 'array-spills-string':
         assert text.count('xrt_native_array_string_read_copy(') == 300
         assert 'XrtArrayItem item' not in text
-    if name in ('string', 'scalar-edge-swap'):
-        assert 'xray_native_array_local.h' not in text and 'xrl_array_ready' not in text, name
-        assert 'XrlArrayLocals_' not in text and 'xrl_array_local_prepare_' not in text, name
     if name.startswith('map-literal-'):
         assert 'xrt_native_map_literal_create(' in text
         assert 'static const XrtMapLiteral xrl_map_literal_2' in text
@@ -307,9 +293,6 @@ def run_case(args, name, answer, work, run):
             args, generated, client, binary, command, work, run)
     if name == 'repeat-i64':
         record['arrayForwardObserver'] = forward_observer(
-            args, generated, client, binary, command, work, run)
-    if name == 'i64':
-        record['arrayLocalObserver'] = local_observer(
             args, generated, client, binary, command, work, run)
     return record
 

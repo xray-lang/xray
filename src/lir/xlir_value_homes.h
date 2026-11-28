@@ -209,16 +209,6 @@ typedef struct XrLirValueHomes {
     size_t workspace_count;
     /* Unique same-typed input origin of a Slice result, UINT32_MAX absent. */
     uint32_t view_result_parameter;
-    /* Owned structural preparations only. These do not merge any homes or
-     * remove original events, and carry no physical execution permission. */
-    const XrLirArraySetRegion *array_regions;
-    const XrLirArraySetRegionStep *array_region_steps;
-    uint32_t array_region_count, array_region_step_count;
-    /* Separate owned facts for a future capacity consumer. They do not enter
-     * the executable SET/GET directory or change ordinary value homes. */
-    const XrLirArraySetRegion *array_push_windows;
-    const XrLirArraySetRegionStep *array_push_steps;
-    uint32_t array_push_window_count, array_push_step_count;
 } XrLirValueHomes;
 
 /* Only for consumers of common homes and the exact LIR edge. Raw execution

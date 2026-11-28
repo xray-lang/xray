@@ -24,7 +24,6 @@
 #include "shared/xnative_declaration.h"
 #include "xlir_value_layout.h"
 #include "xlir_value_homes.h"
-#include "xlir_array_region_binding.h"
 #include "xlir_value_image.h"
 #include "xray_native_window.h"
 #include "xi_cgen_verify_output.h"
@@ -42,24 +41,6 @@ typedef struct LirCConstructedType {
 } LirCConstructedType;
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u };
-typedef struct LirCArrayRegionScalar {
-    uint32_t value;
-    XrLirType type;
-    size_t input, output;
-} LirCArrayRegionScalar;
-typedef struct LirCArrayRegionHelper {
-    size_t first, count, inputs, outputs;
-} LirCArrayRegionHelper;
-typedef struct LirCArrayRegions {
-    XrLirArrayRegionBindings *bindings;
-    XrLirArrayRegionBindings *push_windows;
-    size_t bound_count;
-    LirCArrayRegionHelper *helpers;
-    LirCArrayRegionScalar *scalars;
-    size_t scalar_count, scalar_capacity;
-    bool has_set_helper;
-    bool has_push_window;
-} LirCArrayRegions;
 
 typedef struct LirC {
     const XrLirCRequest *request;
@@ -82,7 +63,7 @@ typedef struct LirC {
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, cells, header_edges, binding_forwarding;
-    bool array_local, array_local_runtime, host_path_pair, host_text_result, host_directory;
+    bool host_path_pair, host_text_result, host_directory;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
     XrLirValueLayouts *value_layouts;
@@ -107,10 +88,6 @@ typedef struct LirC {
     uint32_t array_frame_block;
     size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
-    size_t array_local_event_cursor;
-    LirCArrayRegions *array_regions;
-    const LirCArrayRegions *array_region;
-    uint32_t array_helper_kind;
 } LirC;
 static void c_values_emit_types(LirC *);
 static void c_values_function(LirC *);
@@ -134,27 +111,6 @@ static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_stage_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_binding_forward_begin(LirC *, const XrLirInstructionView *);
 static bool c_binding_forward_drop(LirC *, const XrLirInstructionView *);
-static bool c_array_local_begin(LirC *, const XrLirInstructionView *, const XrLirArrayIntrinsic *, const XrLirHomeWorkspace *);
-static void c_array_local_ready(LirC *);
-static void c_array_local_invalidate(LirC *, const XrLirInstructionView *);
-static void c_array_regions_admit(LirC *);
-static void c_array_regions_destroy(LirC *);
-static void c_array_region_specs(LirC *);
-static void c_array_region_declarations(LirC *);
-static void c_array_region_slow(LirC *);
-static void c_array_region_edge_begin(LirC *, size_t, const XrLirEdgeView *);
-static void c_array_region_edge_end(LirC *, size_t);
-static void c_array_region_clones(LirC *);
-static bool c_array_region_present(const LirC *);
-static bool c_array_push_present(const LirC *);
-static size_t c_array_push_window_at(const LirC *);
-static void c_array_push_edge_end(LirC *, size_t);
-static void c_array_push_before_branch(LirC *);
-static void c_array_helpers_prepare(LirC *, uint32_t, LirCArrayRegions *);
-static bool c_array_helper_enabled(const LirC *, size_t);
-static void c_array_helpers(LirC *);
-static void c_array_helper_guard(LirC *, size_t);
-static void c_array_helper_return(LirC *, size_t);
 
 static void c_error(LirC *c, XrLirCStatus status, const char *message) {
     if (c->status != XR_LIR_C_OK)
@@ -271,10 +227,6 @@ static void c_function_name(LirC *c, uint32_t id) {
 }
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
-    if (c->array_helper_kind) {
-        c_format(c, "v%" PRIu32, id);
-        return;
-    }
     for (uint32_t p = 0; p < c->view.parameter_count; ++p) {
         if (c->view.parameters[p] == id) {
             c_format(c, "p%" PRIu32, p);
@@ -951,13 +903,6 @@ static void c_declarations(LirC *c) {
     }
 }
 static void c_reconstruct(LirC *c, XrLirType type, uint32_t result) {
-    if (type == XR_LIR_I64 && c->array_helper_kind == XR_LIR_ARRAY_REGION_PRIMARY_SET) {
-        /* Exact-width int64_t has a two's-complement representation. Copying
-         * the modulo result to its scalar home exposes that operation to loop
-         * optimization before the provider simplifies signed expressions. */
-        c_format(c, "    XRT_ARRAY_I64_REGION_RECONSTRUCT(v%" PRIu32 ", v%" PRIu32 ");\n", result, c->scratch);
-        return;
-    }
     c_format(c, "    v%" PRIu32 " = ", result);
     if (type >= XR_LIR_I8 && type <= XR_LIR_I64) {
         uint64_t maximum = c_mask(type) >> 1;
@@ -1112,7 +1057,6 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
     const XrLirBlockData *failure = &function->blocks[v->edges[1].target - 1];
     bool arithmetic = function->has_cleanups &&
         failure->instructions[failure->instruction_count - 1].view.op == XR_LIR_ARITHMETIC_PANIC;
-    c_array_push_before_branch(c);
     if (arithmetic) {
         /* Preserve the guest branch when a host compiler can see a caller's
          * constant zero and the failure target's nonreturning reporter. */
@@ -1209,7 +1153,6 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
-    c_array_local_invalidate(c,v);
     static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -1243,7 +1186,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (c_array_point(c, v) || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) {
         uint32_t source = c_array_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
-        c_array_region_slow(c);
         c_array_instruction(c, v, source);
         return;
     }
@@ -1494,7 +1436,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c,"typedef struct { int64_t *address; const uint8_t *flags; uint8_t required_flags; } XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
     if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n\n");
-    if (c->array_local_runtime) c_text(c,"#include \"xray_native_array_local.h\"\n\n");
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
     if (c->sets) c_text(c,"#include \"xray_native_set.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");
@@ -1525,7 +1466,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_signature(c, false);
     }
     c_callable_entries(c);
-    c_array_helpers(c);
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
         c->function = (XrLirFunction) {c->request->module, c->closure[n]};
         xr_lir_function_view(c->request->module, c->function, &c->view);
@@ -1566,7 +1506,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 c_instruction(c, &v);
             }
         }
-        c_array_region_clones(c);
         c_text(c, "}\n\n");
     }
     if (c->status == XR_LIR_C_OK) {
@@ -1604,11 +1543,8 @@ static void c_verify_text(LirC *c) {
 #include "xlir_c_cell.inc.c"
 #include "xlir_c_value_transfers.inc.c"
 #include "xlir_c_binding_forwarding.inc.c"
-#include "xlir_c_array_local.inc.c"
 #include "xlir_c_values.inc.c"
 #include "xlir_c_sum.inc.c"
-#include "xlir_c_array_region.inc.c"
-#include "xlir_c_array_region_helper.inc.c"
 static bool c_input_slice_result(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape = {0};
     return type == XR_LIR_SLICE_I64 || (type >= XR_LIR_TYPE_COUNT &&

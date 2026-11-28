@@ -255,7 +255,7 @@ static void array_forwarding_probe_root(void *context) {
     for (size_t pc=0;!probe->read && pc<probe->pc;++pc) {
         uint32_t word=module->functions[0].code[pc], op=word&65535u;
         CHECK(op==XR_RBC_VALUE_ACCESS || op==XR_RBC_OWNER_DROP || op==XR_RBC_OWNER_COPY || op==XR_RBC_OWNER_EDGE ||
-            op==XR_RBC_OWNER_BINDING_MOVE || op==XR_RBC_OWNER_ARRAY_UPDATE);
+            op==XR_RBC_OWNER_BINDING_MOVE);
         CHECK(xr_rbc_values_step(module,stack,word>>16,pc+1,0)==XR_RBC_OK);
     }
     RbcValueActivation *activation=stack->values->top; const XrRbcValueCode *code=activation->code;

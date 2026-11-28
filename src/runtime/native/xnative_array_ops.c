@@ -222,12 +222,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_held_update_place(XrtPlace binding, XrtBac
     if (!binding.frame || binding.external || kind == XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
     return array_update_place(binding, kind, frame, temporary, types, update, true);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_push_local_i64(XrtPlace binding, size_t temporary,
-    const XrtBackingTypes *types, int64_t item) {
-    if (!binding.frame || binding.external) return XRT_MANAGED_ARGUMENT;
-    const XrtArrayUpdate update = {XRT_ARRAY_UPDATE_PUSH, 0, {XRT_BACKING_ARRAY_I64, {.i64=item}}};
-    return array_update_place(binding, XRT_BACKING_ARRAY_I64, binding.frame, temporary, types, &update, true);
-}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
     size_t stride = xrt_backing_array_stride(kind);

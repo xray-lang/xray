@@ -344,7 +344,7 @@ static void local_array_updates(void) {
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t op = words[pc] & 255u;
         sets += op == XR_RBC_ARRAY_HELD_SET; pushes += op == XR_RBC_ARRAY_HELD_PUSH;
-        legacy += op == XR_RBC_OWNER_ARRAY_UPDATE || op == XR_RBC_OWNER_BINDING_MOVE;
+        legacy += op == XR_RBC_OWNER_BINDING_MOVE;
     }
     CHECK(sets == 1 && pushes == 1 && !legacy);
     uint64_t argument = 5;
@@ -368,8 +368,8 @@ static void local_array_updates(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* A push of an inline class element carries a local update ordinal too, but
- * only i64 Arrays update in place, so it keeps the generic word. */
+/* A push of an inline class element carries its local operation ordinal and
+ * keeps the generic word. */
 static void inline_array_push_generic(void) {
     XrRbcProgram *program = callable(
         "final class Box {\n"
@@ -398,7 +398,6 @@ static void inline_array_push_generic(void) {
     size_t pushes = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t word = entry->code[pc];
-        CHECK((word & 255u) != XR_RBC_OWNER_ARRAY_UPDATE);
         if ((word & 255u) != XR_RBC_VALUE_ACCESS || (word >> 16) >= code->access_count) continue;
         XrRbcValueAccess access = code->accesses[word >> 16];
         pushes += access.operation == XR_RBC_VALUE_ARRAY && access.index == XR_LIR_ARRAY_OP_PUSH && access.other;

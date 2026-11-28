@@ -27,14 +27,6 @@ static uint64_t request_clock(void) {
 static bool fail_workspace, fail_text, fail_divisors, corrupt_text, injected;
 static unsigned divisor_attempt, failed_divisor_attempt;
 static bool *cancel_at_publication;
-typedef struct ArrayLocalIndexCancelPoint {
-    XrCompileResources *resources;
-    size_t *index;
-    size_t count, populated, attempts, live, bytes;
-    uint64_t held;
-    bool reached;
-} ArrayLocalIndexCancelPoint;
-static ArrayLocalIndexCancelPoint *array_local_index_watch;
 static XrCompileResourceStatus workspace_allocate(XrCompileResources *r, size_t n, void **out) {
     if (fail_workspace && !injected) {
         injected = true;
@@ -49,19 +41,7 @@ static XrCompileResourceStatus facts_allocate(XrCompileResources *r, size_t n, s
         injected = true;
         return XR_COMPILE_RESOURCE_OUT_OF_MEMORY;
     }
-    ArrayLocalIndexCancelPoint *point = array_local_index_watch;
-    if (point) {
-        /* This watch is armed only around the private cold-spec emitter,
-         * whose sole calloc is its actual temporary coordinate index. */
-        CHECK(r == point->resources && !point->index && size == sizeof(size_t));
-        point->held = sdk_stats(r).held_bytes; point->live = runtime_live; point->bytes = runtime_bytes;
-    }
-    XrCompileResourceStatus status = xr_compile_resources_calloc(r, n, size, out);
-    if (point) {
-        CHECK(status == XR_COMPILE_RESOURCE_OK && *out);
-        point->index = *out; point->count = n;
-    }
-    return status;
+    return xr_compile_resources_calloc(r, n, size, out);
 }
 static XrCompileResourceStatus text_resize(XrCompileResources *r, void **out, size_t n) {
     if (fail_text && !injected) {
@@ -92,7 +72,6 @@ static XiCgenVerifyStatus publication_verify(XrCompileResources *r, const char *
 #undef xr_compile_resources_resize
 #undef xr_compile_cgen_verify_output_or_ice
 #define OK(c) CHECK((c) == XR_LIR_OK)
-#include "lir_array_region_loop_fixture.h"
 
 static bool cancel_now(const void *context) { return *(const bool *) context; }
 
@@ -487,226 +466,6 @@ static void map_literal_memory_boundaries(void) {
         !strstr(output.bytes, "zap-fault.xr") && output.entry_result == XR_LIR_I64);
     xr_lir_c_output_free(&output); CHECK(!runtime_live && !runtime_bytes);
 }
-static XrLirFunction array_helper_root(ArraySetRegionFixture *input) {
-    static const char name[] = "array_helper_root";
-    XrLirFunction root = {0}; XrLirBlock block = {0}; XrLirValue start = {0}, result = {0};
-    OK(xr_lir_declare_function(input->module,&(XrLirFunctionSpec){.name=name,.name_length=sizeof(name) - 1,
-        .result=XR_LIR_I64},&root));
-    OK(xr_lir_define_function(input->module,root));
-    OK(xr_lir_add_block(input->module,root,NULL,0,&block)); OK(xr_lir_set_entry(input->module,root,block));
-    OK(xr_lir_emit_value(input->module,block,&(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I64,.bits=0},&start));
-    OK(xr_lir_emit_value(input->module,block,&(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_I64,
-        .callee=input->function,.operands=&start,.operand_count=1},&result));
-    OK(xr_lir_set_terminator(input->module,block,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=&result,.operand_count=1}));
-    return root;
-}
-typedef struct ArrayHelperCancelPoint {
-    const LirC *compiler;
-    size_t stop, polls, attempts;
-    bool reached;
-} ArrayHelperCancelPoint;
-static bool array_helper_cancel(const void *context) {
-    ArrayHelperCancelPoint *point = (ArrayHelperCancelPoint *)context;
-    ++point->polls;
-    if (point->polls > 1 && point->compiler->array_region->scalar_count == point->stop) {
-        point->reached = true; point->attempts = runtime_attempts; return true;
-    }
-    return false;
-}
-static bool array_local_index_cancel(const void *context) {
-    ArrayLocalIndexCancelPoint *point = (ArrayLocalIndexCancelPoint *)context;
-    if (!point->index) return false;
-    point->populated = 0;
-    for (size_t n = 0; n < point->count; ++n) point->populated += point->index[n] != 0;
-    if (!point->populated) return false;
-    CHECK(sdk_stats(point->resources).held_bytes > point->held && runtime_live == point->live + 1 &&
-        runtime_bytes > point->bytes);
-    point->reached = true; point->attempts = runtime_attempts; return true;
-}
-static void array_local_index_cancellation(XrLirCRequest *request, const XrLirValueHomes *homes,
-    const XrLirValueLayouts *layouts) {
-    uint64_t held = sdk_stats(request->resources).held_bytes; size_t live = runtime_live, bytes = runtime_bytes;
-    LirCValueTypes types = {0};
-    LirC compiler = {.request=request,.function={request->module,homes->source_function},.homes=homes,.value_types=&types};
-    c_value_types_prepare(&compiler,layouts,&types);
-    CHECK(compiler.status == XR_LIR_C_OK && homes->workspace_count > 1 && c_array_local_function(&compiler,homes));
-    compiler.array_local = true;
-    ArrayLocalIndexCancelPoint point = {.resources=request->resources};
-    XrCompileRequestControl control = {0};
-    XrCompileRequestOptions options = {array_local_index_cancel,&point,XR_COMPILE_DEADLINE_NONE,0};
-    CHECK(xr_compile_request_control_init(&options,&control) == XR_COMPILE_RESOURCE_OK);
-    request->control = &control; CHECK(!array_local_index_watch); array_local_index_watch = &point;
-    c_array_local_specs(&compiler);
-    array_local_index_watch = NULL; request->control = NULL;
-    CHECK(point.reached && point.count / 2 >= homes->workspace_count && point.populated &&
-        point.populated < homes->workspace_count && compiler.status == XR_LIR_C_CANCELLED &&
-        control.status == XR_COMPILE_RESOURCE_CANCELLED && runtime_attempts == point.attempts);
-    /* The caller returned the held index even though population stopped.
-     * Do not dereference its expired address; only the original text remains. */
-    CHECK(sdk_stats(request->resources).held_bytes == point.held && runtime_live == point.live && runtime_bytes == point.bytes);
-    CHECK(compiler.text && compiler.length);
-    xr_compile_resources_free(compiler.text);
-    xr_compile_resources_free(types.index); xr_compile_resources_free(types.rows);
-    CHECK(sdk_stats(request->resources).held_bytes == held && runtime_live == live && runtime_bytes == bytes);
-}
-static void array_local_index_fixture(XrCompileResources *resources) {
-    /* The scalar projection fixture has eight blocks but only one SET. Two
-     * existing loops supply two actual workspaces, so cancellation can stop
-     * index population after a real insertion and before it is complete. */
-    ArraySetRegionFixture input = array_region_binding_two_loops(false,false,true);
-    XrtBillingOwner *billing = NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&billing) == XRT_MANAGED_OK);
-    XrLirValueLayoutKey keys[] = {{XR_LIR_UNIT,0,0},{XR_LIR_I1,0,0},{XR_LIR_I64,0,0},{XR_LIR_ARRAY,XR_LIR_I64,0}};
-    XrLirValueLayouts *layouts = NULL;
-    CHECK(xr_lir_value_layouts_create(input.module,keys,4,billing,&layouts) == XR_LIR_VALUE_LAYOUT_OK);
-    XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=input.module},&plan,NULL));
-    XrLirValueHomes *homes = NULL;
-    CHECK(xr_lir_value_homes_create(&(XrLirValueHomesRequest){input.module,input.function,layouts,plan},&homes) == XR_LIR_VALUE_LAYOUT_OK);
-    XrLirFunctionView root = {0}; OK(xr_lir_function_view(input.module,input.function,&root));
-    CHECK(!root.parameter_count && homes->source_function == input.function.id);
-    XrLirCRequest request = {input.module,input.function,resources,"array-local-index-cancellation",NULL};
-    array_local_index_cancellation(&request,homes,layouts);
-    xr_lir_value_homes_destroy(homes); xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts);
-    CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
-    xr_lir_module_destroy(input.module);
-}
-static void array_helper_cancellation(void) {
-    ArraySetRegionFixture input = ars_range_build(NULL,8,ARRAY_REGION_RANGE_UNIT);
-    XrLirFunction root = array_helper_root(&input); OK(xr_lir_module_finish(input.module,NULL));
-    XrtBillingOwner *billing = NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&billing) == XRT_MANAGED_OK);
-    XrLirValueLayoutKey keys[] = {{XR_LIR_UNIT,0,0},{XR_LIR_I1,0,0},{XR_LIR_I64,0,0},{XR_LIR_ARRAY,XR_LIR_I64,0}};
-    XrLirValueLayouts *layouts = NULL;
-    CHECK(xr_lir_value_layouts_create(input.module,keys,4,billing,&layouts) == XR_LIR_VALUE_LAYOUT_OK);
-    XrLirOwnershipPlan *plan = NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=input.module},&plan,NULL));
-    XrLirValueHomes *homes = NULL;
-    CHECK(xr_lir_value_homes_create(&(XrLirValueHomesRequest){input.module,input.function,layouts,plan},&homes) == XR_LIR_VALUE_LAYOUT_OK);
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};
-    XrCompileResources *resources = sdk_ledger(&limits);
-    uint64_t held = sdk_stats(resources).held_bytes; size_t live = runtime_live, bytes = runtime_bytes;
-    const size_t stops[] = {0,32};
-    for (size_t n = 0; n < sizeof(stops) / sizeof(*stops); ++n) {
-        XrLirCRequest request = {input.module,root,resources,"array-helper-cancellation",NULL};
-        LirC compiler = {.request=&request}; void *memory = NULL;
-        CHECK(xr_compile_resources_calloc(resources,xr_lir_function_count(input.module),
-            sizeof(*compiler.array_regions),&memory) == XR_COMPILE_RESOURCE_OK);
-        compiler.array_regions = memory;
-        LirCArrayRegions *receiver = &compiler.array_regions[input.function.id - 1];
-        CHECK(xr_lir_array_region_bindings_create(homes,layouts,&receiver->bindings) == XR_LIR_VALUE_LAYOUT_OK);
-        CHECK(receiver->bindings->region_count == 1 && receiver->bindings->regions[0].slot_count);
-        receiver->bound_count = 1; compiler.array_region = receiver;
-        ArrayHelperCancelPoint point = {.compiler=&compiler,.stop=stops[n]};
-        XrCompileRequestControl control = {0};
-        XrCompileRequestOptions options = {array_helper_cancel,&point,XR_COMPILE_DEADLINE_NONE,0};
-        CHECK(xr_compile_request_control_init(&options,&control) == XR_COMPILE_RESOURCE_OK);
-        request.control = &control;
-        c_array_helpers_prepare(&compiler,input.function.id,receiver);
-        CHECK(point.reached && compiler.status == XR_LIR_C_CANCELLED && control.status == XR_COMPILE_RESOURCE_CANCELLED);
-        CHECK(receiver->scalar_count == stops[n] && runtime_attempts == point.attempts);
-        CHECK(stops[n] ? receiver->scalars != NULL : receiver->scalars == NULL);
-        c_array_regions_destroy(&compiler);
-        CHECK(sdk_stats(resources).held_bytes == held && runtime_live == live && runtime_bytes == bytes);
-    }
-    array_local_index_fixture(resources);
-    CHECK(sdk_stats(resources).held_bytes == held && runtime_live == live && runtime_bytes == bytes);
-    xr_compile_resources_release(resources); xr_lir_value_homes_destroy(homes);
-    xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts);
-    CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
-    xr_lir_module_destroy(input.module); CHECK(!runtime_live && !runtime_bytes);
-}
-static void array_helper_owner_exit(const char *text, size_t expected) {
-    const char *helper = text; size_t helpers = 0;
-    while ((helper = strstr(helper,"(\n    unsigned char *restrict xrl_ar_payload,\n")) != NULL) {
-        const char *end = strstr(helper,"\n}\n\n"); CHECK(end);
-        const char *read = strstr(helper,"XrtManagedHeader *xrl_ar_owner = *(XrtManagedHeader **)(xrl_ar_payload + ");
-        CHECK(read && read < end);
-        const char *publish = strstr(read," = xrl_ar_owner;"), *clear = publish ? strstr(publish," = NULL;") : NULL;
-        CHECK(publish && clear && clear < end && read < publish && publish < clear);
-        const char *ret = strstr(clear,"return (XrlArResult_"); CHECK(ret && ret < end);
-        size_t stores = 0; const char *store = helper;
-        while ((store = strstr(store,"    *(XrtManagedHeader **)")) != NULL && store < end) {
-            ++stores; ++store;
-        }
-        CHECK(stores == 2);
-        const char *borrow = strstr(helper,"_cache.owner"); CHECK(!borrow || borrow > end);
-        ++helpers; helper = end + 1;
-    }
-    CHECK(helpers == expected);
-}
-static void array_helper_boundaries(void) {
-    const enum ArrayRegionRangeMode modes[] = {ARRAY_REGION_RANGE_UNIT,ARRAY_REGION_RANGE_C_HEADER_LIVEOUT,
-        ARRAY_REGION_RANGE_NEXT_COPIES,ARRAY_REGION_RANGE_STEP_TWO,ARRAY_REGION_RANGE_PARALLEL_BAD,ARRAY_REGION_RANGE_READ_ONLY};
-    (void)ars_range_same; (void)ars_range_digest; (void)ars_owner_home_same; (void)ars_owner_home_digest;
-    (void)array_set_region_fixture;
-    size_t mode_count = sizeof(modes) / sizeof(*modes);
-    for (size_t n = 0; n <= mode_count + 1; ++n) {
-        bool dual = n >= mode_count, mixed = n == mode_count + 1;
-        bool readonly = !dual && modes[n] == ARRAY_REGION_RANGE_READ_ONLY;
-        ArraySetRegionFixture input = mixed ? array_region_binding_loops(false,false,true,2) :
-            dual ? array_region_binding_two_loops(false,false,true) :
-            ars_range_build(NULL,n == 0 ? 8 : 3,modes[n]);
-        XrLirFunction root = dual ? input.function : array_helper_root(&input);
-        if (!dual) OK(xr_lir_module_finish(input.module,NULL));
-        XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};
-        XrCompileResources *resources = sdk_ledger(&limits);
-        XrLirCRequest request = {input.module,root,resources,"array-helper-publication",NULL};
-        XrLirCOutput output = {0};
-        if (!n || readonly) {
-            output = memory_boundaries(&request);
-            if (!n) CHECK(strstr(output.bytes,"xrt_array_i64_local_prepare(") && strstr(output.bytes,"XrlArrayLocals_"));
-        }
-        else {
-            XrLirCDiagnostic diagnostic = {0};
-            XrLirCStatus status = xr_lir_emit_c(&request,&output,&diagnostic);
-            if (status != XR_LIR_C_OK) fprintf(stderr,"array helper status%u: %s\n",(unsigned)status,diagnostic.message);
-            CHECK(status == XR_LIR_C_OK);
-        }
-        bool helper = n < 3 || dual || readonly;
-        CHECK((strstr(output.bytes,"unsigned char *restrict xrl_ar_payload") != NULL) == helper);
-        CHECK((strstr(output.bytes,"unsigned char *restrict xrl_ar_elements") != NULL) == helper);
-        CHECK((strstr(output.bytes,"XRT_ARRAY_I64_REGION_COPY(&v") != NULL) == (helper && !readonly));
-        CHECK((strstr(output.bytes,"XRT_ARRAY_I64_REGION_COPY(xrl_ar_elements") != NULL) == (helper && !readonly));
-        CHECK((strstr(output.bytes,"XRT_ARRAY_I64_REGION_RECONSTRUCT(v") != NULL) == (helper && !readonly));
-        CHECK(strstr(output.bytes,"xrt_array_i64_region_try_begin") && strstr(output.bytes,"xrl_ar_0_phase == 1"));
-        if (helper) {
-            const char *outlined = strstr(output.bytes,"static XRT_ARRAY_REGION_OUTLINE XrlArResult_");
-            CHECK((outlined != NULL) == mixed);
-            if (outlined) CHECK(!strstr(outlined + 1,"static XRT_ARRAY_REGION_OUTLINE XrlArResult_"));
-            array_helper_owner_exit(output.bytes, dual ? 2 : 1);
-            CHECK(strstr(output.bytes,"UINTPTR_MAX - xrl_ar_payload_begin") &&
-                strstr(output.bytes,"UINTPTR_MAX - xrl_ar_elements_begin") &&
-                strstr(output.bytes,"(uintmax_t)INT64_MAX") && strstr(output.bytes,"XrlArResult_"));
-            CHECK(!strstr(output.bytes,"goto xrl_ar_slow_") && strstr(output.bytes,"xrt_native_array_get("));
-            const char *call = strstr(output.bytes," xrl_ar_result = xrl_ar_loop_");
-            CHECK(call);
-            const char *end = strstr(call,"});"); CHECK(end);
-            char late[64]; int length = snprintf(late,sizeof(late),"= v%" PRIu32 ",",input.result.id);
-            CHECK(length > 0 && (size_t)length < sizeof(late));
-            const char *capture = strstr(call,late);
-            CHECK(!capture || capture > end);
-            if (n == 1) {
-                const char *external = strstr(call,"= p0,"); CHECK(external && external < end);
-                XrLirInstructionView length_op = {0};
-                OK(xr_lir_instruction_view(input.module,input.header,0,&length_op));
-                char restored[64]; length = snprintf(restored,sizeof(restored),"v%" PRIu32 " = xrl_ar_result.s",length_op.result);
-                CHECK(length > 0 && (size_t)length < sizeof(restored) && strstr(call,restored));
-                XrLirBlockView exit_view = {0};
-                OK(xr_lir_block_view(input.module,input.exit,&exit_view));
-                CHECK(exit_view.parameter_count > 1);
-                length = snprintf(restored,sizeof(restored),"v%" PRIu32 " = xrl_ar_result.s",exit_view.parameters[1]);
-                CHECK(length > 0 && (size_t)length < sizeof(restored) && strstr(call,restored));
-            }
-            if (dual) {
-                char second[64]; length = snprintf(second,sizeof(second),"XrlArInput_%" PRIu32 "_1",input.function.id);
-                CHECK(length > 0 && (size_t)length < sizeof(second) && strstr(output.bytes,second));
-            }
-        } else CHECK(strstr(output.bytes,"goto xrl_ar_slow_") && !strstr(output.bytes,"xrl_ar_loop_"));
-        xr_lir_module_destroy(input.module); xr_compile_resources_release(resources);
-        CHECK(output.bytes && output.length); xr_lir_c_output_free(&output);
-        CHECK(!runtime_live && !runtime_bytes);
-    }
-}
 int main(int argc, char **argv) {
     external_runtime_names();
     if (argc == 2 && !strcmp(argv[1], "--edge-control")) {
@@ -721,8 +480,6 @@ int main(int argc, char **argv) {
     }
     if (argc == 1) edge_control_boundaries();
     if (argc == 1) record_memory_boundaries();
-    if (argc == 1) array_helper_boundaries();
-    if (argc == 1) array_helper_cancellation();
     (void)sdk_fixture_malloc; (void)sdk_fixture_free;
     CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--ice")));
     XrLirModule *module = NULL;

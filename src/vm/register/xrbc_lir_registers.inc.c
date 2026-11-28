@@ -340,8 +340,8 @@ static bool rbc_lir_scalar_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrL
 /* A mixed edge moves its typed owners in one value operation. Its plain
  * register scalars can travel as ordinary parallel copies instead, because
  * owners live in Frame homes and scalars in registers, so the two groups never
- * alias. Consumers that read or rewrite the scalar pairs keep the combined
- * operation: Array regions, push windows and String append windows. Spilled
+ * alias. A String append window reads and rewrites its scalar pairs, so it
+ * keeps the combined operation. Spilled
  * edges keep their snapshot protocol. Before the typed tables exist only the
  * structural part is known; the caller then plans scratch conservatively. */
 static bool rbc_lir_split_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLirBlockView *target,
@@ -361,12 +361,7 @@ static bool rbc_lir_split_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLi
     if (!planned) return true;
     if (!c->value_edges) return false;
     uint32_t index = c->value_edges[((size_t)c->diagnostic->block - 1) * 2 + ordinal - 1];
-    const XrRbcValueCode *code = c->value_code;
-    if (index == UINT32_MAX || index >= c->homes->edge_count || c->homes->edges[index].string_window) return false;
-    if (code->array_regions && index < code->array_regions->edge_count && code->array_regions->edges[index].region)
-        return false;
-    return !code->array_push_windows || index >= code->array_push_windows->edge_count ||
-        !code->array_push_windows->edges[index].region;
+    return index != UINT32_MAX && index < c->homes->edge_count && !c->homes->edges[index].string_window;
 }
 static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal, bool emit,
     bool *scratch) {

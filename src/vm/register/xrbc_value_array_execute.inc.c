@@ -162,27 +162,6 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     xrt_native_string_append_place(place,activation->frame,workspace->first_owner,suffix,source);
     return XRT_MANAGED_OK;
 }
-static bool rbc_value_array_local_update(XrRbcStack *stack,RbcValueActivation *activation,
-    XrRbcValueAccess access) {
-    if (!activation->owned_code || !activation->backings_ready || !access.other) return false;
-    const uint32_t *args=activation->code->arguments+access.first;
-    const XrLirHomeBinding *binding=rbc_value_binding(activation->code,args[0]);
-    const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
-    XrRbcRegister *item=rbc_value_register(stack,activation,args[access.count-1]);
-    if (!item) return false;
-    XrtArrayI64LocalUpdate update={
-        .operation=access.index==XR_LIR_ARRAY_OP_SET ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH};
-    memcpy(&update.value,&item->bits,sizeof(update.value));
-    if (access.index==XR_LIR_ARRAY_OP_SET) {
-        XrRbcRegister *index=rbc_value_register(stack,activation,args[1]);
-        if (!index) return false;
-        memcpy(&update.index,&index->bits,sizeof(update.index));
-    }
-    XrtArrayI64LocalView view={0};
-    return xrt_array_i64_local_prepare(activation->frame,activation->payload,&activation->frame_locations,
-        &activation->code->homes->frame,(XrtArrayI64LocalGeometry){binding->first_owner,binding->offset,
-            workspace->first_owner,workspace->offset},&view) && xrt_array_i64_try_update_local(&view,update);
-}
 static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
@@ -250,15 +229,15 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
     return status==XRT_MANAGED_OK ? rbc_value_inline_extract(module,stack,activation,access.result,element,row) : status;
 }
 /* Set, push and random fill through the binding's place: every element kind
- * and capacity, after any local i64 update declined. */
+ * and capacity. */
 static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,XrtBackingArrayKind kind,uint32_t source) {
+    bool random_bytes=access.index==XR_LIR_ARRAY_OP_RANDOM_BYTES;
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
     activation->backings_ready=true;
     const uint32_t *args=activation->code->arguments+access.first;
-    bool random_bytes=access.index==XR_LIR_ARRAY_OP_RANDOM_BYTES;
     XrtExternalOwner external; XrtPlace binding;
     status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding);
     XrtArrayUpdate update={.operation=random_bytes ? XRT_ARRAY_UPDATE_RANDOM_BYTES :
@@ -338,9 +317,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     }
     XrtBackingArrayKind kind=xrt_backing_array_kind_from_value(value_kind);
     if ((unsigned)kind>=XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
-    bool random_bytes=access.index==XR_LIR_ARRAY_OP_RANDOM_BYTES;
     bool update_binding=xr_lir_array_binding_update((XrLirArrayOperation)access.index);
-    if (!random_bytes && access.other && rbc_value_array_local_update(stack,activation,access)) return XRT_MANAGED_OK;
     if (update_binding) return rbc_value_array_binding_update(module,stack,activation,access,kind,source);
     const XrtBackingTypes *types=NULL;
     if (create || access.index==XR_LIR_ARRAY_OP_DISPLAY) {

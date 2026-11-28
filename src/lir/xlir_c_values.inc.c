@@ -44,7 +44,6 @@ static bool c_value_layout_status(LirC *c, XrLirValueLayoutStatus status) {
     return false;
 }
 static void c_values_destroy(LirC *c) {
-    c_array_regions_destroy(c);
     if (c->value_homes) {
         uint32_t count = xr_lir_function_count(c->request->module);
         for (uint32_t f = 0; f < count; ++f) xr_lir_value_homes_destroy(c->value_homes[f]);
@@ -212,9 +211,7 @@ static void c_values_prepare(LirC *c) {
         if (view.kind != XR_LIR_FUNCTION_DEFINITION) continue;
         c_value_layout_status(c, xr_lir_value_homes_create(&(XrLirValueHomesRequest){module, function,
             c->value_layouts, c->ownership}, &c->value_homes[function.id - 1]));
-        c->array_local_runtime |= c_array_local_function(c,c->value_homes[function.id-1]);
     }
-    c_array_regions_admit(c);
     for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i) {
         XrLirValueLayoutKey key; const XrtValuePlan *plan = NULL;
         xr_lir_value_layouts_at(c->value_layouts, i, &key, &plan);
@@ -233,7 +230,6 @@ static void c_values_emit_types(LirC *c) {
 }
 static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
-    c->array_region = c->array_regions ? &c->array_regions[c->function.id - 1] : NULL;
     c->home_edge_cursor = 0;
     c->string_event_cursor = c->string_workspace_cursor = 0;
     c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
@@ -241,8 +237,6 @@ static void c_values_function(LirC *c) {
     c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = 0;
     c->array_frame_block = 0;
-    c->array_local_event_cursor = 0;
-    c->array_local = c_array_local_function(c,c->homes);
     c->binding_forward_cursor = 0;
     c->binding_forward_pending = NULL;
     c->binding_forwarding = false;
@@ -268,14 +262,9 @@ static void c_values_declarations(LirC *c) {
     if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n");
-    if (c->header_edges || c->binding_forwarding || c->array_local || c_array_region_present(c) || c_array_push_present(c))
+    if (c->header_edges || c->binding_forwarding)
         c_text(c, "    XrtManagedFrameLocations xrl_frame_locations = {0};\n");
     if (c->binding_forwarding) c_text(c, "    bool xrl_binding_forwarded = false;\n    (void)xrl_binding_forwarded;\n");
-    if (c->array_local) {
-        c_text(c,"    bool xrl_array_ready = false;\n    (void)xrl_array_ready;\n");
-        c_format(c,"    XrlArrayLocals_%" PRIu32 " xrl_array_locals = {0};\n",c->function.id);
-    }
-    c_array_region_declarations(c);
 }
 static bool c_values_declare(LirC *c, uint32_t value) {
     if (c->homes && c->homes->bindings && (c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_STATE_BORROW ||
@@ -291,16 +280,14 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     c_text(c, "        xrl_root = xrt_native_managed_root(");
     c_owned_source(c, source);
     c_text(c, ");\n");
-    if (c->header_edges || c->binding_forwarding || c->array_local || c_array_region_present(c) || c_array_push_present(c))
+    if (c->header_edges || c->binding_forwarding)
         c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
     else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
     c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
     c_owned_source(c, source);
     c_text(c, ");\n");
-    if (c->header_edges || c->binding_forwarding || c->array_local || c_array_region_present(c) || c_array_push_present(c))
+    if (c->header_edges || c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
-    if (c->array_local)
-        c_format(c,"        xrl_array_local_prepare_%" PRIu32 "(xrl_frame, xrl_payload, &xrl_frame_locations, &xrl_array_locals);\n",c->function.id);
     if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING)
         c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
     c_text(c, "    }\n");
@@ -415,8 +402,6 @@ static void c_values_helpers(LirC *c) {
             if (!returns) c_value_landing(c, c->homes);
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
-        c_array_local_specs(c);
-        c_array_region_specs(c);
         if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
@@ -448,8 +433,6 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         owned |= c->homes->values[transfer->target].owner_count != 0 || transfer->target_workspace != 0;
     }
     if (!owned) return false;
-    size_t region_edge = (size_t)(home - c->homes->edges);
-    c_array_region_edge_begin(c,region_edge,edge);
     XrLirBlockView target;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, edge->target}, &target);
     c_text(c, "    {\n");
@@ -501,8 +484,6 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
                 c_format(c," = xrl_phi_%" PRIu32 ";\n",a);
             }
     }
-    c_array_region_edge_end(c,region_edge);
-    c_array_push_edge_end(c,region_edge);
     c_held_edge(c, edge, &target, offset);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;

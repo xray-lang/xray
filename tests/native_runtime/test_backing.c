@@ -562,7 +562,17 @@ static void array_random_updates(void) {
     fixture_done(&callee);
     fixture_done(&caller);
 }
-static void local_i64_growth(void) {
+/* A held push through the owner's home: in-place growth of a unique scalar
+ * backing, copy-on-write while a snapshot shares it, and a refused billing
+ * limit that leaves the owner and its workspace unchanged. */
+static XrtManagedStatus held_push(XrtPlace place, const XrtBackingTypes *types, XrtBackingArrayKind kind,
+    uint64_t bits) {
+    XrtArrayUpdate update = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind}};
+    if (kind == XRT_BACKING_ARRAY_U8) update.item.value.u8 = (uint8_t)bits;
+    else memcpy(&update.item.value.i64, &bits, sizeof(bits));
+    return xrt_array_held_update_place(place, kind, place.frame, 1, types, &update);
+}
+static void held_scalar_growth(void) {
     size_t full_bytes = 0;
     const size_t old_extent = sizeof(XrtArrayBacking) + 4 * sizeof(int64_t);
     const size_t new_extent = sizeof(XrtArrayBacking) + 8 * sizeof(int64_t);
@@ -584,14 +594,14 @@ static void local_i64_growth(void) {
             full_bytes = before.bytes;
             XrtManagedHeader *old = borrow(&fixture, 0);
             xrt_billing_owner_fail_after(fixture.billing, 0);
-            CHECK(xrt_array_push_local_i64(place, 1, &fixture.types, 23) == XRT_MANAGED_OOM);
+            CHECK(held_push(place, &fixture.types, XRT_BACKING_ARRAY_I64, 23) == XRT_MANAGED_OOM);
             CHECK(borrow(&fixture, 0) == old && ((XrtArrayBacking *)old)->length == 4);
             CHECK(!memcmp(((XrtArrayBacking *)old)->elements, initial, sizeof(initial)));
             same_bill(fixture.billing, before);
             CHECK(xrt_billing_owner_stats(fixture.billing).allocations == before.allocations);
             xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
         }
-        XrtManagedStatus status = xrt_array_push_local_i64(place, 1, &fixture.types, INT64_MIN);
+        XrtManagedStatus status = held_push(place, &fixture.types, XRT_BACKING_ARRAY_I64, (uint64_t)INT64_MIN);
         CHECK(status == (mode == 2 ? XRT_MANAGED_LIMIT : XRT_MANAGED_OK));
         XrtArrayBacking *array = (XrtArrayBacking *)borrow(&fixture, 0);
         CHECK(!memcmp(array->elements, initial, sizeof(initial)));
@@ -624,13 +634,23 @@ static void local_i64_growth(void) {
     OK(xrt_array_backing_i64_create(custom.frame, 0, &custom.types, initial, 4, 4));
     XrtBillingStats before = xrt_billing_owner_stats(custom.billing);
     XrtPlace place = {.frame=custom.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
-    OK(xrt_array_push_local_i64(place, 1, &custom.types, 23));
+    OK(held_push(place, &custom.types, XRT_BACKING_ARRAY_I64, 23));
     XrtArrayBacking *array = (XrtArrayBacking *)borrow(&custom, 0);
     CHECK(array->length == 5 && array->capacity == 8 && !memcmp(array->elements, initial, sizeof(initial)));
     CHECK(scalar_at(array, XRT_BACKING_ARRAY_I64, 4) == 23);
     CHECK(atomic_load(&custom.audit.bytes) == before.bytes + new_extent - old_extent &&
         atomic_load(&custom.audit.blocks) == before.blocks);
     fixture_done(&custom);
+    Fixture bytes;
+    fixture_init(&bytes, SIZE_MAX);
+    const uint8_t small[] = {1, 2, 3, 4};
+    OK(xrt_array_backing_u8_create(bytes.frame, 0, &bytes.types, small, 4, 4));
+    XrtPlace byte_place = {.frame=bytes.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    OK(held_push(byte_place, &bytes.types, XRT_BACKING_ARRAY_U8, 250));
+    XrtArrayBacking *grown = (XrtArrayBacking *)borrow(&bytes, 0);
+    CHECK(grown->length == 5 && grown->capacity == 8 && !memcmp(grown->elements, small, sizeof(small)) &&
+        scalar_at(grown, XRT_BACKING_ARRAY_U8, 4) == 250);
+    fixture_done(&bytes);
 }
 static void string_updates(void) {
     Fixture fixture;
@@ -1137,8 +1157,6 @@ static void map_retirement_and_lifetimes(void) {
 }
 #include "backing_place_cases.h"
 #include "backing_map_literal_cases.h"
-#include "backing_array_local_cases.h"
-#include "backing_array_region_cases.h"
 #include "backing_array_inline_cases.h"
 #include "backing_set_cases.h"
 static void string_map_lifetimes(void) {
@@ -1318,9 +1336,7 @@ int main(void) {
     independent_lifetimes();
     scalar_updates();
     array_random_updates();
-    local_i64_growth();
-    array_local_updates();
-    array_region_borrows();
+    held_scalar_growth();
     string_updates();
     sole_child_updates();
     repeat_and_get();

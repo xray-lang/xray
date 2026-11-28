@@ -15,7 +15,6 @@
 #include "base/xchecks.h"
 #include "xrbc_value_homes.h"
 #include "xray_native_pod.h"
-#include "lir/xlir_array_region_binding.h"
 #include "lir/xlir_map.h"
 #include "xray_native_value_image.h"
 
@@ -148,31 +147,6 @@ static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY;
 }
 
-/* Numeric roles belong only to code with projected Array slots. Stable access
- * ordinals survive compaction; ordinary operation rows keep their own ABI. */
-typedef struct XrRbcArrayRegionAccess {
-    uint32_t region;
-    XrLirArrayRegionOperation operation;
-} XrRbcArrayRegionAccess;
-
-typedef struct XrRbcArrayReadFold {
-    uint32_t accumulator, next_accumulator, limit;
-    uint64_t limit_bits;
-    bool constant;
-} XrRbcArrayReadFold;
-
-typedef struct XrRbcArrayPushLimit {
-    uint64_t bits;
-    uint32_t value; /* Zero uses constant bits instead of a real scalar location. */
-    bool available;
-} XrRbcArrayPushLimit;
-
-typedef struct XrRbcArrayRepeatLimit {
-    uint64_t bits;
-    uint32_t value; /* Zero denotes fixed bits. */
-    bool available;
-} XrRbcArrayRepeatLimit;
-
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
     const XrRbcValueLocation *locations; /* SSA indexed, including unused zero. */
@@ -195,13 +169,6 @@ typedef struct XrRbcValueCode {
     size_t display_count;
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
-    XrLirArrayRegionBindings *array_regions; /* Owned numeric projection, no live addresses. */
-    bool array_region_runtime; /* Compile-time SET-window consumption. */
-    const XrRbcArrayRegionAccess *array_region_accesses; /* Same ordinal/count as accesses, or absent. */
-    const XrRbcArrayReadFold *array_read_folds; /* Indexed like array_regions->regions, or absent. */
-    XrLirArrayRegionBindings *array_push_windows;
-    const XrRbcArrayPushLimit *array_push_limits; /* Indexed like array_push_windows->regions. */
-    const XrRbcArrayRepeatLimit *array_repeat_limits; /* Indexed like array_regions->regions. */
 } XrRbcValueCode;
 
 /* A plain local owner of one Header: a String or container value in its own
@@ -307,20 +274,6 @@ static inline bool rbc_value_binding_move(const XrRbcValueCode *code, XrRbcValue
 }
 /* A Set or push of an i64 Array through its local binding, carrying the
  * common operation ordinal of a local update. */
-static inline bool rbc_value_array_update(const XrtValueImage *image, const XrRbcValueCode *code,
-    XrRbcValueAccess access) {
-    const XrLirValueHomes *homes = code->homes;
-    if (access.operation != XR_RBC_VALUE_ARRAY || !access.other || access.count < 2 ||
-        (access.index != XR_LIR_ARRAY_OP_SET && access.index != XR_LIR_ARRAY_OP_PUSH) || !image || !image->types ||
-        !homes || !homes->bindings || !homes->workspaces || access.window >= homes->workspace_count ||
-        !code->arguments || access.first > code->argument_count || access.count > code->argument_count - access.first)
-        return false;
-    uint32_t receiver = code->arguments[access.first];
-    if (!receiver || receiver > homes->value_count) return false;
-    const XrLirHomeBinding *binding = &homes->bindings[receiver];
-    return binding->kind == XR_LIR_HOME_BINDING_LOCAL && binding->type && binding->type <= image->type_count &&
-        image->types[binding->type - 1].kind == XRT_VALUE_ARRAY_I64;
-}
 /* A scalar without a typed home, a binding or a Frame home. */
 static inline bool rbc_value_plain_scalar(const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
@@ -359,10 +312,10 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
 static inline bool rbc_value_owner_word(XrRbcOp op) {
     return op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN;
 }
-XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 11, "the twelve owner words are adjacent");
+XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 10, "the eleven owner words are adjacent");
 /* Emission and admission select every word from the same admitted access
  * description and its image: a specialized word only where its static
- * premises hold and no Array region role claims the access. A direct call
+ * premises hold. A direct call
  * also needs its callee's description, which emission supplies only once
  * every function exists; without it a call keeps the generic word. */
 static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t index,
@@ -377,7 +330,6 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     if (access.operation == XR_RBC_VALUE_STRING_LITERAL && code->homes && code->homes->values &&
         access.result && access.result <= code->homes->value_count &&
         code->homes->values[access.result].literal_cache_borrow) return XR_RBC_STRING_LITERAL_BORROW;
-    if (code->array_region_accesses && code->array_region_accesses[index].region) return XR_RBC_VALUE_ACCESS;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
     if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
@@ -398,7 +350,6 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
         rbc_value_local_string(image, code, access.source) && rbc_value_register_operand(code, access.result))
         return XR_RBC_OWNER_STRING_LENGTH;
     if (rbc_value_binding_move(code, access)) return XR_RBC_OWNER_BINDING_MOVE;
-    if (rbc_value_array_update(image, code, access)) return XR_RBC_OWNER_ARRAY_UPDATE;
     if (rbc_value_call_word(image, code, callee, access)) return XR_RBC_OWNER_CALL;
     if (access.operation == XR_RBC_VALUE_RETURN && !access.index && !access.other && !access.result &&
         !access.first && !access.count && !access.window &&

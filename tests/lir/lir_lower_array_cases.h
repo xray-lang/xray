@@ -35,20 +35,17 @@ static uint32_t array_ops(const XrLirModule *m, const char *name, XrLirOp op, in
     }
     return count;
 }
-/* The lowered program holds its local Array: the plan has no separate read
- * region or push window to project. */
+/* The lowered program holds its local Array: element reads and pushes are
+ * held operations and no intrinsic access remains. */
 static void array_held_source(const char *text, const char *function, uint32_t pushes, uint32_t gets) {
     XrLirLowered output=lower_text(text);
-    XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=output.module},&plan,NULL));
-    CHECK(!xr_lir_ownership_array_region_count(plan) && !xr_lir_ownership_array_push_window_count(plan));
     CHECK(array_ops(output.module, function, XR_LIR_ARRAY_HOLD, -1) == 1 &&
         array_ops(output.module, function, XR_LIR_ARRAY_UNHOLD, -1) == 1 &&
         array_ops(output.module, function, XR_LIR_ARRAY_HELD_PUSH, -1) == pushes &&
         array_ops(output.module, function, XR_LIR_ARRAY_HELD_GET, -1) == gets &&
         !array_ops(output.module, function, 0, XR_LIR_ARRAY_OP_PUSH) &&
         !array_ops(output.module, function, 0, XR_LIR_ARRAY_OP_GET));
-    xr_lir_ownership_plan_destroy(plan); xr_lir_lowered_free(&output);
+    xr_lir_lowered_free(&output);
 }
 
 static void array_readonly_original_source(void) {

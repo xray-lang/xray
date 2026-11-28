@@ -33,8 +33,6 @@ XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
     xr_free((void *)homes->edges); xr_free((void *)homes->calls);
     xr_free((void *)homes->arguments); xr_free((void *)homes->frame.owned_offsets);
     xr_free((void *)homes->bindings); xr_free((void *)homes->workspaces);
-    xr_free((void *)homes->array_regions); xr_free((void *)homes->array_region_steps);
-    xr_free((void *)homes->array_push_windows); xr_free((void *)homes->array_push_steps);
     xr_free((void *)homes->string_windows);
     xr_free((void *)homes->string_window_slots);
     xr_free(homes);
@@ -407,7 +405,7 @@ typedef struct LirHomeChain {
     uint32_t parent, producer, last_block;
     uint32_t binding_input, binding_output, handoff_source;
     uint8_t rank;
-    bool rejected, array_region;
+    bool rejected;
 } LirHomeChain;
 
 static uint32_t lir_home_chain_root(LirHomeChain *chains, uint32_t value) {
@@ -449,7 +447,6 @@ static bool lir_home_chain_bindings(LirHomeCompiler *c, const XrLirOwnershipPlan
             !fact.target_value || fact.target_value > c->view.value_count)
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary binding lost its handoff");
         LirHomeChain *cell = &chains[fact.value];
-        if (cell->array_region || chains[fact.target_value].array_region) continue;
         uint32_t *endpoint = create ? &cell->binding_input : &cell->binding_output;
         if (*endpoint)
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary binding has conflicting handoffs");
@@ -479,8 +476,7 @@ static bool lir_home_chain_holds(LirHomeCompiler *c, const XrLirFunctionData *f,
             if (i->op != XR_LIR_ARRAY_HOLD && i->op != XR_LIR_ARRAY_UNHOLD) continue;
             if (!i->result || i->operand_count != 1)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "held Array transfer lost its owner");
-            if ((split && split[i->result]) || chains[i->operands[0]].array_region ||
-                chains[i->result].array_region) continue;
+            if (split && split[i->result]) continue;
             if (chains[i->result].handoff_source)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "held Array transfer has conflicting handoffs");
             chains[i->result].handoff_source = i->operands[0];
@@ -564,15 +560,6 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
         xr_lir_map_intrinsic_valid(module, &entry) && entry.operation == XR_LIR_MAP_OP_NEW;
 }
 
-/* Region consumers project these exact moves to distinct physical homes.
- * Preserve those endpoints, including their original entry and exit moves.
- * A chain in the same function can still use every other verified MOVE. */
-static void lir_home_chain_array_regions(LirHomeChain *chains, const XrLirArraySetRegionStep *steps, uint32_t count) {
-    for (uint32_t n = 0; n < count; ++n) {
-        chains[steps[n].source].array_region = true;
-        chains[steps[n].target].array_region = true;
-    }
-}
 
 /* A sealed MOVE chain has one origin and at most one independent definition
  * per block. A certified binding round trip continues that same owner, even
@@ -586,13 +573,11 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
     XrLirOwnershipFunction function, LirHomeChain *chains, const bool *split) {
     LirHomeCompiler *c = &builder->compiler;
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    lir_home_chain_array_regions(chains, builder->homes->array_region_steps, builder->homes->array_region_step_count);
-    lir_home_chain_array_regions(chains, builder->homes->array_push_steps, builder->homes->array_push_step_count);
     if (!lir_home_chain_bindings(c, plan, function, chains) || !lir_home_chain_holds(c, f, chains, split))
         return false;
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
-        if (!lir_home_chain_type(value) || !value->block || chains[v].array_region) continue;
+        if (!lir_home_chain_type(value) || !value->block) continue;
         chains[v].parent = v;
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
@@ -1030,50 +1015,6 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
     }
     return lir_home_edges(b);
 }
-/* Opaque Plan and this same-process receiver share the exact final module.
- * Copy the producer tables once; independent current-body proof is explicit. */
-static bool lir_home_array_regions(LirHomeBuilder *b, const XrLirOwnershipPlan *plan, bool push) {
-    XrLirOwnershipFunction function;
-    if (xr_lir_ownership_function_at(plan, b->compiler.function.id, &function) != XR_LIR_OK)
-        return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Array region function is unavailable");
-    uint32_t count=push ? function.push_window_count : function.region_count;
-    uint32_t offset=push ? function.push_window_offset : function.region_offset;
-    uint32_t *received=push ? &b->homes->array_push_window_count : &b->homes->array_region_count;
-    uint32_t *received_steps=push ? &b->homes->array_push_step_count : &b->homes->array_region_step_count;
-    if (!count) return true;
-    size_t capacity = 0, step_capacity = 0;
-    XrLirArraySetRegion *regions = NULL; XrLirArraySetRegionStep *steps = NULL;
-    if (!lir_home_grow(&b->compiler, (void **)&regions, &capacity, count, sizeof(*regions))) return false;
-    if (push) b->homes->array_push_windows=regions; else b->homes->array_regions=regions;
-    for (uint32_t n = 0; n < count; ++n) {
-        XrLirArraySetRegion region;
-        if (offset > UINT32_MAX - n ||
-            (push ? xr_lir_ownership_array_push_window_at(plan,offset+n,&region) :
-                xr_lir_ownership_array_region_at(plan,offset+n,&region)) != XR_LIR_OK ||
-            region.function != b->compiler.function.id || !region.header || region.header > b->compiler.view.block_count ||
-            !region.entry_value || !region.canonical_value || !region.exit_value ||
-            region.entry_value > b->homes->value_count || region.canonical_value > b->homes->value_count ||
-            region.exit_value > b->homes->value_count || region.step_count > UINT32_MAX - *received_steps)
-            return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Array region lost its receiving representation");
-        uint32_t first = *received_steps;
-        bool grown = lir_home_grow(&b->compiler, (void **)&steps, &step_capacity,
-            (size_t)first + region.step_count, sizeof(*steps));
-        if (push) b->homes->array_push_steps=steps; else b->homes->array_region_steps=steps;
-        if (!grown) return false;
-        for (uint32_t s = 0; s < region.step_count; ++s) {
-            XrLirArraySetRegionStep step;
-            if (region.first_step > UINT32_MAX - s ||
-                (push ? xr_lir_ownership_array_push_step_at(plan,region.first_step+s,&step) :
-                    xr_lir_ownership_array_region_step_at(plan,region.first_step+s,&step)) != XR_LIR_OK ||
-                !step.source || step.source > b->homes->value_count || !step.target || step.target > b->homes->value_count)
-                return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Array region step lost its receiving representation");
-            steps[first + s] = step;
-        }
-        region.first_step = first; regions[n] = region;
-        ++*received; *received_steps += region.step_count;
-    }
-    return true;
-}
 
 static bool lir_home_direct_header_move(const LirHomeBuilder *b, const XrLirHomeEdge *edge) {
     const XrLirValueHomes *homes = b->homes;
@@ -1128,8 +1069,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     b.homes->view_result_parameter = UINT32_MAX;
     b.homes->source_function = request->function.id;
     b.homes->value_count = b.compiler.view.value_count;
-    bool success = lir_home_array_regions(&b, request->ownership,false) &&
-        lir_home_array_regions(&b, request->ownership,true) && lir_home_function(&b, request->ownership);
+    bool success = lir_home_function(&b, request->ownership);
     b.homes->frame.slot_count = b.owners.count; b.homes->frame.owned_offsets = b.owners.data;
     b.homes->owned_frame_needed = b.owners.count != 0;
     b.homes->bytes = b.bytes.data; b.homes->byte_count = b.bytes.count;

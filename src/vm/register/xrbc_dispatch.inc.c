@@ -640,11 +640,6 @@ XR_RBC_CASE(OWNER_BINDING_MOVE) {
     XR_RBC_FRAME_STEP(xr_rbc_binding_move_step);
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(OWNER_ARRAY_UPDATE) {
-    XrRbcStatus status = xr_rbc_array_update_step(module, stack, instruction >> 16, pc);
-    if (status != XR_RBC_OK) return status;
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(OWNER_CALL) {
     XR_RBC_FRAME_STEP(xr_rbc_owner_call_step);
     XR_RBC_NEXT();
@@ -695,11 +690,6 @@ default:
     }
     if (op == XR_RBC_OWNER_BINDING_MOVE) {
         XR_RBC_FRAME_STEP(xr_rbc_binding_move_step);
-        XR_RBC_NEXT();
-    }
-    if (op == XR_RBC_OWNER_ARRAY_UPDATE) {
-        XrRbcStatus status = xr_rbc_array_update_step(module, stack, instruction >> 16, pc);
-        if (status != XR_RBC_OK) return status;
         XR_RBC_NEXT();
     }
     if (op == XR_RBC_OWNER_CALL) {

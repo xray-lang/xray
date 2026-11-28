@@ -14,12 +14,6 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->arguments);
     xr_free((void *)code->displays);
     xr_free((void *)code->scope_values);
-    xr_free((void *)code->array_region_accesses);
-    xr_free((void *)code->array_read_folds);
-    xr_lir_array_region_bindings_destroy(code->array_push_windows);
-    xr_free((void *)code->array_push_limits);
-    xr_free((void *)code->array_repeat_limits);
-    xr_lir_array_region_bindings_destroy(code->array_regions);
     xr_free(code);
 }
 static void rbc_lir_value_codes_free(XrRbcValueCode **codes, size_t count) {
@@ -96,42 +90,6 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     }
     return false;
 }
-#include "xrbc_lir_array_region.inc.c"
-#include "xrbc_lir_array_read.inc.c"
-#include "xrbc_lir_array_push.inc.c"
-
-static bool rbc_lir_array_repeat_prepare(RbcLirCompiler *c) {
-    XrRbcValueCode *code = c->value_code;
-    if (!code->array_region_runtime) return true;
-    const XrLirArrayRegionBindings *bindings = code->array_regions;
-    const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
-    XrRbcArrayRepeatLimit *limits = NULL;
-    for (size_t n = 0; n < bindings->region_count; ++n) {
-        const XrLirArrayRegionBinding *row = &bindings->regions[n];
-        const XrLirArrayRepeatedAffine *affine = &row->region.repeated_affine;
-        if (!row->slot_count || !affine->round ||
-            !rbc_lir_array_push_scalar(code->locations[row->region.range.iv]) ||
-            !rbc_lir_array_push_scalar(code->locations[affine->round])) continue;
-        /* The proof accepts a constant or an immutable function parameter.
-         * The constant may live only in the enclosing header or an immediate. */
-        const XrLirInstructionView *definition =
-            xr_lir_internal_value_definition(function, affine->limit);
-        bool constant = definition && definition->op == XR_LIR_CONST && definition->type == XR_LIR_I64;
-        if (!constant && !rbc_lir_array_push_scalar(code->locations[affine->limit])) continue;
-        if (!limits) {
-            limits = xr_calloc(bindings->region_count, sizeof(*limits));
-            if (!limits) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own Array repeat limits");
-            code->array_repeat_limits = limits;
-        }
-        limits[n] = (XrRbcArrayRepeatLimit){
-            .bits = constant ? definition->bits : 0,
-            .value = constant ? 0 : affine->limit,
-            .available = true
-        };
-    }
-    return true;
-}
-
 static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
     if (!c->typed_values) return true;
     if (c->homes && c->homes->value_count != c->view.value_count)
@@ -152,7 +110,6 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
                 &plan,&code->error_type)!=XR_LIR_VALUE_LAYOUT_OK)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"function error has no receiving image row");
     }
-    if (!rbc_lir_array_region_prepare(c)) return false;
     if (c->view.scope_count) {
         uint32_t *scopes=xr_calloc(c->view.scope_count,sizeof(*scopes));
         if (!scopes) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own raw scope capabilities");
@@ -195,8 +152,7 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         else if (c->slots[v] != UINT32_MAX)
             locations[v] = (XrRbcValueLocation){XR_RBC_VALUE_REGISTER,c->slots[v]};
     }
-    return rbc_lir_array_read_prepare(c) && rbc_lir_array_push_prepare(c) &&
-        rbc_lir_array_repeat_prepare(c);
+    return true;
 }
 static bool rbc_lir_value_arguments(RbcLirCompiler *c, const uint32_t *values, uint32_t count, uint32_t *first) {
     XrRbcValueCode *code = c->value_code;
@@ -214,7 +170,6 @@ static bool rbc_lir_value_append(RbcLirCompiler *c, XrRbcValueAccess access) {
     if (!code) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"typed operation has no receiving code description");
     if (code->access_count > UINT16_MAX)
         return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"typed operation table exceeds bytecode encoding");
-    if (!rbc_lir_array_region_append(c,&access)) return false;
     void *storage = (void *)code->accesses;
     if (!rbc_lir_grow(c,&storage,&c->value_access_capacity,code->access_count + 1,sizeof(*code->accesses))) return false;
     code->accesses = storage;
@@ -250,8 +205,6 @@ static bool rbc_lir_value_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t o
         if (!rbc_lir_value_arguments(c,pair,2,&first)) return false;
         ++access.count;
     }
-    access.other=rbc_lir_array_read_edge(c->value_code,access.index);
-    access.window=rbc_lir_array_push_edge(c->value_code,access.index);
     return rbc_lir_value_append(c,access);
 }
 
@@ -379,9 +332,10 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
     if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || !binding->type || !image ||
         binding->type>image->type_count) return true;
+    /* Only a Class element push names its local operation; a scalar Array
+     * update outside a held chain takes the ordinary binding update. */
     XrtValueKind kind = image->types[binding->type - 1].kind;
-    if (kind != XRT_VALUE_ARRAY_I64 &&
-        (kind != XRT_VALUE_ARRAY_INLINE || access->index != XR_LIR_ARRAY_OP_PUSH)) return true;
+    if (kind != XRT_VALUE_ARRAY_INLINE || access->index != XR_LIR_ARRAY_OP_PUSH) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;
         const XrLirHomeEvent *event=&c->homes->events[n];

@@ -16,7 +16,6 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_set_backing.h"
 #include "runtime/native/xnative_values.h"
-#include "xray_native_array_local.h"
 #include "xray_native_values.h"
 
 typedef struct RbcValueActivation RbcValueActivation;
@@ -44,14 +43,6 @@ typedef union RbcParameterStorage {
 } RbcParameterStorage;
 XR_STATIC_ASSERT(sizeof(RbcParameterStorage) == sizeof(XrtFunction),
     "Map parameter addresses reuse the existing capture storage");
-typedef enum RbcArrayRegionPhase {
-    RBC_ARRAY_REGION_COLD, RBC_ARRAY_REGION_ELIGIBLE, RBC_ARRAY_REGION_ACTIVE, RBC_ARRAY_REGION_BYPASS
-} RbcArrayRegionPhase;
-typedef struct RbcArrayRegionState {
-    XrtArrayI64RegionCache cache;
-    RbcArrayRegionPhase phase;
-    bool completed_set;
-} RbcArrayRegionState;
 struct RbcValueActivation {
     RbcValueActivation *previous;
     const XrRbcValueCode *code;
@@ -73,15 +64,11 @@ struct RbcValueActivation {
     bool receiving_call;
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
-    RbcArrayRegionState *array_regions;
-    uint32_t active_array_region;
-    uint32_t pending_array_read_fold; /* Reset by the exact entry edge and consumed at its first latch. */
-    uint32_t blocked_array_push; /* A declined capacity window stays ordinary until its next entry. */
 };
 /* An activation's metadata layout depends only on its immutable value code,
  * value image and code owner, so an execution computes it once per function. */
 typedef struct RbcValueLayout {
-    size_t bytes, leaves, rows, snapshots, snapshot_alignment, regions, payload_alignment;
+    size_t bytes, leaves, rows, snapshots, snapshot_alignment, payload_alignment;
 } RbcValueLayout;
 /* A returning activation leaves its block here, still billed, for the next
  * call of the same function; deeper recursion allocates as before. */
@@ -262,13 +249,9 @@ static XrRbcStatus rbc_value_preparation_failure(XrtManagedStatus status, uint32
     return XR_RBC_OK;
 }
 
-static XrtManagedStatus rbc_value_layout(const XrRbcModule *module, const XrRbcValueCode *code,
+static XrtManagedStatus rbc_value_layout(const XrRbcValueCode *code,
     const XrtValueImage *image, RbcValueLayout *output) {
     RbcValueLayout layout = {.bytes = sizeof(RbcValueActivation)};
-    /* A borrowed raw description can still use the ordinary typed receiver.
-     * Only the exact immutable executable owner supplies the closed window. */
-    layout.regions = xr_rbc_module_code_owner(module) && code->array_region_runtime ?
-        code->array_regions->region_count : 0;
     /* An inline record home keeps its declared alignment, so the one payload
      * region reserves the padding its own rounding may consume. */
     layout.payload_alignment = code->homes && code->homes->frame.payload_alignment ?
@@ -286,7 +269,6 @@ static XrtManagedStatus rbc_value_layout(const XrRbcModule *module, const XrRbcV
         !rbc_value_extent(&layout.bytes,layout.leaves,sizeof(XrtPlaceEdge)) ||
         !rbc_value_extent(&layout.bytes,layout.rows,sizeof(RbcValuePublication)) ||
         !rbc_value_extent(&layout.bytes,layout.snapshots + layout.snapshot_alignment - 8,1) ||
-        !rbc_value_extent(&layout.bytes,layout.regions,sizeof(RbcArrayRegionState)) ||
         !rbc_value_extent(&layout.bytes,payload_bytes,1))
         return XRT_MANAGED_OVERFLOW;
     *output = layout;
@@ -336,13 +318,13 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     status = rbc_value_function_cache(runtime,module,function,&cache);
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     if (!cache->ready) {
-        status = rbc_value_layout(module,code,image,&cache->layout);
+        status = rbc_value_layout(code,image,&cache->layout);
         if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
         cache->ready = true;
     }
     const RbcValueLayout layout = cache->layout;
     size_t bytes = layout.bytes, leaves = layout.leaves, rows = layout.rows, snapshots = layout.snapshots;
-    size_t snapshot_alignment = layout.snapshot_alignment, regions = layout.regions;
+    size_t snapshot_alignment = layout.snapshot_alignment;
     size_t payload_alignment = layout.payload_alignment;
     void *memory = cache->spare;
     cache->spare = NULL;
@@ -367,10 +349,6 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     offset += (-snapshot_start) & (snapshot_alignment - 1);
     activation->snapshots = (uint8_t *)memory + offset;
     offset += snapshots;
-    if (regions) {
-        RBC_VALUE_PART(array_regions,regions,RbcArrayRegionState);
-        memset(activation->array_regions,0,regions*sizeof(RbcArrayRegionState));
-    }
     if (code->homes && !code->homes->owned_frame_needed && code->homes->frame.payload_size) {
         /* The one inline payload region starts on its own alignment, not the
          * eight-byte part alignment used by the metadata around it. The block
@@ -797,7 +775,7 @@ static XR_NOINLINE uint64_t rbc_value_append_window(XrRbcStack *stack, RbcValueA
         window->empty_count <= homes->string_window_slot_count - window->latch_empty_first &&
         window->latch_owner == homes->values[homes->transfers[edge->first].source].first_owner &&
         window->latch_target_owner == homes->values[homes->transfers[edge->first].target].first_owner,
-        "the capacity window starts and ends at the actual selected owner slots");
+        "the String window starts and ends at the actual selected owner slots");
     if (pair[0] != window->next_index || pair[1] != window->latch_index || bits > INT64_MAX) return bits;
     uint64_t limit_bits = window->limit_bits;
     if (!window->constant_limit) {
@@ -832,45 +810,6 @@ static XR_NOINLINE bool rbc_value_snapshot_edge_scalars(XrRbcStack *stack, RbcVa
         ++*count;
     }
     return true;
-}
-
-/* The first iteration has already taken the ordinary path. A failed guard
- * leaves subsequent iterations there too, including the original failing GET.
- * Its complete latch publication put the owner and scalars in their header homes. */
-static XR_NOINLINE void rbc_value_array_read_fold(XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t region) {
-    const XrRbcValueCode *code=activation->code;
-    const XrLirArrayRegionBindings *bindings=code->array_regions;
-    const XrLirArrayRegionBinding *row=&bindings->regions[region-1];
-    const XrLirArraySetRegionRange *range=&row->region.range;
-    const XrRbcArrayReadFold *fold=&code->array_read_folds[region-1];
-    XrRbcRegister *iv=rbc_value_register(stack,activation,range->iv);
-    XrRbcRegister *accumulator=rbc_value_register(stack,activation,fold->accumulator);
-    if (!iv || !accumulator || iv==accumulator) return;
-    uint64_t start=iv->bits, limit=fold->limit_bits;
-    if (fold->limit) {
-        XrRbcRegister *bound=rbc_value_register(stack,activation,fold->limit);
-        if (!bound) return;
-        limit=bound->bits;
-    }
-    if (start>INT64_MAX || limit>INT64_MAX ||
-        (range->kind==XR_LIR_ARRAY_SET_RANGE_UNIT_FORWARD_LT_GUARDED_LIMIT && start>=limit))
-        return;
-    const XrtArrayI64RegionContext context={activation->frame,activation->payload,
-        &activation->frame_locations,&code->homes->frame};
-    const XrtArrayI64RegionSpec spec={bindings->slots+row->first_slot,row->slot_count,row->canonical_slot-row->first_slot};
-    XrtArrayI64RegionCache cache={0};
-    if (!xrt_array_i64_region_try_begin(&context,&spec,true,&cache)) return;
-    if (range->kind==XR_LIR_ARRAY_SET_RANGE_UNIT_FORWARD_LT_SAME_LEN) limit=cache.length;
-    if (start>=limit || limit>cache.length) return;
-    uint64_t sum=accumulator->bits;
-    for (size_t n=(size_t)start;n<(size_t)limit;++n) {
-        uint64_t item;
-        memcpy(&item,cache.elements+n*sizeof(item),sizeof(item));
-        sum+=item;
-    }
-    iv->bits=limit;
-    accumulator->bits=sum;
 }
 
 static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *activation,
@@ -934,20 +873,8 @@ static XrtManagedStatus rbc_value_edge(const XrRbcModule *module, XrRbcStack *st
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (access.index!=UINT32_MAX) {
         selected=&code->homes->edges[access.index];
-        bool fold_array=false;
-        if (access.other) {
-            if (code->array_regions->edges[access.index].kind==XR_LIR_ARRAY_REGION_EDGE_ENTRY)
-                activation->pending_array_read_fold=access.other;
-            else if (activation->pending_array_read_fold==access.other) {
-                activation->pending_array_read_fold=0;
-                fold_array=true;
-            }
-        }
         if (activation->owned_code && selected->direct_header_move &&
-            rbc_value_edge_move_header(stack, activation, access, selected)) {
-            if (fold_array) rbc_value_array_read_fold(stack,activation,access.other);
-            return XRT_MANAGED_OK;
-        }
+            rbc_value_edge_move_header(stack, activation, access, selected)) return XRT_MANAGED_OK;
         status=rbc_value_edge_stage(module,stack,activation,selected,&prepared);
         for (size_t p=0;status==XRT_MANAGED_OK && p<selected->count;++p) {
             XrLirHomeTransfer transfer=code->homes->transfers[selected->first+p];
@@ -1739,8 +1666,6 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
 }
 #include "xrbc_value_inline_execute.inc.c"
 #include "xrbc_value_array_execute.inc.c"
-#include "xrbc_value_array_region.inc.c"
-#include "xrbc_value_array_push.inc.c"
 #include "xrbc_value_cell_execute.inc.c"
 #include "xrbc_value_slice_execute.inc.c"
 static uint32_t rbc_value_source(const XrRbcModule *module, const XrRbcStack *stack, size_t pc) {
@@ -1823,14 +1748,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrRbcFunction *owner = &module->functions[caller->function];
         if (owner->source_ids && caller->pc && caller->pc <= owner->source_id_count)
             source = owner->source_ids[caller->pc - 1];
-    }
-    XrtManagedStatus region_status=XRT_MANAGED_OK;
-    if (rbc_value_array_region_before(module,stack,activation,index,&region_status)) {
-        if (region_status!=XRT_MANAGED_OK) xrt_native_managed_failure(region_status,source);
-        if (access.operation==XR_RBC_VALUE_EDGE && access.window)
-            rbc_value_array_push_after_edge(stack,activation,access);
-        stack->frames[stack->depth-1].pc=pc;
-        return XR_RBC_OK;
     }
     if (rbc_value_binding_forward(activation, access)) {
         stack->frames[stack->depth-1].pc=pc+1;
@@ -2164,7 +2081,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_EDGE:
         status=rbc_value_edge(module,stack,activation,access);
-        if (status==XRT_MANAGED_OK && access.window) rbc_value_array_push_after_edge(stack,activation,access);
         break;
     case XR_RBC_VALUE_ARRAY:
     case XR_RBC_VALUE_BINDING_NEW:
@@ -2211,12 +2127,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_INVALID;
     }
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-    if (activation->array_regions) rbc_value_array_region_after(stack,activation,index);
     stack->frames[stack->depth-1].pc=pc;
     return XR_RBC_OK;
 }
 
-/* A verified local edit has neither a forwarding word nor an Array role.
+/* A verified local edit has no forwarding word.
  * Its cold transaction can replace the backing, but cannot change the VM
  * cursor, activation, or register bank. */
 static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
@@ -2225,8 +2140,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
     if (!activation || activation->depth != stack->depth)
         return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     if (!activation->owned_code || index >= activation->code->access_count) return XR_RBC_INVALID;
-    if (activation->active_array_region)
-        rbc_value_array_region_forget(activation, activation->active_array_region, RBC_ARRAY_REGION_BYPASS);
     XrRbcValueAccess access = activation->code->accesses[index];
     if (activation->backings_ready) {
         const uint32_t *args = activation->code->arguments + access.first;
@@ -2242,15 +2155,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
 }
 
 /* Plain local owner words. Admission proved every static premise the
- * generic step would re-derive: a local single-Header home, a direct origin
- * and no Array region role. Only an activation that is not yet current takes
+ * generic step would re-derive: a local single-Header home and a direct
+ * origin. Only an activation that is not yet current takes
  * the generic step, which enters it and performs the same operation. */
 static inline RbcValueActivation *rbc_value_owner_activation(XrRbcStack *stack, uint32_t index) {
     RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
     if (!activation || activation->depth != stack->depth || !activation->owned_code ||
         index >= activation->code->access_count) return NULL;
-    if (activation->active_array_region)
-        rbc_value_array_region_forget(activation, activation->active_array_region, RBC_ARRAY_REGION_BYPASS);
     return activation;
 }
 static XR_NOINLINE XrRbcStatus xr_rbc_owner_drop_step(const XrRbcModule *module, XrRbcStack *stack,
@@ -2400,21 +2311,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_binding_move_step(const XrRbcModule *modul
     stack->frames[stack->depth - 1].pc = forwarded ? pc + 1 : pc;
     return XR_RBC_OK;
 }
-/* An i64 Array update first tries the local update in place; anything it
- * declines, such as growth or the first update before backings are known,
- * updates through the binding's place. */
-static XR_NOINLINE XrRbcStatus xr_rbc_array_update_step(const XrRbcModule *module, XrRbcStack *stack,
-    uint32_t index, size_t pc) {
-    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
-    if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
-    const XrRbcValueAccess access = activation->code->accesses[index];
-    if (rbc_value_array_local_update(stack, activation, access)) return XR_RBC_OK;
-    uint32_t source = rbc_value_source(module, stack, pc);
-    XrtManagedStatus status = rbc_value_array_binding_update(module, stack, activation, access,
-        xrt_backing_array_kind_from_value(XRT_VALUE_ARRAY_I64), source);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    return XR_RBC_OK;
-}
 /* The selected call passes plain scalars by value and lends plain local
  * owners to owner formals, exactly as the generic call does for these kinds.
  * Scalars are snapshotted first: reserve may move the banks and the callee
@@ -2492,7 +2388,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_string_literal_borrow_step(const XrRbcModu
     XrRbcStack *stack, uint32_t index, size_t pc) {
     RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
     if (activation && activation->depth == stack->depth && activation->owned_code &&
-        !activation->active_array_region && index < activation->code->access_count) {
+        index < activation->code->access_count) {
         const XrRbcValueAccess *access = &activation->code->accesses[index];
         const XrLirValueHome *home = &activation->code->homes->values[access->result];
         const XrtManagedHeader *cached = NULL;

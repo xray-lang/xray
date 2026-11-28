@@ -234,10 +234,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_read_step(const XrRbcModule *module, X
     if (!activation || !activation->owned_code || activation->depth != stack->depth ||
         index >= activation->code->access_count) return XR_RBC_INVALID;
     const XrRbcValueAccess *access = &activation->code->accesses[index];
-    /* This instruction has no Array region role and cannot enter another
-     * activation. Preserve the same region exit as an ordinary access. */
-    if (activation->active_array_region)
-        rbc_value_array_region_forget(activation, activation->active_array_region, RBC_ARRAY_REGION_BYPASS);
+    /* This instruction cannot enter another activation, so it exits the
+     * same way as an ordinary access. */
     const XrtManagedHeader *keeper = NULL;
     if (literal_index != UINT32_MAX) {
         /* The code owner proved the preceding word creates this exact key.
