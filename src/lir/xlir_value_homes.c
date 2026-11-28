@@ -1027,7 +1027,15 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             XrLirValueHome *home = &((XrLirValueHome *)b->homes->values)[fact.value];
             if (home->owner_count && home->parameter)
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "borrowed parameter cannot become an implicit owner");
-            if (home->owner_count && !lir_home_temporary(b, home)) return false;
+            /* Members of one stationary chain share its slot and never live
+             * at once, so they also share the producer's staging temporary. */
+            XrLirValueHome *producer = home->stationary_owner && home->stationary_owner != fact.value ?
+                &((XrLirValueHome *)b->homes->values)[home->stationary_owner] : NULL;
+            if (home->owner_count && producer) {
+                if (producer->type != home->type || !lir_home_temporary(b, producer)) return false;
+                home->temporary_offset = producer->temporary_offset;
+                home->temporary_first_owner = producer->temporary_first_owner;
+            } else if (home->owner_count && !lir_home_temporary(b, home)) return false;
         }
         XrLirHomeEvent row = {.kind=(uint32_t)fact.kind,.block=fact.block,.instruction=fact.instruction,.source=fact.value,
             .argument=fact.argument,.edge=fact.edge,.target_block=fact.target_block,.target=fact.target_value,
