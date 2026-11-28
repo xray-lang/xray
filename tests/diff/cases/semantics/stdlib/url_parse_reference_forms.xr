@@ -1,29 +1,60 @@
 // RFC 3986 reference forms: an authority only after "//", the userinfo up to
 // the last '@', and opaque or relative references without host or origin.
 // format writes "//" before an authority rather than after any scheme, and
-// resolve treats any reference with a scheme as already absolute.
+// resolve treats any reference with a scheme as already absolute. A bad port
+// or IP literal is a typed error at its byte offset, also for resolve's base.
 import url
+import { UrlError } from url
 
-fn show(text: string) {
-    const u = url.parse(text)
-    print("${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}|${u.origin}")
-    print("  ${url.format(u)}")
+fn failure(e: UrlError) -> string {
+    return match (e) {
+        UrlError.InvalidHost { byteOffset: at } => "InvalidHost@${at}",
+        UrlError.InvalidPort { byteOffset: at } => "InvalidPort@${at}",
+        UrlError.InvalidPercentEncoding { byteOffset: at } => "InvalidPercentEncoding@${at}",
+        UrlError.InvalidUtf8 { byteOffset: at } => "InvalidUtf8@${at}",
+    }
 }
 
-show("mailto:user@example.com")
-show("http://a@b@c.com:8080/x")
-show("urn:isbn:0451450523")
-show("example.com/path")
-show("//cdn.example.com/lib.js?v=1#top")
-show("1abc:x")
-show("http://user:pa:ss@h/")
-show("https://example.com")
-show("http://[::1]:8080/path")
-show("file:///etc/hosts")
-show("https://example.com:99999/p")
+fn describe(text: string) throws(UrlError) -> string {
+    const u = try url.parse(text)
+    return "${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}|${u.origin}\n  ${url.format(u)}"
+}
 
-print(url.resolve("http://a/b/c", "mailto:x@y"))
-print(url.resolve("http://a/b/c", "g:h"))
-print(url.resolve("http://a/b/c", "g/h:i"))
-print(url.resolve("http://a/b/c", "1x:y"))
-print(url.resolve("http://a/b/c", "//h2/p"))
+const references = [
+    "mailto:user@example.com",
+    "http://a@b@c.com:8080/x",
+    "urn:isbn:0451450523",
+    "example.com/path",
+    "//cdn.example.com/lib.js?v=1#top",
+    "1abc:x",
+    "http://user:pa:ss@h/",
+    "https://example.com",
+    "http://[::1]:8080/path",
+    "file:///etc/hosts",
+    "http://h:/p",
+    "http://h:080/p",
+    "https://example.com:99999/p",
+    "http://a:b:c/",
+    "http://h:8a/",
+    "http://[::1/x",
+    "http://[::1]x/",
+    "http://\u{4F8B}\u{5B50}.com:99999/",
+]
+for (var i = 0; i < len(references); i++) {
+    try {
+        print(describe(references[i]))
+    } catch (e: UrlError) {
+        print(failure(e))
+    }
+}
+
+const bases = ["http://a/b/c", "http://a/b/c", "http://a/b/c", "http://a/b/c", "http://a/b/c",
+    "http://h:99999/a", "http://h:99999/a"]
+const relatives = ["mailto:x@y", "g:h", "g/h:i", "1x:y", "//h2/p", "b", "mailto:x"]
+for (var i = 0; i < len(bases); i++) {
+    try {
+        print(url.resolve(bases[i], relatives[i]))
+    } catch (e: UrlError) {
+        print(failure(e))
+    }
+}
