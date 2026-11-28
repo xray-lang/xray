@@ -133,6 +133,11 @@ XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind bindin
  * active cleanup scope. The Frame and its binding belong to the active root. */
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *);
+/* Generated code completes a held write here when the owner is shared, the
+ * index is out of bounds or a push needs capacity. The held view's length was
+ * written back first; the backing may move, so the caller reloads its view. */
+XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
 /* Only generated code with an admitted local capacity window can call this
  * receiver. It may move the backing when growing. All old backing borrows have
  * ended, and the binding and empty workspace belong to the same live Frame. */

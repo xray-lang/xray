@@ -171,18 +171,22 @@ static XrtManagedStatus array_binding_try(XrtManagedHeader *value, void *context
     binding->source=(XrtArrayBacking *)value;
     return xrt_array_backing_try_update(binding->source,binding->update,&binding->applied);
 }
-static XrtManagedStatus array_grow_local_i64(const XrtManagedSlotReservation *reservation,
-    const XrtBackingTypes *types, ArrayBindingUpdate *edit) {
-    size_t length = edit->source->length, capacity = 0;
+/* A unique scalar backing grows in place: the allocation may move, so every
+ * borrow of the old backing must already have ended. A shared or String
+ * backing returns without growing and takes the copying replacement. */
+static XrtManagedStatus array_grow_local_scalar(const XrtManagedSlotReservation *reservation,
+    XrtBackingArrayKind kind, const XrtBackingTypes *types, ArrayBindingUpdate *edit) {
+    size_t length = edit->source->length, capacity = 0, stride = xrt_backing_array_stride(kind);
+    if (kind == XRT_BACKING_ARRAY_STRING || edit->update->operation != XRT_ARRAY_UPDATE_PUSH) return XRT_MANAGED_OK;
     XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),
-        edit->source->capacity, length + 1, sizeof(int64_t), &capacity);
+        edit->source->capacity, length + 1, stride, &capacity);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *grown = NULL;
-    status = xrt_managed_slot_reserved_grow_scalar_tail(reservation, types->arrays[XRT_BACKING_ARRAY_I64],
-        sizeof(XrtArrayBacking) + capacity * sizeof(int64_t), &grown);
+    status = xrt_managed_slot_reserved_grow_scalar_tail(reservation, types->arrays[kind],
+        sizeof(XrtArrayBacking) + capacity * stride, &grown);
     if (status != XRT_MANAGED_OK || !grown) return status;
     XrtArrayBacking *array = (XrtArrayBacking *)grown;
-    memcpy(array->elements + length * sizeof(int64_t), &edit->update->item.value.i64, sizeof(int64_t));
+    array_store_scalar(array->elements + length * stride, &edit->update->item);
     array->length = length + 1;
     edit->source = NULL;
     edit->applied = true;
@@ -200,7 +204,7 @@ static XrtManagedStatus array_update_place(XrtPlace binding, XrtBackingArrayKind
     status=xrt_managed_slot_reserved_apply(&replacement,array_binding_try,&edit);
     if (status == XRT_MANAGED_OK && !edit.applied && allow_growth &&
         edit.source->length == edit.source->capacity)
-        status = array_grow_local_i64(&replacement, types, &edit);
+        status = array_grow_local_scalar(&replacement, kind, types, &edit);
     if (status==XRT_MANAGED_OK && !edit.applied) {
         status=array_update_create(frame,temporary,types,edit.source,update,&replacement);
         if (status==XRT_MANAGED_OK) status=xrt_place_replacement_publish(&replacement);
@@ -212,6 +216,11 @@ static XrtManagedStatus array_update_place(XrtPlace binding, XrtBackingArrayKind
 XR_FUNCDEF XrtManagedStatus xrt_array_update_place(XrtPlace binding, XrtBackingArrayKind kind,
     XrtManagedFrame *frame, size_t temporary, const XrtBackingTypes *types, const XrtArrayUpdate *update) {
     return array_update_place(binding, kind, frame, temporary, types, update, false);
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,
+    XrtManagedFrame *frame, size_t temporary, const XrtBackingTypes *types, const XrtArrayUpdate *update) {
+    if (!binding.frame || binding.external || kind == XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
+    return array_update_place(binding, kind, frame, temporary, types, update, true);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_push_local_i64(XrtPlace binding, size_t temporary,
     const XrtBackingTypes *types, int64_t item) {

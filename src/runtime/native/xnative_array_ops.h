@@ -41,6 +41,11 @@ XR_FUNC XrtManagedStatus xrt_array_backing_update_create(XrtManagedFrame *, size
  * domains through callbacks. The caller may fail nonlocally only after return. */
 XR_FUNC XrtManagedStatus xrt_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t temporary, const XrtBackingTypes *, const XrtArrayUpdate *);
+/* The same update for a held Array of fixed scalar elements. A push into a
+ * full unique backing grows it in place, so the allocation may move: the
+ * caller holds no other borrow of it and reloads its view afterwards. */
+XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+    XrtManagedFrame *, size_t temporary, const XrtBackingTypes *, const XrtArrayUpdate *);
 /* A proved local capacity window may relocate its unique built-in allocation.
  * All old backing borrows have ended. Both slots belong to the same Frame. */
 XR_FUNC XrtManagedStatus xrt_array_push_local_i64(XrtPlace, size_t temporary,
