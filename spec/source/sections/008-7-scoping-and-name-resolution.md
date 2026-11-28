@@ -107,6 +107,8 @@ XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭�
 
 编译器可在每条路径的最后一次拥有式使用处隐式移动。隐式移动与显式 `move` 的可观察结果相同，释放时机遵循 §16.8。相关优化及完整语法的实现资格见 §17。
 
+实参是其绑定的最后一次使用时，调用把这份所有权交给被调函数，即使形参是默认的读取模式。被调函数对该形参的拥有式使用（初始化绑定、赋值、返回、作为实参再交出）取得这份引用，不产生副本。调用之后仍会读取的实参照常保留逻辑副本，被调函数修改的是它自己的副本。这一转移是保证而不是可选优化：判定只依据调用者的数据流与被调函数对形参的使用，同一数据流的不同写法结果相同。读取模式的约束不变，被调函数仍不能经形参修改调用者的值或重新绑定形参。实现资格见 §17。
+
 ### 7.4 跨任务数据传递
 
 跨任务传递要求类型满足 `Sendable`。可复制的 Sendable 值保留独立的逻辑副本，Sendable class 和同步句柄保留同一身份。可复制值无需额外标记即可作为显式参数传入。`move` 可用于保证转移时不复制，不可复制的 Sendable 资源遵循消费参数规则。
@@ -229,6 +231,8 @@ Immutable value captures and ordinary var shared cells are admitted; unused exte
 Assignment, parameters and returns preserve logical copies of copyable values. Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
 
 The compiler may move implicitly at the last owning use on every path. An implicit move and explicit `move` have the same observable result, with release timing governed by §16.8. Implementation qualification for these optimizations and the complete syntax is specified in §17.
+
+When an argument is the last use of its binding, the call transfers that ownership to the callee, even for a parameter of the default read mode. An owning use of that parameter in the callee (initializing a binding, assignment, return, or passing it on as an argument) takes that reference without making a copy. An argument that the caller still reads after the call keeps an ordinary logical copy, and the callee modifies its own copy. The transfer is a guarantee, not an optional optimization: it depends only on the caller's data flow and on the callee's uses of the parameter, so different spellings of the same data flow behave alike. Read-mode restrictions are unchanged; the callee still cannot modify the caller's value through the parameter or rebind it. Implementation qualification is specified in §17.
 
 ### 7.4 Cross-Task Data Transfer
 
