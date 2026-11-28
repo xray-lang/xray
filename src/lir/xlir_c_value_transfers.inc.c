@@ -422,6 +422,11 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
         c_format(c, "static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(XrtManagedRoot *root, XrtManagedFrame *frame, void *payload, XrlLanding_%" PRIu32 " landing) {\n", f, b, n, f);
         c_text(c, "    if (!root || !frame || !payload || !landing.frame || !landing.destination || !landing.temporary)\n"
             "        return XRT_MANAGED_ARGUMENT;\n");
+        /* One Header and no inline bytes: an empty landing slot takes the
+         * owner directly; anything else publishes through the edge. */
+        if (source->owner_count == 1 && !source->byte_count)
+            c_format(c, "    if (xrt_managed_slot_move(landing.frame, landing.first_owner, frame, %zu) == XRT_MANAGED_OK)\n"
+                "        return xrt_managed_frame_leave(root, frame);\n", source->first_owner);
         c_format(c, "    XrtPlaceEdge owners[%zu] = {\n", source->owner_count);
         for (size_t leaf = 0; leaf < source->owner_count && c_request_poll(c); ++leaf)
             c_format(c, "        {{landing.frame, landing.first_owner + %zu, NULL, XRT_PLACE_NULLABLE}, {frame, %zu, NULL, XRT_PLACE_NULLABLE}, {landing.frame, landing.temporary_first_owner + %zu, NULL, XRT_PLACE_NULLABLE}, XRT_PLACE_TRANSFER_MOVE},\n",
