@@ -626,8 +626,10 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_slot_reserved_apply(XrtManagedSlotReserv
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_reserved_grow_scalar_tail(const XrtManagedSlotReservation *handle,
     XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown) {
-    if (!reserved_slot(handle) || handle->root->reserved_phase != RESERVED_EMPTY ||
-        handle->root->reserved_binding.busy != &handle->root->busy) return XRT_MANAGED_ARGUMENT;
+    if (!reserved_slot(handle) || handle->root->reserved_phase != RESERVED_EMPTY) return XRT_MANAGED_ARGUMENT;
+    /* A binding of another domain may be billed elsewhere; it is replaced
+     * through publication instead. */
+    if (handle->root->reserved_binding.busy != &handle->root->busy) return XRT_MANAGED_OK;
     XrtManagedRoot *root = handle->root;
     root->reserved_phase = RESERVED_CALLBACK;
     XrtManagedStatus status = xrt_managed_grow_unique_scalar_tail(root->reserved_binding.owner, expected, bytes, grown);

@@ -297,8 +297,10 @@ static bool string_append_edit(XrtManagedHeader *source, const void *suffix) {
     StringAppendTransaction transaction = {.suffix=suffix};
     return string_append_apply(source, &transaction) == XRT_MANAGED_OK && transaction.appended;
 }
+/* A unique source with a distinct suffix grows in place; resized says the
+ * binding already holds the grown String, which then needs no publication. */
 static XrtManagedStatus string_append_grow(XrtPlaceReplacement *reservation,
-    const XrtBackingTypes *types, const StringAppendTransaction *transaction, bool allow_resize) {
+    const XrtBackingTypes *types, const StringAppendTransaction *transaction, bool allow_resize, bool *resized_out) {
     const XrtStringBacking *left = transaction->source, *right = transaction->suffix;
     if (right->length > SIZE_MAX - left->length || right->runes > SIZE_MAX - left->runes)
         return XRT_MANAGED_OVERFLOW;
@@ -321,6 +323,7 @@ static XrtManagedStatus string_append_grow(XrtPlaceReplacement *reservation,
         status = xrt_managed_slot_reserved_grow_scalar_tail(reservation, types->string, bytes, &storage);
     if (status != XRT_MANAGED_OK) return status;
     bool resized = storage != NULL;
+    if (resized_out) *resized_out = resized;
     /* The initialized byte span ends at the terminator. Future appends
      * write their own suffix before making that part of the tail readable. */
     if (!resized) status = xrt_managed_slot_reserved_prepare_scalar_tail(reservation, types->string, bytes, &storage);
@@ -351,7 +354,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_owned(XrtManagedFrame *fra
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_slot_reserved_apply(&reservation, string_append_apply, &transaction);
     if (status == XRT_MANAGED_OK && !transaction.appended)
-        status = string_append_grow(&reservation, types, &transaction, true);
+        status = string_append_grow(&reservation, types, &transaction, true, NULL);
     if (status == XRT_MANAGED_OK) {
         status = xrt_managed_slot_reserved_consume_publish(&reservation, input->result_slot);
         XR_CHECK(status == XRT_MANAGED_OK, "prechecked stable String slots cannot reject completed publication");
@@ -378,8 +381,9 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_place(XrtPlace binding, Xr
             suffix_pin = (XrtManagedHeader *)&suffix->managed;
             if (!xrt_managed_retain(suffix_pin)) { suffix_pin = NULL; status = XRT_MANAGED_REFCOUNT; }
         }
-        if (status == XRT_MANAGED_OK) status = string_append_grow(&reservation, types, &transaction, false);
-        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&reservation);
+        bool resized = false;
+        if (status == XRT_MANAGED_OK) status = string_append_grow(&reservation, types, &transaction, true, &resized);
+        if (status == XRT_MANAGED_OK && !resized) status = xrt_place_replacement_publish(&reservation);
     }
     xrt_managed_drop(suffix_pin);
     XR_CHECK(xrt_place_replacement_end(&reservation) == XRT_MANAGED_OK,

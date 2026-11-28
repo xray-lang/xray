@@ -69,7 +69,8 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_apply(XrtManagedSlotReservati
     XrtManagedPayloadEdit, void *);
 /* Grow only the registered local binding during an empty reservation. The
  * caller has ended old payload borrows and must initialize newly used elements
- * before ending the reservation. An empty output leaves the old owner intact. */
+ * before ending the reservation. An empty output leaves the old owner intact,
+ * as it does for a binding of another domain. */
 XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_grow_scalar_tail(const XrtManagedSlotReservation *,
     XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown);
 XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_prepare(const XrtManagedSlotReservation *,
