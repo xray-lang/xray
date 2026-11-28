@@ -82,10 +82,13 @@ typedef struct RbcValueLayout {
 } RbcValueLayout;
 /* A returning activation leaves its block here, still billed, for the next
  * call of the same function; deeper recursion allocates as before. */
+/* Per function of the running module: its activation layout, one retired
+ * activation to reuse, and the module facts every activation records. */
 typedef struct RbcValueFunctionCache {
     RbcValueLayout layout;
     RbcValueActivation *spare;
-    bool ready;
+    const XrtValueImage *image;
+    bool ready, owned_code;
 } RbcValueFunctionCache;
 struct XrRbcValueRuntime {
     XrtBillingOwner *billing;
@@ -324,15 +327,17 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     XrRbcValueRuntime *runtime = stack->values;
     if (runtime->top && runtime->top->depth == stack->depth) return XR_RBC_INVALID;
-    const XrtValueImage *image=xr_rbc_module_value_image(module);
     RbcValueFunctionCache *cache = NULL;
     status = rbc_value_function_cache(runtime,module,function,&cache);
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     if (!cache->ready) {
-        status = rbc_value_layout(code,image,&cache->layout);
+        cache->image = xr_rbc_module_value_image(module);
+        cache->owned_code = xr_rbc_module_code_owner(module) != NULL;
+        status = rbc_value_layout(code,cache->image,&cache->layout);
         if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
         cache->ready = true;
     }
+    const XrtValueImage *image = cache->image;
     const RbcValueLayout layout = cache->layout;
     size_t bytes = layout.bytes, leaves = layout.leaves, rows = layout.rows, snapshots = layout.snapshots;
     size_t snapshot_alignment = layout.snapshot_alignment;
@@ -347,7 +352,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     *activation = (RbcValueActivation){.previous=runtime->top,.code=code,.image=image,
         .function=function,.depth=stack->depth,
         .bytes=bytes,.edge_capacity=leaves,.publication_capacity=rows,.snapshot_capacity=snapshots,
-        .owned_code=xr_rbc_module_code_owner(module)!=NULL};
+        .owned_code=cache->owned_code};
     size_t offset = sizeof(*activation);
 #define RBC_VALUE_PART(field,n,t) do { offset=(offset+7u)&~(size_t)7u; \
     activation->field=(t *)((uint8_t *)memory+offset); offset+=(n)*sizeof(t); } while(0)
@@ -2452,7 +2457,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
         !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
     size_t scalars = 0;
     for (uint32_t p = 0; p < access.count; ++p) {
-        if (!rbc_value_plain_scalar(receiving, receiving->parameters[p])) continue;
+        if (!rbc_value_scalar_formal(receiving, p)) continue;
         const XrRbcRegister *input = rbc_value_register(stack, caller, arguments[p]);
         if (!input || caller->snapshot_capacity / 8u <= scalars) return XR_RBC_INVALID;
         memcpy(caller->snapshots + 8u * scalars++, &input->bits, 8);
@@ -2464,7 +2469,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
     scalars = 0;
     for (uint32_t p = 0; p < access.count; ++p) {
         uint32_t to = receiving->parameters[p];
-        if (!rbc_value_plain_scalar(receiving, to)) {
+        if (!rbc_value_scalar_formal(receiving, p)) {
             child->parameters[p] = (RbcValueOrigin){caller, arguments[p]};
             if (caller->frame_locations.frame) child->formal_owners[p] = (RbcFormalOwner){&caller->frame_locations,
                 caller->code->homes->values[arguments[p]].first_owner};

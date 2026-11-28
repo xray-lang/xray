@@ -173,6 +173,9 @@ typedef struct XrRbcValueCode {
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
     uint32_t parameter_count;
+    /* Bit p is set when formal p is a plain scalar; filled after compilation
+     * for the first 64 formals, which every register call window covers. */
+    uint64_t scalar_formals;
     uint32_t error_type; /* Exact one-based value image row for a business error. */
     uint32_t directory_frame_source; /* Eager owned frame source before any guest cleanup registration. */
     bool error_unit, strict_utf8;
@@ -365,6 +368,10 @@ static inline bool rbc_value_plain_scalar(const XrRbcValueCode *code, uint32_t v
     const XrLirValueHomes *homes = code->homes;
     return rbc_value_register_operand(code, value) && (!homes || (homes->values && value <= homes->value_count &&
         !homes->values[value].type && (!homes->bindings || !homes->bindings[value].type)));
+}
+/* Whether formal p is a plain scalar, from the mask compilation filled. */
+static inline bool rbc_value_scalar_formal(const XrRbcValueCode *code, uint32_t p) {
+    return p < 64u ? (code->scalar_formals >> p) & 1u : rbc_value_plain_scalar(code, code->parameters[p]);
 }
 /* A direct call whose every argument is a plain scalar for a scalar formal or
  * a plain local owner its callee borrows through an owner formal of the same

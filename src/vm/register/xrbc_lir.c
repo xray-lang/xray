@@ -2308,6 +2308,11 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         }
     }
     xr_free(pool.mapping);
+    for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f) {
+        XrRbcValueCode *code = p->value_codes[f];
+        for (uint32_t n = 0; code && n < code->parameter_count && n < 64u; ++n)
+            if (rbc_value_plain_scalar(code, code->parameters[n])) code->scalar_formals |= UINT64_C(1) << n;
+    }
     rbc_lir_select_calls(p);
     for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f)
         if (p->value_codes[f] && !rbc_lir_owner_operands(p->value_codes[f], &p->module.functions[f]))
