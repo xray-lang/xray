@@ -339,7 +339,7 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         if (active) return XR_LIR_OK;
         for (uint32_t a = 0; a < v.operand_count; ++a) {
             uint32_t value = v.operands[a];
-            if (!hold_chain(c, value)) continue;
+            if (!hold_chain(c, value) || (c->text[value] && xr_lir_string_read_operand(c->input, &v, a))) continue;
             bool seen = false;
             for (uint32_t u = 0; u < c->unheld_count; ++u) seen |= c->unheld[u] == value;
             if (seen) continue;

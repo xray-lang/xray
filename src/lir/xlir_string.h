@@ -22,6 +22,9 @@ typedef enum XrLirStringOperation {
 } XrLirStringOperation;
 XR_FUNC bool xr_lir_string_intrinsic_valid(const XrLirIntrinsic *);
 XR_FUNC uint32_t xr_lir_string_role(const XrLirModule *, const XrLirInstructionView *);
+/* Operand a of v reads its String synchronously and keeps no reference, so a
+ * held String may fill it without leaving its chain. */
+XR_FUNC bool xr_lir_string_read_operand(const XrLirModule *, const XrLirInstructionView *, uint32_t a);
 /* Cold root collection and home placement share this exact payload query.
  * A binding is borrowed storage, never an owned String snapshot or an escaping
  * Cell value. State's existing reference shape remains its authority. */

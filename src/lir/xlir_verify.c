@@ -1774,7 +1774,8 @@ static XrLirStatus lir_held_writers(const XrLirFunctionData *f, uint32_t functio
  * unhold. Its values have no alias: only the held element operations, unhold
  * and edges into held parameters use them, and a block parameter is held
  * exactly when every incoming argument is. Hold takes an unheld owner. */
-static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
+static XrLirStatus lir_held_chains(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
+    XrLirDiagnostic *d) {
     bool any = false;
     for (uint32_t i = 0; i < f->value_count && !any; ++i) any = f->values[i].held;
     if (!any) {
@@ -1795,6 +1796,9 @@ static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 bool held = f->values[v->operands[a] - 1].held;
                 bool allowed = held_operation && !a;
+                /* A synchronous String read keeps no reference to a held String. */
+                if (held && !allowed && f->values[v->operands[a] - 1].type == XR_LIR_STRING &&
+                    xr_lir_string_read_operand(m, v, a)) continue;
                 if (held != allowed || ((v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_STRING_HOLD) && held))
                     return xr_lir_internal_error(d, held ? "held Array has an alias outside its chain" :
                         "held Array operation uses an unheld value", function, b + 1, i + 1, &v->source);
@@ -2042,7 +2046,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
-        if (status == XR_LIR_OK) status = lir_held_chains(f, index + 1, d);
+        if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);
         if (status == XR_LIR_OK && scopes)
             status = lir_callable_scopes(m, f, index + 1, &graph, d, facts);
         else if (status == XR_LIR_OK)

@@ -2220,6 +2220,23 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));
     return XR_RBC_OK;
 }
+static XR_NOINLINE XrRbcStatus xr_rbc_map_index_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    const XrRbcValueCode *code = activation->code;
+    const XrRbcValueAccess *access = &code->accesses[index];
+    const uint32_t *args = code->arguments + access->first;
+    const XrtManagedHeader *map = rbc_value_owner_header(activation, args[0]);
+    const XrtStringBacking *key = (const XrtStringBacking *)rbc_value_owner_header(activation, args[1]);
+    XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
+    if (!map || !key || !output)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
+    int64_t value = 0;
+    if (!xrt_map_lookup_i64(map, key, &value)) xrt_typed_panic(431, rbc_value_source(module, stack, pc));
+    memcpy(&output->bits, &value, sizeof(value));
+    return XR_RBC_OK;
+}
 static XR_NOINLINE XrRbcStatus xr_rbc_array_len_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);

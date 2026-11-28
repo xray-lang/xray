@@ -273,6 +273,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_OWNER_COPY:
         case XR_RBC_OWNER_EDGE:
         case XR_RBC_OWNER_ARRAY_GET:
+        case XR_RBC_OWNER_MAP_INDEX:
         case XR_RBC_OWNER_ARRAY_LEN:
         case XR_RBC_OWNER_CELL_READ:
         case XR_RBC_OWNER_STRING_EQUAL:

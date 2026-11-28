@@ -240,6 +240,18 @@ static inline bool rbc_value_staged_string(const XrtValueImage *image, const XrR
         home->temporary_first_owner != home->first_owner &&
         frame->owned_offsets[home->temporary_first_owner] == home->temporary_offset;
 }
+/* An i64 Map index whose Map and key are local owners and whose result is a
+ * register: the word reads both Headers from their slots and probes inline. */
+static inline bool rbc_value_map_index_word(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    if (access.operation != XR_RBC_VALUE_MAP || access.index != XR_LIR_MAP_OP_INDEX || access.count != 2 ||
+        !code->arguments || access.first > code->argument_count || access.count > code->argument_count - access.first)
+        return false;
+    const uint32_t *args = code->arguments + access.first;
+    return rbc_value_header_owner(image, code, args[0]) &&
+        rbc_value_home_kind(image, code, args[0]) == XRT_VALUE_MAP_STRING_I64 &&
+        rbc_value_local_string(image, code, args[1]) && rbc_value_register_operand(code, access.result);
+}
 static inline bool rbc_value_array_word(const XrtValueImage *image, const XrRbcValueCode *code,
     XrRbcValueAccess access, uint32_t operation) {
     if (access.operation != XR_RBC_VALUE_ARRAY || access.index != operation || access.source || access.other ||
@@ -317,7 +329,7 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
 /* Owner words run on an owned activation's Frame view and otherwise take the
  * generic step for the same access. */
 static inline bool rbc_value_owner_word(XrRbcOp op) {
-    return op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN;
+    return (op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN) || op == XR_RBC_OWNER_MAP_INDEX;
 }
 XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 10, "the eleven owner words are adjacent");
 /* Emission and admission select every word from the same admitted access
@@ -330,6 +342,7 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     if (!code->accesses || index >= code->access_count) return XR_RBC_VALUE_ACCESS;
     XrRbcValueAccess access = code->accesses[index];
     if (access.operation == XR_RBC_VALUE_MAP) {
+        if (rbc_value_map_index_word(image, code, access)) return XR_RBC_OWNER_MAP_INDEX;
         if (xr_lir_map_reads_key(access.index)) return XR_RBC_MAP_READ;
         if (access.source && (access.index == XR_LIR_MAP_OP_SET || access.index == XR_LIR_MAP_OP_REMOVE))
             return XR_RBC_MAP_EDIT;

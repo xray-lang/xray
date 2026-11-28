@@ -1,0 +1,33 @@
+// A String still being built may be read in between its appends: compared,
+// measured, printed and used as a Map key. Each read sees the text appended
+// so far, and a later append changes what the key finds, including a key
+// whose hash an earlier lookup already cached.
+
+fn main() {
+    const table = {"a": 1, "ab": 2, "abc": 3, "abcd": 4}
+    var key = ""
+    var total = 0
+    var i = 0
+    while (i < 4) {
+        key += "abcd".slice(i, i + 1)
+        total = total + table[key] * 10
+        if (key == "ab") { total = total + 100 }
+        total = total + len(key)
+        i = i + 1
+    }
+    print(total)
+    print(key)
+
+    var probe = "a"
+    var hits = 0
+    var k = 1
+    while (k < 4) {
+        hits = hits * 10 + table[probe]
+        probe += "abcd".slice(k, k + 1)
+        k = k + 1
+    }
+    hits = hits * 10 + table[probe]
+    print(hits)
+    print(probe)
+}
+main()

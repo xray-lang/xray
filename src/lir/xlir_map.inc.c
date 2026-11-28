@@ -72,3 +72,21 @@ XR_FUNC XrLirStatus xr_lir_map_catalog_install(XrLirModule *m, bool slices, bool
         (display ? LIR_LIBRARY_DISPLAY : 0) | (strings ? LIR_LIBRARY_STRING : 0) |
         (ranges ? LIR_LIBRARY_RANGE : 0) | LIR_LIBRARY_MAP);
 }
+XR_FUNC bool xr_lir_string_read_operand(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
+    if (!m || !v || a >= v->operand_count) return false;
+    switch (v->op) {
+    case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_PRINT:
+    case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_TEST:
+    case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_LAST_INDEX_OF:
+        return true;
+    case XR_LIR_CALL_INTRINSIC:
+        if (a != 1) return false;
+        for (uint32_t n = 0; n < m->intrinsic_count; ++n)
+            if (m->intrinsics[n].id == v->intrinsic)
+                return xr_lir_map_intrinsic_valid(m, &m->intrinsics[n]) &&
+                    xr_lir_map_reads_key(m->intrinsics[n].operation);
+        return false;
+    default:
+        return false;
+    }
+}

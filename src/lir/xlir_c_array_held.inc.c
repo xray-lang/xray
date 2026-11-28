@@ -14,8 +14,9 @@
  *   before a runtime write and at unhold; while held, nothing else reads it,
  *   and failure cleanup releases scalar elements without consulting it.
  *   A held String uses the same locals for its bytes plus a fifth for its
- *   character count; its length, count, terminator and hash cache are
- *   written back the same way, and only once an append made it unshared.
+ *   character count. Each append also writes its length, count, terminator
+ *   and hash cache back at once, so synchronous reads may borrow the held
+ *   String directly.
  */
 static bool c_held(LirC *c, uint32_t value) {
     return xr_lir_value_held(c->request->module, (XrLirValue){c->request->module, c->function.id, value});
@@ -101,6 +102,13 @@ static void c_held_text_load(LirC *c, uint32_t value) {
     c_format(c, ";\n      xrl_he%" PRIu32 " = (unsigned char *)text->bytes; xrl_hn%" PRIu32 " = text->length; xrl_hc%"
         PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->runes; }\n", value, value, value, value);
 }
+/* The appended owner is unshared, so its fields can be written in place. */
+static void c_held_text_store(LirC *c, uint32_t value) {
+    c_text(c, "    { XrtStringBacking *text = (XrtStringBacking *)"); c_value(c, value);
+    c_format(c, ";\n      text->length = xrl_hn%" PRIu32 "; text->runes = xrl_hr%" PRIu32 "; text->bytes[xrl_hn%"
+        PRIu32 "] = 0;\n      atomic_store_explicit(&text->cached_hash, 0, memory_order_relaxed); }\n",
+        value, value, value);
+}
 /* Only an unshared owner can have been appended to; a shared one is unchanged. */
 static void c_held_text_flush(LirC *c, uint32_t value) {
     c_format(c, "    if (xrl_hu%" PRIu32 ") { XrtStringBacking *text = (XrtStringBacking *)", value); c_value(c, value);
@@ -143,6 +151,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
                 c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_literal%" PRIu64 ", %zu);\n",
                     held, held, literal->bits, length);
                 c_format(c, "    xrl_hn%" PRIu32 " += %zu; xrl_hr%" PRIu32 " += %zu;\n", held, length, held, runes);
+                c_held_text_store(c, held);
             }
         } else {
             c_text(c, "    { const XrtStringBacking *xrl_suffix = (const XrtStringBacking *)"); c_value(c, v->operands[1]);
@@ -152,6 +161,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
                 held, held);
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_suffix->length; xrl_hr%" PRIu32 " += xrl_suffix->runes;\n",
                 held, held);
+            c_held_text_store(c, held);
         }
         const XrLirValueHome *home = &c->homes->values[held];
         c_text(c, "    } else {\n");

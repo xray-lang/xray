@@ -131,7 +131,8 @@ typedef enum TextMode {
     TEXT_VALID,
     TEXT_READ_ONLY_HOLD,   /* an append reaches a hold that does not append */
     TEXT_HELD_SUFFIX,      /* the suffix is the held chain itself */
-    TEXT_UNHELD_READ,      /* an ordinary String read uses the held owner */
+    TEXT_HELD_READ,        /* a synchronous String read borrows the held owner */
+    TEXT_HELD_COPY,        /* a copy makes a second owner of the held String */
     TEXT_MODE_COUNT
 } TextMode;
 
@@ -174,8 +175,13 @@ static XrLirStatus text_build(TextMode mode, XrLirModule **output, char reason[1
 
     XrLirValue append[] = {body[0], mode == TEXT_HELD_SUFFIX ? body[0] : text};
     effect(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,.operands=append,.operand_count=2});
-    if (mode == TEXT_UNHELD_READ)
+    if (mode == TEXT_HELD_READ)
         (void)value(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=body,.operand_count=1});
+    if (mode == TEXT_HELD_COPY) {
+        XrLirValue copy = value(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_RETAIN,.type=XR_LIR_STRING,
+            .operands=body,.operand_count=1});
+        effect(&h, loop, (XrLirInstruction){.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&copy,.operand_count=1});
+    }
     XrLirValue step[] = {body[1], number(&h, loop, XR_LIR_I64, 1)};
     XrLirValue next[] = {body[0], value(&h, loop, (XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,
         .operands=step,.operand_count=2})};
@@ -255,8 +261,12 @@ int main(void) {
     static const char *const text_reasons[TEXT_MODE_COUNT] = {
         [TEXT_READ_ONLY_HOLD] = "held String append without an appending hold",
         [TEXT_HELD_SUFFIX] = "held Array has an alias outside its chain",
-        [TEXT_UNHELD_READ] = "held Array has an alias outside its chain"};
+        [TEXT_HELD_COPY] = "held Array has an alias outside its chain"};
+    XrLirModule *reading = NULL;
+    OK(text_build(TEXT_HELD_READ, &reading, reason));
+    xr_lir_module_destroy(reading);
     for (TextMode mode = TEXT_READ_ONLY_HOLD; mode < TEXT_MODE_COUNT; ++mode) {
+        if (mode == TEXT_HELD_READ) continue;
         XrLirModule *rejected = NULL;
         XrLirStatus status = text_build(mode, &rejected, reason);
         if (status == XR_LIR_OK || strcmp(reason, text_reasons[mode]))
