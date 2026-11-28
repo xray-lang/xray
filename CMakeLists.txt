@@ -1525,12 +1525,17 @@ if(BUILD_TESTS)
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_xray_process.py)
     add_test(NAME commit_message_rules
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_commit_messages.py --self-test)
+    add_test(NAME affected_tests_selector
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_affected_tests.py)
     set_tests_properties(local_build_slots local_merge_queue PROPERTIES
         LABELS "tooling;fast" TIMEOUT 180 RUN_SERIAL TRUE)
     set_tests_properties(meta_ownership_scope PROPERTIES LABELS "metadata;memory;fast" TIMEOUT 10)
     set_tests_properties(validation_tier_scope PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(child_process_cleanup PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(commit_message_rules PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
+    # The live checks compare the area table with this tree's registered labels.
+    set_tests_properties(affected_tests_selector PROPERTIES LABELS "tooling;fast" TIMEOUT 120
+        ENVIRONMENT "XRAY_AFFECTED_TESTS_BUILD=${CMAKE_BINARY_DIR}")
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/register_vm.cmake")
     target_link_libraries(test_register_vm PRIVATE xray_lir_bytecode)
@@ -3097,7 +3102,9 @@ if(BUILD_TESTS)
     )
 
     # FFI ASan matrix: ASan builds must exercise raw pointers, CFn callbacks,
-    # and headerless repr(C) structs through VM/AOT; normal builds skip.
+    # and headerless repr(C) structs through VM/AOT; normal builds skip. The
+    # sanitizer label keeps it with the other sanitizer lanes, outside the
+    # default test preset.
     add_test(
         NAME ffi_asan_smoke
         COMMAND ${XRAY_PYTHON}
@@ -3106,7 +3113,7 @@ if(BUILD_TESTS)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
     set_tests_properties(ffi_asan_smoke PROPERTIES
-        LABELS "ffi;aot;vm;asan;regression"
+        LABELS "sanitizer;ffi;aot;vm;asan;regression"
         SKIP_RETURN_CODE 77
         TIMEOUT 90
     )
