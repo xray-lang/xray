@@ -86,9 +86,9 @@ static void map_borrowed_literal_fault_and_skip(void) {
     const XrRbcFunction *function = &program->module.functions[0];
     uint32_t literal_source = 0;
     uint32_t *words = (uint32_t *)(void *)function->code;
-    /* The borrowed literal keeps its own word and the index reads its keeper. */
+    /* The borrowed literal pairs with the owner Map index that reads its keeper. */
     for (size_t pc = 0; pc < function->code_count; ++pc) {
-        if ((words[pc] & 255u) != XR_RBC_STRING_LITERAL_BORROW) continue;
+        if ((words[pc] & 255u) != XR_RBC_STRING_LITERAL_MAP_READ) continue;
         CHECK(!literal_source && pc + 1 < function->code_count);
         CHECK((words[pc + 1] & 255u) == XR_RBC_OWNER_MAP_INDEX);
         literal_source = function->source_ids[pc];
@@ -98,7 +98,7 @@ static void map_borrowed_literal_fault_and_skip(void) {
         words[pc] = original;
         uint32_t read_word = words[pc + 1];
         words[pc + 1] = (read_word & ~255u) | XR_RBC_VALUE_ACCESS;
-        CHECK(!xr_rbc_value_instruction_valid(&program->module, function, pc + 1));
+        CHECK(!xr_rbc_value_instruction_valid(&program->module, function, pc));
         words[pc + 1] = read_word;
         const XrRbcValueCode *code = xr_rbc_module_value_code(&program->module, 0);
         CHECK(code && (read_word >> 16) < code->access_count);
@@ -106,7 +106,7 @@ static void map_borrowed_literal_fault_and_skip(void) {
         uint32_t *read_key = (uint32_t *)(void *)&code->arguments[lookup->first + 1];
         uint32_t key_id = *read_key;
         *read_key = lookup->result;
-        CHECK(!xr_rbc_value_instruction_valid(&program->module, function, pc + 1));
+        CHECK(!xr_rbc_value_instruction_valid(&program->module, function, pc));
         *read_key = key_id;
     }
     CHECK(literal_source);

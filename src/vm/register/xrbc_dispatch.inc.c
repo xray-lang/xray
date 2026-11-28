@@ -586,6 +586,8 @@ XR_RBC_CASE(STRING_LITERAL_BORROW) {
 }
 XR_RBC_CASE(STRING_LITERAL_MAP_READ) {
     uint32_t read = code[pc++];
+    if ((read & 255u) == XR_RBC_OWNER_MAP_INDEX && XR_LIKELY(xr_rbc_map_index_inline(stack, read >> 16, registers)))
+        XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_map_read_step(module, stack, read >> 16, pc, instruction >> 16);
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();
