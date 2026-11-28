@@ -177,12 +177,33 @@
   "testPresets": [
     {
       "name": "default",
+      "displayName": "Default (no sanitizer lanes)",
+      "description": "Every registered test except the lanes labelled sanitizer, which configure, build and run their own instrumented trees and belong to the sanitizer preset. For the edit loop, scripts/affected_tests.py --run selects only the tests a change can reach.",
       "configurePreset": "default",
       "output": {
         "outputOnFailure": true
       },
       "execution": {
         "timeout": 120
+      },
+      "filter": {
+        "exclude": {
+          "label": "^sanitizer$"
+        }
+      }
+    },
+    {
+      "name": "sanitizer",
+      "displayName": "Sanitizer lanes",
+      "description": "Only the lanes labelled sanitizer (ASan/UBSan, TSan, LSan, generated-C UBSan, FFI ASan). Each lane builds its own instrumented tree or needs an instrumented build, so a run takes many minutes; per-test TIMEOUT properties apply.",
+      "configurePreset": "default",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "label": "^sanitizer$"
+        }
       }
     },
     {
