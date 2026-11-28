@@ -595,6 +595,30 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
     *pending = (XrtManagedPending){value, bytes};
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF void xrt_managed_park(XrtManagedHeader *value, size_t bytes) {
+    XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only a sole owner parks its allocation");
+    billing_refund(((XrtManagedOps *)value->ops)->billing, bytes);
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_unpark(XrtManagedHeader *value, size_t bytes) {
+    XrtManagedStatus status = billing_reserve(((XrtManagedOps *)value->ops)->billing, bytes);
+    if (status != XRT_MANAGED_OK) return status;
+    xr_signed_rc_initialize(&value->references);
+    atomic_store_explicit(&value->flags, 0, memory_order_relaxed);
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF void xrt_managed_parked_free(XrtManagedHeader *value, size_t bytes) {
+    XrtManagedOps *ops = (XrtManagedOps *)value->ops;
+    XrtBillingOwner *owner = ops->billing;
+    size_t alignment = ops->plan->spec.alignment, physical = bytes;
+    void *memory = value;
+    if (alignment > alignof(XrMaxAlignment)) {
+        XR_CHECK(aligned_allocation_bytes(bytes, alignment, &physical), "a parked block mirrors its admitted allocation");
+        memory = ((void **)value)[-1];
+    }
+    owner->allocator.deallocate(owner->allocator.context, memory, physical);
+    xrt_managed_ops_drop(ops);
+    xrt_billing_owner_drop(owner);
+}
 XRAY_API XrtManagedStatus xrt_managed_prepare(XrtManagedOps *ops, size_t bytes, XrtManagedPending *pending) {
     return managed_prepare(ops, bytes, true, pending);
 }

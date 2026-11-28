@@ -8,11 +8,16 @@
  *
  * KEY CONCEPT:
  *   Heap frames survive longjmp; pending allocations retire before committed parents.
+ *   A frame that leaves while only its chain refers to it releases its owners
+ *   and parks its memory in a short per-Root stack, billed as released; the
+ *   next frame of the same extent is charged again and reuses that memory.
  */
 #include "xnative_managed_root.h"
 #include "base/xchecks.h"
+#include "base/xsigned_rc.h"
 #include "base/xmax_align.h"
 #include <stdalign.h>
+#include <string.h>
 #include <stdint.h>
 
 _Static_assert(offsetof(XrtManagedSlot,pending) == sizeof(XrtManagedHeader *) &&
@@ -27,10 +32,13 @@ struct XrtManagedFrame {
 };
 _Static_assert(sizeof(XrtManagedFrame) % alignof(XrtManagedSlot) == 0 &&
     alignof(XrtManagedFrame) >= alignof(XrtManagedSlot), "frame tail has slot alignment");
+enum { ROOT_PARKED_FRAMES = 8 };
 struct XrtManagedRoot {
     XrtManagedHeader header;
     XrtManagedFrame *top;
     XrtManagedOps *frame_ops;
+    XrtManagedFrame *parked[ROOT_PARKED_FRAMES];
+    size_t parked_count;
     bool busy;
     const XrtManagedSlotReservation *reservation;
     XrtManagedFrame *reserved_frame;
@@ -112,11 +120,18 @@ static void root_clear(XrtManagedRoot *root) {
         xrt_managed_drop(&frame->header);
     }
 }
+static size_t frame_bytes(const XrtManagedFrame *frame) {
+    return sizeof(XrtManagedFrame) + frame->tail_bytes;
+}
 static void root_dispose(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtManagedRoot *root = (XrtManagedRoot *)value;
     root->busy = true;
     root_clear(root);
+    while (root->parked_count) {
+        XrtManagedFrame *frame = root->parked[--root->parked_count];
+        xrt_managed_parked_free(&frame->header, frame_bytes(frame));
+    }
     xrt_managed_ops_drop(root->frame_ops);
     root->frame_ops = NULL;
 }
@@ -153,6 +168,7 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     if (status == XRT_MANAGED_OK) {
         XrtManagedRoot *root = (XrtManagedRoot *)pending.value;
         root->top = NULL;
+        root->parked_count = 0;
         root->busy = false;
         root->reservation = NULL;
         root->reserved_frame = NULL;
@@ -222,6 +238,23 @@ static XrtManagedStatus frame_extent(const XrtManagedFrameSpec *spec,
     }
     return XRT_MANAGED_OK;
 }
+/* The extent check already bounds the payload for any frame address. */
+static void frame_initialize(XrtManagedRoot *root, XrtManagedFrame *frame, const XrtManagedFrameSpec *spec,
+    size_t start, size_t bytes) {
+    size_t payload_offset = frame_payload_offset((uintptr_t)frame, start, spec->payload_alignment);
+    XR_CHECK(payload_offset <= bytes && spec->payload_size <= bytes - payload_offset,
+        "the frame extent reserves its aligned payload");
+    frame->root = root;
+    frame->previous = root->top;
+    frame->slot_count = spec->slot_count;
+    frame->payload_offset = payload_offset;
+    frame->payload_size = spec->payload_size;
+    for (size_t i = 0; i < spec->slot_count; ++i) {
+        XrtManagedSlot *slot = &frame_slots(frame)[i];
+        *slot = (XrtManagedSlot){.owner_offset=spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX};
+        *frame_owner(frame, slot) = NULL;
+    }
+}
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
     const XrtManagedFrameSpec *spec, XrtManagedFrame **output) {
     if (!output || *output) return XRT_MANAGED_ARGUMENT;
@@ -229,6 +262,23 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
     XrtManagedStatus status = frame_extent(spec, &start, &bytes);
     if (status != XRT_MANAGED_OK) return status;
     if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    for (size_t p = root->parked_count; p; --p) {
+        XrtManagedFrame *frame = root->parked[p - 1];
+        if (frame_bytes(frame) != bytes) continue;
+        root->parked[p - 1] = root->parked[--root->parked_count];
+        status = xrt_managed_unpark(&frame->header, bytes);
+        if (status != XRT_MANAGED_OK) {
+            xrt_managed_parked_free(&frame->header, bytes);
+            root->busy = false;
+            return status;
+        }
+        /* A fresh frame's tail starts zeroed; keep the reused one identical. */
+        memset((unsigned char *)frame + sizeof(XrtManagedFrame), 0, frame->tail_bytes);
+        frame_initialize(root, frame, spec, start, bytes);
+        root->top = *output = frame;
+        root->busy = false;
+        return XRT_MANAGED_OK;
+    }
     XrtManagedPending pending = {0};
     status = xrt_managed_prepare(root->frame_ops, bytes, &pending);
     if (status == XRT_MANAGED_OK) {
@@ -239,16 +289,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
             root->busy = false;
             return XRT_MANAGED_OVERFLOW;
         }
-        frame->root = root;
-        frame->previous = root->top;
-        frame->slot_count = spec->slot_count;
-        frame->payload_offset = payload_offset;
-        frame->payload_size = spec->payload_size;
-        for (size_t i = 0; i < spec->slot_count; ++i) {
-            XrtManagedSlot *slot = &frame_slots(frame)[i];
-            *slot = (XrtManagedSlot){.owner_offset=spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX};
-            *frame_owner(frame, slot) = NULL;
-        }
+        frame_initialize(root, frame, spec, start, bytes);
         XrtManagedHeader *committed = NULL;
         status = xrt_managed_commit(&pending, &committed);
         if (status == XRT_MANAGED_OK) root->top = *output = (XrtManagedFrame *)committed;
@@ -309,7 +350,11 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
     root->top = frame->previous;
     frame->root = NULL;
     frame->previous = NULL;
-    xrt_managed_drop(&frame->header);
+    if (root->parked_count < ROOT_PARKED_FRAMES && xr_signed_rc_unique(&frame->header.references)) {
+        frame_dispose(&frame->header, NULL);
+        xrt_managed_park(&frame->header, frame_bytes(frame));
+        root->parked[root->parked_count++] = frame;
+    } else xrt_managed_drop(&frame->header);
     root->busy = false;
     return XRT_MANAGED_OK;
 }

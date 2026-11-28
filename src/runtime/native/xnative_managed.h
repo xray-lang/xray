@@ -38,6 +38,14 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner 
  * logical length is published. Only the fixed prefix is initialized here.
  * An owned field or a payload callback makes this preparation invalid. */
 XR_FUNC XrtManagedStatus xrt_managed_prepare_scalar_tail(XrtManagedOps *, size_t bytes, XrtManagedPending *);
+/* Parking keeps a sole owner's memory for reuse by the same ops after its
+ * payload was released. Its bytes and block leave the billing owner exactly
+ * as a release would; unparking charges them again under the same limits
+ * and failure budget as a fresh allocation, then restores one reference.
+ * A parked value that is never reused returns its memory unbilled. */
+XR_FUNC void xrt_managed_park(XrtManagedHeader *, size_t bytes);
+XR_FUNC XrtManagedStatus xrt_managed_unpark(XrtManagedHeader *, size_t bytes);
+XR_FUNC void xrt_managed_parked_free(XrtManagedHeader *, size_t bytes);
 /* The caller holds the true local owner field and has ended every borrow of
  * the old allocation. Only a unique built-in scalar allocation with the
  * identical Ops can move. OK with an empty output leaves the binding intact.
