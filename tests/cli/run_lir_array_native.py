@@ -227,7 +227,9 @@ def main() -> None:
                 r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",
                 generated_text, re.MULTILINE | re.DOTALL
             ) if "xrt_place_edge_transfer(owners," in body}
-            assert len(readers) == 4 and len(readers & moving) == 2
+            # A merge of owners that never overlap keeps one home; only the
+            # selection between two Maps that both stay live still moves.
+            assert len(readers) == 4 and len(readers & moving) == 1
         # The original large-case oracles check both length and element 299.
         # Keep that executed span check independent of C literal spelling.
         for ordinal, compiler in enumerate(args.compiler or [None]):

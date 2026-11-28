@@ -9,6 +9,7 @@
 #include "xlir_value_homes.h"
 #include "xlir_internal.h"
 #include "xlir_map.h"
+#include "xlir_string.h"
 #include "xlir_state.h"
 #include "base/xmalloc.h"
 #include "xray_native_array_slice.h"
@@ -400,7 +401,7 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
 }
 
 typedef struct LirHomeChain {
-    uint32_t parent, producer, last_block;
+    uint32_t parent, producer;
     uint32_t binding_input, binding_output, handoff_source;
     uint8_t rank;
     bool rejected;
@@ -421,7 +422,7 @@ static void lir_home_chain_join(LirHomeChain *chains, uint32_t source, uint32_t 
     if (to == from) return;
     if (chains[to].rank < chains[from].rank) { uint32_t swap = to; to = from; from = swap; }
     LirHomeChain *root = &chains[to], *part = &chains[from];
-    root->rejected |= part->rejected || (root->producer && part->producer);
+    root->rejected |= part->rejected;
     if (!root->producer) root->producer = part->producer;
     if (root->rank == part->rank) ++root->rank;
     part->parent = to;
@@ -510,11 +511,56 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
     return true;
 }
 
-static void lir_home_chain_visit(LirHomeChain *chains, uint32_t value, uint32_t block) {
-    if (!value || !chains[value].parent) return;
-    LirHomeChain *root = &chains[lir_home_chain_root(chains, value)];
-    root->rejected |= root->last_block == block;
-    root->last_block = block;
+/* Operand a of v ends that owner here: a release, a return, an owned
+ * append's consumed source, a hold or unhold handoff, or a consumed call
+ * argument. */
+static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionView *v, uint32_t a) {
+    switch (v->op) {
+    case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
+    case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
+    case XR_LIR_RET:
+        return a == 0;
+    case XR_LIR_CALL: {
+        XrLirFunctionView callee;
+        return xr_lir_function_view(module, (XrLirFunction){module, v->callee}, &callee) == XR_LIR_OK &&
+            xr_lir_function_consumes(&callee, a);
+    }
+    default:
+        return a == 0 && xr_lir_string_role(module, v) == XR_LIR_STRING_OP_APPEND_OWNED;
+    }
+}
+/* A chain may have several producers when its owners never overlap: in each
+ * block, a new member is defined only after the previous one ended, so all
+ * of them can occupy the one slot in turn. A second member live at once,
+ * including two block parameters of one chain, keeps the chain moving. */
+static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData *f, LirHomeChain *chains) {
+    uint32_t *live = xr_calloc((size_t)f->value_count + 1, sizeof(*live));
+    if (!live) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot check disjoint owner chains");
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        uint32_t stamp = b + 1;
+        for (uint32_t p = 0; p < block->parameter_count; ++p) {
+            uint32_t value = block->parameters[p];
+            if (!chains[value].parent) continue;
+            uint32_t root = lir_home_chain_root(chains, value);
+            chains[root].rejected |= live[root] == stamp;
+            live[root] = stamp;
+        }
+        for (uint32_t n = 0; n < block->instruction_count; ++n) {
+            const XrLirInstructionView *v = &block->instructions[n].view;
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                uint32_t value = v->operands[a];
+                if (chains[value].parent && lir_home_retires(c->input, v, a))
+                    live[lir_home_chain_root(chains, value)] = 0;
+            }
+            if (!v->result || !chains[v->result].parent) continue;
+            uint32_t root = lir_home_chain_root(chains, v->result);
+            chains[root].rejected |= live[root] == stamp;
+            live[root] = stamp;
+        }
+    }
+    xr_free(live);
+    return true;
 }
 
 static bool lir_home_chain_type(const XrLirValueData *value) {
@@ -601,17 +647,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         lir_home_chain_join(chains, source, v, true);
     }
     if (!lir_home_chain_transfers(c, plan, function, chains)) return false;
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        const XrLirBlockData *block = &f->blocks[b];
-        for (uint32_t p = 0; p < block->parameter_count; ++p)
-            lir_home_chain_visit(chains, block->parameters[p], b + 1);
-        for (uint32_t n = 0; n < block->instruction_count; ++n) {
-            uint32_t result = block->instructions[n].view.result;
-            if (!chains[result].handoff_source)
-                lir_home_chain_visit(chains, result, b + 1);
-        }
-    }
-    return true;
+    return lir_home_chain_disjoint(c, f, chains);
 }
 
 /* An owner chain that cannot stay in one slot as a whole, for example one

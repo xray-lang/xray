@@ -1,0 +1,46 @@
+// A binding that takes a different Array on each path or iteration. Owners
+// that never overlap share one home; two Arrays alive at once, as in a swap,
+// keep their own. Either way each binding sees exactly its own Array.
+
+fn grow(a: Array<i64>, x: i64) -> Array<i64> {
+    var b = a
+    b.push(x)
+    return b
+}
+
+fn main() {
+    var a: Array<i64> = [1]
+    var b: Array<i64> = [10, 20]
+    var i = 0
+    while (i < 5) {
+        if (i % 2 == 0) { a = grow(a, i) } else { a = [i, i] }
+        const t = a
+        a = b
+        b = t
+        i = i + 1
+    }
+    print(len(a))
+    print(len(b))
+    print(a[0] + b[0])
+
+    var c: Array<i64> = []
+    var k = 0
+    while (k < 6) {
+        c = grow(c, k * k)
+        if (len(c) > 3) { c = grow([c[0]], 99) }
+        k = k + 1
+    }
+    print(len(c))
+    print(c[0] + c[len(c) - 1])
+
+    var picked: Array<i64> = [0]
+    var j = 0
+    while (j < 4) {
+        var other: Array<i64> = [j, j, j]
+        if (j % 2 == 1) { picked = other } else { picked = grow(picked, j) }
+        j = j + 1
+    }
+    print(len(picked))
+    print(picked[0])
+}
+main()
