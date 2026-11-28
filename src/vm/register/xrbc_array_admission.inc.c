@@ -9,9 +9,6 @@
 static bool rbc_array_kind(XrRbcRegisterKind kind) {
     return xr_rbc_array_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT;
 }
-static bool rbc_indexed_cell_kind(XrRbcRegisterKind kind) {
-    return rbc_array_kind(kind) || kind == XR_RBC_MAP_STRING_I64;
-}
 static bool rbc_array_cell_kind(XrRbcRegisterKind kind) {
     for (uint32_t i = 0; i < XR_RBC_ARRAY_FAMILY_COUNT; ++i)
         if (kind == xr_rbc_array_cell_at(i)) return true;

@@ -1581,7 +1581,7 @@ static XrtManagedStatus rbc_value_host_file_read(XrRbcStack *stack, RbcValueActi
     return read.managed;
 }
 
-static XrtManagedStatus rbc_value_string_replace(XrRbcStack *stack, RbcValueActivation *activation,
+static XrtManagedStatus rbc_value_string_replace(RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *text = NULL, *search = NULL, *replacement = NULL;
     XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &text);
@@ -1814,7 +1814,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status=rbc_value_string_slice(stack,activation,access,source);
         break;
     case XR_RBC_VALUE_STRING_REPLACE:
-        status=rbc_value_string_replace(stack,activation,access,source);
+        status=rbc_value_string_replace(activation,access,source);
         break;
     case XR_RBC_VALUE_COPY:
     case XR_RBC_VALUE_MOVE:
