@@ -3,6 +3,15 @@
 import url
 import { UrlError } from url
 
+// The byte offset of a percent-escape error, or -1 minus the offset of a
+// component that does not decode to UTF-8.
+fn queryErrorCode(e: UrlError) -> i64 {
+    return match (e) {
+        UrlError.InvalidPercentEncoding { byteOffset: offset } => offset,
+        UrlError.InvalidUtf8 { byteOffset: offset } => -1 - offset,
+    }
+}
+
 print(url.encode("hello 世界!"))
 print(url.decode("hello%20%E4%B8%96%E7%95%8C%21"))
 print(url.encodeForm("a b+c"))
@@ -32,9 +41,12 @@ print(q.encode())
 try {
     url.parseQuery("ok=1&bad=%GG")
 } catch (e: UrlError) {
-    print(match (e) {
-        UrlError.InvalidPercentEncoding { byteOffset: offset } => offset,
-    })
+    print(queryErrorCode(e))
+}
+try {
+    url.parseQuery("ok=1&bad=%FF")
+} catch (e: UrlError) {
+    print(queryErrorCode(e))
 }
 print(url.resolve("https://example.com/a/b/c", "d.html"))
 print(url.resolve("https://example.com/a/b/c?old=1#top", "?new=2"))
