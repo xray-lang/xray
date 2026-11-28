@@ -548,6 +548,58 @@ static void inline_payload_homes(void) {
     fixture_finish(&fixture);
     puts("inline frame homes: real Header fields, one allocation, atomic publication and source retirement PASS");
 }
+/* A left frame parks and serves the next entry of the same extent. The same
+ * layout keeps its slot metadata and only clears its payload; another layout
+ * of the same extent, here one owner held in slot metadata, is initialized
+ * anew. Either way the entry observes a
+ * fresh frame and the billing returns to its baseline after each leave. */
+static void parked_frame_layouts(void) {
+    Fixture fixture;
+    fixture_init(&fixture);
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    size_t straight[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
+    size_t metadata[] = {offsetof(InlineHomes, first), SIZE_MAX};
+    XrtManagedFrameSpec first_spec = {2, sizeof(InlineHomes), alignof(XrMaxAlignment), straight};
+    XrtManagedFrameSpec second_spec = {2, sizeof(InlineHomes), alignof(XrMaxAlignment), metadata};
+    XrtManagedFrame *frame = NULL;
+    void *memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &first_spec, &frame, &memory));
+    XrtManagedFrame *parked = frame;
+    InlineHomes *homes = memory;
+    homes->tag = 9;
+    homes->scalar = 2.5;
+    (void)prepare_value(&fixture, frame, 0, 50);
+    OK(xrt_managed_slot_commit(frame, 0));
+    (void)prepare_value(&fixture, frame, 1, 51);
+    OK(xrt_managed_frame_leave(root, frame));
+    same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+    CHECK(fixture.audit.count == 2);
+    for (int round = 0; round < 3; ++round) {
+        const XrtManagedFrameSpec *spec = round == 1 ? &second_spec : &first_spec;
+        frame = NULL; memory = NULL;
+        OK(xrt_managed_frame_enter_payload(root, spec, &frame, &memory));
+        CHECK(frame == parked);
+        homes = memory;
+        CHECK(!homes->tag && !homes->scalar && !homes->first && !homes->second);
+        XrtManagedSlotLocation slot0, slot1;
+        OK(xrt_managed_slot_location(frame, 0, &slot0));
+        OK(xrt_managed_slot_location(frame, 1, &slot1));
+        CHECK(slot0.owner == &homes->first && (round == 1 ? slot1.owner != &homes->second :
+            slot1.owner == &homes->second) && !slot0.pending->value && !slot1.pending->value);
+        (void)prepare_value(&fixture, frame, 1, 60 + (size_t)round);
+        OK(xrt_managed_slot_commit(frame, 1));
+        CHECK(*slot1.owner && !*slot0.owner && (round == 1) == !homes->second);
+        homes->tag = 10 + round;
+        OK(xrt_managed_frame_leave(root, frame));
+        same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+        CHECK(fixture.audit.count == 3 + (size_t)round);
+    }
+    OK(xrt_managed_root_destroy(&root));
+    fixture_finish(&fixture);
+    puts("parked frames: same layout clears its payload, another layout initializes anew, billing returns PASS");
+}
 static void combined_frame_boundary(void) {
     Fixture fixture;
     fixture_init(&fixture);
@@ -863,6 +915,7 @@ int main(void) {
     metadata_failures();
     scalar_and_closed();
     inline_payload_homes();
+    parked_frame_layouts();
     combined_frame_boundary();
     canonical_frame_locations();
     managed_frame_forwarding();
