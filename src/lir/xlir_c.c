@@ -1471,6 +1471,10 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
     if (c->sets) c_text(c,"#include \"xray_native_set.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");
+    /* Copies name the library function itself rather than a checked macro
+     * form (C11 7.1.4), so the C compiler sees fixed-size copies as loads and
+     * stores before it vectorizes a loop. Generated code bounds every copy. */
+    c_text(c, "#undef memcpy\n\n");
     if (c->host_path_pair)
         c_text(c, "extern bool xrt_native_host_path_pair_bool(uint32_t, "
             "const XrtStringBacking *, const XrtStringBacking *, uint32_t);\n\n");
