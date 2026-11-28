@@ -1,0 +1,59 @@
+// Map reads whose Map and key stay the same through a loop: a literal key,
+// a Map and key passed in, a loop that never runs with a missing key, a
+// missing key that fails on the first iteration, a fresh snapshot each time
+// an outer loop enters the inner one, and an inner key chosen by the outer
+// loop.
+
+fn sum_of(table: Map<string, i64>, key: string, n: i64) -> i64 {
+    var s = 0
+    var i = 0
+    while (i < n) {
+        s = s + table[key]
+        i = i + 1
+    }
+    return s
+}
+
+fn main() {
+    const table = {"x": 2, "y": 3}
+    var s = 0
+    var i = 0
+    while (i < 4) {
+        s = s + table["y"]
+        i = i + 1
+    }
+    print(s)
+    print(sum_of(table, "x", 5))
+    print(sum_of(table, "missing", 0))
+    print(sum_of(table, "y", 3))
+
+    var t = {"k": 1}
+    var acc = 0
+    var round = 0
+    while (round < 3) {
+        const snap = t
+        var j = 0
+        while (j < 2) {
+            acc = acc + snap["k"]
+            j = j + 1
+        }
+        t.set("k", t["k"] + 5)
+        round = round + 1
+    }
+    print(acc)
+
+    const keys = ["x", "y"]
+    var nest = 0
+    var o = 0
+    while (o < 2) {
+        const k = keys[o]
+        var m = 0
+        while (m < 3) {
+            nest = nest + table[k]
+            m = m + 1
+        }
+        o = o + 1
+    }
+    print(nest)
+}
+main()

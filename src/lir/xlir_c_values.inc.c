@@ -485,6 +485,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
             }
     }
     c_held_edge(c, edge, &target, offset);
+    c_loop_reads_edge(c, edge->target);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }

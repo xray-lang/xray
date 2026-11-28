@@ -1,0 +1,45 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xlir_loop_reads.h - Map reads that repeat unchanged across a loop
+ */
+#ifndef XLIR_LOOP_READS_H
+#define XLIR_LOOP_READS_H
+#include "xlir.h"
+
+/* An i64 Map index inside a natural loop whose Map and key both reach the
+ * loop unchanged, through parameters that only ever carry them around, and
+ * that nothing inside the loop writes, retires or passes elsewhere. Within
+ * one entry of that loop every execution of the index reads the same entry,
+ * so a backend may keep the first result until an edge enters the loop
+ * again; every such edge leaves a plain or conditional branch. The first
+ * execution still performs the read and its missing-key failure. */
+typedef struct XrLirLoopReads {
+    uint32_t count;       /* reads found */
+    uint32_t block_count, loop_count;
+    size_t *first;        /* flat offset of each one-based block's instructions */
+    uint32_t *read;       /* flat instruction -> read ordinal + 1, or zero */
+    uint32_t *loop;       /* read ordinal -> its loop */
+    uint32_t *header;     /* loop -> header block */
+    uint8_t *inside;      /* loop * (block_count + 1) + block -> in that loop */
+} XrLirLoopReads;
+
+/* Analyse one defined function of a verified module. Output starts zeroed;
+ * free it with xr_lir_loop_reads_free even after a failure. */
+XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *, XrLirFunction, XrLirLoopReads *);
+XR_FUNC void xr_lir_loop_reads_free(XrLirLoopReads *);
+
+/* The read ordinal + 1 at an instruction, or zero. */
+static inline uint32_t xr_lir_loop_read(const XrLirLoopReads *reads, uint32_t block, uint32_t ordinal) {
+    return reads->read && block && block <= reads->block_count ? reads->read[reads->first[block] + ordinal] : 0;
+}
+/* Whether the edge from one block to another enters the loop of a read. */
+static inline bool xr_lir_loop_read_entry(const XrLirLoopReads *reads, uint32_t read, uint32_t from, uint32_t to) {
+    uint32_t loop = reads->loop[read];
+    return to == reads->header[loop] && from <= reads->block_count &&
+        !reads->inside[(size_t)loop * (reads->block_count + 1) + from];
+}
+#endif // XLIR_LOOP_READS_H

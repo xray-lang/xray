@@ -151,6 +151,15 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
+    uint32_t memo = role == XR_LIR_MAP_OP_INDEX ? xr_lir_loop_read(&c->loop_reads, c->block, c->instruction - 1) : 0;
+    if (memo) {
+        c_format(c, "    if (xrl_mm%" PRIu32 ") v%" PRIu32 " = xrl_mv%" PRIu32 ";\n    else {\n", memo - 1, v->result, memo - 1);
+        c_text(c, "    if (!xrt_map_lookup_i64(");
+        c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        c_format(c, "    xrl_mv%" PRIu32 " = v%" PRIu32 "; xrl_mm%" PRIu32 " = true;\n    }\n", memo - 1, v->result, memo - 1);
+        return;
+    }
     if (role == XR_LIR_MAP_OP_GET || role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS) {
         /* The probe is inline so the C compiler sees an ordinary loop. */
         if (role == XR_LIR_MAP_OP_GET)

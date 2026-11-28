@@ -1,0 +1,20 @@
+// A Map read that repeats across a loop still fails on its first iteration
+// when the key is missing, before the loop has a result to keep.
+
+fn sum_of(table: Map<string, i64>, key: string, n: i64) -> i64 {
+    var s = 0
+    var i = 0
+    while (i < n) {
+        s = s + table[key]
+        i = i + 1
+    }
+    return s
+}
+
+fn main() {
+    const table = {"x": 2}
+    print(sum_of(table, "x", 2))
+    print(sum_of(table, "missing", 3))
+    print("unreachable")
+}
+main()

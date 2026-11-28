@@ -32,6 +32,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "xlir_loop_reads.h"
 
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
@@ -59,6 +60,7 @@ typedef struct LirC {
     XrLirFunction function;
     XrLirFunctionView view;
     uint32_t block, instruction, scratch;
+    XrLirLoopReads loop_reads; /* the function being emitted */
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
@@ -898,10 +900,23 @@ static bool c_literal_value(LirC *c, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(function, id);
     return definition && definition->op == XR_LIR_LITERAL_ADDR;
 }
+/* A Map index that repeats unchanged across its loop keeps its first result
+ * until an edge enters the loop again. */
+static void c_loop_reads_declarations(LirC *c) {
+    for (uint32_t r = 0; r < c->loop_reads.count && c_request_poll(c); ++r)
+        c_format(c, "    bool xrl_mm%" PRIu32 " = false; int64_t xrl_mv%" PRIu32 " = 0; (void)xrl_mm%" PRIu32
+            "; (void)xrl_mv%" PRIu32 ";\n", r, r, r, r);
+}
+static void c_loop_reads_edge(LirC *c, uint32_t target) {
+    for (uint32_t r = 0; r < c->loop_reads.count && c_request_poll(c); ++r)
+        if (xr_lir_loop_read_entry(&c->loop_reads, r, c->block, target))
+            c_format(c, "    xrl_mm%" PRIu32 " = false;\n", r);
+}
 static void c_declarations(LirC *c) {
     c_values_declarations(c);
     c_callable_declarations(c);
     c_held_declarations(c);
+    c_loop_reads_declarations(c);
     for (uint32_t id = 1; id <= c->view.value_count && c->status == XR_LIR_C_OK; ++id) {
         if (!c_request_poll(c))
             return;
@@ -1080,6 +1095,7 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
                 block.parameters[a + offset], a);
     }
     c_held_edge(c, edge, &block, offset);
+    c_loop_reads_edge(c, edge->target);
     c_format(c, "        goto bb%" PRIu32 ";\n    }\n", edge->target);
 }
 static void c_conditional(LirC *c, const XrLirInstructionView *v) {
@@ -1514,6 +1530,11 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_values_function(c);
         c_callable_events_prepare(c);
         c_cell_events_prepare(c);
+        xr_lir_loop_reads_free(&c->loop_reads);
+        if (xr_lir_loop_reads(c->request->module, c->function, &c->loop_reads) != XR_LIR_OK) {
+            c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
+            return;
+        }
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
             XrLirType type = c->view.parameter_types[p];
@@ -1541,6 +1562,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             }
         }
         c_text(c, "}\n\n");
+        xr_lir_loop_reads_free(&c->loop_reads);
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
@@ -1766,6 +1788,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.constructed_types);
     xr_compile_resources_free(c.callable_events);
     xr_compile_resources_free(c.cell_events);
+    xr_lir_loop_reads_free(&c.loop_reads);
     c_values_destroy(&c);
     return c.status;
 }

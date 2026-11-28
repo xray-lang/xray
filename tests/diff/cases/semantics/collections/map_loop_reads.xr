@@ -1,0 +1,69 @@
+// A Map read inside a loop repeats only while neither the Map nor the key
+// changes. Writes inside the loop, a key that changes per iteration, writes
+// between two runs of the loop and a Map handed to a function all read the
+// current entry; a loop that never runs reads nothing.
+
+fn bump(table: Map<string, i64>, key: string) -> i64 {
+    return table[key] + 1
+}
+
+fn main() {
+    var table = {"a": 1, "b": 2, "c": 3}
+    const key = "b"
+    var sum = 0
+    var i = 0
+    while (i < 5) {
+        sum = sum + table[key]
+        i = i + 1
+    }
+    print(sum)
+
+    var grow = 0
+    i = 0
+    while (i < 4) {
+        grow = grow + table["a"]
+        table.set("a", table["a"] * 2)
+        i = i + 1
+    }
+    print(grow)
+    print(table["a"])
+
+    const keys = ["a", "b", "c"]
+    var mixed = 0
+    i = 0
+    while (i < 6) {
+        mixed = mixed * 3 + table[keys[i % 3]]
+        i = i + 1
+    }
+    print(mixed)
+
+    var outer = 0
+    var round = 0
+    while (round < 3) {
+        var j = 0
+        while (j < 2) {
+            outer = outer + table["c"]
+            j = j + 1
+        }
+        table.set("c", table["c"] + 10)
+        round = round + 1
+    }
+    print(outer)
+
+    var called = 0
+    i = 0
+    while (i < 3) {
+        called = called + bump(table, "b")
+        i = i + 1
+    }
+    print(called)
+
+    var never = 0
+    i = 0
+    while (i < 0) {
+        never = never + table["missing"]
+        i = i + 1
+    }
+    print(never)
+}
+main()
