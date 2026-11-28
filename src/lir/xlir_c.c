@@ -268,6 +268,31 @@ static void c_call_argument(LirC *c, XrLirType formal, uint32_t actual) {
         c_text(c,"(XrlI64Ref){.address="); c_value(c,actual); c_text(c,"}");
     }
 }
+/* Each consumed argument leaves the caller's slot before the call, so the
+ * callee's adopted owner is the only record of that reference. */
+static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v) {
+    if (!callee->consumed_parameter_count) return;
+    c_text(c, "    {\n");
+    for (uint32_t k = 0; k < callee->consumed_parameter_count && c->status == XR_LIR_C_OK; ++k) {
+        uint32_t a = callee->consumed_parameters[k];
+        const XrLirValueHome *home = c->homes ? &c->homes->values[v->operands[a]] : NULL;
+        if (!home || home->owner_count != 1 || home->parameter) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no single owner home");
+            return;
+        }
+        c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = NULL;\n", a);
+        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &xrl_moved%" PRIu32 ");\n"
+            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(0)); }\n",
+            home->first_owner, a);
+    }
+}
+static void c_consumed_argument(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v, uint32_t a) {
+    if (xr_lir_function_consumes(callee, a)) c_format(c, "xrl_moved%" PRIu32, a);
+    else c_call_argument(c, callee->parameter_types[a], v->operands[a]);
+}
+static void c_consumed_arguments_end(LirC *c, const XrLirFunctionView *callee) {
+    if (callee->consumed_parameter_count) c_text(c, "    }\n");
+}
 static bool c_slice_type(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < c->constructed_count &&
         c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SLICE;
@@ -598,6 +623,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
         case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
+            break;
+        case XR_LIR_PARAMETER_ADOPT:
+            if (v->type != XR_LIR_ARRAY) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal requires an Array owner");
             break;
         case XR_LIR_HOST_PATH_BOOL:
             c->host_path_pair |= v->operand_count == 2;
@@ -1272,6 +1300,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CALL: {
             XrLirFunctionView callee;
             xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, v->callee}, &callee);
+            c_consumed_arguments_begin(c, &callee, v);
             c_text(c, "    ");
             if (v->result)
                 c_format(c, "v%" PRIu32 " = ", v->result);
@@ -1295,13 +1324,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 if (string_output && a == 1) c_text(c, "(size_t)");
                 if (callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION && a == 1)
                     c_text(c, "(const XrtStringBacking *)");
-                c_call_argument(c, callee.parameter_types[a], v->operands[a]);
+                c_consumed_argument(c, &callee, v, a);
             }
             if (runtime) {
                 uint32_t id = c_located(&v->source) ? ++c->location_cursor : 0;
                 c_format(c, "%sUINT32_C(%" PRIu32 ")", v->operand_count ? ", " : "", id);
             }
             c_text(c, ");\n");
+            c_consumed_arguments_end(c, &callee);
             break;
         }
         case XR_LIR_BR:

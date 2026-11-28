@@ -173,6 +173,7 @@ static void lir_function_free(XrLirFunctionData *f) {
     xr_free(f->parameters);
     xr_free(f->parameter_types);
     xr_free(f->callable_parameters);
+    xr_free(f->consumed_parameters);
     xr_lir_internal_block_multiplicity_free(f->block_multiplicity);
 }
 
@@ -410,6 +411,13 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->error || spec->initializer_module || spec->callable_parameter_count)) return false;
     if (!xr_lir_internal_callable_parameters_valid(m, spec->parameters, spec->parameter_count,
         spec->callable_parameters, spec->callable_parameter_count, true)) return false;
+    if (spec->consumed_parameter_count && (!spec->consumed_parameters || spec->kind != XR_LIR_FUNCTION_DEFINITION ||
+        spec->error || spec->initializer_module || spec->cleanup_owner)) return false;
+    for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
+        uint32_t p = spec->consumed_parameters[i];
+        if (p >= spec->parameter_count || (i && p <= spec->consumed_parameters[i - 1]) ||
+            !xr_lir_consumable_type(spec->parameters[p])) return false;
+    }
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
@@ -455,6 +463,12 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->cleanup_owner = spec->cleanup_owner;
     f->kind = spec->kind;
     f->extern_kind = spec->extern_kind;
+    if (spec->consumed_parameter_count) {
+        f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
+            sizeof(*f->consumed_parameters));
+        if (!f->consumed_parameters) return false;
+        f->consumed_parameter_count = spec->consumed_parameter_count;
+    }
     if (!f->parameter_count)
         return true;
     f->parameter_types =
@@ -1013,7 +1027,8 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->value_count, f->entry,           f->result,
                                 f->kind,        f->extern_kind,
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
-                                f->initializer_module, f->cleanup_owner};
+                                f->initializer_module, f->cleanup_owner,
+                                f->consumed_parameters, f->consumed_parameter_count};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

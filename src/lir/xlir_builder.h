@@ -32,6 +32,10 @@ typedef struct XrLirFunctionSpec {
      * readonly synchronous borrows. These rows never authorize code targets. */
     const XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
+    /* Sorted String, Array or Map formals whose caller transfers one owned
+     * reference. A direct CALL retires those operands; the body adopts each. */
+    const uint32_t *consumed_parameters;
+    uint32_t consumed_parameter_count;
     XrLirType error;
     uint32_t initializer_module; /* One-based module ordinal for a typed initializer. */
     uint32_t cleanup_owner; /* One-based function ID of the sole registering body. */

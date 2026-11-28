@@ -192,3 +192,6 @@ XR_LIR_OP(ARRAY_HELD_GET, "array_held_get", 2)
 XR_LIR_OP(ARRAY_HELD_SET, "array_held_set", 3)
 XR_LIR_OP(ARRAY_HELD_PUSH, "array_held_push", 2)
 XR_LIR_OP(ARRAY_HELD_LEN, "array_held_len", 1)
+/* A consumed formal enters its activation through exactly one adopt in the
+ * entry block. The result owns the caller's transferred reference unchanged. */
+XR_LIR_OP(PARAMETER_ADOPT, "adopt", 1)

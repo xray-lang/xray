@@ -93,6 +93,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
+            .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,
             .initializer_module=view.initializer_module, .cleanup_owner=view.cleanup_owner};
         XrLirStatus status = xr_lir_declare_function(c->output, &spec, &c->functions[function.id]);
         if (status == XR_LIR_OK) {

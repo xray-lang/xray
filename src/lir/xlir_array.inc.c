@@ -491,7 +491,7 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
     }
     if (input && (v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_CELL_READ || v->op == XR_LIR_ARRAY_RETAIN ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_HOLD ||
-        v->op == XR_LIR_ARRAY_UNHOLD))
+        v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_PARAMETER_ADOPT))
         return input->array_element;
     return XR_LIR_TYPE_INVALID;
 }

@@ -658,6 +658,21 @@ static bool lir_literal_call(const XrLirModule *m, const XrLirFunctionData *f,
         length->bits == m->literals[address->bits - 1].length;
 }
 
+/* The formal named by this SSA ID is one the caller transfers. */
+static bool lir_consumed_formal(const XrLirFunctionData *f, uint32_t id) {
+    for (uint32_t c = 0; c < f->consumed_parameter_count; ++c)
+        if (f->parameters[f->consumed_parameters[c]] == id) return true;
+    return false;
+}
+/* The callee formal receiving operand ordinal a takes the operand's reference. */
+static bool lir_call_consumes(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
+    if (v->op != XR_LIR_CALL || !v->callee || v->callee > m->function_count) return false;
+    const XrLirFunctionData *callee = &m->functions[v->callee - 1];
+    for (uint32_t c = 0; c < callee->consumed_parameter_count; ++c)
+        if (callee->consumed_parameters[c] == a) return true;
+    return false;
+}
+
 /* Hold and unhold keep the operand's exact shape; the element operations read
  * and write its fixed scalar element type through an I64 index. */
 static bool lir_held_instruction(const XrLirFunctionData *f, const XrLirInstructionView *v) {
@@ -761,6 +776,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!lir_held_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_PARAMETER_ADOPT) {
+        const XrLirValueData *formal = &f->values[v->operands[0] - 1];
+        if (!formal->parameter || formal->block || v->type != formal->type || v->edge_count ||
+            !lir_consumed_formal(f, v->operands[0]) ||
+            (formal->type == XR_LIR_ARRAY && !xr_lir_identity_free_owner(XR_LIR_ARRAY, formal->array_element)))
+            goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_STRING_LITERAL) {
         if (v->type != XR_LIR_STRING || !v->bits || v->bits > m->literal_count) goto invalid;
         return XR_LIR_OK;
@@ -770,7 +793,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (!v->callee || v->callee > m->function_count || v->callee == m->startup_entry)
                 goto invalid;
             const XrLirFunctionData *target = &m->functions[v->callee - 1];
-            if (target->cleanup_owner || target->test_error_boundary) goto invalid;
+            /* A function value has one calling convention: every formal borrows. */
+            if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count)
+                goto invalid;
         }
         if (!xr_lir_internal_callable_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
@@ -1536,6 +1561,33 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
 #include "xlir_string_verify.inc.c"
 #include "xlir_ownership.inc.c"
 
+/* A consumed formal is read exactly once, by the adopt at the start of its
+ * transfer: an entry-block instruction. Every later use names that owner. */
+static XrLirStatus lir_consumed_formals(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
+    for (uint32_t c = 0; c < f->consumed_parameter_count; ++c) {
+        uint32_t id = f->parameters[f->consumed_parameters[c]], uses = 0;
+        bool adopted = false;
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            const XrLirBlockData *block = &f->blocks[b];
+            for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                for (uint32_t a = 0; a < v->operand_count; ++a)
+                    if (v->operands[a] == id) {
+                        ++uses;
+                        adopted |= v->op == XR_LIR_PARAMETER_ADOPT && b + 1 == f->entry;
+                    }
+                for (uint32_t e = 0; e < v->edge_count; ++e)
+                    for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
+                        uses += v->edges[e].arguments[a] == id;
+            }
+        }
+        if (uses != 1 || !adopted)
+            return xr_lir_internal_error(d, "consumed formal requires exactly one entry adopt",
+                function, f->entry, 0, NULL);
+    }
+    return XR_LIR_OK;
+}
+
 /* Each block owns its managed parameters and instruction results. Boxed values
  * and direct references use the same selected-edge transfer rule. Physical Cell
  * handles retain their activation's lifetime. */
@@ -1555,6 +1607,10 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
         if (references != XR_LIR_OK) return references;
     }
     if (!managed && !array_cells) return XR_LIR_OK;
+    if (f->consumed_parameter_count) {
+        XrLirStatus status = lir_consumed_formals(f, function, d);
+        if (status != XR_LIR_OK) return status;
+    }
     if (cells) {
         XrLirStatus status = lir_frame_cells(m, f, function, owned, d);
         if (status != XR_LIR_OK) return status;
@@ -1595,6 +1651,18 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
                 uint32_t id = v->operands[0];
                 if (!owned[id - 1])
                     return xr_lir_internal_error(d, "Managed transfer requires an owned reference", function, b + 1, i + 1, &v->source);
+                owned[id - 1] = 0;
+            }
+            /* A consuming call takes one distinct block owner per consumed
+             * formal; no other operand of the same call may alias it. */
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                if (!lir_call_consumes(m, v, a)) continue;
+                uint32_t id = v->operands[a];
+                for (uint32_t o = 0; o < v->operand_count; ++o)
+                    if (o != a && v->operands[o] == id)
+                        return xr_lir_internal_error(d, "consumed call operand is also borrowed by the call", function, b + 1, i + 1, &v->source);
+                if (!xr_lir_block_owner_type(m, f->values[id - 1].type) || !owned[id - 1])
+                    return xr_lir_internal_error(d, "consumed call operand requires an owned reference", function, b + 1, i + 1, &v->source);
                 owned[id - 1] = 0;
             }
             if (v->result && xr_lir_block_owner_type(m, v->type)) {

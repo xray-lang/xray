@@ -598,13 +598,15 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         XrLirFunctionView callee;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
         c_values_ensure(c, source);
+        c_consumed_arguments_begin(c, &callee, v);
         c_text(c, "    "); c_function_name(c, v->callee);
         c_text(c, "(");
         c_values_call_landing(c, v->callee, v->result);
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
-            c_text(c, ", "); c_call_argument(c, callee.parameter_types[a], v->operands[a]);
+            c_text(c, ", "); c_consumed_argument(c, &callee, v, a);
         }
         c_text(c, ");\n");
+        c_consumed_arguments_end(c, &callee);
         return true;
     }
     if (v->op == XR_LIR_RET && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) {

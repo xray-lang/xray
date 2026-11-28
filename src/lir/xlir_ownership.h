@@ -43,7 +43,10 @@ typedef enum XrLirOwnershipFactKind {
     XR_LIR_OWNERSHIP_STRING_OPERATION,
     XR_LIR_OWNERSHIP_SET_OPERATION,
     XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH,
-    XR_LIR_OWNERSHIP_HOLD_TRANSFER
+    XR_LIR_OWNERSHIP_HOLD_TRANSFER,
+    /* A direct CALL moves value, the operand at ordinal argument, into the
+     * callee's consumed formal. The caller's owner ends there. */
+    XR_LIR_OWNERSHIP_CALL_TRANSFER
 } XrLirOwnershipFactKind;
 
 /* Transfer semantics belong to the verified event, not to a type's possible

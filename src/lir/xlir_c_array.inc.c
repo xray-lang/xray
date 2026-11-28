@@ -39,7 +39,7 @@ static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN)) return true;
     XrLirArrayIntrinsic shape = {0};
     return v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE ||
-        c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN ||
+        c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_ARRAY) ||
@@ -83,6 +83,14 @@ static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
     c_format(c, "    if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
+    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->temporary_first_owner);
+    c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
+    c_text(c, "    } }\n"); c_values_publish_leaf(c,value,source);
+}
+/* The adopted formal already carries the caller's reference. */
+static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
+    const XrLirValueHome *home=&c->homes->values[value];
+    c_text(c, ";\n");
     c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->temporary_first_owner);
     c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
     c_text(c, "    } }\n"); c_values_publish_leaf(c,value,source);
@@ -384,6 +392,8 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         } else { c_format(c,"    v%" PRIu32 " = ",v->result); c_value(c,binding->source); c_text(c,";\n"); }
     } else if (v->op==XR_LIR_ARRAY_RETAIN) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_copy_end(c,v->result,source);
+    } else if (v->op==XR_LIR_PARAMETER_ADOPT) {
+        c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_adopt_end(c,v->result,source);
     } else if (v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) {
         size_t slot=v->op==XR_LIR_ARRAY_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
         c_format(c,"    { XrtManagedStatus status=xrt_managed_slot_drop(xrl_frame, %zu);\n",slot); c_array_require(c,source); c_text(c,"    }\n");

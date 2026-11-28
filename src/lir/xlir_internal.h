@@ -87,6 +87,8 @@ typedef struct XrLirFunctionData {
     XrLirClosureTarget closure;
     XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
+    uint32_t *consumed_parameters;
+    uint32_t consumed_parameter_count;
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined;

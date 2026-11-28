@@ -1818,6 +1818,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_COPY:
     case XR_RBC_VALUE_MOVE:
+    case XR_RBC_VALUE_PARAMETER_ADOPT:
         status=rbc_value_replace(module,stack,activation,(RbcValueOrigin){activation,access.result},
             rbc_value_origin(activation,access.source),access.operation==XR_RBC_VALUE_COPY);
         break;

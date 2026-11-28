@@ -16,6 +16,9 @@
  *   borrows the source already covers. Only identity-free owners qualify:
  *   their bindings mutate in place only when they hold the single reference,
  *   and the source still counts one while the shared copy is in use.
+ *   A copy that a consuming use retires first may also take the source's
+ *   reference when the source's only later event is its own plain drop: the
+ *   source is dead from that use on, so nothing can observe the sharing.
  */
 #include "xlir_owner_elide.h"
 #include "xlir_array.h"
@@ -84,6 +87,27 @@ static XrLirOp elide_release(const Elide *c, const XrLirInstructionView *v) {
             (XrLirValue){c->input, c->function.id, v->result}, &shape) != XR_LIR_OK) return XR_LIR_OP_INVALID;
     return xr_lir_identity_free_owner(v->type, shape.element) ? release : XR_LIR_OP_INVALID;
 }
+/* A direct CALL whose callee formal at ordinal a takes the operand's reference. */
+static bool elide_consumes(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
+    if (v->op != XR_LIR_CALL) return false;
+    XrLirFunctionView callee;
+    if (xr_lir_function_view(m, (XrLirFunction){m, v->callee}, &callee) != XR_LIR_OK) return false;
+    return xr_lir_function_consumes(&callee, a);
+}
+/* No kept instruction in [from, to) of this block reads an owner sharing root. */
+static bool elide_unread(const Elide *c, XrLirBlock block, uint32_t from, uint32_t to, uint32_t root) {
+    const uint8_t *omit = c->omit + c->first[block.id];
+    for (uint32_t n = from; n < to; ++n) {
+        if (omit[n]) continue;
+        XrLirInstructionView v = elide_view(c, block, n);
+        for (uint32_t a = 0; a < v.operand_count; ++a)
+            if (c->root[v.operands[a]] == root) return false;
+        for (uint32_t e = 0; e < v.edge_count; ++e)
+            for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
+                if (c->root[v.edges[e].arguments[a]] == root) return false;
+    }
+    return true;
+}
 static bool elide_retires(XrLirOp op) {
     return op == XR_LIR_STRING_DROP || op == XR_LIR_ARRAY_DROP || op == XR_LIR_MAP_DROP ||
         op == XR_LIR_SET_DROP || op == XR_LIR_VALUE_DROP;
@@ -103,6 +127,8 @@ static void elide_block(Elide *c, uint32_t id) {
         if (elide_retires(v.op) || xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
             (v.op == XR_LIR_RET && v.operand_count))
             c->end[v.operands[0]] = n + 1;
+        for (uint32_t a = 0; a < v.operand_count; ++a)
+            if (elide_consumes(c->input, &v, a)) c->end[v.operands[a]] = n + 1;
         for (uint32_t e = 0; e < v.edge_count; ++e)
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
                 c->end[v.edges[e].arguments[a]] = n + 1;
@@ -120,8 +146,18 @@ static void elide_block(Elide *c, uint32_t id) {
         uint32_t earlier = copy_end < source_end ? copy_end : source_end;
         // An owner leaving through the terminator while the other is still
         // live needs its own reference; both leaving there need two.
-        if (earlier >= last || elide_view(c, block, earlier - 1).op != release)
+        if (earlier >= last) continue;
+        if (elide_view(c, block, earlier - 1).op != release) {
+            // The copy is consumed first. Share only when the source is never
+            // read again before its own plain drop, which then disappears.
+            if (earlier != copy_end || source_end >= last ||
+                elide_view(c, block, source_end - 1).op != release ||
+                !elide_unread(c, block, copy_end - 1, source_end - 1, source)) continue;
+            omit[n] = omit[source_end - 1] = 1;
+            c->root[copy] = source;
+            c->end[source] = copy_end;
             continue;
+        }
         omit[n] = omit[earlier - 1] = 1;
         c->root[copy] = source;
         if (earlier == source_end) c->end[source] = copy_end;

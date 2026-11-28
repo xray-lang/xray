@@ -90,7 +90,10 @@ typedef enum XrRbcValueOperation {
      * word right before it when that word found the owner shared, the index
      * out of bounds or no spare capacity: it writes through source's home
      * with the ordinary copy-on-write update, then reloads the view. */
-    XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE
+    XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE,
+    /* A consumed formal's reference moves from the caller's actual home into
+     * result's home without a reference-count change. */
+    XR_RBC_VALUE_PARAMETER_ADOPT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

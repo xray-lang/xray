@@ -78,6 +78,11 @@ static inline bool xr_lir_identity_free_owner(XrLirType type, XrLirType element)
     return type == XR_LIR_ARRAY && (element == XR_LIR_I64 || element == XR_LIR_U8 ||
         element == XR_LIR_U64 || element == XR_LIR_F64 || element == XR_LIR_STRING);
 }
+/* Formal types that may receive a transferred reference. The verifier also
+ * requires an Array formal's element to satisfy xr_lir_identity_free_owner. */
+static inline bool xr_lir_consumable_type(XrLirType type) {
+    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64;
+}
 /* The Cell form of an identity-free owner whose round trip can be forwarded. */
 static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) {
     return cell == XR_LIR_MAP_STRING_I64_CELL ||
@@ -201,7 +206,15 @@ typedef struct XrLirFunctionView {
     XrLirType error;
     uint32_t initializer_module; /* One-based module ordinal for a typed initializer. */
     uint32_t cleanup_owner;
+    /* Sorted formals whose caller transfers one owned reference to this body. */
+    const uint32_t *consumed_parameters;
+    uint32_t consumed_parameter_count;
 } XrLirFunctionView;
+static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
+    for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
+        if (f->consumed_parameters[i] == parameter) return true;
+    return false;
+}
 typedef struct XrLirBlockView {
     const uint32_t *parameters;
     uint32_t parameter_count, instruction_count;

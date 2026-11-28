@@ -1,0 +1,96 @@
+// An Array argument that is dead after its call hands its reference to the
+// callee, which then updates it in place. An argument the caller still reads
+// is copied before any update, so the caller never observes the callee's
+// writes. Each pair of prints below distinguishes the two outcomes.
+
+fn bump(a: Array<i64>) -> Array<i64> {
+    var b = a
+    b[0] = b[0] + 100
+    return b
+}
+
+fn maybe(a: Array<i64>, k: i64) -> i64 {
+    if (k > 2) {
+        var b = a
+        b[0] = k
+        return b[0] + len(b)
+    }
+    return a[0]
+}
+
+fn grow(a: Array<i64>) -> Array<i64> {
+    var b = a
+    b.push(len(b))
+    return b
+}
+
+fn forward(a: Array<i64>) -> Array<i64> {
+    return grow(a)
+}
+
+fn both(a: Array<i64>, b: Array<i64>) -> Array<i64> {
+    var x = a
+    var y = b
+    x[0] = x[0] + y[0]
+    y[0] = 0
+    return x
+}
+
+fn countdown(a: Array<i64>, n: i64) -> Array<i64> {
+    if (n == 0) { return a }
+    var b = a
+    b.push(n)
+    return countdown(b, n - 1)
+}
+
+fn pick(a: Array<i64>, flag: bool) -> Array<i64> {
+    var out: Array<i64> = []
+    if (flag) { out = a } else { out.push(9) }
+    out.push(1)
+    return out
+}
+
+fn main() {
+    var a: Array<i64> = [1, 2, 3]
+    const kept = bump(a)
+    print(a[0])
+    print(kept[0])
+    a = bump(a)
+    print(a[0])
+    a = bump(bump(a))
+    print(a[0])
+
+    var flags: Array<i64> = [7, 8]
+    var i = 0
+    var s = 0
+    while (i < 5) { s = s + maybe(flags, i); i = i + 1 }
+    print(s)
+    print(flags[0])
+    print(maybe([5, 5, 5], 9))
+
+    var g: Array<i64> = [1]
+    g = forward(g)
+    g = forward(forward(g))
+    print(len(g))
+    print(g[2])
+    const t = both(g, g)
+    print(t[0])
+    print(g[0])
+    const r = countdown([0], 5)
+    print(len(r))
+    print(r[5])
+    const k = countdown(g, 3)
+    print(len(k))
+    print(len(g))
+
+    var p: Array<i64> = [3, 4]
+    const q = pick(p, true)
+    print(len(q))
+    print(len(p))
+    p = pick(p, false)
+    print(len(p))
+    p = pick(p, true)
+    print(len(p))
+    print(p[0])
+}
+main()

@@ -259,6 +259,18 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
     }
 }
 
+/* A drop retires its operand; a direct call retires each operand that its
+ * callee's consumed formal takes. */
+static bool hold_retired_by(const Hold *c, const XrLirInstructionView *v, uint32_t value) {
+    if (v->op == XR_LIR_ARRAY_DROP) return true;
+    if (v->op != XR_LIR_CALL) return false;
+    XrLirFunctionView callee;
+    if (xr_lir_function_view(c->input, (XrLirFunction){c->input, v->callee}, &callee) != XR_LIR_OK) return false;
+    for (uint32_t a = 0; a < v->operand_count; ++a)
+        if (v->operands[a] == value && xr_lir_function_consumes(&callee, a)) return true;
+    return false;
+}
+
 /* Before an alias use the instruction sees the unheld owner; after it, an
  * owner it did not retire is held again, and a newly produced chain owner is
  * held at once. Round trips and held operations need neither. */
@@ -292,9 +304,9 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         }
         return XR_LIR_OK;
     }
-    bool retires = v.op == XR_LIR_ARRAY_DROP;
-    for (uint32_t u = 0; u < c->unheld_count && !retires; ++u) {
+    for (uint32_t u = 0; u < c->unheld_count; ++u) {
         uint32_t value = c->unheld[u];
+        if (hold_retired_by(c, &v, value)) continue;
         XrLirStatus status = xr_lir_copy_emit(emitter, XR_LIR_ARRAY_HOLD, XR_LIR_ARRAY,
             c->mutated[hold_find(c, value)], &value, 1, value);
         if (status != XR_LIR_OK) return status;

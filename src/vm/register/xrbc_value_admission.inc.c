@@ -701,6 +701,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.first && !a.count && !a.window && rbc_value_string(module,code,a.result,true) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.index,XR_RBC_BITS);
+    case XR_RBC_VALUE_PARAMETER_ADOPT:
+        return !a.other && !a.index && !a.count && !a.window && rbc_value_owner(module,code,a.result,true) &&
+            rbc_value_home(code,a.source)->parameter && !rbc_value_home(code,a.result)->parameter &&
+            rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type;
     case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE:
         return !a.other && !rbc_value_function(module,code,a.result,false) && !rbc_value_cell(module,code,a.result,false) &&
             rbc_value_owner(module,code,a.result,true) && rbc_value_owner(module,code,a.source,false) &&

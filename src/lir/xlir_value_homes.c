@@ -498,6 +498,7 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
             break;
         case XR_LIR_OWNERSHIP_APPEND_TRANSFER:
         case XR_LIR_OWNERSHIP_RETURN_TRANSFER:
+        case XR_LIR_OWNERSHIP_CALL_TRANSFER:
             if (chains[fact.value].parent)
                 chains[lir_home_chain_root(chains, fact.value)].rejected = true;
             break;
@@ -543,7 +544,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
-            definition->op == XR_LIR_ARRAY_UNHOLD) return true;
+            definition->op == XR_LIR_ARRAY_UNHOLD || definition->op == XR_LIR_PARAMETER_ADOPT) return true;
         const XrLirArrayIntrinsic *shape = definition->op == XR_LIR_CALL_INTRINSIC ?
             xr_lir_internal_array_intrinsic(module, definition->intrinsic) : NULL;
         return shape && (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT);

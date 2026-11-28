@@ -232,6 +232,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
+            .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
             .initializer_module=v->initializer_module,
             .cleanup_owner=v->cleanup_owner ? c->functions[v->cleanup_owner].id : 0};
         XrLirStatus status = xr_lir_declare_function(c->output, &spec, &c->functions[f + 1]);
