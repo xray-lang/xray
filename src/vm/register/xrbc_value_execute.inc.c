@@ -1790,10 +1790,17 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_COPY:
     case XR_RBC_VALUE_MOVE:
-    case XR_RBC_VALUE_PARAMETER_ADOPT:
         status=rbc_value_replace(module,stack,activation,(RbcValueOrigin){activation,access.result},
             rbc_value_origin(activation,access.source),access.operation==XR_RBC_VALUE_COPY);
         break;
+    case XR_RBC_VALUE_PARAMETER_ADOPT: {
+        /* One Header moves from the caller's actual home into this one. */
+        XrtPlace to,from;
+        status=rbc_value_place((RbcValueOrigin){activation,access.result},false,0,&to);
+        if (status==XRT_MANAGED_OK) status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&from);
+        if (status==XRT_MANAGED_OK) status=xrt_place_move_replace(to,from,NULL);
+        break;
+    }
     case XR_RBC_VALUE_CLASS_ADOPT: {
         /* Retaining retag: the destination acquires a new reference to the same
          * nominal handle, so later DROP on either side stays balanced. */

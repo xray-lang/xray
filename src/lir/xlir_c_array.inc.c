@@ -88,13 +88,15 @@ static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
     c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
     c_text(c, "    } }\n"); c_values_publish_leaf(c,value,source);
 }
-/* The adopted formal already carries the caller's reference. */
+/* The adopted formal already carries the caller's reference. Adoption is
+ * the entry block's first event, so the home's slot is still empty and takes
+ * the reference directly. */
 static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
-    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->temporary_first_owner);
+    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_adopt(xrl_frame, %zu, &owner);\n",home->first_owner);
     c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
-    c_text(c, "    } }\n"); c_values_publish_leaf(c,value,source);
+    c_text(c, "    } }\n");
 }
 static const XrLirHomeWorkspace *c_array_workspace(LirC *c) {
     for (size_t i=0;i<c->homes->workspace_count;++i) {
