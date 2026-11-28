@@ -1,0 +1,38 @@
+// Several appends may run before anything reads the String; the reads that
+// follow see every one of them. A String appended to itself copies what it
+// held before, and another String still being built can be the suffix.
+
+fn main() {
+    const table = {"xyxy": 7, "xyxyxyxy": 9}
+    var text = ""
+    var i = 0
+    while (i < 3) {
+        text += "x"
+        text += "y"
+        i = i + 1
+    }
+    print(len(text))
+    print(text == "xyxyxy")
+    print(text)
+
+    var twice = "xy"
+    twice += twice
+    print(table[twice])
+    twice += twice
+    print(table[twice])
+    print(len(twice))
+
+    var left = ""
+    var right = ""
+    var k = 0
+    while (k < 3) {
+        left += "a"
+        right += "b"
+        right += left
+        k = k + 1
+    }
+    print(left)
+    print(right)
+    print(len(right) * 100 + len(left))
+}
+main()

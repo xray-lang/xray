@@ -1183,6 +1183,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    c_held_text_reads(c, v);
     static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
