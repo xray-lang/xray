@@ -621,6 +621,26 @@ XR_RBC_CASE(OWNER_MAP_INDEX) {
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(OWNER_ARRAY_HOLD) {
+    XrRbcStatus status = xr_rbc_array_view_step(module, stack, instruction >> 16, pc, true);
+    if (status != XR_RBC_OK) return status;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(OWNER_ARRAY_UNHOLD) {
+    XrRbcStatus status = xr_rbc_array_view_step(module, stack, instruction >> 16, pc, false);
+    if (status != XR_RBC_OK) return status;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(OWNER_ADOPT) {
+    XrRbcStatus status = xr_rbc_owner_adopt_step(module, stack, instruction >> 16, pc);
+    if (status != XR_RBC_OK) return status;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(OWNER_STRING_APPEND) {
+    XrRbcStatus status = xr_rbc_string_append_step(module, stack, instruction >> 16, pc);
+    if (status != XR_RBC_OK) return status;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(OWNER_ARRAY_LEN) {
     XrRbcStatus status = xr_rbc_array_len_step(module, stack, instruction >> 16, pc);
     if (status != XR_RBC_OK) return status;
@@ -679,10 +699,15 @@ default:
         XR_RBC_NEXT();
     }
     if (op == XR_RBC_OWNER_ARRAY_GET || op == XR_RBC_OWNER_ARRAY_LEN || op == XR_RBC_OWNER_CELL_READ ||
-        op == XR_RBC_OWNER_MAP_INDEX) {
+        op == XR_RBC_OWNER_MAP_INDEX || op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_OWNER_ARRAY_UNHOLD ||
+        op == XR_RBC_OWNER_ADOPT || op == XR_RBC_OWNER_STRING_APPEND) {
         uint32_t index = instruction >> 16;
         XrRbcStatus status = op == XR_RBC_OWNER_ARRAY_GET ? xr_rbc_array_get_step(module, stack, index, pc) :
             op == XR_RBC_OWNER_MAP_INDEX ? xr_rbc_map_index_step(module, stack, index, pc) :
+            op == XR_RBC_OWNER_ARRAY_HOLD ? xr_rbc_array_view_step(module, stack, index, pc, true) :
+            op == XR_RBC_OWNER_ARRAY_UNHOLD ? xr_rbc_array_view_step(module, stack, index, pc, false) :
+            op == XR_RBC_OWNER_ADOPT ? xr_rbc_owner_adopt_step(module, stack, index, pc) :
+            op == XR_RBC_OWNER_STRING_APPEND ? xr_rbc_string_append_step(module, stack, index, pc) :
             op == XR_RBC_OWNER_ARRAY_LEN ? xr_rbc_array_len_step(module, stack, index, pc) :
             xr_rbc_binding_copy_step(module, stack, index, pc);
         if (status != XR_RBC_OK) return status;

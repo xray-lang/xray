@@ -199,6 +199,25 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64;
 }
+/* A borrowed formal that an owner call fills from a plain local owner of its
+ * caller: owner reads use the caller's owner field while this activation
+ * runs, and an activation entered any other way takes the generic step. */
+static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    const XrLirValueHomes *homes = code->homes;
+    if (!image || !image->types || !homes || !homes->values || !code->locations || !code->parameters || !value ||
+        value > code->value_count || value > homes->value_count) return false;
+    const XrLirValueHome *home = &homes->values[value];
+    return home->parameter && home->parameter <= code->parameter_count &&
+        code->parameters[home->parameter - 1] == value && home->type && home->type <= image->type_count &&
+        !home->borrow_source && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) &&
+        !home->byte_count && home->transport == XR_LIR_CALLABLE_TRANSPORT_NONE && !home->cell_transport &&
+        !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_cache_borrow &&
+        code->locations[value].kind == XR_RBC_VALUE_NOWHERE && !(homes->bindings && homes->bindings[value].type);
+}
+/* A read operand: a plain local owner or such a borrowed formal. */
+static inline bool rbc_value_header_operand(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    return rbc_value_header_owner(image, code, value) || rbc_value_header_formal(image, code, value);
+}
 /* An edge whose only remaining pair is one direct Header move. */
 static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAccess access) {
     const XrLirValueHomes *homes = code->homes;
@@ -218,9 +237,9 @@ static inline bool rbc_value_register_operand(const XrRbcValueCode *code, uint32
     return code->locations && value && value <= code->value_count &&
         (code->locations[value].kind == XR_RBC_VALUE_REGISTER || code->locations[value].kind == XR_RBC_VALUE_SPILL);
 }
-/* A local Array owner whose backing stores fixed scalars or Strings. */
+/* A read Array operand whose backing stores fixed scalars or Strings. */
 static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
-    if (!rbc_value_header_owner(image, code, value)) return false;
+    if (!rbc_value_header_operand(image, code, value)) return false;
     XrtValueKind kind = rbc_value_home_kind(image, code, value);
     return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_U64 ||
         kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
@@ -231,6 +250,9 @@ static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRb
 static inline bool rbc_value_local_string(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     return rbc_value_header_owner(image, code, value) && rbc_value_home_kind(image, code, value) == XRT_VALUE_STRING;
 }
+static inline bool rbc_value_read_string(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    return rbc_value_header_operand(image, code, value) && rbc_value_home_kind(image, code, value) == XRT_VALUE_STRING;
+}
 /* A local String owner that can also stage a new owner in its temporary. */
 static inline bool rbc_value_staged_string(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     if (!rbc_value_local_string(image, code, value)) return false;
@@ -240,6 +262,26 @@ static inline bool rbc_value_staged_string(const XrtValueImage *image, const XrR
         home->temporary_first_owner != home->first_owner &&
         frame->owned_offsets[home->temporary_first_owner] == home->temporary_offset;
 }
+/* A hold or unhold whose operand and result share one local owner slot only
+ * starts or ends the view register; the owner stays where it is. */
+static inline bool rbc_value_held_word(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    return (access.operation == XR_RBC_VALUE_ARRAY_HOLD || access.operation == XR_RBC_VALUE_ARRAY_UNHOLD) &&
+        !access.other && !access.first && !access.count && rbc_value_header_owner(image, code, access.source) &&
+        rbc_value_header_owner(image, code, access.result) &&
+        code->homes->values[access.source].first_owner == code->homes->values[access.result].first_owner;
+}
+/* A held String append onto a local owner whose suffix is a read operand or a
+ * borrowed literal keeper. */
+static inline bool rbc_value_held_append_word(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    if (access.operation != XR_RBC_VALUE_STRING_HELD_APPEND || access.result || access.index || access.count ||
+        access.window || access.first || !rbc_value_local_string(image, code, access.source) || !access.other ||
+        access.other > code->value_count || access.other > code->homes->value_count) return false;
+    const XrLirValueHome *suffix = &code->homes->values[access.other];
+    return suffix->literal_cache_borrow ? suffix->literal_cache_owner < code->homes->frame.slot_count :
+        rbc_value_read_string(image, code, access.other);
+}
 /* An i64 Map index whose Map and key are local owners and whose result is a
  * register: the word reads both Headers from their slots and probes inline. */
 static inline bool rbc_value_map_index_word(const XrtValueImage *image, const XrRbcValueCode *code,
@@ -248,9 +290,10 @@ static inline bool rbc_value_map_index_word(const XrtValueImage *image, const Xr
         !code->arguments || access.first > code->argument_count || access.count > code->argument_count - access.first)
         return false;
     const uint32_t *args = code->arguments + access.first;
+    /* A Map formal keeps its keyed read word, which borrows the Map the call prepared. */
     return rbc_value_header_owner(image, code, args[0]) &&
         rbc_value_home_kind(image, code, args[0]) == XRT_VALUE_MAP_STRING_I64 &&
-        rbc_value_local_string(image, code, args[1]) && rbc_value_register_operand(code, access.result);
+        rbc_value_read_string(image, code, args[1]) && rbc_value_register_operand(code, access.result);
 }
 static inline bool rbc_value_array_word(const XrtValueImage *image, const XrRbcValueCode *code,
     XrRbcValueAccess access, uint32_t operation) {
@@ -329,7 +372,9 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
 /* Owner words run on an owned activation's Frame view and otherwise take the
  * generic step for the same access. */
 static inline bool rbc_value_owner_word(XrRbcOp op) {
-    return (op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN) || op == XR_RBC_OWNER_MAP_INDEX;
+    return (op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN) || op == XR_RBC_OWNER_MAP_INDEX ||
+        op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_OWNER_ARRAY_UNHOLD || op == XR_RBC_OWNER_ADOPT ||
+        op == XR_RBC_OWNER_STRING_APPEND;
 }
 XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 10, "the eleven owner words are adjacent");
 /* Emission and admission select every word from the same admitted access
@@ -341,6 +386,11 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     const XrRbcValueCode *callee) {
     if (!code->accesses || index >= code->access_count) return XR_RBC_VALUE_ACCESS;
     XrRbcValueAccess access = code->accesses[index];
+    if (access.operation == XR_RBC_VALUE_PARAMETER_ADOPT && rbc_value_header_owner(image, code, access.result))
+        return XR_RBC_OWNER_ADOPT;
+    if (rbc_value_held_append_word(image, code, access)) return XR_RBC_OWNER_STRING_APPEND;
+    if (rbc_value_held_word(image, code, access))
+        return access.operation == XR_RBC_VALUE_ARRAY_HOLD ? XR_RBC_OWNER_ARRAY_HOLD : XR_RBC_OWNER_ARRAY_UNHOLD;
     if (access.operation == XR_RBC_VALUE_MAP) {
         if (rbc_value_map_index_word(image, code, access)) return XR_RBC_OWNER_MAP_INDEX;
         if (xr_lir_map_reads_key(access.index)) return XR_RBC_MAP_READ;
@@ -363,17 +413,18 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     if (rbc_value_binding_copy(image, code, access)) return XR_RBC_OWNER_CELL_READ;
     if ((access.operation == XR_RBC_VALUE_STRING_EQUAL || access.operation == XR_RBC_VALUE_STRING_NOT_EQUAL) &&
         !access.index && !access.first && !access.count && !access.window &&
-        rbc_value_local_string(image, code, access.source) && rbc_value_local_string(image, code, access.other) &&
+        rbc_value_read_string(image, code, access.source) && rbc_value_read_string(image, code, access.other) &&
         rbc_value_register_operand(code, access.result)) return XR_RBC_OWNER_STRING_EQUAL;
     if ((access.operation == XR_RBC_VALUE_STRING_LENGTH || access.operation == XR_RBC_VALUE_STRING_BYTE_LENGTH) &&
         !access.other && !access.index && !access.first && !access.count && !access.window &&
-        rbc_value_local_string(image, code, access.source) && rbc_value_register_operand(code, access.result))
+        rbc_value_read_string(image, code, access.source) && rbc_value_register_operand(code, access.result))
         return XR_RBC_OWNER_STRING_LENGTH;
     if (rbc_value_binding_move(code, access)) return XR_RBC_OWNER_BINDING_MOVE;
     if (rbc_value_call_word(image, code, callee, access)) return XR_RBC_OWNER_CALL;
     if (access.operation == XR_RBC_VALUE_RETURN && !access.index && !access.other && !access.result &&
         !access.first && !access.count && !access.window &&
-        (!access.source || rbc_value_plain_scalar(code, access.source))) return XR_RBC_OWNER_RETURN;
+        (!access.source || rbc_value_plain_scalar(code, access.source) ||
+            rbc_value_header_owner(image, code, access.source))) return XR_RBC_OWNER_RETURN;
     return XR_RBC_VALUE_ACCESS;
 }
 

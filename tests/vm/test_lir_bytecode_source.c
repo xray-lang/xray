@@ -243,8 +243,9 @@ static void local_string_words(void) {
 }
 
 /* Direct calls whose arguments are plain scalars and plain local owners, and
- * scalar returns to a receiving caller, use their own words; forwarding a
- * formal keeps the generic call. Admission rejects any other choice. */
+ * scalar or local owner returns to a receiving caller, use their own words;
+ * forwarding a formal keeps the generic call. Admission rejects any other
+ * choice. */
 static void owner_calls(void) {
     XrRbcProgram *program = callable(
         "fn mix(x:i64,s:string,y:i64)->i64 {\n"
@@ -279,7 +280,7 @@ static void owner_calls(void) {
                 code->accesses[word >> 16].operation == XR_RBC_VALUE_CALL;
         }
     }
-    CHECK(calls == 3 && returns == 3 && generic_calls == 1);
+    CHECK(calls == 3 && returns == 4 && generic_calls == 1);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
@@ -312,6 +313,62 @@ static void owner_calls(void) {
  * through the owner's home. Growth past capacity takes that completion.
  * Admission rejects the other element width and a word that does not pair
  * the completion with its held write. */
+/* Owner words across calls: a consumed formal adopts its caller's owner, a
+ * held Array whose owner stays in one slot only loads its view, an owner
+ * result moves into the caller's slot, and borrowed formals read the caller's
+ * owner field. A callee entered by the generic call, here through a
+ * forwarded formal, takes the generic step for the same reads. */
+static void owner_transfers(void) {
+    XrRbcProgram *program = callable(
+        "fn touch(a:Array<i64>,i:i64)->Array<i64> {\n"
+        "    var b=a\n"
+        "    b[i]=b[i]+1\n"
+        "    return b\n"
+        "}\n"
+        "fn total(a:Array<i64>,s:string)->i64 {\n"
+        "    var t=0\n"
+        "    var i=0\n"
+        "    while (i<len(a)) {\n"
+        "        t=t+a[i]\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t+len(s)\n"
+        "}\n"
+        "fn forward(a:Array<i64>,s:string)->i64 {\n"
+        "    return total(a,s)\n"
+        "}\n"
+        "fn grow(n:i64)->string {\n"
+        "    var text=\"\"\n"
+        "    var i=0\n"
+        "    while (i<n) {\n"
+        "        text+=\"ab\"\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return text\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2,3,4]\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        a=touch(a,r%4)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    const s=grow(n)\n"
+        "    return total(a,s)*1000+forward(a,s)\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t counts[XR_RBC_OP_COUNT] = {0};
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
+            ++counts[module->functions[f].code[pc] & 255u];
+    CHECK(counts[XR_RBC_OWNER_ADOPT] == 1 && counts[XR_RBC_OWNER_ARRAY_HOLD] >= 1 &&
+        counts[XR_RBC_OWNER_ARRAY_UNHOLD] >= 1 && counts[XR_RBC_OWNER_STRING_APPEND] == 1 &&
+        counts[XR_RBC_OWNER_ARRAY_GET] >= 1 && counts[XR_RBC_OWNER_ARRAY_LEN] >= 1 &&
+        counts[XR_RBC_OWNER_STRING_LENGTH] >= 1 && counts[XR_RBC_OWNER_RETURN] >= 3);
+    CHECK(run(program, 3) == 19019 && run(program, 10) == 40040);
+    xr_rbc_program_destroy(program);
+}
+
 static void local_array_updates(void) {
     XrRbcProgram *program = callable(
         "fn bump(x:i64)->i64 {\n"
@@ -1084,6 +1141,7 @@ int main(int argc, char **argv) {
     local_owner_array_words();
     local_string_words();
     owner_calls();
+    owner_transfers();
     local_array_updates();
     inline_array_push_generic();
     numerical_oracles();

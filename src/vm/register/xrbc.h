@@ -127,7 +127,11 @@
     X(ARRAY_HELD_PUSH, AB) \
     X(ARRAY_HELD_PUSH_U8, AB) \
     X(ARRAY_HELD_LEN, AB) \
-    X(OWNER_MAP_INDEX, ABX)
+    X(OWNER_MAP_INDEX, ABX) \
+    X(OWNER_ARRAY_HOLD, ABX) \
+    X(OWNER_ARRAY_UNHOLD, ABX) \
+    X(OWNER_ADOPT, ABX) \
+    X(OWNER_STRING_APPEND, ABX)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

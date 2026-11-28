@@ -43,6 +43,12 @@ typedef union RbcParameterStorage {
 } RbcParameterStorage;
 XR_STATIC_ASSERT(sizeof(RbcParameterStorage) == sizeof(XrtFunction),
     "Map parameter addresses reuse the existing capture storage");
+/* The caller's owner field behind a borrowed formal, recorded by an owner
+ * call; empty for an activation entered any other way. */
+typedef struct RbcFormalOwner {
+    const XrtManagedFrameLocations *locations;
+    size_t slot;
+} RbcFormalOwner;
 struct RbcValueActivation {
     RbcValueActivation *previous;
     const XrRbcValueCode *code;
@@ -55,6 +61,7 @@ struct RbcValueActivation {
     RbcValueOrigin *parameters;
     const uint8_t **borrowed_parameters;
     RbcParameterStorage *parameter_storage;
+    RbcFormalOwner *formal_owners;
     XrtPlaceEdge *edges;
     RbcValuePublication *publications;
     uint8_t *snapshots;
@@ -266,6 +273,7 @@ static XrtManagedStatus rbc_value_layout(const XrRbcValueCode *code,
         !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(RbcValueOrigin)) ||
         !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(const uint8_t *)) ||
         !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(RbcParameterStorage)) ||
+        !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(RbcFormalOwner)) ||
         !rbc_value_extent(&layout.bytes,layout.leaves,sizeof(XrtPlaceEdge)) ||
         !rbc_value_extent(&layout.bytes,layout.rows,sizeof(RbcValuePublication)) ||
         !rbc_value_extent(&layout.bytes,layout.snapshots + layout.snapshot_alignment - 8,1) ||
@@ -343,6 +351,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     RBC_VALUE_PART(parameters,code->parameter_count,RbcValueOrigin);
     RBC_VALUE_PART(borrowed_parameters,code->parameter_count,const uint8_t *);
     RBC_VALUE_PART(parameter_storage,code->parameter_count,RbcParameterStorage);
+    RBC_VALUE_PART(formal_owners,code->parameter_count,RbcFormalOwner);
     RBC_VALUE_PART(edges,leaves,XrtPlaceEdge);
     RBC_VALUE_PART(publications,rows,RbcValuePublication);
     uintptr_t snapshot_start = (uintptr_t)memory + offset;
@@ -361,10 +370,10 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
         memset(activation->payload,0,code->homes->frame.payload_size);
     }
 #undef RBC_VALUE_PART
-    for (uint32_t p = 0; p < code->parameter_count; ++p) {
-        activation->parameters[p]=(RbcValueOrigin){0}; activation->borrowed_parameters[p]=NULL;
-        activation->parameter_storage[p]=(RbcParameterStorage){.map={0}};
-    }
+    /* The four parameter parts are adjacent and all start empty. */
+    if (code->parameter_count)
+        memset(activation->parameters,0,(size_t)((uint8_t *)(activation->formal_owners + code->parameter_count) -
+            (uint8_t *)activation->parameters));
     if (!checked) runtime->top = activation;
     const XrRbcFunction *physical=&module->functions[function];
     if ((physical->aggregate_size || physical->environment_size) && !xr_rbc_aggregate_reserve(stack,&stack->frames[stack->depth-1],physical)) {
@@ -379,7 +388,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
             XrtManagedRoot *root = NULL;
             status = xrt_native_managed_root_checked(&root);
             if (status == XRT_MANAGED_OK) runtime->root = root;
-        } else runtime->root = xrt_native_managed_root(source);
+        } else if (!runtime->root) runtime->root = xrt_native_managed_root(source);
         if (status == XRT_MANAGED_OK)
             status = xrt_managed_frame_enter_locations(runtime->root,&code->homes->frame,&activation->frame_locations);
         if (status != XRT_MANAGED_OK) {
@@ -2194,6 +2203,17 @@ static inline const XrtManagedHeader *rbc_value_owner_header(const RbcValueActiv
     if (*locations->busy || slot->pending.value || slot->pending.allocation_bytes) return NULL;
     return *(XrtManagedHeader *const *)((const uint8_t *)activation->payload + home->offset);
 }
+/* A read operand's Header: a local owner's own, or a borrowed formal's
+ * through the caller owner field its owner call recorded. NULL sends the word
+ * to the generic step, which resolves the same operand. */
+static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueActivation *activation, uint32_t value) {
+    uint32_t parameter = activation->code->homes->values[value].parameter;
+    if (!parameter) return rbc_value_owner_header(activation, value);
+    const RbcFormalOwner *formal = &activation->formal_owners[parameter - 1];
+    const XrtManagedFrameLocations *locations = formal->locations;
+    if (!locations || *locations->busy || xrt_managed_frame_local_pending(locations, formal->slot)) return NULL;
+    return *(XrtManagedHeader *const *)((const uint8_t *)locations->payload + locations->slots[formal->slot].owner_offset);
+}
 static inline XrtBackingArrayKind rbc_value_owner_array_kind(const RbcValueActivation *activation, uint32_t value) {
     return xrt_backing_array_kind_from_value(
         activation->image->types[activation->code->homes->values[value].type - 1].kind);
@@ -2205,12 +2225,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     const XrRbcValueCode *code = activation->code;
     const XrRbcValueAccess *access = &code->accesses[index];
     const uint32_t *args = code->arguments + access->first;
-    const XrtArrayBacking *array = (const XrtArrayBacking *)rbc_value_owner_header(activation, args[0]);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)rbc_value_operand_header(activation, args[0]);
+    if (!array) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcRegister *position = rbc_value_register(stack, activation, args[1]);
     XrtBackingArrayKind kind = rbc_value_owner_array_kind(activation, args[0]);
     XrtArrayItem item;
     XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    if (array && position) {
+    if (position) {
         int64_t at; memcpy(&at, &position->bits, sizeof(at));
         status = xrt_array_backing_get(array, kind, at, &item);
     }
@@ -2227,6 +2248,59 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));
     return XR_RBC_OK;
 }
+/* The slot of a plain local owner in an owned activation's own Frame view,
+ * or SIZE_MAX. Owner words use it for a value that lives in another
+ * activation, such as a caller's argument or call destination, whose code
+ * was admitted separately. */
+static inline size_t rbc_value_local_slot(const RbcValueActivation *activation, uint32_t value) {
+    if (!activation || !activation->owned_code || !activation->frame) return SIZE_MAX;
+    const XrLirValueHomes *homes = activation->code->homes;
+    const XrtManagedFrameLocations *locations = &activation->frame_locations;
+    if (!homes || !value || value > homes->value_count || (homes->bindings && homes->bindings[value].type) ||
+        locations->frame != activation->frame) return SIZE_MAX;
+    const XrLirValueHome *home = &homes->values[value];
+    if (home->parameter || home->borrow_source || home->owner_count != 1 || home->byte_count ||
+        home->size != sizeof(XrtManagedHeader *) || home->offset == SIZE_MAX ||
+        home->first_owner >= locations->slot_count || locations->slots[home->first_owner].owner_offset != home->offset)
+        return SIZE_MAX;
+    return home->first_owner;
+}
+/* A consumed formal whose actual is a plain local owner of its caller moves
+ * that one Header into this activation's home. */
+static XR_NOINLINE XrRbcStatus xr_rbc_owner_adopt_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    if (activation) {
+        const XrRbcValueAccess *access = &activation->code->accesses[index];
+        const XrLirValueHome *homes = activation->code->homes->values;
+        uint32_t parameter = homes[access->source].parameter;
+        const RbcFormalOwner *formal = parameter && parameter <= activation->code->parameter_count ?
+            &activation->formal_owners[parameter - 1] : NULL;
+        if (formal && formal->locations && xrt_managed_frame_local_transfer(&activation->frame_locations,
+                homes[access->result].first_owner, formal->locations, formal->slot, false) == XRT_MANAGED_OK)
+            return XR_RBC_OK;
+        RbcValueOrigin origin = rbc_value_origin(activation, access->source);
+        size_t from = origin.activation != activation ? rbc_value_local_slot(origin.activation, origin.value) : SIZE_MAX;
+        if (from != SIZE_MAX && xrt_managed_frame_local_transfer(&activation->frame_locations,
+                homes[access->result].first_owner, &origin.activation->frame_locations,
+                from, false) == XRT_MANAGED_OK) return XR_RBC_OK;
+    }
+    return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+}
+/* The owner stays in its one slot: hold loads its Header into the view
+ * register, and unhold has nothing to write back because held writes update
+ * the backing itself. */
+static XR_NOINLINE XrRbcStatus xr_rbc_array_view_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc, bool hold) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    if (!hold) return XR_RBC_OK;
+    const XrRbcValueAccess *access = &activation->code->accesses[index];
+    const XrtManagedHeader *header = rbc_value_owner_header(activation, access->result);
+    if (!header) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    stack->slots[stack->frames[activation->depth - 1].base + access->window].array = (XrtManagedHeader *)header;
+    return XR_RBC_OK;
+}
 static XR_NOINLINE XrRbcStatus xr_rbc_map_index_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
@@ -2234,10 +2308,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_index_step(const XrRbcModule *module, 
     const XrRbcValueCode *code = activation->code;
     const XrRbcValueAccess *access = &code->accesses[index];
     const uint32_t *args = code->arguments + access->first;
-    const XrtManagedHeader *map = rbc_value_owner_header(activation, args[0]);
-    const XrtStringBacking *key = (const XrtStringBacking *)rbc_value_owner_header(activation, args[1]);
+    const XrtManagedHeader *map = rbc_value_operand_header(activation, args[0]);
+    const XrtStringBacking *key = (const XrtStringBacking *)rbc_value_operand_header(activation, args[1]);
+    if (!map || !key) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
-    if (!map || !key || !output)
+    if (!output)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
     int64_t value = 0;
     if (!xrt_map_lookup_i64(map, key, &value)) xrt_typed_panic(431, rbc_value_source(module, stack, pc));
@@ -2249,10 +2324,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_len_step(const XrRbcModule *module, 
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
     if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcValueAccess *access = &activation->code->accesses[index];
-    const XrtArrayBacking *array = (const XrtArrayBacking *)rbc_value_owner_header(activation,
+    const XrtArrayBacking *array = (const XrtArrayBacking *)rbc_value_operand_header(activation,
         activation->code->arguments[access->first]);
+    if (!array) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
-    XrtManagedStatus status = !array || !output ? XRT_MANAGED_ARGUMENT :
+    XrtManagedStatus status = !output ? XRT_MANAGED_ARGUMENT :
         array->length > INT64_MAX ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_OK;
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));
     output->bits = (uint64_t)array->length;
@@ -2275,22 +2351,51 @@ static XR_NOINLINE XrRbcStatus xr_rbc_string_equal_step(const XrRbcModule *modul
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
     if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcValueAccess *access = &activation->code->accesses[index];
-    const XrtStringBacking *left = (const XrtStringBacking *)rbc_value_owner_header(activation, access->source);
-    const XrtStringBacking *right = (const XrtStringBacking *)rbc_value_owner_header(activation, access->other);
+    const XrtStringBacking *left = (const XrtStringBacking *)rbc_value_operand_header(activation, access->source);
+    const XrtStringBacking *right = (const XrtStringBacking *)rbc_value_operand_header(activation, access->other);
+    if (!left || !right) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
-    if (!left || !right || !output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
+    if (!output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
     bool equal = left->length == right->length && (!left->length || !memcmp(left->bytes, right->bytes, left->length));
     output->bits = access->operation == XR_RBC_VALUE_STRING_NOT_EQUAL ? !equal : equal;
     return XR_RBC_OK;
+}
+/* An append that fits the unique text's spare capacity copies the suffix in
+ * place, as the generic held append does; every other case takes that step. */
+static XR_NOINLINE XrRbcStatus xr_rbc_string_append_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    if (activation) {
+        const XrRbcValueAccess *access = &activation->code->accesses[index];
+        const XrLirValueHome *suffix_home = &activation->code->homes->values[access->other];
+        const XrtManagedHeader *suffix_header = NULL;
+        if (suffix_home->literal_cache_borrow) {
+            if (rbc_value_read_literal_cache(activation, suffix_home, &suffix_header) != XRT_MANAGED_OK)
+                suffix_header = NULL;
+        } else suffix_header = rbc_value_operand_header(activation, access->other);
+        XrtStringBacking *text = (XrtStringBacking *)rbc_value_owner_header(activation, access->source);
+        const XrtStringBacking *suffix = (const XrtStringBacking *)suffix_header;
+        if (text && suffix && xr_signed_rc_read(&text->managed.references) == 1 &&
+            suffix->length < text->capacity - text->length) {
+            memcpy(text->bytes + text->length, suffix->bytes, suffix->length);
+            text->length += suffix->length;
+            text->runes += suffix->runes;
+            text->bytes[text->length] = 0;
+            atomic_store_explicit(&text->cached_hash, 0, memory_order_relaxed);
+            return XR_RBC_OK;
+        }
+    }
+    return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
 }
 static XR_NOINLINE XrRbcStatus xr_rbc_string_length_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
     if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcValueAccess *access = &activation->code->accesses[index];
-    const XrtStringBacking *string = (const XrtStringBacking *)rbc_value_owner_header(activation, access->source);
+    const XrtStringBacking *string = (const XrtStringBacking *)rbc_value_operand_header(activation, access->source);
+    if (!string) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
-    if (!string || !output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
+    if (!output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
     size_t length = access->operation == XR_RBC_VALUE_STRING_BYTE_LENGTH ? string->length : string->runes;
     if (length > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, rbc_value_source(module, stack, pc));
     output->bits = (uint64_t)length;
@@ -2329,7 +2434,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
     size_t parent = stack->depth - 1, window = (size_t)access.window + 1;
     if (stack->frames[parent].base > SIZE_MAX - window) return XR_RBC_OUT_OF_MEMORY;
     size_t base = stack->frames[parent].base + window;
-    if (!xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+    if ((base > stack->slot_capacity || callee->register_count > stack->slot_capacity - base ||
+            stack->depth == stack->frame_capacity || callee->cell_count > stack->cell_capacity - stack->cell_count ||
+            callee->spill_count > stack->spill_capacity - stack->spill_count) &&
+        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
     size_t scalars = 0;
     for (uint32_t p = 0; p < access.count; ++p) {
         if (!rbc_value_plain_scalar(receiving, receiving->parameters[p])) continue;
@@ -2346,6 +2454,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
         uint32_t to = receiving->parameters[p];
         if (!rbc_value_plain_scalar(receiving, to)) {
             child->parameters[p] = (RbcValueOrigin){caller, arguments[p]};
+            if (caller->frame_locations.frame) child->formal_owners[p] = (RbcFormalOwner){&caller->frame_locations,
+                caller->code->homes->values[arguments[p]].first_owner};
             continue;
         }
         XrRbcRegister *output = rbc_value_register(stack, child, to);
@@ -2365,9 +2475,21 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *modul
     if (!activation || depth < 2 || !activation->receiving_call || activation->invoke_error || !caller ||
         caller->depth != depth - 1) return xr_rbc_values_step(module, stack, index, pc, source);
     const XrRbcFrame frame = stack->frames[depth - 1];
+    uint32_t value = activation->code->accesses[index].source;
+    if (value && activation->code->homes && activation->code->homes->values[value].owner_count) {
+        /* A local owner result moves into the caller's plain local destination. */
+        size_t to = rbc_value_local_slot(caller, frame.destination);
+        if (to == SIZE_MAX || !activation->frame) return xr_rbc_values_step(module, stack, index, pc, source);
+        XrRbcStatus result = xr_rbc_closure_scope_return(module, stack, NULL, 0, source);
+        if (result != XR_RBC_OK) return result;
+        XrtManagedStatus status = xrt_managed_frame_local_transfer(&caller->frame_locations, to,
+            &activation->frame_locations, activation->code->homes->values[value].first_owner, false);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+        rbc_value_leave(stack, activation, frame, false, source);
+        return XR_RBC_OK;
+    }
     XrRbcStatus result = xr_rbc_closure_scope_return(module, stack, NULL, 0, source);
     if (result != XR_RBC_OK) return result;
-    uint32_t value = activation->code->accesses[index].source;
     uint64_t bits = 0;
     if (value) {
         const XrRbcRegister *input = rbc_value_register(stack, activation, value);
