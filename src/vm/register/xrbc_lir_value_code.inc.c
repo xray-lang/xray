@@ -597,6 +597,20 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_VALUE_DROP:
     case XR_LIR_SET_DROP: case XR_LIR_MAP_DROP: case XR_LIR_ARRAY_DROP:
         access.operation=XR_RBC_VALUE_DROP; break;
+    case XR_LIR_ARRAY_HOLD:
+        if (i->bits > 1 || c->slots[i->result] == UINT32_MAX)
+            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
+        access.operation=XR_RBC_VALUE_ARRAY_HOLD;
+        access.index=(uint32_t)i->bits;
+        access.window=c->slots[i->result];
+        break;
+    case XR_LIR_ARRAY_UNHOLD:
+        /* The view register is named only so admission can end the view. */
+        if (c->slots[i->operands[0]] == UINT32_MAX)
+            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
+        access.operation=XR_RBC_VALUE_ARRAY_UNHOLD;
+        access.window=c->slots[i->operands[0]];
+        break;
     case XR_LIR_STRING_PRINT: access.operation = XR_RBC_VALUE_STRING_PRINT; break;
     case XR_LIR_STRING_LEN: access.operation = XR_RBC_VALUE_STRING_LENGTH; break;
     case XR_LIR_STRING_BYTE_LEN: access.operation = XR_RBC_VALUE_STRING_BYTE_LENGTH; break;

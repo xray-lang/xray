@@ -156,6 +156,23 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     XrRbcValueAccess access=code->accesses[index];
     RbcValueEdgeState incoming={0};
     switch (access.operation) {
+    case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {
+        uint32_t view=access.window;
+        if (view>=state->function->register_count || rbc_register_kind(state->function,view)!=XR_RBC_BITS)
+            return false;
+        uint8_t held=rbc_value_kind(state->module,code,access.source)==XRT_VALUE_ARRAY_U8 ? RBC_HELD_BYTE : RBC_HELD_WIDE;
+        if (access.operation==XR_RBC_VALUE_ARRAY_HELD_WRITE) return state->state[view]==held;
+        if (!rbc_value_flow_read(state,code,access.source,&incoming) ||
+            !rbc_value_flow_write(state,code,access.result,incoming)) return false;
+        if (access.operation==XR_RBC_VALUE_ARRAY_UNHOLD) {
+            if (state->state[view]!=held) return false;
+            state->state[view]=RBC_EMPTY;
+            return true;
+        }
+        if (!rbc_bits_destination(state,view)) return false;
+        state->state[view]=held;
+        return true;
+    }
     case XR_RBC_VALUE_MAP_LITERAL:
         for (uint32_t p=0; p<access.count; ++p)
             if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;

@@ -133,7 +133,9 @@ static void local_map_edit(void) {
 }
 
 /* Element reads, lengths and Cell reads of plain local owners use their own
- * words. Admission rejects any other word for those accesses. */
+ * words; a local Array of fixed scalars is held and uses the held words.
+ * Admission rejects any other word for those accesses, including a held word
+ * of the other element width. */
 static void local_owner_array_words(void) {
     XrRbcProgram *program = callable(
         "fn words(n:i64)->i64 {\n"
@@ -159,20 +161,25 @@ static void local_owner_array_words(void) {
     const XrRbcModule *module = xr_rbc_program_view(program);
     const XrRbcFunction *entry = &module->functions[0];
     uint32_t *words = (uint32_t *)(void *)entry->code;
-    size_t gets = 0, lengths = 0, reads = 0;
+    size_t gets = 0, lengths = 0, reads = 0, held_gets = 0, held_pushes = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t op = words[pc] & 255u;
         gets += op == XR_RBC_OWNER_ARRAY_GET; lengths += op == XR_RBC_OWNER_ARRAY_LEN; reads += op == XR_RBC_OWNER_CELL_READ;
+        held_gets += op == XR_RBC_ARRAY_HELD_GET; held_pushes += op == XR_RBC_ARRAY_HELD_PUSH;
     }
-    CHECK(gets == 3 && lengths == 1 && reads == 1);
+    CHECK(gets == 2 && lengths == 1 && reads == 1 && held_gets == 1 && held_pushes == 1);
     uint64_t argument = 3;
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t original = words[pc], op = original & 255u;
-        if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_CELL_READ) continue;
-        const uint32_t replacements[] = {XR_RBC_VALUE_ACCESS,
+        bool held = op == XR_RBC_ARRAY_HELD_GET || op == XR_RBC_ARRAY_HELD_PUSH;
+        if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_CELL_READ && !held)
+            continue;
+        const uint32_t replacements[] = {
+            held ? (op == XR_RBC_ARRAY_HELD_GET ? XR_RBC_ARRAY_HELD_GET_U8 : XR_RBC_ARRAY_HELD_PUSH_U8) :
+                XR_RBC_VALUE_ACCESS,
             op == XR_RBC_OWNER_ARRAY_GET ? XR_RBC_OWNER_ARRAY_LEN : XR_RBC_OWNER_ARRAY_GET};
         for (size_t r = 0; r < sizeof(replacements) / sizeof(*replacements); ++r) {
             words[pc] = (original & ~255u) | replacements[r];
@@ -300,9 +307,11 @@ static void owner_calls(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* Set and push of a local i64 Array through its binding, and the binding
- * moves around them, use their own words outside Array regions. Growth past
- * capacity takes the update through the binding's place. */
+/* Set and push of a local i64 Array are held words, each followed by the
+ * completion word that performs a shared, out-of-bounds or growing write
+ * through the owner's home. Growth past capacity takes that completion.
+ * Admission rejects the other element width and a word that does not pair
+ * the completion with its held write. */
 static void local_array_updates(void) {
     XrRbcProgram *program = callable(
         "fn bump(x:i64)->i64 {\n"
@@ -331,27 +340,29 @@ static void local_array_updates(void) {
     const XrRbcModule *module = xr_rbc_program_view(program);
     const XrRbcFunction *entry = &module->functions[0];
     uint32_t *words = (uint32_t *)(void *)entry->code;
-    size_t updates = 0, moves = 0;
+    size_t sets = 0, pushes = 0, legacy = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t op = words[pc] & 255u;
-        updates += op == XR_RBC_OWNER_ARRAY_UPDATE; moves += op == XR_RBC_OWNER_BINDING_MOVE;
+        sets += op == XR_RBC_ARRAY_HELD_SET; pushes += op == XR_RBC_ARRAY_HELD_PUSH;
+        legacy += op == XR_RBC_OWNER_ARRAY_UPDATE || op == XR_RBC_OWNER_BINDING_MOVE;
     }
-    CHECK(updates == 2 && moves == 4);
+    CHECK(sets == 1 && pushes == 1 && !legacy);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
-    for (size_t pc = 0; pc < entry->code_count; ++pc) {
+    for (size_t pc = 0; pc + 1 < entry->code_count; ++pc) {
         uint32_t original = words[pc], op = original & 255u;
-        if (op != XR_RBC_OWNER_ARRAY_UPDATE && op != XR_RBC_OWNER_BINDING_MOVE) continue;
-        const uint32_t replacements[] = {XR_RBC_VALUE_ACCESS,
-            op == XR_RBC_OWNER_ARRAY_UPDATE ? XR_RBC_OWNER_BINDING_MOVE : XR_RBC_OWNER_ARRAY_UPDATE};
-        for (size_t r = 0; r < sizeof(replacements) / sizeof(*replacements); ++r) {
-            words[pc] = (original & ~255u) | replacements[r];
-            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
-                &execution) == XR_RBC_INVALID && !execution);
-        }
+        if (op != XR_RBC_ARRAY_HELD_SET && op != XR_RBC_ARRAY_HELD_PUSH) continue;
+        uint32_t completion = words[pc + 1];
+        words[pc] = (original & ~255u) | (op == XR_RBC_ARRAY_HELD_SET ? XR_RBC_ARRAY_HELD_SET_U8 : XR_RBC_ARRAY_HELD_PUSH_U8);
+        CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+            &execution) == XR_RBC_INVALID && !execution);
         words[pc] = original;
+        words[pc + 1] = (completion & ~255u) | XR_RBC_OWNER_DROP;
+        CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+            &execution) == XR_RBC_INVALID && !execution);
+        words[pc + 1] = completion;
     }
     CHECK(run(program, 5) == 110 && run(program, 100) == 44950);
     xr_rbc_program_destroy(program);

@@ -294,7 +294,8 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_CONST: case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_CALL_INTRINSIC:
     case XR_LIR_BR: case XR_LIR_RET:
     case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED: case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
-    case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH: return true;
+    case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH:
+    case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: return true;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
         return i->type == XR_LIR_U64 || i->type == XR_LIR_U8;
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
@@ -679,6 +680,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: return true;
     case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP: return true;
+    case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
+    case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
     case XR_LIR_VIEW_FRAME_ENTER: case XR_LIR_VIEW_FRAME_LEAVE: return false;
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
@@ -882,7 +885,9 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) return XR_RBC_BITS;
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
-        if (xr_lir_array_shape_view(c->input, (XrLirValue){c->input, c->function.id, value}, &shape) != XR_LIR_OK)
+        /* A held value's register is its borrowed view, never an owner. */
+        if (xr_lir_array_held(c->input, (XrLirValue){c->input, c->function.id, value}) ||
+            xr_lir_array_shape_view(c->input, (XrLirValue){c->input, c->function.id, value}, &shape) != XR_LIR_OK)
             return XR_RBC_BITS;
         uint32_t family = rbc_lir_array_family(shape.element);
         return xr_rbc_array_kind_at(family);
@@ -1294,9 +1299,47 @@ static bool rbc_lir_literal(RbcLirCompiler *c, uint32_t origin, uint32_t *ordina
 #include "xrbc_lir_aggregate_call.inc.c"
 #include "xrbc_lir_callable_emit.inc.c"
 
+/* Held element words address the view register of operand zero. A set or
+ * push carries its complete copy-on-write update as the following typed
+ * access, which the word skips when it could write in place. */
+static bool rbc_lir_held_emit(RbcLirCompiler *c, const XrLirInstructionView *i, uint32_t result) {
+    XrLirArrayShape shape = {0};
+    uint32_t view = c->slots[i->operands[0]];
+    if (!c->typed_values || view == UINT32_MAX ||
+        xr_lir_array_shape_view(c->input, (XrLirValue){c->input, c->function.id, i->operands[0]}, &shape) != XR_LIR_OK ||
+        !xr_lir_array_holdable(shape.element))
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "held Array operation has no view register");
+    bool byte = shape.element == XR_LIR_U8;
+    for (uint32_t a = 1; a < i->operand_count; ++a)
+        if (c->slots[i->operands[a]] == UINT32_MAX)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "held Array operand has no register");
+    switch (i->op) {
+    case XR_LIR_ARRAY_HELD_GET:
+        return rbc_lir_emit(c, byte ? XR_RBC_ARRAY_HELD_GET_U8 : XR_RBC_ARRAY_HELD_GET, result, view,
+            c->slots[i->operands[1]], 0);
+    case XR_LIR_ARRAY_HELD_SET:
+        return rbc_lir_emit(c, byte ? XR_RBC_ARRAY_HELD_SET_U8 : XR_RBC_ARRAY_HELD_SET, view,
+                c->slots[i->operands[1]], c->slots[i->operands[2]], 0) &&
+            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY_HELD_WRITE,
+                .source=i->operands[0], .window=view});
+    case XR_LIR_ARRAY_HELD_LEN:
+        return rbc_lir_emit(c, XR_RBC_ARRAY_HELD_LEN, result, view, 0, 0);
+    case XR_LIR_ARRAY_HELD_PUSH:
+        return rbc_lir_emit(c, byte ? XR_RBC_ARRAY_HELD_PUSH_U8 : XR_RBC_ARRAY_HELD_PUSH, view,
+                c->slots[i->operands[1]], 0, 0) &&
+            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY_HELD_WRITE,
+                .source=i->operands[0], .window=view});
+    default:
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "held Array operation is unknown");
+    }
+}
+
 static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i) {
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
+    case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET:
+    case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
+        return rbc_lir_held_emit(c, i, result);
     case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
     case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:

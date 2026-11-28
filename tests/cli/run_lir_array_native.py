@@ -40,7 +40,7 @@ def main() -> None:
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
              "element_update", "element_update_carried",
-             "array_repeated_affine", "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
+             "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
              "panic_repeat_string_negative", "unsigned_values", "unsigned_large_byte", "unsigned_large_word",
@@ -187,39 +187,16 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
-        if name == "push_capacity":
-            # The dependent bound and live snapshot must keep ordinary updates.
-            assert generated_text.count("static const XrtArrayI64RegionSpec xrl_ap_spec_") == 4
-            assert "xrl_ap_0_ready = true;" in generated_text
-            assert "xrt_native_array_update_place(" in generated_text
-            assert generated_text.count("xrt_native_array_push_local_i64(") == 4
-        elif name == "array_stationary_edges":
-            # A changing bound keeps pointwise updates. Its selected edges can
-            # be scalar-only while the later read window keeps real owner moves.
-            assert "xrl_ap_spec_" not in generated_text
-            bodies = re.findall(r"^static int64_t xrl_f\d+\([^\n]*\) \{\n(.*?)^}",
-                                generated_text, re.MULTILINE | re.DOTALL)
-            pointwise, = (body for body in bodies if "xrt_array_i64_try_update_local(" in body)
-            append, read = pointwise.split("xrl_ar_0_cache = (", 1)
-            assert "xrt_native_array_update_place(" in append and "xrl_edge_" not in append
-            assert "xrl_ar_loop_" in read and "xrl_edge_" in read
-        elif "xrt_native_array_push_local_i64(" in generated_text:
-            assert re.search(r"if \(xrl_ap_\d+_ready\) \{\s+xrt_native_array_push_local_i64\(", generated_text)
-        if name.startswith("region_") or name.startswith("panic_region_"):
-            specs = re.findall(r"static const XrtArrayI64RegionSpec xrl_ar_spec_", generated_text)
-            clones = re.findall(r"^xrl_ar_\d+_bb\d+: ;\n(.*?)(?=^xrl_ar_\d+_bb\d+: ;|^}\n)",
-                                generated_text, re.MULTILINE | re.DOTALL)
-            assert len(specs) == (2 if name == "region_two" else 1), (name, len(specs))
-            assert clones and all("xrt_" not in body for body in clones), name
-            if name == "region_set":
-                assert "XRT_ARRAY_I64_REGION_COPY(" not in generated_text
-                assert "XRT_ARRAY_I64_REGION_RECONSTRUCT(" not in generated_text
-        if name in ("array_repeated_affine", "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds"):
-            composed = "xrt_array_i64_region_repeat_affine(" in generated_text
-            assert composed == (name == "array_repeated_affine"), name
-        if name in ("element_update", "element_update_carried"):
-            assert "XRT_ARRAY_I64_REGION_RECONSTRUCT(" in generated_text
-            assert ("xrt_array_i64_pair_store(" in generated_text) == (name == "element_update"), name
+        if name.startswith(("push_capacity", "array_stationary_edges", "region_", "panic_region_",
+                            "array_repeated_affine", "panic_array_repeated_affine", "element_update")):
+            # Local i64 Arrays are held: element access goes through C locals,
+            # with no region window, capacity window, pointwise local update
+            # or composed kernel beside it.
+            assert "xrl_he" in generated_text, name
+            for retired in ("xrl_ar_spec_", "xrl_ap_spec_", "xrt_array_i64_try_update_local(",
+                            "xrt_native_array_push_local_i64(", "xrt_array_i64_region_repeat_affine(",
+                            "XRT_ARRAY_I64_REGION_RECONSTRUCT(", "xrt_array_i64_pair_store("):
+                assert retired not in generated_text, (name, retired)
         if name == "string_append_assignment":
             assert generated_text.count("xrt_native_string_append_owned(") == 4
             assert generated_text.count("xrt_native_string_concat_create(") == 1

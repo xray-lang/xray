@@ -346,7 +346,7 @@ def main() -> None:
     assert native.stdout == b"42\n" and not native.stderr
 
     for name, header in (("set_values", "xray_native_set.h"),
-                         ("push_capacity", "xray_native_array_local.h")):
+                         ("push_capacity", "xray_native_array.h")):
         source = fixtures / "array_lower" / (name + ".xr")
         generated = work / ("relocated-" + name + ".c")
         run("relocated-" + name + "-emit", [relocated, "build", "-c", source, "-o", generated], 0)

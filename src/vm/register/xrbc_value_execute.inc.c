@@ -2173,6 +2173,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_BINDING_DROP:
         status=rbc_value_array_step(module,stack,activation,access,source);
         break;
+    case XR_RBC_VALUE_ARRAY_HOLD:
+    case XR_RBC_VALUE_ARRAY_UNHOLD:
+    case XR_RBC_VALUE_ARRAY_HELD_WRITE:
+        status=rbc_value_array_held(module,stack,activation,access,pc,source);
+        break;
     case XR_RBC_VALUE_MAP:
         status=rbc_value_map_step(module,stack,activation,access,source);
         break;

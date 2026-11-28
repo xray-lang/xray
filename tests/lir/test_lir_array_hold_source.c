@@ -7,7 +7,6 @@
  * test_lir_array_hold_source.c - Lowered local Arrays become held chains
  */
 #include "lir_source_fixture.h"
-#include "lir/xlir_array_hold.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_print.h"
@@ -28,7 +27,8 @@ static bool text_write(void *context, const char *bytes, size_t length) {
     return true;
 }
 
-/* The held LIR of a whole program; the transformation verifies its output. */
+/* The LIR of a whole program. Lowering holds local Arrays itself, and the
+ * hold transformation verifies its output before lowering publishes it. */
 static Text held_program(const char *text) {
     SourceFixture source = source_fixture(text);
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false};
@@ -37,11 +37,8 @@ static Text held_program(const char *text) {
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
     if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
     CHECK(status == XR_LIR_OK);
-    XrLirModule *held = NULL;
-    CHECK(xr_lir_array_hold(lowered.module, &held) == XR_LIR_OK && held);
     Text printed = {0};
-    CHECK(xr_lir_print(held, text_write, &printed) == XR_LIR_OK);
-    xr_lir_module_destroy(held);
+    CHECK(xr_lir_print(lowered.module, text_write, &printed) == XR_LIR_OK);
     xr_lir_lowered_free(&lowered);
     xr_lir_lower_failure_free(&failure);
     source_fixture_free(&source);

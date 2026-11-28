@@ -10,44 +10,59 @@
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_ownership.h"
 
-static void array_readonly_original_source(void) {
-    /* Original complete push-plus-sum workload; only compilation is observed.
-     * No loop bound or index is rewritten to manufacture a candidate. */
-    static const char text[] = "fn main() {\n"
-        "    var a: Array<i64> = []\n    var i = 0\n    while (i < 5000000) {\n"
-        "        a.push(i)\n        i = i + 1\n    }\n    var total = 0\n    i = 0\n"
-        "    while (i < len(a)) {\n        total = total + a[i]\n        i = i + 1\n    }\n"
-        "    print(total)\n}\nmain()\n";
+/* Operations of one kind in the function lowered from the source function
+ * name, whatever its ordinal prefix. An Array intrinsic counts under its
+ * catalog operation instead of its op. */
+static uint32_t array_ops(const XrLirModule *m, const char *name, XrLirOp op, int operation) {
+    uint32_t count = 0;
+    size_t length = strlen(name);
+    for (uint32_t f = 0; f < xr_lir_function_count(m); ++f) {
+        XrLirFunction function = {0}; XrLirFunctionView view = {0};
+        OK(xr_lir_function_at(m, f, &function)); OK(xr_lir_function_view(m, function, &view));
+        if (!view.name || view.name_length <= length || view.name[view.name_length - length - 1] != '_' ||
+            memcmp(view.name + view.name_length - length, name, length)) continue;
+        for (uint32_t b = 0; b < view.block_count; ++b) {
+            XrLirBlock block = {0}; XrLirBlockView body = {0};
+            OK(xr_lir_block_at(m, function, b, &block)); OK(xr_lir_block_view(m, block, &body));
+            for (uint32_t i = 0; i < body.instruction_count; ++i) {
+                XrLirInstructionView v = {0}; OK(xr_lir_instruction_view(m, block, i, &v));
+                XrLirArrayIntrinsic shape = {0};
+                if (operation >= 0) count += v.op == XR_LIR_CALL_INTRINSIC &&
+                    xr_lir_array_intrinsic_view(m, v.intrinsic, &shape) == XR_LIR_OK && (int)shape.operation == operation;
+                else count += v.op == op;
+            }
+        }
+    }
+    return count;
+}
+/* The lowered program holds its local Array: the plan has no separate read
+ * region or push window to project. */
+static void array_held_source(const char *text, const char *function, uint32_t pushes, uint32_t gets) {
     XrLirLowered output=lower_text(text);
     XrLirOwnershipPlan *plan=NULL;
     OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=output.module},&plan,NULL));
-    CHECK(xr_lir_ownership_array_region_count(plan)==1);
-    XrLirArraySetRegion region={0}; OK(xr_lir_ownership_array_region_at(plan,0,&region));
-    CHECK(region.primary_kind==XR_LIR_ARRAY_REGION_PRIMARY_GET &&
-        region.range.kind==XR_LIR_ARRAY_SET_RANGE_UNIT_FORWARD_LT_SAME_LEN &&
-        region.owner_home.kind==XR_LIR_ARRAY_SET_OWNER_HOME_READ_ONLY_WINDOW);
-    XrLirFunction function={output.module,region.function}; XrLirBlock block={0}; XrLirInstructionView get={0};
-    OK(xr_lir_block_at(output.module,function,region.primary_block-1,&block));
-    OK(xr_lir_instruction_view(output.module,block,region.primary_instruction-1,&get));
-    XrLirArrayIntrinsic shape={0}; OK(xr_lir_array_intrinsic_view(output.module,get.intrinsic,&shape));
-    CHECK(get.op==XR_LIR_CALL_INTRINSIC && shape.operation==XR_LIR_ARRAY_OP_GET && get.result && get.operand_count==2);
-    CHECK(xr_lir_ownership_array_push_window_count(plan)==1);
-    XrLirArraySetRegion push={0}; OK(xr_lir_ownership_array_push_window_at(plan,0,&push));
-    CHECK(push.function==region.function && push.primary_kind==XR_LIR_ARRAY_REGION_PRIMARY_PUSH &&
-        push.push_capacity.kind==XR_LIR_ARRAY_PUSH_CAPACITY_UNIT_CURRENT && !push.range.kind && !push.owner_home.kind);
-    function=(XrLirFunction){output.module,push.function};
-    OK(xr_lir_block_at(output.module,function,push.primary_block-1,&block));
-    XrLirInstructionView append={0}; OK(xr_lir_instruction_view(output.module,block,push.primary_instruction-1,&append));
-    OK(xr_lir_array_intrinsic_view(output.module,append.intrinsic,&shape));
-    CHECK(append.op==XR_LIR_CALL_INTRINSIC && shape.operation==XR_LIR_ARRAY_OP_PUSH && append.operand_count==2 &&
-        append.operands[1]==push.push_capacity.item);
-    OK(xr_lir_ownership_array_regions_verify(output.module,plan));
+    CHECK(!xr_lir_ownership_array_region_count(plan) && !xr_lir_ownership_array_push_window_count(plan));
+    CHECK(array_ops(output.module, function, XR_LIR_ARRAY_HOLD, -1) == 1 &&
+        array_ops(output.module, function, XR_LIR_ARRAY_UNHOLD, -1) == 1 &&
+        array_ops(output.module, function, XR_LIR_ARRAY_HELD_PUSH, -1) == pushes &&
+        array_ops(output.module, function, XR_LIR_ARRAY_HELD_GET, -1) == gets &&
+        !array_ops(output.module, function, 0, XR_LIR_ARRAY_OP_PUSH) &&
+        !array_ops(output.module, function, 0, XR_LIR_ARRAY_OP_GET));
     xr_lir_ownership_plan_destroy(plan); xr_lir_lowered_free(&output);
+}
+
+static void array_readonly_original_source(void) {
+    /* Original complete push-plus-sum workload; only compilation is observed. */
+    array_held_source("fn main() {\n"
+        "    var a: Array<i64> = []\n    var i = 0\n    while (i < 5000000) {\n"
+        "        a.push(i)\n        i = i + 1\n    }\n    var total = 0\n    i = 0\n"
+        "    while (i < len(a)) {\n        total = total + a[i]\n        i = i + 1\n    }\n"
+        "    print(total)\n}\nmain()\n", "main", 1, 1);
 }
 
 static void array_readonly_invariant_bound_source(void) {
     /* The ten-million-element workload compares against a formal bound. */
-    static const char text[] = "fn push_sum(n: i64) -> i64 {\n"
+    array_held_source("fn push_sum(n: i64) -> i64 {\n"
         "    var values: Array<i64> = []\n"
         "    for (var i: i64 = 0; i < n; i++) {\n"
         "        values.push(i)\n"
@@ -59,22 +74,11 @@ static void array_readonly_invariant_bound_source(void) {
         "    return sum\n"
         "}\n\n"
         "const n = 10000000\n"
-        "print(push_sum(n))\n";
-    XrLirLowered output=lower_text(text);
-    XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=output.module},&plan,NULL));
-    CHECK(xr_lir_ownership_array_region_count(plan)==1 && xr_lir_ownership_array_push_window_count(plan)==1);
-    XrLirArraySetRegion region={0}; OK(xr_lir_ownership_array_region_at(plan,0,&region));
-    XrLirFunction function={output.module,region.function}; XrLirFunctionView view={0};
-    OK(xr_lir_function_view(output.module,function,&view));
-    CHECK(region.primary_kind==XR_LIR_ARRAY_REGION_PRIMARY_GET &&
-        region.range.kind==XR_LIR_ARRAY_SET_RANGE_UNIT_FORWARD_LT_GUARDED_LIMIT &&
-        view.parameter_count==1 && region.range.length==view.parameters[0] && !region.range.length_instruction &&
-        region.owner_home.kind==XR_LIR_ARRAY_SET_OWNER_HOME_READ_ONLY_WINDOW);
-    OK(xr_lir_ownership_array_regions_verify(output.module,plan));
-    xr_lir_ownership_plan_destroy(plan); xr_lir_lowered_free(&output);
+        "print(push_sum(n))\n", "push_sum", 1, 1);
 }
 
+/* A display after the loop sees the unheld owner directly; the copy it used
+ * to take stays elided, and the snapshot keeps its own retained owner. */
 static void array_push_exit_retained_source(void) {
     static const char text[] =
         "fn show_window(end: i64, start: i64) {\n"
@@ -85,39 +89,14 @@ static void array_push_exit_retained_source(void) {
         "        values.push(i)\n        i = i + 1\n    }\n    print(snapshot)\n    print(values)\n}\n\n"
         "show_window(0, 0)\nshow_window(3, 0)\nshow_window(9, -2)\nshow_window(7, 9)\n"
         "show_window(9223372036854775807, 9223372036854775802)\nshow_snapshot(7)\n";
-    XrLirLowered output=lower_text(text); XrLirOwnershipPlan *plan=NULL;
-    OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=output.module},&plan,NULL));
-    CHECK(xr_lir_ownership_array_push_window_count(plan)==1);
-    XrLirArraySetRegion window={0}; OK(xr_lir_ownership_array_push_window_at(plan,0,&window));
-    XrLirFunction function={output.module,window.function}; XrLirFunctionView view={0};
-    OK(xr_lir_function_view(output.module,function,&view));
-    CHECK(view.parameter_count==2 && window.primary_kind==XR_LIR_ARRAY_REGION_PRIMARY_PUSH &&
-        window.push_capacity.kind==XR_LIR_ARRAY_PUSH_CAPACITY_UNIT_CURRENT &&
-        window.push_capacity.end==view.parameters[0] && window.push_capacity.entry_iv==view.parameters[1] &&
-        !window.push_capacity.end_block && !window.push_capacity.end_instruction);
-    XrLirBlock current={0}; XrLirBlockView body={0}; bool retained=false,displayed=false;
-    OK(xr_lir_block_at(output.module,function,window.exit_block-1,&current));
-    OK(xr_lir_block_view(output.module,current,&body));
-    uint32_t bridges=0;
-    while (body.instruction_count==1) {
-        XrLirInstructionView branch={0}; OK(xr_lir_instruction_view(output.module,current,0,&branch));
-        CHECK(branch.op==XR_LIR_BR && branch.edge_count==1 && ++bridges<view.block_count);
-        OK(xr_lir_block_at(output.module,function,branch.edges[0].target-1,&current));
-        OK(xr_lir_block_view(output.module,current,&body));
-    }
-    CHECK(bridges && current.id!=window.exit_block);
-    for (uint32_t n=0;n<body.instruction_count;++n) {
-        XrLirInstructionView op={0}; OK(xr_lir_instruction_view(output.module,current,n,&op));
-        retained|=op.op==XR_LIR_ARRAY_RETAIN;
-        if (op.op==XR_LIR_CALL_INTRINSIC) {
-            XrLirArrayIntrinsic shape={0}; OK(xr_lir_array_intrinsic_view(output.module,op.intrinsic,&shape));
-            displayed|=shape.operation==XR_LIR_ARRAY_OP_DISPLAY;
-        }
-    }
-    /* The display borrows the exit owner directly; the copy it used to take is elided. */
-    CHECK(!retained && displayed);
-    OK(xr_lir_ownership_array_regions_verify(output.module,plan));
-    xr_lir_ownership_plan_destroy(plan); xr_lir_lowered_free(&output);
+    XrLirLowered output=lower_text(text);
+    CHECK(array_ops(output.module, "show_window", XR_LIR_ARRAY_HELD_PUSH, -1) == 1 &&
+        !array_ops(output.module, "show_window", XR_LIR_ARRAY_RETAIN, -1) &&
+        array_ops(output.module, "show_window", 0, XR_LIR_ARRAY_OP_DISPLAY) == 1);
+    CHECK(array_ops(output.module, "show_snapshot", XR_LIR_ARRAY_HELD_PUSH, -1) == 1 &&
+        array_ops(output.module, "show_snapshot", XR_LIR_ARRAY_RETAIN, -1) == 1 &&
+        array_ops(output.module, "show_snapshot", 0, XR_LIR_ARRAY_OP_DISPLAY) == 2);
+    xr_lir_lowered_free(&output);
 }
 
 static void array_reference_mutator_transport(void) {

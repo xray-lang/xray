@@ -305,6 +305,70 @@ XR_RBC_CASE(SEXT) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_shift_right(XR_RBC_REG(XR_RBC_B()) << shift, shift);
     XR_RBC_NEXT();
 }
+/* Admission proved that each view register holds the borrowed backing of the
+ * owner in its Frame home, whose length is current. An unsigned comparison
+ * rejects negative indices. A write that cannot complete in place runs the
+ * following completion word, which keeps ordinary copy-on-write semantics. */
+XR_RBC_CASE(ARRAY_HELD_GET) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
+    uint64_t index = XR_RBC_REG(XR_RBC_C());
+    if (XR_UNLIKELY(index >= array->length)) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
+    memcpy(&XR_RBC_REG(XR_RBC_A()), array->elements + (size_t)index * sizeof(uint64_t), sizeof(uint64_t));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_GET_U8) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
+    uint64_t index = XR_RBC_REG(XR_RBC_C());
+    if (XR_UNLIKELY(index >= array->length)) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = array->elements[index];
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_SET) {
+    XrtArrayBacking *array = (XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_A()).array;
+    uint64_t index = XR_RBC_REG(XR_RBC_B());
+    if (XR_LIKELY(index < array->length &&
+            atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1)) {
+        memcpy(array->elements + (size_t)index * sizeof(uint64_t), &XR_RBC_REG(XR_RBC_C()), sizeof(uint64_t));
+        ++pc;
+    }
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_SET_U8) {
+    XrtArrayBacking *array = (XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_A()).array;
+    uint64_t index = XR_RBC_REG(XR_RBC_B());
+    if (XR_LIKELY(index < array->length &&
+            atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1)) {
+        array->elements[index] = (unsigned char)XR_RBC_REG(XR_RBC_C());
+        ++pc;
+    }
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_PUSH) {
+    XrtArrayBacking *array = (XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_A()).array;
+    size_t length = array->length;
+    if (XR_LIKELY(length < array->capacity &&
+            atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1)) {
+        memcpy(array->elements + length * sizeof(uint64_t), &XR_RBC_REG(XR_RBC_B()), sizeof(uint64_t));
+        array->length = length + 1;
+        ++pc;
+    }
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_PUSH_U8) {
+    XrtArrayBacking *array = (XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_A()).array;
+    size_t length = array->length;
+    if (XR_LIKELY(length < array->capacity &&
+            atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1)) {
+        array->elements[length] = (unsigned char)XR_RBC_REG(XR_RBC_B());
+        array->length = length + 1;
+        ++pc;
+    }
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(ARRAY_HELD_LEN) {
+    XR_RBC_REG(XR_RBC_A()) = (uint64_t)((const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array)->length;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(AND) {
     XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) & XR_RBC_REG(XR_RBC_C()));
     XR_RBC_NEXT();

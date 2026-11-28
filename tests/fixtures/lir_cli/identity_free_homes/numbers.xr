@@ -1,4 +1,5 @@
-// Arrays of f64 and u8 elements follow the same identity-free home rules.
+// Arrays of f64 and u8 elements are held: their owners stay in one home and
+// element access needs no Cell round trip or forwarded binding.
 fn halves(n: i64) -> f64 {
     var xs: Array<f64> = []
     var i = 0

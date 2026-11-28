@@ -10,8 +10,12 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
-       RBC_SLICE_BORROWED };
+       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
+/* A held view register borrows the backing of an owner that stays in its home.
+ * Only hold and growth produce it, MOV copies it between bits registers, and
+ * each held word requires its element width. Any other write ends it. */
+static bool rbc_held_state(uint8_t state) { return state == RBC_HELD_WIDE || state == RBC_HELD_BYTE; }
 typedef struct RbcSpillState { uint32_t origin; uint8_t state; } RbcSpillState;
 typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope; } RbcValueEdgeState;
 typedef struct RbcStringAdmission {
@@ -86,6 +90,11 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v);
 static bool rbc_strings_value(RbcStringAdmission *s, XrRbcOperands v) {
     uint8_t *state = s->state;
     if (v.op != XR_RBC_MOV) return false;
+        if (rbc_held_state(state[v.b])) {
+            if (rbc_register_kind(s->function, v.a) != XR_RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
+            state[v.a] = state[v.b];
+            return true;
+        }
         if (state[v.b] == RBC_CAPTURED_CELL) {
             XrRbcRegisterKind kind = rbc_register_kind(s->function, v.a);
             if (kind != rbc_register_kind(s->function, v.b)) return false;
@@ -324,6 +333,21 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_AND: case XR_RBC_OR: case XR_RBC_XOR: case XR_RBC_SHL: case XR_RBC_SHR: case XR_RBC_USHR:
             if (s->state[v.b] != RBC_BITS || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
             s->state[v.a] = RBC_BITS; break;
+        case XR_RBC_ARRAY_HELD_GET: case XR_RBC_ARRAY_HELD_GET_U8:
+            if (s->state[v.b] != (v.op == XR_RBC_ARRAY_HELD_GET ? RBC_HELD_WIDE : RBC_HELD_BYTE) ||
+                s->state[v.c] != RBC_BITS || v.a == v.b || !rbc_bits_destination(s, v.a)) return false;
+            s->state[v.a] = RBC_BITS; break;
+        case XR_RBC_ARRAY_HELD_SET: case XR_RBC_ARRAY_HELD_SET_U8:
+            if (s->state[v.a] != (v.op == XR_RBC_ARRAY_HELD_SET ? RBC_HELD_WIDE : RBC_HELD_BYTE) ||
+                s->state[v.b] != RBC_BITS || s->state[v.c] != RBC_BITS) return false;
+            break;
+        case XR_RBC_ARRAY_HELD_PUSH: case XR_RBC_ARRAY_HELD_PUSH_U8:
+            if (s->state[v.a] != (v.op == XR_RBC_ARRAY_HELD_PUSH ? RBC_HELD_WIDE : RBC_HELD_BYTE) ||
+                s->state[v.b] != RBC_BITS) return false;
+            break;
+        case XR_RBC_ARRAY_HELD_LEN:
+            if (!rbc_held_state(s->state[v.b]) || v.a == v.b || !rbc_bits_destination(s, v.a)) return false;
+            s->state[v.a] = RBC_BITS; break;
         default: return false;
         }
     return true;
@@ -421,6 +445,15 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
                     to->origin[r] = 0;
                     *changed = true;
                 }
+            }
+            continue;
+        }
+        /* A view present on only one path ends at the join. */
+        if (rbc_held_state(to->state[r]) || rbc_held_state(from->state[r])) {
+            if (to->state[r] != from->state[r] && to->state[r] != RBC_EMPTY) {
+                to->state[r] = RBC_EMPTY;
+                to->origin[r] = 0;
+                *changed = true;
             }
             continue;
         }

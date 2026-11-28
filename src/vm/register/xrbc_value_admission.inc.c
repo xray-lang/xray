@@ -646,6 +646,24 @@ static bool rbc_directory_frame_entry(const XrRbcFunction *function, size_t pc) 
         (function->code[0] & 255u) == XR_RBC_JMP && (function->code[0] >> 8) == pc - 1);
 }
 
+/* Held Array owners keep fixed scalar elements in a local home with staging
+ * for copy-on-hold and growth. The view register is a plain bits register;
+ * the bytecode flow decides which view it holds at each word. */
+static bool rbc_value_held_owner(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
+    XrtValueKind kind = rbc_value_kind(module, code, value);
+    return rbc_value_array(module, code, value, true) && kind != XRT_VALUE_ARRAY_STRING &&
+        xrt_value_kind_is_scalar_array(kind);
+}
+static bool rbc_value_held_access_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, XrRbcValueAccess a) {
+    if (!xr_rbc_module_code_owner(module) || a.first || a.count || a.window >= function->register_count ||
+        rbc_register_kind(function, a.window) != XR_RBC_BITS || !rbc_value_held_owner(module, code, a.source))
+        return false;
+    if (a.operation == XR_RBC_VALUE_ARRAY_HELD_WRITE) return !a.result && !a.index && !a.other;
+    return !a.other && a.index <= (a.operation == XR_RBC_VALUE_ARRAY_HOLD ? 1u : 0u) &&
+        rbc_value_held_owner(module, code, a.result) &&
+        rbc_value_home(code, a.result)->type == rbc_value_home(code, a.source)->type;
+}
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
     if (!module || !function || !function->code || pc>=function->code_count) return false;
@@ -688,6 +706,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
+        a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
+        a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE &&
         (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
@@ -699,7 +719,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_RETURN &&
         !(a.operation>=XR_RBC_VALUE_BINDING_NEW && a.operation<=XR_RBC_VALUE_BINDING_DROP) &&
         (a.operation<XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_STRING_REPLACE) && a.index) return false;
+    if (a.operation == XR_RBC_VALUE_ARRAY_HELD_WRITE) {
+        /* The completion reads its operands from the held word it follows. */
+        uint32_t prior = pc ? function->code[pc - 1] : 0, prior_op = prior & 255u;
+        if ((prior_op != XR_RBC_ARRAY_HELD_SET && prior_op != XR_RBC_ARRAY_HELD_SET_U8 &&
+             prior_op != XR_RBC_ARRAY_HELD_PUSH && prior_op != XR_RBC_ARRAY_HELD_PUSH_U8) ||
+            ((prior >> 8) & 255u) != a.window) return false;
+    }
     switch (a.operation) {
+    case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
+        return rbc_value_held_access_valid(module,code,function,a);
     case XR_RBC_VALUE_CELL: return rbc_value_cell_access_valid(module,code,function,a);
     case XR_RBC_VALUE_STRING_APPEND_OWNED: return rbc_value_string_append_valid(module,code,a);
     case XR_RBC_VALUE_STRING_APPEND_BINDING: return rbc_value_string_binding_append_valid(module,code,function,a);

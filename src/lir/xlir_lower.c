@@ -14,6 +14,7 @@
 #include "xlir_builder.h"
 #include "xlir_internal.h"
 #include "xlir_owner_elide.h"
+#include "xlir_array_hold.h"
 #include "xlir_array.h"
 #include "xlir_cell.h"
 #include "xlir_pod.h"
@@ -4258,6 +4259,23 @@ static bool lower_elide(Lower *c, XrLirFunction *entry) {
     return true;
 }
 
+/* Local Arrays of fixed scalar elements are held between their aliases, so
+ * both backends execute element access through one verified view. */
+static bool lower_hold(Lower *c, XrLirFunction *entry) {
+    XrLirModule *held = NULL;
+    XrLirStatus status = xr_lir_array_hold(c->module, &held);
+    if (status != XR_LIR_OK) {
+        c->instruction = UINT32_MAX;
+        lower_error(c, status, "held Array projection failed");
+        return false;
+    }
+    XR_DCHECK(entry->module == c->module, "the entry belongs to the held module");
+    xr_lir_module_destroy(c->module);
+    c->module = held;
+    entry->module = held;
+    return true;
+}
+
 XR_FUNC void xr_lir_lowered_free(XrLirLowered *result) {
     if (!result)
         return;
@@ -4588,6 +4606,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_module_finish(c.module, NULL));
     if (good)
         good = lower_elide(&c, &entry);
+    if (good)
+        good = lower_hold(&c, &entry);
     if (good) {
         XR_DCHECK(c.status == XR_LIR_OK, "only a complete successful module is published");
         /* String elision retains function ordinals in the new module. */

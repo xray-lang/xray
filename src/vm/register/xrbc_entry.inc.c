@@ -72,8 +72,23 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         break;
     case XR_RBC_CELL_WRITE: case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ:
     case XR_RBC_LTU: case XR_RBC_LEU:
+    case XR_RBC_ARRAY_HELD_PUSH: case XR_RBC_ARRAY_HELD_PUSH_U8:
         xr_rbc_entry_read(state, b);
         xr_rbc_entry_read(state, a);
+        break;
+    case XR_RBC_ARRAY_HELD_GET: case XR_RBC_ARRAY_HELD_GET_U8:
+        xr_rbc_entry_read(state, b);
+        xr_rbc_entry_read(state, c);
+        writes = true;
+        break;
+    case XR_RBC_ARRAY_HELD_SET: case XR_RBC_ARRAY_HELD_SET_U8:
+        xr_rbc_entry_read(state, a);
+        xr_rbc_entry_read(state, b);
+        xr_rbc_entry_read(state, c);
+        break;
+    case XR_RBC_ARRAY_HELD_LEN:
+        xr_rbc_entry_read(state, b);
+        writes = true;
         break;
     case XR_RBC_CELL_NEW: case XR_RBC_SPILL:
         writes = true;

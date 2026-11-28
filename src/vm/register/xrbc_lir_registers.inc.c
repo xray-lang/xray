@@ -188,6 +188,11 @@ static bool rbc_lir_common_value(RbcLirCompiler *c, uint32_t value) {
           !(c->homes->bindings[value].kind==XR_LIR_HOME_BINDING_STATE_BORROW &&
             c->homes->bindings[value].source==value)));
 }
+/* A held Array keeps its owner in its common home and its borrowed view in
+ * an ordinary bits register, so it needs both. */
+static bool rbc_lir_held(RbcLirCompiler *c, uint32_t value) {
+    return c->typed_values && xr_lir_array_held(c->input, (XrLirValue){c->input, c->function.id, value});
+}
 #include "xrbc_lir_spill_edges.inc.c"
 static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget) {
     if (rbc_lir_common_value(c, value)) return true;
@@ -238,6 +243,12 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_APPEND_STATE) &&
                 !rbc_lir_pin_value(c, i.operands[0], budget)) return false;
         }
+    }
+    for (uint32_t v = 1; v <= c->view.value_count; ++v) {
+        if (c->slots[v] != UINT32_MAX || !rbc_lir_held(c, v)) continue;
+        if (c->slot_count == budget)
+            return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"held Array views exceed register capacity");
+        c->slots[v] = c->slot_count++;
     }
     for(uint32_t v=1;v<=c->view.value_count;++v) {
         XrLirType type=rbc_lir_value_type(c,v);
@@ -362,23 +373,29 @@ static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordin
     XrLirBlockView target;
     xr_lir_block_view(c->input,
         (XrLirBlock) {c->input, c->function.id, edge.target}, &target);
-    bool split = false;
+    /* The typed edge moves owners, including held ones between distinct
+     * homes. A held view register is never part of it: views always travel
+     * as ordinary parallel register copies, even beside a whole typed edge. */
+    bool split = false, typed = false;
     if (c->typed_values && !rbc_lir_scalar_edge(c, edge, &target)) {
         split = rbc_lir_split_edge(c, edge, &target, ordinal, emit);
-        if (!split) return !emit || rbc_lir_value_edge(c, edge, ordinal, 0, false);
-        if (emit && !rbc_lir_value_edge(c, edge, ordinal, 0, true)) return false;
+        typed = !split;
+        if (emit && !rbc_lir_value_edge(c, edge, ordinal, 0, split)) return false;
     }
     if (!c->typed_values && emit && !rbc_lir_aggregate_edge(c, edge)) return false;
-    bool spilled = !split && c->typed_spills && rbc_lir_spilled_edge(c, edge, &target);
+    bool spilled = !split && !typed && c->typed_spills && rbc_lir_spilled_edge(c, edge, &target);
     if (spilled && emit && !rbc_lir_edge_spill_copy(c, edge, &target, false)) return false;
     uint32_t destinations[255], sources[255], count = 0;
     XrRbcRegisterKind kinds[255];
     for (uint32_t p = 0; p < edge.argument_count; ++p) {
-        if (c->typed_values && xr_lir_home_stationary_edge(c->homes, edge.arguments[p], target.parameters[p]))
-            continue;
-        if (split && c->homes->values[target.parameters[p]].type) continue;
-        if (c->aggregate_home && c->aggregate_home[edge.arguments[p]] != UINT32_MAX) continue;
-        if (spilled && rbc_lir_spill_edge_type(c, edge.arguments[p])) continue;
+        if (!rbc_lir_held(c, target.parameters[p])) {
+            if (typed) continue;
+            if (c->typed_values && xr_lir_home_stationary_edge(c->homes, edge.arguments[p], target.parameters[p]))
+                continue;
+            if (split && c->homes->values[target.parameters[p]].type) continue;
+            if (c->aggregate_home && c->aggregate_home[edge.arguments[p]] != UINT32_MAX) continue;
+            if (spilled && rbc_lir_spill_edge_type(c, edge.arguments[p])) continue;
+        }
         uint32_t destination = c->slots[target.parameters[p]], source = c->slots[edge.arguments[p]];
         if (destination != source) {
             destinations[count] = destination;

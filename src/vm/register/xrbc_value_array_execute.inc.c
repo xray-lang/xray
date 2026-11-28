@@ -274,6 +274,56 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
     const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
     return status==XRT_MANAGED_OK ? xrt_array_update_place(binding,kind,activation->frame,workspace->first_owner,types,&update) : status;
 }
+/* Hold and unhold transfer one owner between SSA homes; along a stationary
+ * chain both name one slot and nothing moves. Neither copies: a held write
+ * that finds its owner shared, its index out of bounds or no spare capacity
+ * completes here through the ordinary copy-on-write update of the owner's
+ * home, reading its operands from the held word right before this one. The
+ * view register only borrows the backing that is current afterwards. */
+static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,size_t pc,uint32_t source) {
+    bool write=access.operation==XR_RBC_VALUE_ARRAY_HELD_WRITE;
+    XrtBackingArrayKind kind=xrt_backing_array_kind_from_value(rbc_value_kind(module,activation->code,access.source));
+    if ((unsigned)kind>=XRT_BACKING_ARRAY_COUNT || kind==XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
+    uint32_t owner=write ? access.source : access.result;
+    const XrLirValueHome *home=rbc_value_home(activation->code,owner);
+    XrtPlace place;
+    XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,owner),false,0,&place);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!write && rbc_value_home(activation->code,access.source)->first_owner!=home->first_owner) {
+        XrtPlace origin;
+        status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&origin);
+        if (status==XRT_MANAGED_OK) status=xrt_place_move_replace(place,origin,NULL);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    if (access.operation==XR_RBC_VALUE_ARRAY_UNHOLD) return XRT_MANAGED_OK;
+    const XrRbcFrame *frame=&stack->frames[activation->depth-1];
+    XrRbcRegister *registers=stack->slots+frame->base;
+    if (write) {
+        const XrRbcFunction *function=&module->functions[frame->function];
+        if (pc<2 || pc>function->code_count) return XRT_MANAGED_ARGUMENT;
+        uint32_t word=function->code[pc-2], op=word&255u;
+        bool set=op==XR_RBC_ARRAY_HELD_SET || op==XR_RBC_ARRAY_HELD_SET_U8;
+        const XrtBackingTypes *types=NULL;
+        status=xrt_native_values_backings(xrt_value_root_current(source),&types);
+        if (status!=XRT_MANAGED_OK) return status;
+        activation->backings_ready=true;
+        uint64_t bits=registers[set ? word>>24 : (word>>16)&255u].bits;
+        XrtArrayUpdate update={.operation=set ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH,.item={.kind=kind}};
+        if (set) memcpy(&update.index,&registers[(word>>16)&255u].bits,sizeof(update.index));
+        if (kind==XRT_BACKING_ARRAY_U8) update.item.value.u8=(uint8_t)bits;
+        else if (kind==XRT_BACKING_ARRAY_F64) memcpy(&update.item.value.f64,&bits,sizeof(bits));
+        else if (kind==XRT_BACKING_ARRAY_U64) update.item.value.u64=bits;
+        else memcpy(&update.item.value.i64,&bits,sizeof(bits));
+        status=xrt_array_held_update_place(place,kind,activation->frame,home->temporary_first_owner,types,&update);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    const XrtManagedHeader *header=NULL;
+    status=xrt_place_borrow(place,&header);
+    if (status!=XRT_MANAGED_OK) return status;
+    registers[access.window].array=(XrtManagedHeader *)header;
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.operation!=XR_RBC_VALUE_ARRAY) return rbc_value_binding_step(module,stack,activation,access,source);

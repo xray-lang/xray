@@ -83,7 +83,15 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHECKED_RESULT, XR_RBC_VALUE_CHECKED_ERROR,
     XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED, XR_RBC_VALUE_HOST_DIRECTORY_RETURN_GUARD,
     XR_RBC_VALUE_HOST_DIRECTORY_FAIL,
-    XR_RBC_VALUE_CHECKED_EMPTY_ARRAY, XR_RBC_VALUE_MANAGED_FAILURE, XR_RBC_VALUE_CHECKED_ARRAY_PUSH
+    XR_RBC_VALUE_CHECKED_EMPTY_ARRAY, XR_RBC_VALUE_MANAGED_FAILURE, XR_RBC_VALUE_CHECKED_ARRAY_PUSH,
+    /* Held Arrays. HOLD moves source's owner into result's home and loads
+     * the view register named by window; index 1 marks a chain that writes.
+     * UNHOLD moves source's owner into result's home and ends the view
+     * register named by window. HELD_WRITE completes the held SET or PUSH
+     * word right before it when that word found the owner shared, the index
+     * out of bounds or no spare capacity: it writes through source's home
+     * with the ordinary copy-on-write update, then reloads the view. */
+    XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

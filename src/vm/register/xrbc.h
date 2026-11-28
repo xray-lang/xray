@@ -120,7 +120,14 @@
     X(ARITHMETIC_PANIC, ABX) \
     X(ZEXT, ABS8) \
     X(SEXT, ABS8) \
-    X(SPILL_ARG, ABX)
+    X(SPILL_ARG, ABX) \
+    X(ARRAY_HELD_GET, ABC) \
+    X(ARRAY_HELD_GET_U8, ABC) \
+    X(ARRAY_HELD_SET, ABC) \
+    X(ARRAY_HELD_SET_U8, ABC) \
+    X(ARRAY_HELD_PUSH, AB) \
+    X(ARRAY_HELD_PUSH_U8, AB) \
+    X(ARRAY_HELD_LEN, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -128,6 +135,17 @@ typedef enum {
 #undef XR_RBC_ENUM
     XR_RBC_OP_COUNT
 } XrRbcOp;
+
+/* Held Array words read a view register: the borrowed backing of an owner
+ * that stays in its Frame home between hold and unhold. GET and LEN read it
+ * directly after one bounds check; the _U8 forms move one zero-extended
+ * byte. SET and PUSH write in place only while the owner is unshared and the
+ * index or spare capacity allows it, then skip the following VALUE_ACCESS
+ * word; otherwise that word completes the write. Only compiler-owned code
+ * carries them. */
+static inline bool xr_rbc_op_is_held(uint32_t op) {
+    return op >= XR_RBC_ARRAY_HELD_GET && op <= XR_RBC_ARRAY_HELD_LEN;
+}
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC;

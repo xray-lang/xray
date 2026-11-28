@@ -12,7 +12,8 @@
     "stdout": "5.0\n33586\n",
     "stderr": "",
     "c_count": {
-      "xrt_managed_frame_try_forward(": 4
+      "xrt_managed_frame_try_forward(": 0,
+      "xrt_native_array_held_update_place(": 2
     }
   }
 }

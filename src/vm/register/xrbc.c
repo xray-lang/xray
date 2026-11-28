@@ -360,6 +360,28 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SPILL_ARG:
         if (a >= registers || index >= XR_RBC_SPILL_COUNT_MAX) return false;
         break;
+    /* Held words exist only in compiler-owned code. The bytecode flow proves
+     * every view register and its element width; a push names the growth
+     * access that follows it and that refreshes the same view. */
+    case XR_RBC_ARRAY_HELD_GET: case XR_RBC_ARRAY_HELD_GET_U8:
+        if (!xr_rbc_module_code_owner(module) || a >= registers || b >= registers || c >= registers) return false;
+        break;
+    case XR_RBC_ARRAY_HELD_LEN:
+        if (!xr_rbc_module_code_owner(module) || a >= registers || b >= registers || c) return false;
+        break;
+    case XR_RBC_ARRAY_HELD_SET: case XR_RBC_ARRAY_HELD_SET_U8:
+    case XR_RBC_ARRAY_HELD_PUSH: case XR_RBC_ARRAY_HELD_PUSH_U8: {
+        const XrRbcValueCode *code = rbc_value_code(module, function);
+        bool set = op == XR_RBC_ARRAY_HELD_SET || op == XR_RBC_ARRAY_HELD_SET_U8;
+        uint32_t write = remaining > 2 ? function->code[pc + 1] : 0;
+        if (!xr_rbc_module_code_owner(module) || a >= registers || b >= registers ||
+            (set ? c >= registers : c != 0) || remaining <= 2 ||
+            (write & 255) != XR_RBC_VALUE_ACCESS || ((write >> 8) & 255) || !code || !code->accesses ||
+            (write >> 16) >= code->access_count) return false;
+        XrRbcValueAccess completion = code->accesses[write >> 16];
+        if (completion.operation != XR_RBC_VALUE_ARRAY_HELD_WRITE || completion.window != a) return false;
+        break;
+    }
     case XR_RBC_LOADI:
         if (a >= registers) return false;
         break;

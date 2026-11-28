@@ -123,6 +123,7 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_values_call_landing(LirC *, uint32_t, uint32_t);
 static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
@@ -446,6 +447,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
 }
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"
+#include "xlir_c_array_held.inc.c"
 #include "xlir_c_map.inc.c"
 #include "xlir_c_set.inc.c"
 #include "xlir_c_record.inc.c"
@@ -641,6 +643,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHECKED_EMPTY_ARRAY: case XR_LIR_CHECKED_ARRAY_PUSH: case XR_LIR_MANAGED_FAILURE:
         case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
         case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE:
+        case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
+        case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
             break;
         case XR_LIR_HOST_PATH_BOOL:
@@ -915,6 +919,7 @@ static bool c_literal_value(LirC *c, uint32_t id) {
 static void c_declarations(LirC *c) {
     c_values_declarations(c);
     c_callable_declarations(c);
+    c_held_declarations(c);
     for (uint32_t id = 1; id <= c->view.value_count && c->status == XR_LIR_C_OK; ++id) {
         if (!c_request_poll(c))
             return;
@@ -1099,6 +1104,7 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
             c_format(c, "        xrl_access%" PRIu32 " = xrl_edge_access%" PRIu32 ";\n",
                 block.parameters[a + offset], a);
     }
+    c_held_edge(c, edge, &block, offset);
     c_format(c, "        goto bb%" PRIu32 ";\n    }\n", edge->target);
 }
 static void c_conditional(LirC *c, const XrLirInstructionView *v) {
