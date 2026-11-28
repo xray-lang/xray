@@ -544,6 +544,9 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
+    /* A direct call lands its owned result in this value's own home. */
+    if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY || definition->type == XR_LIR_MAP_STRING_I64))
+        return true;
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||

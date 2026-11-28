@@ -152,17 +152,17 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         return;
     }
     if (role == XR_LIR_MAP_OP_GET || role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS) {
+        /* The probe is inline so the C compiler sees an ordinary loop. */
         if (role == XR_LIR_MAP_OP_GET)
             c_format(c, "    v%" PRIu32 " = (%s){0};\n    v%" PRIu32 ".tag = ", v->result, c_type(c, v->type), v->result);
         else if (role == XR_LIR_MAP_OP_CONTAINS)
             c_format(c, "    { int64_t ignored;\n    v%" PRIu32 " = ", v->result);
-        else c_format(c, "    v%" PRIu32 " = ", v->result);
-        c_text(c, role == XR_LIR_MAP_OP_INDEX ? "xrt_native_map_index(" : "xrt_native_map_get(");
+        else c_text(c, "    if (!");
+        c_text(c, "xrt_map_lookup_i64(");
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        if (role == XR_LIR_MAP_OP_GET) c_format(c, ", &v%" PRIu32 ".payload", v->result);
-        else if (role == XR_LIR_MAP_OP_CONTAINS) c_text(c, ", &ignored");
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        if (role == XR_LIR_MAP_OP_CONTAINS) c_text(c, "    }\n");
+        if (role == XR_LIR_MAP_OP_GET) c_format(c, ", &v%" PRIu32 ".payload);\n", v->result);
+        else if (role == XR_LIR_MAP_OP_CONTAINS) c_text(c, ", &ignored);\n    }\n");
+        else c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
         return;
     }
     const XrLirHomeWorkspace *workspace = NULL;

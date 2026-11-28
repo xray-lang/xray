@@ -222,7 +222,7 @@ def main() -> None:
         if name == "map_stationary_reads":
             readers = {function for function, body in re.findall(
                 r"^static int64_t xrl_f(\d+)\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrt_native_map_index(" in body}
+            ) if "xrt_map_lookup_i64(" in body}
             moving = {function for function, body in re.findall(
                 r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",
                 generated_text, re.MULTILINE | re.DOTALL

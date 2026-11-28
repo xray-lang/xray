@@ -14,6 +14,7 @@
 #define XRAY_NATIVE_MAP_H
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
+#include <string.h>
 
 typedef enum XrtMapUpdateKind {
     XRT_MAP_UPDATE_SET, XRT_MAP_UPDATE_REMOVE, XRT_MAP_UPDATE_CLEAR
@@ -109,6 +110,33 @@ typedef enum XrtMapProjection {
 XRAY_API void xrt_native_map_project(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *, XrtMapProjection, uint32_t source_id);
 XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
+/* The String's content hash, computed and cached on first use. Zero is a
+ * valid hash and is simply recomputed. */
+XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *);
+#ifndef __cplusplus
+/* The lookup of an i64-valued Map, inlined into generated code. The rows,
+ * buckets and hashes are the same fields the runtime probe reads, so both
+ * find the same entry. A verified program passes only live scalar Maps. */
+static inline bool xrt_map_lookup_i64(const XrtManagedHeader *owner, const XrtStringBacking *key, int64_t *value) {
+    const XrtMapBacking *map = (const XrtMapBacking *)owner;
+    uint64_t hash = atomic_load_explicit(&((XrtStringBacking *)key)->cached_hash, memory_order_relaxed);
+    if (!hash) hash = xrt_string_hash(key);
+    size_t capacity = map->capacity;
+    if (!capacity) return false;
+    size_t mask = capacity - 1, bucket = (size_t)hash & mask;
+    for (size_t remaining = capacity; remaining; --remaining, bucket = (bucket + 1) & mask) {
+        size_t index = map->rows[bucket].bucket;
+        if (!index) return false;
+        const XrtMapBackingRow *entry = &map->rows[index - 1];
+        if (entry->hash == hash && (entry->key == key || (entry->key->length == key->length &&
+            (!key->length || !memcmp(entry->key->bytes, key->bytes, key->length))))) {
+            *value = entry->value;
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 /* REPLACE checks the actual binding's readiness and existing authority. The
  * distinct workspace is true-empty; failures leave the transaction before
  * entering nonlocal recovery, and removed changes only after success. */

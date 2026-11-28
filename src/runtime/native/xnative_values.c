@@ -1083,6 +1083,9 @@ XRAY_API void xrt_native_set_display(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *set, uint32_t source_id) {
     native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, source_id);
 }
+XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *text) {
+    return xrt_string_backing_hash(text);
+}
 XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *map, const XrtStringBacking *key, uint32_t source_id) {
     int64_t value = 0;
     if (!xrt_native_map_get(map, key, &value, source_id)) xrt_typed_panic(431, source_id);
