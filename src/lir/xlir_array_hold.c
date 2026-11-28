@@ -43,6 +43,8 @@ typedef struct {
     uint8_t *borrowed;    /* values that are incoming parameters */
     uint8_t *uses;        /* per root: held operations or round trips exist */
     uint8_t *mutated;     /* per root: a round trip mutates the chain */
+    uint8_t *implicit;    /* block parameters an edge fills itself, like an invoke result */
+    uint8_t *explicit;    /* block parameters some edge passes an argument to */
     uint32_t *unheld;     /* values the current instruction sees unheld */
     uint32_t unheld_count;
     uint32_t operands[3]; /* rewritten operands of the instruction being copied */
@@ -55,6 +57,7 @@ static void hold_end(void *context) {
     Hold *c = context;
     xr_free(c->first); xr_free(c->role); xr_free(c->source); xr_free(c->parent);
     xr_free(c->borrowed); xr_free(c->uses); xr_free(c->mutated); xr_free(c->unheld);
+    xr_free(c->implicit); xr_free(c->explicit);
     *c = (Hold){0};
 }
 static XrLirInstructionView hold_view(const Hold *c, uint32_t block, uint32_t ordinal) {
@@ -94,7 +97,10 @@ static XrLirStatus hold_allocate(Hold *c) {
     c->uses = hold_storage(values, sizeof(*c->uses));
     c->mutated = hold_storage(values, sizeof(*c->mutated));
     c->unheld = hold_storage(values, sizeof(*c->unheld));
-    if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld) return XR_LIR_OUT_OF_MEMORY;
+    c->implicit = hold_storage(values, sizeof(*c->implicit));
+    c->explicit = hold_storage(values, sizeof(*c->explicit));
+    if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld || !c->implicit ||
+        !c->explicit) return XR_LIR_OUT_OF_MEMORY;
     uint64_t total = 0;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
         XrLirBlockView view;
@@ -117,14 +123,17 @@ static XrLirStatus hold_allocate(Hold *c) {
     return XR_LIR_OK;
 }
 
-/* A private round trip: a Cell copied from a chain owner whose source is then
- * released, mutated only by element sets and pushes, read back once and
- * released, all in this block and in that order. */
+/* A private round trip: a Cell copied from a chain owner, mutated only by
+ * element sets and pushes, read back once and released, all in this block
+ * and in that order. The copied owner has no other use: it is released once
+ * in the same block, before the first mutation or anywhere later. Releasing
+ * it later only keeps a value nothing reads, so the chain may treat the
+ * round trip as a mutation of that owner. */
 static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at, const XrLirInstructionView *copy) {
     uint32_t owner = copy->operands[0], cell = copy->result;
     if (!c->parent[owner]) return;
     uint32_t release = 0, read = 0, retire = 0, mutations = 0;
-    for (uint32_t n = at + 1; n < count; ++n) {
+    for (uint32_t n = at + 1; n < count && !(release && retire); ++n) {
         XrLirInstructionView v = hold_view(c, block, n);
         for (uint32_t e = 0; e < v.edge_count; ++e)
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
@@ -135,11 +144,12 @@ static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at
             uses_owner |= v.operands[a] == owner;
         }
         if (uses_owner) {
-            if (release || v.op != XR_LIR_ARRAY_DROP || mutations || read) return;
+            if (release || uses_cell || v.op != XR_LIR_ARRAY_DROP) return;
             release = n + 1;
             continue;
         }
         if (!uses_cell) continue;
+        if (retire) return;
         int operation = hold_array_operation(c, &v);
         if (!read && (operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH) &&
             v.operands[0] == cell) {
@@ -147,8 +157,8 @@ static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at
             ++mutations;
             continue;
         }
-        if (!read && v.op == XR_LIR_CELL_READ && v.type == XR_LIR_ARRAY && release) { read = n + 1; continue; }
-        if (read && !retire && v.op == XR_LIR_ARRAY_CELL_DROP) { retire = n + 1; break; }
+        if (!read && mutations && v.op == XR_LIR_CELL_READ && v.type == XR_LIR_ARRAY) { read = n + 1; continue; }
+        if (read && v.op == XR_LIR_ARRAY_CELL_DROP) { retire = n + 1; continue; }
         return;
     }
     if (!release || !read || !retire || !mutations) return;
@@ -190,8 +200,11 @@ static void hold_block(Hold *c, uint32_t block) {
             XrLirBlockView target;
             xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, v.edges[e].target}, &target);
             uint32_t offset = xr_lir_edge_parameter_offset(&v, e);
-            for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
+            for (uint32_t p = 0; p < offset; ++p) c->implicit[target.parameters[p]] = 1;
+            for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
+                c->explicit[target.parameters[offset + a]] = 1;
                 hold_union(c, v.edges[e].arguments[a], target.parameters[offset + a]);
+            }
         }
     }
 }
@@ -205,6 +218,10 @@ static XrLirStatus hold_begin(void *context, const XrLirModule *input, XrLirFunc
     XrLirStatus status = hold_allocate(c);
     if (status != XR_LIR_OK) return status;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) hold_block(c, b);
+    /* A parameter an edge fills itself starts a fresh owner and is held at
+     * block entry. One that other edges also pass to would need both forms. */
+    for (uint32_t v = 1; v <= c->view.value_count; ++v)
+        if (c->implicit[v] && c->explicit[v] && c->parent[v]) c->borrowed[hold_find(c, v)] = 1;
     return XR_LIR_OK;
 }
 static bool hold_keep(void *context, uint32_t block) {
@@ -212,8 +229,9 @@ static bool hold_keep(void *context, uint32_t block) {
     return true;
 }
 static bool hold_held_parameter(void *context, uint32_t block, uint32_t parameter) {
+    Hold *c = context;
     (void)block;
-    return hold_chain(context, parameter);
+    return !c->implicit[parameter] && hold_chain(c, parameter);
 }
 
 static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirInstructionView *v) {
@@ -250,6 +268,17 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
     XrLirInstructionView v = hold_view(c, block, ordinal);
     if (!after) {
         c->unheld_count = 0;
+        if (!ordinal) {
+            XrLirBlockView entry;
+            xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, block}, &entry);
+            for (uint32_t p = 0; p < entry.parameter_count; ++p) {
+                uint32_t value = entry.parameters[p];
+                if (!c->implicit[value] || !hold_chain(c, value)) continue;
+                XrLirStatus status = xr_lir_copy_emit(emitter, XR_LIR_ARRAY_HOLD, XR_LIR_ARRAY,
+                    c->mutated[hold_find(c, value)], &value, 1, value);
+                if (status != XR_LIR_OK) return status;
+            }
+        }
         if (c->role[at]) return XR_LIR_OK;
         for (uint32_t a = 0; a < v.operand_count; ++a) {
             uint32_t value = v.operands[a];

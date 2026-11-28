@@ -1631,6 +1631,51 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
     return XR_LIR_OK;
 }
 
+/* Only a hold that made its owner unique (bits 1) may reach an element write
+ * or push. A held block parameter is writable when every incoming value is;
+ * the greatest fixed point starts from writable parameters and only lowers. */
+static XrLirStatus lir_held_writers(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
+    bool *writable = xr_calloc(f->value_count ? f->value_count : 1, sizeof(*writable));
+    if (!writable) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "held Array writer verification allocation failed");
+    for (uint32_t id = 0; id < f->value_count; ++id)
+        writable[id] = f->values[id].held && f->values[id].parameter;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op == XR_LIR_ARRAY_HOLD) writable[v->result - 1] = v->bits == 1;
+        }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            const XrLirBlockData *block = &f->blocks[b];
+            const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+            for (uint32_t e = 0; e < term->edge_count; ++e) {
+                const XrLirEdgeView *edge = &term->edges[e];
+                const XrLirBlockData *target = &f->blocks[edge->target - 1];
+                uint32_t offset = xr_lir_edge_parameter_offset(term, e);
+                for (uint32_t a = 0; a < edge->argument_count; ++a) {
+                    uint32_t parameter = target->parameters[offset + a] - 1;
+                    if (writable[parameter] && !writable[edge->arguments[a] - 1]) {
+                        writable[parameter] = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if ((v->op == XR_LIR_ARRAY_HELD_SET || v->op == XR_LIR_ARRAY_HELD_PUSH) && !writable[v->operands[0] - 1]) {
+                xr_free(writable);
+                return xr_lir_internal_error(d, "held Array write without a unique hold", function, b + 1, i + 1,
+                    &v->source);
+            }
+        }
+    xr_free(writable);
+    return XR_LIR_OK;
+}
+
 /* A held chain runs from a hold result through held block parameters to an
  * unhold. Its values have no alias: only the held element operations, unhold
  * and edges into held parameters use them, and a block parameter is held
@@ -1664,6 +1709,10 @@ static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function
                 const XrLirEdgeView *edge = &v->edges[e];
                 const XrLirBlockData *target = &f->blocks[edge->target - 1];
                 uint32_t offset = xr_lir_edge_parameter_offset(v, e);
+                for (uint32_t p = 0; p < offset; ++p)
+                    if (f->values[target->parameters[p] - 1].held)
+                        return xr_lir_internal_error(d, "held Array parameter receives an unheld edge result",
+                            function, b + 1, i + 1, &v->source);
                 for (uint32_t a = 0; a < edge->argument_count; ++a) {
                     uint32_t parameter = target->parameters[offset + a];
                     if (f->values[edge->arguments[a] - 1].held != f->values[parameter - 1].held)
@@ -1673,7 +1722,7 @@ static XrLirStatus lir_held_chains(const XrLirFunctionData *f, uint32_t function
             }
         }
     }
-    return XR_LIR_OK;
+    return lir_held_writers(f, function, d);
 }
 
 #include "xlir_callable_facts.inc.c"

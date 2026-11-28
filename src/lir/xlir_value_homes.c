@@ -466,6 +466,29 @@ static bool lir_home_chain_bindings(LirHomeCompiler *c, const XrLirOwnershipPlan
     return true;
 }
 
+/* Hold and unhold move their operand's owner into a new SSA name without
+ * replacing it. Like a Cell round trip, the result continues the operand's
+ * chain instead of starting an independent definition, so a whole held
+ * chain can keep its owner in one slot. */
+static bool lir_home_chain_holds(LirHomeCompiler *c, const XrLirFunctionData *f, LirHomeChain *chains,
+    const bool *split) {
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t n = 0; n < block->instruction_count; ++n) {
+            const XrLirInstructionView *i = &block->instructions[n].view;
+            if (i->op != XR_LIR_ARRAY_HOLD && i->op != XR_LIR_ARRAY_UNHOLD) continue;
+            if (!i->result || i->operand_count != 1)
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "held Array transfer lost its owner");
+            if ((split && split[i->result]) || chains[i->operands[0]].array_region ||
+                chains[i->result].array_region) continue;
+            if (chains[i->result].handoff_source)
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "held Array transfer has conflicting handoffs");
+            chains[i->result].handoff_source = i->operands[0];
+        }
+    }
+    return true;
+}
+
 static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPlan *plan,
     XrLirOwnershipFunction function, LirHomeChain *chains) {
     for (uint32_t n = 0; n < function.fact_count; ++n) {
@@ -522,7 +545,9 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
     if (definition->type == XR_LIR_ARRAY) {
-        if (definition->op == XR_LIR_ARRAY_RETAIN) return true;
+        /* A held segment split from its owner chain starts at hold or unhold. */
+        if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
+            definition->op == XR_LIR_ARRAY_UNHOLD) return true;
         const XrLirArrayIntrinsic *shape = definition->op == XR_LIR_CALL_INTRINSIC ?
             xr_lir_internal_array_intrinsic(module, definition->intrinsic) : NULL;
         return shape && (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT);
@@ -554,23 +579,17 @@ static void lir_home_chain_array_regions(LirHomeChain *chains, const XrLirArrayS
  * if the mutation replaces its backing. COPY edges and unrelated origins do
  * not share homes. Explicit releases and checked operations keep their sites.
  * The fixed container payloads contain only identity-free values, so failure
- * drain can release the one live owner from the shared physical slot. */
-static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwnershipPlan *plan,
-    XrLirValueHome *values, size_t count) {
+ * drain can release the one live owner from the shared physical slot. A split
+ * hold or unhold result starts its own chain instead of continuing its
+ * operand's. */
+static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPlan *plan,
+    XrLirOwnershipFunction function, LirHomeChain *chains, const bool *split) {
     LirHomeCompiler *c = &builder->compiler;
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    bool needed = false;
-    for (uint32_t v = 0; v < f->value_count && !needed; ++v)
-        needed = lir_home_chain_type(&f->values[v]) && f->values[v].parameter && f->values[v].block;
-    if (!needed) return true;
-    XrLirOwnershipFunction function;
-    if (xr_lir_ownership_function_at(plan, c->function.id, &function) != XR_LIR_OK)
-        return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary homes lost their ownership inventory");
-    LirHomeChain *chains = xr_calloc(count, sizeof(*chains));
-    if (!chains) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify owner forwarding chains");
     lir_home_chain_array_regions(chains, builder->homes->array_region_steps, builder->homes->array_region_step_count);
     lir_home_chain_array_regions(chains, builder->homes->array_push_steps, builder->homes->array_push_step_count);
-    if (!lir_home_chain_bindings(c, plan, function, chains)) { xr_free(chains); return false; }
+    if (!lir_home_chain_bindings(c, plan, function, chains) || !lir_home_chain_holds(c, f, chains, split))
+        return false;
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
         if (!lir_home_chain_type(value) || !value->block || chains[v].array_region) continue;
@@ -584,13 +603,11 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         uint32_t source = chains[v].handoff_source;
         if (!source) continue;
-        if (!chains[source].parent || !chains[v].parent) {
-            xr_free(chains);
+        if (!chains[source].parent || !chains[v].parent)
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary handoff lost its value homes");
-        }
         lir_home_chain_join(chains, source, v, true);
     }
-    if (!lir_home_chain_transfers(c, plan, function, chains)) { xr_free(chains); return false; }
+    if (!lir_home_chain_transfers(c, plan, function, chains)) return false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -601,6 +618,53 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
                 lir_home_chain_visit(chains, result, b + 1);
         }
     }
+    return true;
+}
+
+/* An owner chain that cannot stay in one slot as a whole, for example one
+ * that is returned or starts at a call result, still keeps each held segment
+ * stationary: its hold and unhold then move the owner once per segment
+ * instead of at every loop edge. */
+static bool lir_home_hold_splits(const XrLirFunctionData *f, LirHomeChain *chains, size_t count, bool **output) {
+    bool *split = NULL;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+            if ((i->op != XR_LIR_ARRAY_HOLD && i->op != XR_LIR_ARRAY_UNHOLD) || !chains[i->result].parent ||
+                !chains[lir_home_chain_root(chains, i->result)].rejected) continue;
+            if (!split && !(split = xr_calloc(count, sizeof(*split)))) return false;
+            split[i->result] = true;
+        }
+    *output = split;
+    return true;
+}
+
+static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwnershipPlan *plan,
+    XrLirValueHome *values, size_t count) {
+    LirHomeCompiler *c = &builder->compiler;
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    bool needed = false;
+    for (uint32_t v = 0; v < f->value_count && !needed; ++v)
+        needed = lir_home_chain_type(&f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
+            f->values[v].held);
+    if (!needed) return true;
+    XrLirOwnershipFunction function;
+    if (xr_lir_ownership_function_at(plan, c->function.id, &function) != XR_LIR_OK)
+        return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary homes lost their ownership inventory");
+    LirHomeChain *chains = xr_calloc(count, sizeof(*chains));
+    if (!chains) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify owner forwarding chains");
+    bool *split = NULL;
+    bool built = lir_home_chain_build(builder, plan, function, chains, NULL);
+    if (built && !lir_home_hold_splits(f, chains, count, &split)) {
+        xr_free(chains);
+        return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot split held owner chains");
+    }
+    if (built && split) {
+        memset(chains, 0, count * sizeof(*chains));
+        built = lir_home_chain_build(builder, plan, function, chains, split);
+    }
+    xr_free(split);
+    if (!built) { xr_free(chains); return false; }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         if (!chains[v].parent) continue;
         const LirHomeChain *root = &chains[lir_home_chain_root(chains, v)];

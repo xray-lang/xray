@@ -27,6 +27,7 @@ typedef enum HoldMode {
     HOLD_MISSING_UNHOLD,    /* the held owner is never retired */
     HOLD_PUSH_ELEMENT,      /* a push stores the wrong element type */
     HOLD_STRING_ELEMENT,    /* String elements are not holdable */
+    HOLD_SHARED_WRITE,      /* a push reaches a hold that did not make the owner unique */
     HOLD_MODE_COUNT
 } HoldMode;
 
@@ -79,7 +80,7 @@ static XrLirStatus hold_build(HoldMode mode, XrLirModule **output, char reason[1
     XrLirValue array = value(&h, entry, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,
         .intrinsic=create});
     XrLirValue chain = mode == HOLD_EDGE_UNHELD ? array : value(&h, entry, (XrLirInstruction){.op=XR_LIR_ARRAY_HOLD,
-        .type=XR_LIR_ARRAY,.operands=&array,.operand_count=1});
+        .type=XR_LIR_ARRAY,.bits=mode == HOLD_SHARED_WRITE ? 0 : 1,.operands=&array,.operand_count=1});
     XrLirValue start[] = {chain, number(&h, entry, XR_LIR_I64, 0)};
     branch(&h, entry, header, start, 2);
 
@@ -158,7 +159,8 @@ int main(void) {
         [HOLD_TWICE] = "held Array has an alias outside its chain",
         [HOLD_MISSING_UNHOLD] = "Managed owner requires release or result transfer",
         [HOLD_PUSH_ELEMENT] = "construction refused",
-        [HOLD_STRING_ELEMENT] = "construction refused"};
+        [HOLD_STRING_ELEMENT] = "construction refused",
+        [HOLD_SHARED_WRITE] = "held Array write without a unique hold"};
     for (HoldMode mode = HOLD_DROP_ALIAS; mode < HOLD_MODE_COUNT; ++mode) {
         XrLirModule *rejected = NULL;
         XrLirStatus status = hold_build(mode, &rejected, reason);
@@ -166,6 +168,7 @@ int main(void) {
             fprintf(stderr, "held mode %d: status %d, reason \"%s\"\n", (int)mode, (int)status, reason);
         CHECK(status != XR_LIR_OK && !rejected && !strcmp(reason, reasons[mode]));
     }
-    puts("held Array chains: hold, held operations and unhold verify; aliases, mismatched edges and element types refuse");
+    puts("held Array chains: hold, held operations and unhold verify; aliases, mismatched edges, element types "
+        "and writes through a non-unique hold refuse");
     return 0;
 }

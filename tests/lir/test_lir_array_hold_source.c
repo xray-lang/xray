@@ -120,6 +120,30 @@ static void call_alias_in_loop(void) {
     free(total); free(work); free(printed.bytes);
 }
 
+/* Lowering can release a round trip's copied owner after the read-back when
+ * the element written reads at another index. The owner has no other use, so
+ * the round trip is still one held set. */
+static void late_release_round_trip(void) {
+    Text printed = held_program(
+        "fn update() -> i64 {\n"
+        "    var values: Array<i64> = [3, 5, 7]\n"
+        "    var round = 0\n"
+        "    while (round < 2) {\n"
+        "        var index = 0\n"
+        "        while (index + round < len(values)) {\n"
+        "            values[index] = values[index + round] * 3 + 1\n"
+        "            index += 1\n"
+        "        }\n"
+        "        round += 1\n"
+        "    }\n"
+        "    return values[0]\n"
+        "}\nprint(update())\n");
+    char *update = function_text(&printed, "func @f1_update");
+    CHECK(occurrences(update, "array_held_set") == 1 && !strstr(update, "cell_new") &&
+        occurrences(update, "array_hold ") == 1 && occurrences(update, "array_unhold") == 1);
+    free(update); free(printed.bytes);
+}
+
 /* String elements are released one by one on cleanup and are not held. */
 static void string_elements_unheld(void) {
     Text printed = held_program(
@@ -137,6 +161,8 @@ int main(void) {
     whole_function_chain();
     call_alias_in_loop();
     string_elements_unheld();
-    puts("lowered local Arrays: whole-function chains held, call aliases unheld and held again, String elements unheld");
+    late_release_round_trip();
+    puts("lowered local Arrays: whole-function chains held, call aliases unheld and held again, String elements "
+        "unheld, late-released round trips held");
     return 0;
 }
