@@ -94,38 +94,6 @@ static XrLirValue ca_call_array(CArrayFixture *c, XrLirBlock block, XrLirFunctio
     return result;
 }
 
-/* A body that takes its Array argument's reference. The caller's owner ends
- * at the call, so that owner's chain cannot stay in one home and moves on
- * every edge it crosses. */
-static XrLirFunction ca_consumer(CArrayFixture *c) {
-    XrLirFunction function = {0};
-    const XrLirType formal = XR_LIR_ARRAY;
-    const uint32_t consumed[] = {0};
-    XrLirFunctionSpec spec = {.name="consume_array", .name_length=13, .parameters=&formal,
-        .parameter_count=1, .result=XR_LIR_I64, .consumed_parameters=consumed, .consumed_parameter_count=1};
-    OK(xr_lir_declare_function(c->module, &spec, &function));
-    XrLirValue parameter = {0};
-    OK(xr_lir_function_parameter(c->module, function, 0, &parameter));
-    XrLirArrayShape shape = {c->element};
-    OK(xr_lir_set_array_shape(c->module, parameter, &shape));
-    OK(xr_lir_define_function(c->module, function));
-    XrLirBlock entry = {0};
-    OK(xr_lir_add_block(c->module, function, NULL, 0, &entry));
-    OK(xr_lir_set_entry(c->module, function, entry));
-    XrLirValue owner = ca_value(c, entry, XR_LIR_PARAMETER_ADOPT, XR_LIR_ARRAY, &parameter, 1);
-    XrLirValue length = ca_intrinsic(c, entry, XR_LIR_ARRAY_OP_LEN, XR_LIR_I64, &owner, 1);
-    ca_effect(c, entry, XR_LIR_ARRAY_DROP, owner);
-    ca_return(c, entry, length);
-    return function;
-}
-static XrLirValue ca_consume(CArrayFixture *c, XrLirBlock block, XrLirFunction consumer, XrLirValue array) {
-    XrLirValue result = {0};
-    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=consumer,
-        .operands=&array, .operand_count=1, .source=ca_source()};
-    OK(xr_lir_emit_value(c->module, block, &call, &result));
-    return result;
-}
-
 static void ca_module(CArrayFixture *c) {
     XrLirStateModule module = {0};
     XrLirStateSlot slot = {.payload=XR_LIR_ARRAY, .mutable=true, .size=8, .alignment=8,
@@ -305,7 +273,8 @@ static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock ent
     OK(xr_lir_set_array_shape(c->module,values[0],&shape));
     OK(xr_lir_set_array_shape(c->module,result[0],&shape));
     XrLirValue seven=ca_constant(c,entry,7);
-    /* The loop owner ends in a consuming call, so it needs a real edge move
+    /* The loop replaces its owner with a fresh copy each iteration. A chain
+     * with two producers cannot stay in one home, so it moves on its edges
      * even when its payload is fixed I64. */
     XrLirValue array=ca_call_array(c,entry,ca_helper(c,1),seven);
     XrLirValue initial[]={array,ca_constant(c,entry,10),ca_constant(c,entry,20),ca_constant(c,entry,0),{0}};
@@ -321,8 +290,10 @@ static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock ent
     XrLirValue compared[]={count,ca_constant(c,loop,4)},condition={0};
     OK(xr_lir_emit_value(c->module,loop,&(XrLirInstruction){.op=XR_LIR_ICMP,.type=XR_LIR_I1,
         .predicate=XR_LIR_LT,.operands=compared,.operand_count=2},&condition));
-    XrLirValue back[]={values[0],values[2],values[1],count,values[4]};
-    XrLirValue done_arguments[]={values[0],values[1],values[2],values[4]};
+    XrLirValue fresh=ca_value(c,loop,XR_LIR_ARRAY_RETAIN,XR_LIR_ARRAY,&values[0],1);
+    ca_effect(c,loop,XR_LIR_ARRAY_DROP,values[0]);
+    XrLirValue back[]={fresh,values[2],values[1],count,values[4]};
+    XrLirValue done_arguments[]={fresh,values[1],values[2],values[4]};
     OK(xr_lir_set_terminator(c->module,loop,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
         .operands=&condition,.operand_count=1,.edge_count=2,
         .edges={{loop,back,mixed ? 5u : 4u},{done,done_arguments,mixed ? 4u : 3u}}}));
@@ -330,7 +301,7 @@ static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock ent
     total=ca_binary(c,done,XR_LIR_ADD,total,result[2]);
     total=ca_binary(c,done,XR_LIR_ADD,total,ca_intrinsic(c,done,XR_LIR_ARRAY_OP_LEN,XR_LIR_I64,result,1));
     if (mode==2) total=ca_binary(c,done,XR_LIR_ADD,total,ca_value(c,done,XR_LIR_RECORD_FIELD,XR_LIR_I64,&result[3],1));
-    (void)ca_consume(c,done,ca_consumer(c),result[0]);
+    ca_effect(c,done,XR_LIR_ARRAY_DROP,result[0]);
     ca_return(c,done,total);
 }
 
@@ -460,9 +431,21 @@ static void array_c_fixture(const char *name, XrLirModule **output, XrLirFunctio
         XrLirArrayShape shape={c.element};OK(xr_lir_set_array_shape(c.module,selected,&shape));
         XrLirInstruction op={.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=1};
         OK(xr_lir_emit_value(c.module,entry,&op,&condition));
+        /* One path passes the call result, the other a fresh copy of it.
+         * The join's owner has two producers, so both paths move it. */
+        XrLirBlock left={0},right={0};XrLirValue through={0},copied_in={0};
+        OK(xr_lir_add_block(c.module,*root,&type,1,&left));OK(xr_lir_add_block(c.module,*root,&type,1,&right));
+        OK(xr_lir_block_parameter(c.module,left,0,&through));OK(xr_lir_block_parameter(c.module,right,0,&copied_in));
+        OK(xr_lir_set_array_shape(c.module,through,&shape));OK(xr_lir_set_array_shape(c.module,copied_in,&shape));
         op=(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&condition,.operand_count=1,
-            .edge_count=2,.edges={{join,&array,1},{join,&array,1}}};
-        OK(xr_lir_set_terminator(c.module,entry,&op));entry=join;array=selected;
+            .edge_count=2,.edges={{left,&array,1},{right,&array,1}}};
+        OK(xr_lir_set_terminator(c.module,entry,&op));
+        XrLirValue fresh=ca_value(&c,right,XR_LIR_ARRAY_RETAIN,XR_LIR_ARRAY,&copied_in,1);
+        ca_effect(&c,right,XR_LIR_ARRAY_DROP,copied_in);
+        op=(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{join,&through,1}}};
+        OK(xr_lir_set_terminator(c.module,left,&op));
+        op=(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{join,&fresh,1}}};
+        OK(xr_lir_set_terminator(c.module,right,&op));entry=join;array=selected;
     }
     if (returned) {
         ca_return(&c, entry, array);
@@ -487,10 +470,7 @@ static void array_c_fixture(const char *name, XrLirModule **output, XrLirFunctio
     ca_effect(&c, entry, XR_LIR_ARRAY_DROP, empty);
     XrLirValue saved = ca_value(&c, entry, XR_LIR_ARRAY_RETAIN, XR_LIR_ARRAY, &array, 1);
     XrLirValue cell = ca_value(&c, entry, XR_LIR_CELL_NEW, XR_LIR_ARRAY_CELL, &array, 1);
-    /* The merged owner ends in a consuming call, so its chain cannot stay in
-     * one home and both selected edges move it. */
-    if (!strncmp(name, "phi-", 4) && !string) (void)ca_consume(&c, entry, ca_consumer(&c), array);
-    else ca_effect(&c, entry, XR_LIR_ARRAY_DROP, array);
+    ca_effect(&c, entry, XR_LIR_ARRAY_DROP, array);
     XrLirValue tail = string ? ca_text(&c, entry, "tail", 4) : ca_constant(&c, entry, 33);
     XrLirValue args[3] = {cell, tail};
     (void)ca_intrinsic(&c, entry, XR_LIR_ARRAY_OP_PUSH, XR_LIR_UNIT, args, 2);

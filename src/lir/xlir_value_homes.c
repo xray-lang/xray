@@ -497,9 +497,10 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
             if (chains[fact.target_value].parent)
                 lir_home_chain_join(chains, fact.value, fact.target_value, fact.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE);
             break;
+        /* An owned append writes its result beside the consumed owner, so
+         * the two cannot share one slot. A return or consuming call only
+         * moves the owner out of whatever slot its chain occupies. */
         case XR_LIR_OWNERSHIP_APPEND_TRANSFER:
-        case XR_LIR_OWNERSHIP_RETURN_TRANSFER:
-        case XR_LIR_OWNERSHIP_CALL_TRANSFER:
             if (chains[fact.value].parent)
                 chains[lir_home_chain_root(chains, fact.value)].rejected = true;
             break;
