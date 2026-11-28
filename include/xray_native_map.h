@@ -114,6 +114,16 @@ XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *, const XrtStringB
  * valid hash and is simply recomputed. */
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *);
 #ifndef __cplusplus
+/* Keys of equal hash usually match; short keys compare in place instead of
+ * calling into the C library. */
+static inline bool xrt_map_key_bytes_equal(const XrtStringBacking *left, const XrtStringBacking *right) {
+    size_t length = left->length;
+    if (length != right->length) return false;
+    if (length > 16) return !memcmp(left->bytes, right->bytes, length);
+    for (size_t i = 0; i < length; ++i)
+        if (left->bytes[i] != right->bytes[i]) return false;
+    return true;
+}
 /* The lookup of an i64-valued Map, inlined into generated code. The rows,
  * buckets and hashes are the same fields the runtime probe reads, so both
  * find the same entry. A verified program passes only live scalar Maps. */
@@ -128,8 +138,7 @@ static inline bool xrt_map_lookup_i64(const XrtManagedHeader *owner, const XrtSt
         size_t index = map->rows[bucket].bucket;
         if (!index) return false;
         const XrtMapBackingRow *entry = &map->rows[index - 1];
-        if (entry->hash == hash && (entry->key == key || (entry->key->length == key->length &&
-            (!key->length || !memcmp(entry->key->bytes, key->bytes, key->length))))) {
+        if (entry->hash == hash && (entry->key == key || xrt_map_key_bytes_equal(entry->key, key))) {
             *value = entry->value;
             return true;
         }

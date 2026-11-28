@@ -2092,6 +2092,45 @@ static void rbc_lir_select_calls(XrRbcProgram *p) {
         }
     }
 }
+/* The operands an owner read word resolves on every execution: a local
+ * owner's or literal keeper's payload offset and slot, or a formal ordinal. */
+static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, XrRbcOwnerOperand *out) {
+    const XrLirValueHome *home = &code->homes->values[value];
+    if (home->parameter) {
+        *out = (XrRbcOwnerOperand){UINT32_MAX, home->parameter - 1};
+        return true;
+    }
+    size_t offset = home->literal_cache_borrow ? home->literal_cache_offset : home->offset;
+    size_t slot = home->literal_cache_borrow ? home->literal_cache_owner : home->first_owner;
+    if (offset >= UINT32_MAX || slot >= UINT32_MAX) return false;
+    *out = (XrRbcOwnerOperand){(uint32_t)offset, (uint32_t)slot};
+    return true;
+}
+static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *function) {
+    XrRbcOwnerPlan *plans = NULL;
+    for (size_t pc = 0; pc < function->code_count; ++pc) {
+        uint32_t word = function->code[pc], op = word & 255u, index = word >> 16;
+        if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_MAP_INDEX &&
+            op != XR_RBC_OWNER_STRING_EQUAL && op != XR_RBC_OWNER_STRING_LENGTH && op != XR_RBC_OWNER_STRING_APPEND &&
+            op != XR_RBC_OWNER_ARRAY_HOLD) continue;
+        if (index >= code->access_count) return false;
+        if (!plans) {
+            plans = xr_calloc(code->access_count, sizeof(*plans));
+            if (!plans) return false;
+            code->owner_plans = plans;
+        }
+        XrRbcValueAccess access = code->accesses[index];
+        const uint32_t *args = code->arguments ? code->arguments + access.first : NULL;
+        uint32_t values[XR_RBC_OWNER_OPERANDS] = {0};
+        if (op == XR_RBC_OWNER_ARRAY_GET || op == XR_RBC_OWNER_ARRAY_LEN) values[0] = args[0];
+        else if (op == XR_RBC_OWNER_MAP_INDEX) { values[0] = args[0]; values[1] = args[1]; }
+        else if (op == XR_RBC_OWNER_ARRAY_HOLD) values[0] = access.result;
+        else { values[0] = access.source; values[1] = op == XR_RBC_OWNER_STRING_LENGTH ? 0 : access.other; }
+        for (uint32_t n = 0; n < XR_RBC_OWNER_OPERANDS; ++n)
+            if (values[n] && !rbc_lir_owner_operand(code, values[n], &plans[index].operands[n])) return false;
+    }
+    return true;
+}
 static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t *ids,
     const uint32_t *mapping, XrRbcProgram *p, const XrLirValueLayouts *layouts, XrRbcCompileDiagnostic *d) {
     uint32_t source_id = 0;
@@ -2162,6 +2201,10 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
     }
     xr_free(pool.mapping);
     rbc_lir_select_calls(p);
+    for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f)
+        if (p->value_codes[f] && !rbc_lir_owner_operands(p->value_codes[f], &p->module.functions[f]))
+            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot resolve owner word operands",
+                (XrLirSource){0});
     return XR_RBC_COMPILE_OK;
 }
 

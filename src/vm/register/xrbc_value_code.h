@@ -154,6 +154,16 @@ static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY;
 }
 
+/* A read operand of an owner word, resolved once at emission: the payload
+ * offset and Frame slot of a plain local owner or literal keeper, or, with
+ * offset UINT32_MAX, the zero-based ordinal of a borrowed formal. */
+typedef struct XrRbcOwnerOperand {
+    uint32_t offset, slot;
+} XrRbcOwnerOperand;
+#define XR_RBC_OWNER_OPERANDS 2u
+typedef struct XrRbcOwnerPlan {
+    XrRbcOwnerOperand operands[XR_RBC_OWNER_OPERANDS];
+} XrRbcOwnerPlan;
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
     const XrRbcValueLocation *locations; /* SSA indexed, including unused zero. */
@@ -170,6 +180,9 @@ typedef struct XrRbcValueCode {
     bool map_formal_reads; /* Prepare borrowed Map addresses only for keyed formal reads. */
     const XrRbcValueAccess *accesses;
     size_t access_count;
+    /* One per access, filled only for owner read words of compiler-owned
+     * code; NULL when the function has none. */
+    const XrRbcOwnerPlan *owner_plans;
     const uint32_t *arguments;
     size_t argument_count;
     const struct XrtPodDisplay *displays;

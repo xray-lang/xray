@@ -11,6 +11,7 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->locations);
     xr_free((void *)code->parameters);
     xr_free((void *)code->accesses);
+    xr_free((void *)code->owner_plans);
     xr_free((void *)code->arguments);
     xr_free((void *)code->displays);
     xr_free((void *)code->scope_values);
