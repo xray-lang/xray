@@ -579,6 +579,7 @@ XR_RBC_CASE(VALUE_ACCESS) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(STRING_LITERAL_BORROW) {
+    if (XR_LIKELY(xr_rbc_literal_borrow_inline(stack, instruction >> 16))) XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_string_literal_borrow_step(module, stack, instruction >> 16, pc);
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();
@@ -620,6 +621,7 @@ XR_RBC_CASE(OWNER_ARRAY_GET) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(OWNER_MAP_INDEX) {
+    if (XR_LIKELY(xr_rbc_map_index_inline(stack, instruction >> 16, registers))) XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_map_index_step(module, stack, instruction >> 16, pc);
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();

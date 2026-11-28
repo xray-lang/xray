@@ -69,6 +69,9 @@ struct RbcValueActivation {
     bool owned_code; /* Only a genuine immutable code owner supplies sealed plans. */
     bool backings_ready; /* Set only after this execution's complete backing setup succeeds. */
     bool receiving_call;
+    /* Compiler-owned code with resolved owner plans and an entered Frame:
+     * the inline owner reads need nothing else from the activation. */
+    bool inline_owner_reads;
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
 };
@@ -397,6 +400,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
         }
         activation->frame = activation->frame_locations.frame;
         activation->payload = activation->frame_locations.payload;
+        activation->inline_owner_reads = activation->owned_code && code->owner_plans && activation->payload;
         if (code->string_binding_setup) xrt_native_string_binding_prepare(source);
     }
     if (checked) runtime->top = activation;
@@ -2196,11 +2200,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_edge_step(const XrRbcModule *module,
  * literal keeper's own field, or a borrowed formal's through the caller owner
  * field its owner call recorded. NULL sends the word to the generic step,
  * which resolves the same operand. */
-static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueActivation *activation,
-    uint32_t index, uint32_t operand) {
-    const XrRbcOwnerPlan *plans = activation->code->owner_plans;
-    if (!plans) return NULL;
-    XrRbcOwnerOperand at = plans[index].operands[operand];
+static inline const XrtManagedHeader *rbc_value_plan_header(const RbcValueActivation *activation,
+    XrRbcOwnerOperand at) {
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
     size_t slot = at.slot, offset = at.offset;
     if (at.offset == UINT32_MAX) {
@@ -2214,6 +2215,11 @@ static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueAct
         "a resolved owner operand names its Frame slot");
     if (*locations->busy || xrt_managed_frame_local_pending(locations, slot)) return NULL;
     return *(XrtManagedHeader *const *)((const uint8_t *)locations->payload + offset);
+}
+static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueActivation *activation,
+    uint32_t index, uint32_t operand) {
+    const XrRbcOwnerPlan *plans = activation->code->owner_plans;
+    return plans ? rbc_value_plan_header(activation, plans[index].operands[operand]) : NULL;
 }
 static inline XrtBackingArrayKind rbc_value_owner_array_kind(const RbcValueActivation *activation, uint32_t value) {
     return xrt_backing_array_kind_from_value(
@@ -2302,22 +2308,36 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_view_step(const XrRbcModule *module,
         (XrtManagedHeader *)header;
     return XR_RBC_OK;
 }
+/* The common i64 Map read runs inside the interpreter: compiler-owned code,
+ * the current activation, two local owners in idle slots, a cached key hash,
+ * a present key and a register result. Every other case, including a missing
+ * key, takes the step below, which reports it. */
+static XR_AINLINE bool xr_rbc_map_index_inline(XrRbcStack *stack, uint32_t index, XrRbcRegister *registers) {
+    RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+    if (!activation || activation->depth != stack->depth || !activation->inline_owner_reads) return false;
+    const XrRbcOwnerPlan *plan = &activation->code->owner_plans[index];
+    if (plan->result == UINT32_MAX) return false;
+    const XrtManagedHeader *map = rbc_value_plan_header(activation, plan->operands[0]);
+    const XrtStringBacking *key = (const XrtStringBacking *)rbc_value_plan_header(activation, plan->operands[1]);
+    int64_t value = 0;
+    if (!map || !key || !atomic_load_explicit(&((XrtStringBacking *)key)->cached_hash, memory_order_relaxed) ||
+        !xrt_map_lookup_i64(map, key, &value)) return false;
+    memcpy(&registers[plan->result].bits, &value, sizeof(value));
+    return true;
+}
+/* Every other owned case reads like the keyed read word: it borrows a formal
+ * Map the call prepared, resolves the key and reports a missing one. */
 static XR_NOINLINE XrRbcStatus xr_rbc_map_index_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
-    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
-    if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
-    const XrRbcValueCode *code = activation->code;
-    const XrRbcValueAccess *access = &code->accesses[index];
-    const XrtManagedHeader *map = rbc_value_operand_header(activation, index, 0);
-    const XrtStringBacking *key = (const XrtStringBacking *)rbc_value_operand_header(activation, index, 1);
-    if (!map || !key) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
-    XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
-    if (!output)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, rbc_value_source(module, stack, pc));
-    int64_t value = 0;
-    if (!xrt_map_lookup_i64(map, key, &value)) xrt_typed_panic(431, rbc_value_source(module, stack, pc));
-    memcpy(&output->bits, &value, sizeof(value));
-    return XR_RBC_OK;
+    if (!rbc_value_owner_activation(stack, index))
+        return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    return xr_rbc_map_read_step(module, stack, index, pc, UINT32_MAX);
+}
+/* A literal whose keeper already holds its String only needs the check. */
+static XR_AINLINE bool xr_rbc_literal_borrow_inline(XrRbcStack *stack, uint32_t index) {
+    RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+    return activation && activation->depth == stack->depth && activation->inline_owner_reads &&
+        rbc_value_plan_header(activation, activation->code->owner_plans[index].operands[0]);
 }
 static XR_NOINLINE XrRbcStatus xr_rbc_array_len_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {

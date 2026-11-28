@@ -161,8 +161,11 @@ typedef struct XrRbcOwnerOperand {
     uint32_t offset, slot;
 } XrRbcOwnerOperand;
 #define XR_RBC_OWNER_OPERANDS 2u
+/* An owner read word's operands and, for a Map index whose result is a plain
+ * register, that register; UINT32_MAX otherwise. */
 typedef struct XrRbcOwnerPlan {
     XrRbcOwnerOperand operands[XR_RBC_OWNER_OPERANDS];
+    uint32_t result;
 } XrRbcOwnerPlan;
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
@@ -295,6 +298,14 @@ static inline bool rbc_value_held_append_word(const XrtValueImage *image, const 
     return suffix->literal_cache_borrow ? suffix->literal_cache_owner < code->homes->frame.slot_count :
         rbc_value_read_string(image, code, access.other);
 }
+/* A borrowed String literal read from its Frame keeper slot. */
+static inline bool rbc_value_literal_keeper(const XrRbcValueCode *code, uint32_t value) {
+    const XrLirValueHomes *homes = code->homes;
+    if (!homes || !homes->values || !value || value > homes->value_count) return false;
+    const XrLirValueHome *home = &homes->values[value];
+    return home->literal_cache_borrow && home->literal_cache_owner < homes->frame.slot_count &&
+        homes->frame.owned_offsets && homes->frame.owned_offsets[home->literal_cache_owner] == home->literal_cache_offset;
+}
 /* An i64 Map index whose Map and key are local owners and whose result is a
  * register: the word reads both Headers from their slots and probes inline. */
 static inline bool rbc_value_map_index_word(const XrtValueImage *image, const XrRbcValueCode *code,
@@ -303,10 +314,10 @@ static inline bool rbc_value_map_index_word(const XrtValueImage *image, const Xr
         !code->arguments || access.first > code->argument_count || access.count > code->argument_count - access.first)
         return false;
     const uint32_t *args = code->arguments + access.first;
-    /* A Map formal keeps its keyed read word, which borrows the Map the call prepared. */
-    return rbc_value_header_owner(image, code, args[0]) &&
+    return rbc_value_header_operand(image, code, args[0]) &&
         rbc_value_home_kind(image, code, args[0]) == XRT_VALUE_MAP_STRING_I64 &&
-        rbc_value_read_string(image, code, args[1]) && rbc_value_register_operand(code, access.result);
+        (rbc_value_read_string(image, code, args[1]) || rbc_value_literal_keeper(code, args[1])) &&
+        rbc_value_register_operand(code, access.result);
 }
 static inline bool rbc_value_array_word(const XrtValueImage *image, const XrRbcValueCode *code,
     XrRbcValueAccess access, uint32_t operation) {
@@ -376,8 +387,7 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
             (formals->bindings && formals->bindings[to].type)) return false;
         const XrLirValueHome *formal = &formals->values[to];
         if (!rbc_value_header_owner(image, code, from) || !formal->type || formal->type != code->homes->values[from].type ||
-            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source ||
-            (callee->map_formal_reads && rbc_value_home_kind(image, code, from) == XRT_VALUE_MAP_STRING_I64))
+            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source)
             return false;
     }
     return true;

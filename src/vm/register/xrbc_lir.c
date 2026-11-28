@@ -2112,7 +2112,7 @@ static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *fu
         uint32_t word = function->code[pc], op = word & 255u, index = word >> 16;
         if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_MAP_INDEX &&
             op != XR_RBC_OWNER_STRING_EQUAL && op != XR_RBC_OWNER_STRING_LENGTH && op != XR_RBC_OWNER_STRING_APPEND &&
-            op != XR_RBC_OWNER_ARRAY_HOLD) continue;
+            op != XR_RBC_OWNER_ARRAY_HOLD && op != XR_RBC_STRING_LITERAL_BORROW) continue;
         if (index >= code->access_count) return false;
         if (!plans) {
             plans = xr_calloc(code->access_count, sizeof(*plans));
@@ -2124,10 +2124,13 @@ static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *fu
         uint32_t values[XR_RBC_OWNER_OPERANDS] = {0};
         if (op == XR_RBC_OWNER_ARRAY_GET || op == XR_RBC_OWNER_ARRAY_LEN) values[0] = args[0];
         else if (op == XR_RBC_OWNER_MAP_INDEX) { values[0] = args[0]; values[1] = args[1]; }
-        else if (op == XR_RBC_OWNER_ARRAY_HOLD) values[0] = access.result;
+        else if (op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_STRING_LITERAL_BORROW) values[0] = access.result;
         else { values[0] = access.source; values[1] = op == XR_RBC_OWNER_STRING_LENGTH ? 0 : access.other; }
         for (uint32_t n = 0; n < XR_RBC_OWNER_OPERANDS; ++n)
             if (values[n] && !rbc_lir_owner_operand(code, values[n], &plans[index].operands[n])) return false;
+        plans[index].result = UINT32_MAX;
+        if (op == XR_RBC_OWNER_MAP_INDEX && code->locations[access.result].kind == XR_RBC_VALUE_REGISTER)
+            plans[index].result = code->locations[access.result].index;
     }
     return true;
 }
