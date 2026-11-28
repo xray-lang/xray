@@ -197,10 +197,11 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         return xrt_map_string_get_publish(&output, stack->values->root, map, key);
     }
 
+    /* Admission proved a live scalar Map; probe it with the same inline
+     * lookup generated C uses. */
     int64_t value = 0;
-    bool found = false;
-    XrtManagedStatus status = xrt_map_backing_get(map, key, &value, &found);
-    if (status != XRT_MANAGED_OK) return status;
+    bool found = xrt_map_lookup_i64(&map->managed, key, &value);
+    XrtManagedStatus status = XRT_MANAGED_OK;
     *missing = access->index == XR_LIR_MAP_OP_INDEX && !found;
     if (*missing) return XRT_MANAGED_OK;
     if (access->index == XR_LIR_MAP_OP_GET) {
