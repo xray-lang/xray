@@ -393,40 +393,43 @@ XR_RBC_CASE(USHR) {
     XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) >> (XR_RBC_REG(XR_RBC_C()) & 63));
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(LTI)
-XR_RBC_CASE(LEI)
-XR_RBC_CASE(GTI)
-XR_RBC_CASE(GEI)
-XR_RBC_CASE(EQI) {
-    uint32_t bits = instruction >> 16;
-    int64_t rhs = bits <= INT16_MAX ? (int64_t)bits : (int64_t)bits - 65536;
-    int64_t lhs = xr_rbc_signed(XR_RBC_REG(XR_RBC_A()));
-    bool take = op == XR_RBC_LTI ? lhs < rhs : op == XR_RBC_LEI ? lhs <= rhs :
-        op == XR_RBC_GTI ? lhs > rhs : op == XR_RBC_GEI ? lhs >= rhs : lhs == rhs;
-    instruction = code[pc++];
-    if (take) goto xr_rbc_jump;
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(LT)
-XR_RBC_CASE(LE)
-XR_RBC_CASE(EQ) {
-    int64_t lhs = xr_rbc_signed(XR_RBC_REG(XR_RBC_A())), rhs = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
-    bool take = op == XR_RBC_LT ? lhs < rhs : op == XR_RBC_LE ? lhs <= rhs : lhs == rhs;
-    instruction = code[pc++];
-    if (take)
-        goto xr_rbc_jump;
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(LTU)
-XR_RBC_CASE(LEU) {
-    uint64_t lhs = (uint64_t)xr_rbc_signed(XR_RBC_REG(XR_RBC_A()));
-    uint64_t rhs = (uint64_t)xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
-    bool take = op == XR_RBC_LTU ? lhs < rhs : lhs <= rhs;
-    instruction = code[pc++];
-    if (take)
-        goto xr_rbc_jump;
-    XR_RBC_NEXT();
-}
+/* Each comparison owns its handler and dispatches both successors itself,
+ * so a loop's back edge and its exit are predicted at that comparison rather
+ * than at a dispatch shared by every jump. */
+#ifdef XR_RBC_CTFE_METERED
+#define XR_RBC_BACKEDGE_CHARGE(offset) \
+    do { if ((offset) < 0 && !rbc_ctfe_charge(run, XR_RBC_SOURCE())) return XR_RBC_INVALID; } while (0)
+#else
+#define XR_RBC_BACKEDGE_CHARGE(offset) do { } while (0)
+#endif
+#define XR_RBC_BRANCH(take) \
+    do { \
+        bool taken = (take); \
+        instruction = code[pc++]; \
+        if (taken) { \
+            uint32_t jump_bits = instruction >> 8; \
+            int32_t jump = jump_bits <= XR_RBC_JUMP_MAX ? (int32_t)jump_bits : (int32_t)jump_bits - 16777216; \
+            XR_RBC_BACKEDGE_CHARGE(jump); \
+            pc += (size_t)jump; \
+            XR_RBC_NEXT(); \
+        } \
+        XR_RBC_NEXT(); \
+    } while (0)
+#define XR_RBC_IMMEDIATE_RHS() \
+    ((instruction >> 16) <= INT16_MAX ? (int64_t)(instruction >> 16) : (int64_t)(instruction >> 16) - 65536)
+XR_RBC_CASE(LTI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) < XR_RBC_IMMEDIATE_RHS()); }
+XR_RBC_CASE(LEI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) <= XR_RBC_IMMEDIATE_RHS()); }
+XR_RBC_CASE(GTI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) > XR_RBC_IMMEDIATE_RHS()); }
+XR_RBC_CASE(GEI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) >= XR_RBC_IMMEDIATE_RHS()); }
+XR_RBC_CASE(EQI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) == XR_RBC_IMMEDIATE_RHS()); }
+XR_RBC_CASE(LT) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) < xr_rbc_signed(XR_RBC_REG(XR_RBC_B()))); }
+XR_RBC_CASE(LE) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) <= xr_rbc_signed(XR_RBC_REG(XR_RBC_B()))); }
+XR_RBC_CASE(EQ) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) == XR_RBC_REG(XR_RBC_B())); }
+XR_RBC_CASE(LTU) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) < XR_RBC_REG(XR_RBC_B())); }
+XR_RBC_CASE(LEU) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) <= XR_RBC_REG(XR_RBC_B())); }
+#undef XR_RBC_IMMEDIATE_RHS
+#undef XR_RBC_BRANCH
+#undef XR_RBC_BACKEDGE_CHARGE
 XR_RBC_CASE(JMP)
 xr_rbc_jump: {
     uint32_t bits = instruction >> 8;
