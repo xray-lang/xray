@@ -369,44 +369,6 @@ static void owner_transfers(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* A loop body ends with a copy of its header's test, so the comparison takes
- * the back edge; the header still serves the entry and a continue. */
-static void rotated_loops(void) {
-    XrRbcProgram *program = callable(
-        "fn sum(n:i64)->i64 {\n"
-        "    var s=0\n"
-        "    var i=0\n"
-        "    while (i<n) {\n"
-        "        if (i%3==0) {\n"
-        "            i=i+1\n"
-        "            continue\n"
-        "        }\n"
-        "        s=s+i\n"
-        "        i=i+1\n"
-        "    }\n"
-        "    return s\n"
-        "}\nsum(10)\n");
-    const XrRbcModule *module = xr_rbc_program_view(program);
-    size_t backward_tests = 0, backward_jumps_to_tests = 0;
-    for (size_t f = 0; f < module->function_count; ++f) {
-        const XrRbcFunction *function = &module->functions[f];
-        for (size_t pc = 0; pc + 1 < function->code_count; ++pc) {
-            uint32_t word = function->code[pc], next = function->code[pc + 1];
-            if ((word & 255u) == XR_RBC_JMP && (!pc || !xr_rbc_op_is_comparison(function->code[pc - 1] & 255u))) {
-                uint32_t bits = word >> 8;
-                int32_t offset = bits <= XR_RBC_JUMP_MAX ? (int32_t)bits : (int32_t)bits - 16777216;
-                size_t target = pc + 1 + (size_t)offset;
-                backward_jumps_to_tests += target <= pc && xr_rbc_op_is_comparison(function->code[target] & 255u);
-            }
-            if (xr_rbc_op_is_comparison(word & 255u) && (next & 255u) == XR_RBC_JMP && (next >> 8) > XR_RBC_JUMP_MAX)
-                ++backward_tests;
-        }
-    }
-    CHECK(backward_tests >= 2 && !backward_jumps_to_tests);
-    CHECK(run(program, 0) == 0 && run(program, 1) == 0 && run(program, 2) == 1 && run(program, 10) == 27);
-    xr_rbc_program_destroy(program);
-}
-
 static void local_array_updates(void) {
     XrRbcProgram *program = callable(
         "fn bump(x:i64)->i64 {\n"
@@ -1180,7 +1142,6 @@ int main(int argc, char **argv) {
     local_string_words();
     owner_calls();
     owner_transfers();
-    rotated_loops();
     local_array_updates();
     inline_array_push_generic();
     numerical_oracles();

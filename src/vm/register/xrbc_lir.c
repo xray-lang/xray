@@ -1727,102 +1727,6 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     xr_free(positions);
     return true;
 }
-/* Words a test may repeat at another position: they read and write
- * registers only and never look at a neighboring word. */
-static bool rbc_lir_repeatable(uint32_t op) {
-    switch (op) {
-    case XR_RBC_MOV: case XR_RBC_LOADK: case XR_RBC_LOADI: case XR_RBC_RELOAD:
-    case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL: case XR_RBC_AND: case XR_RBC_OR: case XR_RBC_XOR:
-    case XR_RBC_SHL: case XR_RBC_SHR: case XR_RBC_USHR: case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI:
-    case XR_RBC_ZEXT: case XR_RBC_SEXT:
-    case XR_RBC_ARRAY_HELD_GET: case XR_RBC_ARRAY_HELD_GET_U8: case XR_RBC_ARRAY_HELD_LEN:
-        return true;
-    default:
-        return false;
-    }
-}
-enum { RBC_LIR_TEST_PREFIX_MAX = 4 };
-/* The words of a short test at target: repeatable words, then one comparison
- * whose paired jump and skip successor follow. Zero when there is none. */
-static size_t rbc_lir_test_words(const RbcLirCompiler *c, size_t target) {
-    for (size_t k = 0; k <= RBC_LIR_TEST_PREFIX_MAX && target + k + 2 < c->code_count; ++k) {
-        uint32_t op = c->code[target + k] & 255u;
-        if (xr_rbc_op_is_comparison(op)) return k + 1;
-        if (!rbc_lir_repeatable(op)) return 0;
-    }
-    return 0;
-}
-/* A backward jump to a short test whose taken branch also leads backward,
- * the shape of a loop header reached from the end of its body. */
-static size_t rbc_lir_rotation(const RbcLirCompiler *c, size_t pc) {
-    if ((c->code[pc] & 255u) != XR_RBC_JMP || (pc && xr_rbc_op_is_comparison(c->code[pc - 1] & 255u)))
-        return 0;
-    size_t target = rbc_lir_jump_target(c, pc);
-    size_t words = target <= pc ? rbc_lir_test_words(c, target) : 0;
-    if (!words || pc < target + words + 2) return 0;
-    return rbc_lir_jump_target(c, target + words) <= pc ? words : 0;
-}
-/* Rotates loops: the jump that ends a loop body is replaced by a copy of the
- * header's test, which branches to the header's own successors, so each
- * iteration continues with the comparison instead of a jump to it. The copy
- * keeps the header's source positions, and the header itself still serves
- * the loop entry and any other edge into it. */
-static bool rbc_lir_rotate_loops(RbcLirCompiler *c) {
-    size_t count = c->code_count, extra = 0;
-    for (size_t pc = 0; pc < count; ++pc) {
-        size_t words = rbc_lir_rotation(c, pc);
-        if (words) extra += words + 1;
-    }
-    if (!extra) return true;
-    if (count > (SIZE_MAX - 1) / sizeof(size_t) - extra)
-        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "rotated loops exceed address space");
-    size_t total = count + extra;
-    size_t *positions = xr_malloc((count + 1) * sizeof(*positions));
-    uint32_t *code = xr_malloc(total * sizeof(*code));
-    uint32_t *sources = xr_malloc(total * sizeof(*sources));
-    if (!positions || !code || !sources) {
-        xr_free(positions); xr_free(code); xr_free(sources);
-        return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate rotated loop code");
-    }
-    size_t output = 0;
-    for (size_t pc = 0; pc < count; ++pc) {
-        positions[pc] = output;
-        size_t words = rbc_lir_rotation(c, pc);
-        output += words ? words + 2 : 1;
-    }
-    positions[count] = output;
-    bool fits = true;
-    for (size_t pc = 0; pc < count && fits; ++pc) {
-        size_t at = positions[pc], words = rbc_lir_rotation(c, pc);
-        if (!words) {
-            code[at] = c->code[pc];
-            sources[at] = c->source_ids[pc];
-            if ((code[at] & 255u) == XR_RBC_JMP)
-                fits = xr_rbc_jump(&code[at], at, positions[rbc_lir_jump_target(c, pc)], total);
-            continue;
-        }
-        size_t target = rbc_lir_jump_target(c, pc), paired = target + words, skip = paired + 1;
-        for (size_t w = 0; w < words; ++w) {
-            code[at + w] = c->code[target + w];
-            sources[at + w] = c->source_ids[target + w];
-        }
-        size_t exit = (c->code[skip] & 255u) == XR_RBC_JMP ? rbc_lir_jump_target(c, skip) : skip;
-        sources[at + words] = c->source_ids[paired];
-        sources[at + words + 1] = c->source_ids[skip];
-        fits = xr_rbc_jump(&code[at + words], at + words, positions[rbc_lir_jump_target(c, paired)], total) &&
-            xr_rbc_jump(&code[at + words + 1], at + words + 1, positions[exit], total);
-    }
-    xr_free(positions);
-    if (!fits) {
-        /* Keep the unrotated code when a copied branch cannot be encoded. */
-        xr_free(code); xr_free(sources);
-        return true;
-    }
-    xr_free(c->code); xr_free(c->source_ids);
-    c->code = code; c->source_ids = sources;
-    c->code_count = c->code_capacity = c->source_id_capacity = total;
-    return true;
-}
 static bool rbc_lir_cells_compact(RbcLirCompiler *c) {
     uint32_t count=0;
     for (size_t pc=0;pc<c->code_count;++pc) {
@@ -1922,7 +1826,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         if (!xr_rbc_jump(&c->code[patch.pc], patch.pc, c->blocks[patch.block], c->code_count))
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "branch exceeds jump encoding");
     }
-    if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c) || !rbc_lir_rotate_loops(c))) ||
+    if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
         !rbc_lir_cells_compact(c)) return false;
     XrLirArrayShape array_result={0};
     if(c->view.result==XR_LIR_ARRAY && xr_lir_array_result_view(c->input,c->function,&array_result)!=XR_LIR_OK)
