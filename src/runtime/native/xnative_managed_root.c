@@ -267,8 +267,9 @@ static bool frame_layout_same(XrtManagedFrame *frame, const XrtManagedFrameSpec 
     const XrtManagedSlot *slots = frame_slots(frame);
     for (size_t i = 0; i < frame->slot_count; ++i) {
         const XrtManagedSlot *slot = &slots[i];
-        if (slot->owner_offset != (spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX) || slot->committed ||
-            slot->pending.value || slot->pending.allocation_bytes) return false;
+        XR_DCHECK(!slot->committed && !slot->pending.value && !slot->pending.allocation_bytes,
+            "a parked frame holds no owner and no pending token");
+        if (slot->owner_offset != (spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX)) return false;
     }
     return true;
 }

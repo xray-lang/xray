@@ -162,6 +162,10 @@ static struct XrtNativeValues *native_values(uint32_t source_id) {
 }
 
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
+    /* Every frame entry asks; an accepting root whose Root exists needs no
+     * preparation. */
+    XrtValueRoot *owner = xrt_value_root_current(source_id);
+    if (native_values_accepts_work(owner) && owner->managed && owner->managed->root) return owner->managed->root;
     return native_values(source_id)->root;
 }
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty) {
