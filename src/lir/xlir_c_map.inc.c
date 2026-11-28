@@ -79,6 +79,13 @@ static void c_map_literals(LirC *c) {
         c_format(c, ", (size_t)UINT32_C(%" PRIu32 ")};\n", literal.count);
     }
 }
+static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v);
+/* The loop read ordinal + 1 of an i64 Map index whose first result is kept. */
+static uint32_t c_kept_map_read(LirC *c, const XrLirInstructionView *v) {
+    if (!c->loop_reads.count || v->op != XR_LIR_CALL_INTRINSIC || c_map_role(c, v) != XR_LIR_MAP_OP_INDEX) return 0;
+    uint32_t read = xr_lir_loop_read(&c->loop_reads, c->block, c->instruction - 1);
+    return read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_MAP_INDEX ? read : 0;
+}
 static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v) {
     XrLirIntrinsic entry;
     return v->op == XR_LIR_CALL_INTRINSIC &&
@@ -151,9 +158,15 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
-    uint32_t memo = role == XR_LIR_MAP_OP_INDEX ? xr_lir_loop_read(&c->loop_reads, c->block, c->instruction - 1) : 0;
+    uint32_t memo = c_kept_map_read(c, v);
     if (memo) {
+        /* Only the first read of an entry into the loop needs the key's
+         * fields written back or its literal created. */
         c_format(c, "    if (xrl_mm%" PRIu32 ") v%" PRIu32 " = xrl_mv%" PRIu32 ";\n    else {\n", memo - 1, v->result, memo - 1);
+        c_held_text_reads(c, v);
+        const XrLirInstructionView *key = xr_lir_internal_value_definition(
+            &c->request->module->functions[c->function.id - 1], v->operands[1]);
+        if (key && key->op == XR_LIR_STRING_LITERAL) c_values_literal_keeper(c, key, source);
         c_text(c, "    if (!xrt_map_lookup_i64(");
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);

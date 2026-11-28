@@ -1,0 +1,39 @@
+// A Map read inside a loop sees its key exactly as the loop reaches it: a
+// key built before the loop, a literal key also used for something else, and
+// a key the loop keeps extending, which reads a different entry each time.
+
+fn main() {
+    const table = {"x": 2, "xx": 5, "xxx": 11, "y": 3}
+    var key = ""
+    key += "x"
+    var sum = 0
+    var i = 0
+    while (i < 4) {
+        sum = sum + table[key]
+        i = i + 1
+    }
+    print(sum)
+
+    var label = ""
+    var total = 0
+    var j = 0
+    while (j < 3) {
+        total = total + table["y"]
+        label += "y"
+        j = j + 1
+    }
+    print(total)
+    print(label)
+
+    var grown = ""
+    var seen = 0
+    var k = 0
+    while (k < 3) {
+        grown += "x"
+        seen = seen * 100 + table[grown]
+        k = k + 1
+    }
+    print(seen)
+    print(len(grown))
+}
+main()

@@ -906,9 +906,9 @@ static bool c_literal_value(LirC *c, uint32_t id) {
 }
 /* A Map index that repeats unchanged across its loop keeps its first result
  * until an edge enters the loop again. */
-/* A cached literal whose only uses are the suffix of held appends and drops
- * is copied from its constant bytes on the fast path; only the runtime
- * append reads its String. */
+/* A cached literal whose only uses are the suffix of held appends, the key
+ * of kept Map reads and drops is created only where its String is read: by
+ * a runtime append or by the first read of an entry into the loop. */
 static bool c_deferred_literals(LirC *c) {
     xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
     if (!c->homes || !c->homes->values || c->homes->value_count != c->view.value_count) return true;
@@ -931,9 +931,12 @@ static bool c_deferred_literals(LirC *c) {
                         c->homes->values[v.result].literal_cache_borrow) deferred[v.result] = 1;
                     continue;
                 }
+                uint32_t read = xr_lir_loop_read(&c->loop_reads, block.id, i);
+                bool kept_key = read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_MAP_INDEX;
                 for (uint32_t a = 0; a < v.operand_count; ++a)
                     if (v.operands[a] <= c->view.value_count && deferred[v.operands[a]] &&
-                        !(v.op == XR_LIR_STRING_HELD_APPEND && a == 1) && v.op != XR_LIR_STRING_DROP)
+                        !(v.op == XR_LIR_STRING_HELD_APPEND && a == 1) && !(kept_key && a == 1) &&
+                        v.op != XR_LIR_STRING_DROP)
                         deferred[v.operands[a]] = 0;
                 for (uint32_t e = 0; e < v.edge_count; ++e)
                     for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
@@ -1246,7 +1249,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
-    c_held_text_reads(c, v);
+    if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
     static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
