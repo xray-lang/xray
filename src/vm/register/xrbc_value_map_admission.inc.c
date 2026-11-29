@@ -59,7 +59,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     if ((a.source || a.other) && (!xr_rbc_module_code_owner(module) ||
         (!xr_lir_map_reads_key(a.index) && !keyed_edit))) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
-    const uint32_t *args=a.count ? code->arguments+a.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,a);
     if (a.index==XR_LIR_MAP_OP_NEW) {
         if (a.window!=UINT32_MAX || (a.count&1u) || !rbc_value_map(module,code,a.result,true) ||
             rbc_value_kind(module,code,a.result) != XRT_VALUE_MAP_STRING_I64) return false;

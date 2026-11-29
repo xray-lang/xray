@@ -12,7 +12,7 @@ static bool rbc_value_set_access_valid(const XrRbcModule *module,const XrRbcValu
         !a.other || a.other>code->homes->event_count || a.first>code->argument_count ||
         a.count>code->argument_count-a.first || (a.count && !code->arguments)) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
-    const uint32_t *args=a.count ? code->arguments+a.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,a);
     const XrLirHomeEvent *event=&code->homes->events[a.other-1];
     if (event->kind!=XR_LIR_OWNERSHIP_SET_OPERATION || event->operation!=a.index ||
         event->source!=(a.index==XR_LIR_SET_NEW ? 0u : a.count ? args[0] : 0u) ||

@@ -16,7 +16,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         return status==XRT_MANAGED_OK ? xrt_array_slice_clear(destination.frame,destination.value,
             destination.temporary,destination.first_owner,destination.temporary_first_owner) : status;
     }
-    const uint32_t *args=activation->code->arguments+access.first;
+    const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool construct=access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW || access.index==XR_LIR_SLICE_OP_BIND;
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,construct ? access.result : args[0]);
     XrtBackingArrayKind kind=value_kind==XRT_VALUE_SLICE_I64 ? XRT_BACKING_ARRAY_I64 : XRT_BACKING_ARRAY_U8;
