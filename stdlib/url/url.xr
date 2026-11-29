@@ -431,19 +431,24 @@ fn authorityPresent(u: URL) -> bool {
         len(u.password) > 0 || len(u.origin) > 0
 }
 
-// format - Build URL text from a URL handle.
-// "//" precedes an authority, not a scheme (RFC 3986 section 5.3).
-export fn format(obj: URL) -> string {
-    var out = obj.protocol
-    if (authorityPresent(obj)) { out = out + "//" }
-    if (len(obj.username) > 0) {
-        out = out + obj.username
-        if (len(obj.password) > 0) { out = out + ":" + obj.password }
+// The scheme and authority of u as URL text: "//" precedes an authority,
+// not a scheme (RFC 3986 section 5.3), and the userinfo is part of it.
+fn schemeAndAuthority(u: URL) -> string {
+    var out = u.protocol
+    if (authorityPresent(u)) { out = out + "//" }
+    if (len(u.username) > 0) {
+        out = out + u.username
+        if (len(u.password) > 0) { out = out + ":" + u.password }
         out = out + "@"
     }
-    out = out + obj.hostname
-    if (len(obj.port) > 0) { out = out + ":" + obj.port }
-    return out + obj.pathname + obj.search + obj.hash
+    out = out + u.hostname
+    if (len(u.port) > 0) { out = out + ":" + u.port }
+    return out
+}
+
+// format - Build URL text from a URL handle.
+export fn format(obj: URL) -> string {
+    return schemeAndAuthority(obj) + obj.pathname + obj.search + obj.hash
 }
 
 // encode - RFC 3986 percent-encode a string.
@@ -496,44 +501,47 @@ export fn parseQuery(qs: string) throws(UrlError) -> QueryParams {
     return out
 }
 
-fn emitBaseAuthority(parts: URL) -> string {
-    var out = parts.protocol
-    if (authorityPresent(parts)) { out = out + "//" }
-    out = out + parts.hostname
-    if (len(parts.port) > 0) { out = out + ":" + parts.port }
-    return out
+// path without the last segment that was written to it, the "/" before
+// that segment included.
+fn withoutLastSegment(path: string) -> string {
+    var slash = lastChar(path, "/", 0, len(path))
+    if (slash < 0) { return "" }
+    return path.slice(0, slash)
 }
 
+// remove_dot_segments of RFC 3986 section 5.2.4. Empty segments stay, and
+// a trailing "." or ".." leaves the "/" before it.
 fn removeDotSegments(path: string) -> string {
-    if (len(path) == 0) { return "" }
-    var isAbs = path.startsWith("/")
-    var trailing = len(path) > 1 && path.endsWith("/")
-    var parts = try! path.split("/")
-    var segs: Array<string> = []
-
-    for (var i = 0; i < len(parts); i++) {
-        var seg = parts[i]
-        if (len(seg) == 0 || seg == ".") { continue }
-        if (seg == "..") {
-            if (len(segs) > 0 && segs[len(segs) - 1] != "..") {
-                segs.pop()
-            } else if (!isAbs) {
-                segs.push("..")
-            }
+    var n = len(path)
+    var i = 0
+    var out = ""
+    while (i < n) {
+        if (startsWithAt(path, i, "../")) {
+            i = i + 3
+        } else if (startsWithAt(path, i, "./")) {
+            i = i + 2
+        } else if (startsWithAt(path, i, "/./")) {
+            i = i + 2
+        } else if (i + 2 == n && startsWithAt(path, i, "/.")) {
+            out = out + "/"
+            i = n
+        } else if (startsWithAt(path, i, "/../")) {
+            out = withoutLastSegment(out)
+            i = i + 3
+        } else if (i + 3 == n && startsWithAt(path, i, "/..")) {
+            out = withoutLastSegment(out) + "/"
+            i = n
+        } else if ((i + 1 == n && startsWithAt(path, i, ".")) ||
+                   (i + 2 == n && startsWithAt(path, i, ".."))) {
+            i = n
         } else {
-            segs.push(seg)
+            var next = findChar(path, "/", i + 1, n)
+            if (next < 0) { next = n }
+            out = out + path.slice(i, next)
+            i = next
         }
     }
-
-    var body = segs.join("/")
-    if (isAbs) {
-        if (len(body) == 0) { return "/" }
-        body = "/" + body
-    }
-    if (trailing && len(body) > 0 && !body.endsWith("/")) {
-        body = body + "/"
-    }
-    return body
+    return out
 }
 
 fn splitReference(ref: string) -> (string, string, string) {
@@ -555,13 +563,14 @@ fn splitReference(ref: string) -> (string, string, string) {
     return (path, query, hash)
 }
 
-fn dirnamePrefix(path: string) -> string {
-    if (len(path) == 0) { return "/" }
-    var slash = lastChar(path, "/", 0, len(path))
-    if (slash >= 0) {
-        return path.slice(0, slash + 1)
-    }
-    return "/"
+// The merge of RFC 3986 section 5.2.3: a reference path joins the base path
+// after its last "/", or after "/" for an authority with an empty path. A
+// base without an authority and without "/" (urn:a:b) contributes nothing.
+fn mergePaths(base: URL, relPath: string) -> string {
+    if (authorityPresent(base) && len(base.pathname) == 0) { return "/" + relPath }
+    var slash = lastChar(base.pathname, "/", 0, len(base.pathname))
+    if (slash < 0) { return relPath }
+    return base.pathname.slice(0, slash + 1) + relPath
 }
 
 // resolve - Resolve a relative URL reference against a base URL.
@@ -592,11 +601,11 @@ export fn resolve(base: string, relative: string) throws(UrlError) -> string {
     }
 
     if (relPath.startsWith("/")) {
-        return emitBaseAuthority(bp) + removeDotSegments(relPath) + relQuery + relHash
+        return schemeAndAuthority(bp) + removeDotSegments(relPath) + relQuery + relHash
     }
 
     if (len(relPath) == 0) {
-        var out = emitBaseAuthority(bp) + bp.pathname
+        var out = schemeAndAuthority(bp) + bp.pathname
         if (len(relQuery) > 0) {
             out = out + relQuery
         } else {
@@ -605,8 +614,8 @@ export fn resolve(base: string, relative: string) throws(UrlError) -> string {
         return out + relHash
     }
 
-    var merged = dirnamePrefix(bp.pathname) + relPath
-    return emitBaseAuthority(bp) + removeDotSegments(merged) + relQuery + relHash
+    var merged = mergePaths(bp, relPath)
+    return schemeAndAuthority(bp) + removeDotSegments(merged) + relQuery + relHash
 }
 
 // join - Join URL path segments.

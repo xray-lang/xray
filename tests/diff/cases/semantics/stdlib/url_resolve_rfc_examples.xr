@@ -1,0 +1,29 @@
+// RFC 3986 reference resolution. The first 42 rows are the normal and
+// abnormal examples of section 5.4 against http://a/b/c/d;p?q, with the
+// results the RFC lists for a strict parser. The rest cover what those
+// examples leave out: the base userinfo is kept (section 5.2.2), empty
+// segments survive remove_dot_segments (section 5.2.4), and a base without
+// an authority merges without a "/" (section 5.2.3).
+import url
+
+const bases = ["http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q",
+    "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://a/b/c/d;p?q", "http://u:p@a/b/c",
+    "http://u@a/b/c", "http://u:p@a/b/c?q", "http://u:p@a/b", "http://a/b//c", "urn:a:b",
+    "urn:a:b", "urn:a:b", "mailto:x@y"]
+const references = ["g:h", "g", "./g", "g/", "/g", "//g", "?y", "g?y", "#s", "g#s", "g?y#s",
+    ";x", "g;x", "g;x?y#s", "", ".", "./", "..", "../", "../g", "../..", "../../", "../../g",
+    "../../../g", "../../../../g", "/./g", "/../g", "g.", ".g", "g..", "..g", "./../g",
+    "./g/.", "g/./h", "g/../h", "g;x=1/./y", "g;x=1/../y", "g?y/./x", "g?y/../x", "g#s/./x",
+    "g#s/../x", "http:g", "d", "/d", "", "//h2/p", "d", "x", "../x", "?y", "z"]
+for (var i = 0; i < len(bases); i++) {
+    print(try! url.resolve(bases[i], references[i]))
+}
