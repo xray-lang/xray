@@ -15,6 +15,10 @@ fastest VM member against the spread limit; the fastest native member against
 the family's own C limit; the slowest native member against the generic C limit.
 With --lua, the family's Lua reference runs at the VM scale in the same rounds
 and the slowest VM member is judged against the Lua limit.
+After the timed rounds every entry runs once more under the host's counter
+tool, and the report lists its retired instructions and cycles. They are not
+judged: instructions separate a change that does more work from one that only
+moves code, which wall time alone cannot.
 A threshold miss is recorded as FAIL in result.json and summary.md. It changes
 the exit status only with --blocking; a failed or invalid sample always does.
 """
@@ -30,6 +34,7 @@ import statistics
 import sys
 
 import array_access_benchmark as bench
+import process_counters
 import xray_process
 
 FAMILIES = Path("bench/perf-families")
@@ -131,7 +136,8 @@ def judge(name: str, family: dict, limits: dict, rows: dict, samples: list) -> d
     vm = {row["member"]: medians[key] for key, row in rows.items() if row["engine"] == "VM"}
     lua = medians.get("Lua")
     report = {"nativeOverC": family["nativeOverC"], "limitSource": family["limitSource"],
-              "cSeconds": medians["C"], "luaSeconds": lua, "members": {}}
+              "cSeconds": medians["C"], "luaSeconds": lua, "members": {},
+              "cCounters": rows["C"].get("counters"), "luaCounters": rows.get("Lua", {}).get("counters")}
     if medians["C"] is None or None in native.values() or None in vm.values() or ("Lua" in rows and lua is None):
         report.update(state="FAIL", reason="At least one entry has no valid five-sample median")
         return report
@@ -152,9 +158,14 @@ def judge(name: str, family: dict, limits: dict, rows: dict, samples: list) -> d
             "rule": family["members"][member], "nativeSeconds": native[member],
             "nativeOverFastest": native[member] / fastest, "nativeOverC": native[member] / medians["C"],
             "vmSeconds": vm[member], "vmOverFastest": vm[member] / vm_fastest,
-            "vmOverLua": vm[member] / lua if lua is not None else None}
+            "vmOverLua": vm[member] / lua if lua is not None else None,
+            "nativeCounters": rows[member].get("counters"), "vmCounters": rows[member + "@vm"].get("counters")}
     report.update(checks=checks, state="PASS" if all(item["pass"] for item in checks.values()) else "FAIL")
     return report
+
+
+def millions(counters: dict | None, key: str) -> str:
+    return "" if not counters else f"{counters[key] / 1e6:.1f}"
 
 
 def summarize(result: dict) -> str:
@@ -170,15 +181,20 @@ def summarize(result: dict) -> str:
             continue
         lines.append(" | ".join(f"{key} {item['value']:.2f} (limit {item['limit']})"
                                 + ("" if item["pass"] else " FAIL") for key, item in family["checks"].items()))
-        lines += ["", "| member | rule | native ms | x fastest | x C | VM ms | x fastest | x Lua |",
-                  "|---|---|---|---|---|---|---|---|"]
+        lines += ["", "| member | rule | native ms | x fastest | x C | native M instr | VM ms | x fastest | x Lua "
+                  "| VM M instr | VM M cycles |", "|---|---|---|---|---|---|---|---|---|---|---|"]
         for member, row in family["members"].items():
             ratio = "" if row["vmOverLua"] is None else f"{row['vmOverLua']:.2f}"
+            native, vm = row.get("nativeCounters"), row.get("vmCounters")
             lines.append(f"| {member} | {row['rule']} | {row['nativeSeconds'] * 1000:.1f} | {row['nativeOverFastest']:.2f} | "
-                         f"{row['nativeOverC']:.2f} | {row['vmSeconds'] * 1000:.1f} | {row['vmOverFastest']:.2f} | {ratio} |")
-        lines.append(f"| C reference | | {family['cSeconds'] * 1000:.1f} | | 1.00 | | | |")
+                         f"{row['nativeOverC']:.2f} | {millions(native, 'instructions')} | {row['vmSeconds'] * 1000:.1f} | "
+                         f"{row['vmOverFastest']:.2f} | {ratio} | {millions(vm, 'instructions')} | {millions(vm, 'cycles')} |")
+        lines.append(f"| C reference | | {family['cSeconds'] * 1000:.1f} | | 1.00 | "
+                     f"{millions(family.get('cCounters'), 'instructions')} | | | | | |")
         if family.get("luaSeconds") is not None:
-            lines.append(f"| Lua reference | | | | | {family['luaSeconds'] * 1000:.1f} | | 1.00 |")
+            lua = family.get("luaCounters")
+            lines.append(f"| Lua reference | | | | | | {family['luaSeconds'] * 1000:.1f} | | 1.00 | "
+                         f"{millions(lua, 'instructions')} | {millions(lua, 'cycles')} |")
     return "\n".join(lines) + "\n"
 
 
@@ -278,6 +294,11 @@ def run(args) -> int:
                     bench.save(work / "result.json", result)
                     if row["state"] == "NEEDS_RECOVERY":
                         raise xray_process.RecoveryRequired(row.get("error", "sample needs recovery"))
+        for name, rows in entries.items():
+            for key, row in rows.items():
+                counted = process_counters.measure(row["argv"], work, env)
+                row["counters"] = counted if counted and counted["returncode"] == 0 else None
+            bench.save(work / "result.json", result)
         if bench.clean_head(root) != head:
             raise ValueError("Source commit changed during measurement")
         complete = all(row["ok"] for row in result["samples"])
