@@ -33,7 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "xlir_loop_reads.h"
-#include "xlir_held_facts.h"
+#include "xlir_index_facts.h"
 
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
@@ -64,7 +64,7 @@ typedef struct LirC {
     XrLirFunctionView view;
     uint32_t block, instruction, scratch;
     XrLirLoopReads loop_reads; /* the function being emitted */
-    XrLirHeldFacts held_facts; /* the function being emitted */
+    XrLirIndexFacts index_facts; /* the function being emitted */
     /* Value -> a cached String literal used only as the constant suffix of
      * held appends, created only where a runtime append needs its String. */
     uint8_t *deferred_literals;
@@ -1162,6 +1162,14 @@ static void c_integer(LirC *c, const XrLirInstructionView *v) {
         }
         return;
     }
+    /* An addition proven not to wrap is ordinary signed C, so the C
+     * compiler sees a loop counter step by one. */
+    if (v->op == XR_LIR_ADD && v->type == XR_LIR_I64 &&
+        xr_lir_index_fact(&c->index_facts, c->block, c->instruction - 1, XR_LIR_INDEX_NO_WRAP)) {
+        c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_value(c, v->operands[0]); c_text(c, " + "); c_value(c, v->operands[1]); c_text(c, ";\n");
+        return;
+    }
     c_format(c, "    v%" PRIu32 " = (", c->scratch);
     if (v->op == XR_LIR_NEG)
         c_text(c, "UINT64_C(0) - ");
@@ -1713,9 +1721,9 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
             return;
         }
-        xr_lir_held_facts_free(&c->held_facts);
-        if (xr_lir_held_facts(c->request->module, c->function, &c->held_facts) != XR_LIR_OK) {
-            c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse held Array operations");
+        xr_lir_index_facts_free(&c->index_facts);
+        if (xr_lir_index_facts(c->request->module, c->function, &c->index_facts) != XR_LIR_OK) {
+            c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse index facts");
             return;
         }
         if (!c_deferred_literals(c)) return;
@@ -1764,7 +1772,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
         xr_lir_loop_reads_free(&c->loop_reads);
-        xr_lir_held_facts_free(&c->held_facts);
+        xr_lir_index_facts_free(&c->index_facts);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
@@ -1997,7 +2005,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.callable_events);
     xr_compile_resources_free(c.cell_events);
     xr_lir_loop_reads_free(&c.loop_reads);
-    xr_lir_held_facts_free(&c.held_facts);
+    xr_lir_index_facts_free(&c.index_facts);
     xr_compile_resources_free(c.deferred_literals);
     c_values_destroy(&c);
     return c.status;
