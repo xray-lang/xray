@@ -8,7 +8,7 @@
  */
 static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
-    const uint32_t *args=access.count ? activation->code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool mutate=access.index==XR_LIR_SET_ADD || access.index==XR_LIR_SET_REMOVE || access.index==XR_LIR_SET_CLEAR;
     const XrtBackingTypes *types=NULL;
     if (access.index==XR_LIR_SET_NEW || mutate) {

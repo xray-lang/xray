@@ -255,7 +255,7 @@ static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcVal
         owner->value_homes[ordinal]!=homes || owner->value_codes[ordinal]!=code ||
         !homes || !homes->events || !access.other || access.other>homes->event_count ||
         !homes->owned_frame_needed || !homes->workspaces || access.window>=homes->workspace_count) return false;
-    const uint32_t *args=code->arguments+access.first;
+    const uint32_t *args=rbc_value_arguments(code,access);
     const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
     const XrLirHomeWorkspace *workspace=&homes->workspaces[access.window];
     const XrLirHomeEvent *event=&homes->events[access.other-1];
@@ -317,7 +317,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     if (a.source || a.first>code->argument_count || a.count>code->argument_count-a.first ||
         (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_TIMING_EQUAL) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
-    const uint32_t *args=a.count ? code->arguments+a.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,a);
     bool create=a.index==XR_LIR_ARRAY_OP_NEW || a.index==XR_LIR_ARRAY_OP_REPEAT ||
         a.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || a.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     uint32_t array = create ? a.result : a.count ? args[0] : 0;

@@ -412,7 +412,7 @@ static bool rbc_value_array_fold_valid(const XrRbcModule *module,const XrRbcValu
         !code->homes->edges[access.index].direct_header_move) return false;
     bool accumulator=false, induction=false;
     for (uint32_t p=0;p<access.count;++p) {
-        const uint32_t *pair=code->arguments+access.first+(size_t)p*2;
+        const uint32_t *pair=rbc_value_arguments(code,access)+(size_t)p*2;
         const XrLirValueHome *target=rbc_value_home(code,pair[1]);
         if (!target || target->type) continue;
         accumulator|=pair[0]==fold.next_accumulator && pair[1]==fold.accumulator;
