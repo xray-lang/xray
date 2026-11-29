@@ -49,7 +49,11 @@ static uint32_t array_forwarding_encoded_sites(const XrRbcModule *module) {
             /* The released Array of a forwarded NEW is a plain local owner and
              * takes the specialized release word; a READ releases its Cell. */
             word=function->code[pc+1];
-            CHECK((word&65535u)==(a.operation==XR_RBC_VALUE_BINDING_NEW ? XR_RBC_OWNER_DROP : XR_RBC_VALUE_ACCESS));
+            /* The choice of two opcodes is an int; compare it unsigned, since
+             * MSVC rejects a signed/unsigned == under /WX. */
+            uint32_t release=(uint32_t)(a.operation==XR_RBC_VALUE_BINDING_NEW ?
+                XR_RBC_OWNER_DROP : XR_RBC_VALUE_ACCESS);
+            CHECK((word&65535u)==release);
             XrRbcValueAccess drop=code->accesses[word>>16];
             CHECK(drop.operation==(a.operation==XR_RBC_VALUE_BINDING_NEW ? XR_RBC_VALUE_DROP : XR_RBC_VALUE_BINDING_DROP) &&
                 drop.source==a.source && !drop.index);

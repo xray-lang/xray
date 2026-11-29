@@ -76,7 +76,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t count=access.index==XR_LIR_SLICE_OP_NEW ? (string ? 1u : 3u) : access.index==XR_LIR_SLICE_OP_REBORROW ? 4u :
         access.index==XR_LIR_SLICE_OP_GET ? 2u : 1u;
     if (access.count!=count) return false;
-    const uint32_t *args=code->arguments+access.first;
+    const uint32_t *args=rbc_value_arguments(code,access);
     uint32_t value=construct ? access.result : args[0];
     if (!rbc_value_slice(module,code,value)) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);

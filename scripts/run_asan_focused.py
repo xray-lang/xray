@@ -22,8 +22,7 @@ subset, while claiming the same lane name. It also had no reference from
 CMakeLists or CI: dead code that could only rot.
 
 Environment overrides:
-    XR_ASAN_PROFILE       full (default), canonical-program, h2, h2-reference,
-                          h2-source, h2-vm, h2-aot, generic-identity, or xir
+    XR_ASAN_PROFILE       full (default), xir, or xir-decimal
     XR_ASAN_JOBS          parallel build/test jobs (default: all cores)
     XR_ASAN_BUILD_DIR     ASan build directory (default: build-asan)
     XR_ASAN_CTEST_REGEX   unit test name regex (default: ^test_)
@@ -153,34 +152,6 @@ XIR_CTESTS = XIR_TESTS + (
 
 EXACT_PROFILES = {
     "xir": (XIR_CTESTS, XIR_TESTS),
-    "canonical-program": (
-        canonical_profile.CTEST_NAMES,
-        canonical_profile.BUILD_TARGETS,
-    ),
-    "generic-identity": (
-        canonical_profile.GENERIC_IDENTITY_CTEST_NAMES,
-        canonical_profile.GENERIC_IDENTITY_BUILD_TARGETS,
-    ),
-    "h2": (
-        canonical_profile.H2_CTEST_NAMES,
-        canonical_profile.H2_BUILD_TARGETS,
-    ),
-    "h2-reference": (
-        canonical_profile.H2_REFERENCE_CTEST_NAMES,
-        canonical_profile.H2_REFERENCE_BUILD_TARGETS,
-    ),
-    "h2-source": (
-        canonical_profile.H2_SOURCE_CTEST_NAMES,
-        canonical_profile.H2_SOURCE_BUILD_TARGETS,
-    ),
-    "h2-vm": (
-        canonical_profile.H2_VM_CTEST_NAMES,
-        canonical_profile.H2_VM_BUILD_TARGETS,
-    ),
-    "h2-aot": (
-        canonical_profile.H2_AOT_CTEST_NAMES,
-        canonical_profile.H2_AOT_BUILD_TARGETS,
-    ),
 }
 
 EXACT_PROFILES["xir-decimal"] = tuple(
@@ -196,15 +167,9 @@ with XR_ASAN_PROFILE and XR_ASAN_BUILD_DIR; all execution settings are explicit
 environment variables documented in this module's header.
 
 XR_ASAN_PROFILE choices:
+    xir                   partial XIR preflight
     xir-decimal           partial XIR and decimal frontend preflight
     full                  complete qualifying lane (default)
-    canonical-program     partial canonical Program preflight
-    h2                    partial exact H2 aggregate and differential ratchet
-    h2-reference          partial CoreSpec + Reference/verifier inner loop
-    h2-source             partial Program/Reference/source-owner exact gate
-    h2-vm                 partial VM-private exact gate
-    h2-aot                partial AOT-private exact gate
-    generic-identity      partial generic identity preflight
 """
 
 
@@ -242,7 +207,7 @@ def verify_exact_execution(report: Path, expected_names: tuple[str, ...], profil
     """Prove a sanitizer preflight ran its shared exact CTest set."""
     try:
         executed = canonical_profile.executed_ctest_names(report)
-    except canonical_profile.source_fixtures.FixtureError as error:
+    except canonical_profile.InventoryError as error:
         log(f"{profile_name} execution inventory invalid: {error}", error=True)
         return False
     actual = set(executed)

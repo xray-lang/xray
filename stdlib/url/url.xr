@@ -7,7 +7,16 @@
 const HEX = "0123456789ABCDEF"
 
 export enum UrlError {
-    InvalidPercentEncoding { byteOffset: i64 }
+    InvalidPercentEncoding { byteOffset: i64 },
+    // The percent-decoded bytes of a query component are not UTF-8. The
+    // offset is where that component starts.
+    InvalidUtf8 { byteOffset: i64 },
+    // An IP literal's '[' is never closed, or its ']' is followed by
+    // something other than ":port". The offset is where that text starts.
+    InvalidHost { byteOffset: i64 },
+    // The port is not decimal digits naming a value up to 65535. The offset
+    // is where the port starts.
+    InvalidPort { byteOffset: i64 }
 }
 
 // QueryParams preserves insertion order, duplicate names, empty names, and
@@ -204,7 +213,9 @@ fn decodeImpl(s: string, form: bool) -> string {
         oi = oi + 1
         i = i + 1
     }
-    return try! string.fromUtf8(out[:])
+    // Decoded octets come from untrusted text and need not be UTF-8. Each
+    // invalid sequence becomes U+FFFD rather than ending the program.
+    return string.fromUtf8Lossy(out[:])
 }
 
 fn decodeQueryComponent(s: string, baseOffset: i64) throws(UrlError) -> string {
@@ -235,7 +246,11 @@ fn decodeQueryComponent(s: string, baseOffset: i64) throws(UrlError) -> string {
         oi = oi + 1
         i = i + 1
     }
-    return try! string.fromUtf8(out[:])
+    try {
+        return string.fromUtf8(out[:])
+    } catch (e: Utf8Error) {
+        throw UrlError.InvalidUtf8 { byteOffset: baseOffset }
+    }
 }
 
 fn findChar(s: string, needle: string, start: i64, end: i64) -> i64 {
@@ -280,68 +295,105 @@ fn portIsValid(port: string) -> bool {
     return v <= 65535
 }
 
-// parse - Parse URL text into a URL handle.
-export fn parse(url: string) -> URL {
+// The byte offset of scalar index i, the unit UrlError reports.
+fn byteOffsetAt(s: string, i: i64) -> i64 {
+    var head = s.slice(0, i)
+    var bytes: Slice<u8> = head.bytes()
+    return len(bytes)
+}
+
+// The scheme's end, or -1: a letter, then letters, digits, '+', '-' or '.',
+// then ':' (RFC 3986 section 3.1). A scheme is ASCII, so the byte count of
+// an accepted prefix is also its rune count.
+fn schemeEnd(url: string) -> i64 {
+    var colon = findChar(url, ":", 0, len(url))
+    if (colon <= 0) { return -1 }
+    var head = url.slice(0, colon).copyBytes()
+    for (var i = 0; i < len(head); i++) {
+        var b = head[i] as i64
+        var letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        if (!letter && (i == 0 || !((b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46))) {
+            return -1
+        }
+    }
+    return colon
+}
+
+// parse - Parse URL text into a URL handle (RFC 3986 generic syntax).
+// An optional scheme, an authority only after "//", then path, query and
+// fragment. Without an authority (mailto:, urn:, a relative reference) host,
+// port, userinfo and origin are empty and the path is the rest. The userinfo
+// ends at the authority's last '@'. An empty port ("h:") is no port; any other
+// port must be decimal up to 65535 (InvalidPort), and an IP literal must close
+// its bracket before an optional ":port" (InvalidHost).
+export fn parse(url: string) throws(UrlError) -> URL {
     var n = len(url)
     var protocol = ""
     var username = ""
     var password = ""
     var hostname = ""
     var rawPort = ""
-    var pathname = "/"
+    var portAt = 0
     var search = ""
     var hash = ""
 
     var p = 0
-    var colon = findChar(url, ":", 0, n)
-    if (colon >= 0 && startsWithAt(url, colon, "://")) {
+    var colon = schemeEnd(url)
+    if (colon > 0) {
         protocol = url.slice(0, colon + 1)
-        p = colon + 3
+        p = colon + 1
     }
 
-    var authorityEnd = findAny3(url, "/", "?", "#", p, n)
-    if (authorityEnd < 0) { authorityEnd = n }
+    var hasAuthority = startsWithAt(url, p, "//")
+    if (hasAuthority) {
+        p = p + 2
+        var authorityEnd = findAny3(url, "/", "?", "#", p, n)
+        if (authorityEnd < 0) { authorityEnd = n }
 
-    var at = findChar(url, "@", p, authorityEnd)
-    var hostStart = p
-    if (at >= 0) {
-        var userColon = findChar(url, ":", p, at)
-        if (userColon >= 0) {
-            username = url.slice(p, userColon)
-            password = url.slice(userColon + 1, at)
-        } else {
-            username = url.slice(p, at)
+        var at = lastChar(url, "@", p, authorityEnd)
+        var hostStart = p
+        if (at >= 0) {
+            var userColon = findChar(url, ":", p, at)
+            if (userColon >= 0) {
+                username = url.slice(p, userColon)
+                password = url.slice(userColon + 1, at)
+            } else {
+                username = url.slice(p, at)
+            }
+            hostStart = at + 1
         }
-        hostStart = at + 1
-    }
 
-    if (hostStart < authorityEnd && startsWithAt(url, hostStart, "[")) {
-        var bracket = findChar(url, "]", hostStart, authorityEnd)
-        if (bracket >= 0) {
+        if (hostStart < authorityEnd && startsWithAt(url, hostStart, "[")) {
+            var bracket = findChar(url, "]", hostStart, authorityEnd)
+            if (bracket < 0) {
+                throw UrlError.InvalidHost { byteOffset: byteOffsetAt(url, hostStart) }
+            }
             hostname = url.slice(hostStart, bracket + 1)
-            if (bracket + 1 < authorityEnd && startsWithAt(url, bracket + 1, ":")) {
+            if (bracket + 1 < authorityEnd) {
+                if (!startsWithAt(url, bracket + 1, ":")) {
+                    throw UrlError.InvalidHost { byteOffset: byteOffsetAt(url, bracket + 1) }
+                }
                 rawPort = url.slice(bracket + 2, authorityEnd)
+                portAt = bracket + 2
             }
         } else {
-            hostname = url.slice(hostStart, authorityEnd)
+            var portColon = lastChar(url, ":", hostStart, authorityEnd)
+            if (portColon >= 0) {
+                hostname = url.slice(hostStart, portColon)
+                rawPort = url.slice(portColon + 1, authorityEnd)
+                portAt = portColon + 1
+            } else {
+                hostname = url.slice(hostStart, authorityEnd)
+            }
         }
-    } else {
-        var portColon = lastChar(url, ":", hostStart, authorityEnd)
-        if (portColon >= 0) {
-            hostname = url.slice(hostStart, portColon)
-            rawPort = url.slice(portColon + 1, authorityEnd)
-        } else {
-            hostname = url.slice(hostStart, authorityEnd)
-        }
+        p = authorityEnd
     }
 
-    p = authorityEnd
-    if (p < n && startsWithAt(url, p, "/")) {
-        var pathEnd = findAny3(url, "?", "#", "\u{0}", p, n)
-        if (pathEnd < 0) { pathEnd = n }
-        pathname = url.slice(p, pathEnd)
-        p = pathEnd
-    }
+    var pathEnd = findAny3(url, "?", "#", "\u{0}", p, n)
+    if (pathEnd < 0) { pathEnd = n }
+    var pathname = url.slice(p, pathEnd)
+    if (hasAuthority && len(pathname) == 0) { pathname = "/" }
+    p = pathEnd
 
     if (p < n && startsWithAt(url, p, "?")) {
         var searchEnd = findChar(url, "#", p, n)
@@ -354,32 +406,49 @@ export fn parse(url: string) -> URL {
         hash = url.slice(p, n)
     }
 
-    var port = ""
-    if (portIsValid(rawPort)) { port = rawPort }
+    if (len(rawPort) > 0 && !portIsValid(rawPort)) {
+        throw UrlError.InvalidPort { byteOffset: byteOffsetAt(url, portAt) }
+    }
+    var port = rawPort
 
     var host = hostname
     if (len(port) > 0) { host = host + ":" + port }
 
-    var origin = host
-    if (len(protocol) > 0) { origin = protocol + "//" + host }
+    var origin = ""
+    if (hasAuthority) {
+        origin = host
+        if (len(protocol) > 0) { origin = protocol + "//" + host }
+    }
 
     return URL(protocol, hostname, port, pathname, search, hash, username, password, host, origin, url)
 }
 
-// format - Build URL text from a URL handle.
-export fn format(obj: URL) -> string {
-    var out = ""
-    if (len(obj.protocol) > 0) {
-        out = out + obj.protocol + "//"
-    }
-    if (len(obj.username) > 0) {
-        out = out + obj.username
-        if (len(obj.password) > 0) { out = out + ":" + obj.password }
+// Whether u carries an authority. parse leaves host, port, userinfo and
+// origin all empty for a reference without one (mailto:, urn:, a path);
+// file:///p has an empty host, but its origin still records the authority.
+fn authorityPresent(u: URL) -> bool {
+    return len(u.hostname) > 0 || len(u.port) > 0 || len(u.username) > 0 ||
+        len(u.password) > 0 || len(u.origin) > 0
+}
+
+// The scheme and authority of u as URL text: "//" precedes an authority,
+// not a scheme (RFC 3986 section 5.3), and the userinfo is part of it.
+fn schemeAndAuthority(u: URL) -> string {
+    var out = u.protocol
+    if (authorityPresent(u)) { out = out + "//" }
+    if (len(u.username) > 0) {
+        out = out + u.username
+        if (len(u.password) > 0) { out = out + ":" + u.password }
         out = out + "@"
     }
-    out = out + obj.hostname
-    if (len(obj.port) > 0) { out = out + ":" + obj.port }
-    return out + obj.pathname + obj.search + obj.hash
+    out = out + u.hostname
+    if (len(u.port) > 0) { out = out + ":" + u.port }
+    return out
+}
+
+// format - Build URL text from a URL handle.
+export fn format(obj: URL) -> string {
+    return schemeAndAuthority(obj) + obj.pathname + obj.search + obj.hash
 }
 
 // encode - RFC 3986 percent-encode a string.
@@ -432,46 +501,47 @@ export fn parseQuery(qs: string) throws(UrlError) -> QueryParams {
     return out
 }
 
-fn emitBaseAuthority(parts: URL) -> string {
-    var out = ""
-    if (len(parts.protocol) > 0) {
-        out = out + parts.protocol + "//"
-    }
-    out = out + parts.hostname
-    if (len(parts.port) > 0) { out = out + ":" + parts.port }
-    return out
+// path without the last segment that was written to it, the "/" before
+// that segment included.
+fn withoutLastSegment(path: string) -> string {
+    var slash = lastChar(path, "/", 0, len(path))
+    if (slash < 0) { return "" }
+    return path.slice(0, slash)
 }
 
+// remove_dot_segments of RFC 3986 section 5.2.4. Empty segments stay, and
+// a trailing "." or ".." leaves the "/" before it.
 fn removeDotSegments(path: string) -> string {
-    if (len(path) == 0) { return "" }
-    var isAbs = path.startsWith("/")
-    var trailing = len(path) > 1 && path.endsWith("/")
-    var parts = try! path.split("/")
-    var segs: Array<string> = []
-
-    for (var i = 0; i < len(parts); i++) {
-        var seg = parts[i]
-        if (len(seg) == 0 || seg == ".") { continue }
-        if (seg == "..") {
-            if (len(segs) > 0 && segs[len(segs) - 1] != "..") {
-                segs.pop()
-            } else if (!isAbs) {
-                segs.push("..")
-            }
+    var n = len(path)
+    var i = 0
+    var out = ""
+    while (i < n) {
+        if (startsWithAt(path, i, "../")) {
+            i = i + 3
+        } else if (startsWithAt(path, i, "./")) {
+            i = i + 2
+        } else if (startsWithAt(path, i, "/./")) {
+            i = i + 2
+        } else if (i + 2 == n && startsWithAt(path, i, "/.")) {
+            out = out + "/"
+            i = n
+        } else if (startsWithAt(path, i, "/../")) {
+            out = withoutLastSegment(out)
+            i = i + 3
+        } else if (i + 3 == n && startsWithAt(path, i, "/..")) {
+            out = withoutLastSegment(out) + "/"
+            i = n
+        } else if ((i + 1 == n && startsWithAt(path, i, ".")) ||
+                   (i + 2 == n && startsWithAt(path, i, ".."))) {
+            i = n
         } else {
-            segs.push(seg)
+            var next = findChar(path, "/", i + 1, n)
+            if (next < 0) { next = n }
+            out = out + path.slice(i, next)
+            i = next
         }
     }
-
-    var body = segs.join("/")
-    if (isAbs) {
-        if (len(body) == 0) { return "/" }
-        body = "/" + body
-    }
-    if (trailing && len(body) > 0 && !body.endsWith("/")) {
-        body = body + "/"
-    }
-    return body
+    return out
 }
 
 fn splitReference(ref: string) -> (string, string, string) {
@@ -493,23 +563,28 @@ fn splitReference(ref: string) -> (string, string, string) {
     return (path, query, hash)
 }
 
-fn dirnamePrefix(path: string) -> string {
-    if (len(path) == 0) { return "/" }
-    var slash = lastChar(path, "/", 0, len(path))
-    if (slash >= 0) {
-        return path.slice(0, slash + 1)
-    }
-    return "/"
+// The merge of RFC 3986 section 5.2.3: a reference path joins the base path
+// after its last "/", or after "/" for an authority with an empty path. A
+// base without an authority and without "/" (urn:a:b) contributes nothing.
+fn mergePaths(base: URL, relPath: string) -> string {
+    if (authorityPresent(base) && len(base.pathname) == 0) { return "/" + relPath }
+    var slash = lastChar(base.pathname, "/", 0, len(base.pathname))
+    if (slash < 0) { return relPath }
+    return base.pathname.slice(0, slash + 1) + relPath
 }
 
 // resolve - Resolve a relative URL reference against a base URL.
-export fn resolve(base: string, relative: string) -> string {
-    var colon = findChar(relative, ":", 0, len(relative))
-    if (colon >= 0 && startsWithAt(relative, colon, "://")) {
-        return relative
-    }
+// The base must parse (see parse for the errors).
+export fn resolve(base: string, relative: string) throws(UrlError) -> string {
+    // A reference with a scheme is already absolute, "//" or not (mailto:x).
+    if (schemeEnd(relative) > 0) { return relative }
 
-    var bp = parse(base)
+    // A base is used without its fragment (RFC 3986 section 5.1); offsets in
+    // a parse error still count from the start of base.
+    var hashAt = findChar(base, "#", 0, len(base))
+    var baseAbsolute = base
+    if (hashAt >= 0) { baseAbsolute = base.slice(0, hashAt) }
+    var bp = try parse(baseAbsolute)
     var parts = splitReference(relative)
     var relPath = parts.0
     var relQuery = parts.1
@@ -526,11 +601,11 @@ export fn resolve(base: string, relative: string) -> string {
     }
 
     if (relPath.startsWith("/")) {
-        return emitBaseAuthority(bp) + removeDotSegments(relPath) + relQuery + relHash
+        return schemeAndAuthority(bp) + removeDotSegments(relPath) + relQuery + relHash
     }
 
     if (len(relPath) == 0) {
-        var out = emitBaseAuthority(bp) + bp.pathname
+        var out = schemeAndAuthority(bp) + bp.pathname
         if (len(relQuery) > 0) {
             out = out + relQuery
         } else {
@@ -539,8 +614,8 @@ export fn resolve(base: string, relative: string) -> string {
         return out + relHash
     }
 
-    var merged = dirnamePrefix(bp.pathname) + relPath
-    return emitBaseAuthority(bp) + removeDotSegments(merged) + relQuery + relHash
+    var merged = mergePaths(bp, relPath)
+    return schemeAndAuthority(bp) + removeDotSegments(merged) + relQuery + relHash
 }
 
 // join - Join URL path segments.

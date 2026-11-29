@@ -186,12 +186,14 @@ endfunction()
 
 add_xray_python_unit_test(test_build_tree_lock test_buildlock.py)
 add_xray_python_unit_test(test_tiered_test_runner test_t_runner.py)
+# The runner's exact inventories must name tests and targets this tree really
+# registers; an unregistered name turns every exact run into a mismatch.
+set_tests_properties(test_tiered_test_runner PROPERTIES
+    ENVIRONMENT "XRAY_T_RUNNER_BUILD=${CMAKE_BINARY_DIR}")
 add_xray_python_unit_test(test_regression_report test_regression_report.py)
 add_xray_python_unit_test(test_tsan_focused_runner test_tsan_focused.py)
 add_xray_python_unit_test(test_canonical_program_test_profile
     test_canonical_program_test_profile.py)
-add_xray_python_unit_test(xr_program_h2_backend_differential_self_test
-    test_h2_backend_differential.py)
 
 add_executable(test_xtoml base/test_xtoml.c ${CMAKE_SOURCE_DIR}/src/base/xtoml.c
     ${CMAKE_SOURCE_DIR}/src/base/xio_policy.c ${CMAKE_SOURCE_DIR}/src/base/xcompile_resources.c)

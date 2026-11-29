@@ -112,7 +112,7 @@ static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActi
 
 static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
-    const uint32_t *args=access.count ? activation->code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool mutate=access.index==XR_LIR_MAP_OP_SET || access.index==XR_LIR_MAP_OP_REMOVE || access.index==XR_LIR_MAP_OP_CLEAR;
     const XrtBackingTypes *types=NULL;
     if (access.index==XR_LIR_MAP_OP_NEW || mutate) {
@@ -180,7 +180,7 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         return XRT_MANAGED_ARGUMENT;
 
     const XrtMapBacking *map = NULL;
-    const uint32_t *args = activation->code->arguments + access->first;
+    const uint32_t *args = rbc_value_arguments(activation->code, *access);
     if (access->source) {
         map = (const XrtMapBacking *)rbc_map_borrow_local_slot(locations, access->source - 1);
     } else {

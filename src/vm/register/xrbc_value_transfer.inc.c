@@ -109,7 +109,7 @@ static bool rbc_value_flow_binding(RbcStringAdmission *state,const XrRbcValueCod
     return rbc_value_flow_reference(state,code,binding->source,rbc_value_kind(state->module,code,value),write);
 }
 static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
-    const uint32_t *args=access.count ? code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,access);
     if (xr_lir_array_binding_update((XrLirArrayOperation)access.index)) {
         if (!rbc_value_flow_binding(state,code,args[0],true)) return false;
         for (uint32_t p=1;p<access.count;++p) {
@@ -123,7 +123,7 @@ static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueC
     return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
 }
 static bool rbc_value_map_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
-    const uint32_t *args=access.count ? code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,access);
     bool mutate=access.index==XR_LIR_MAP_OP_SET || access.index==XR_LIR_MAP_OP_REMOVE || access.index==XR_LIR_MAP_OP_CLEAR;
     uint32_t first=0;
     if (mutate) {
@@ -137,7 +137,7 @@ static bool rbc_value_map_transfer(RbcStringAdmission *state,const XrRbcValueCod
     return !access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
 }
 static bool rbc_value_set_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
-    const uint32_t *args=access.count ? code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(code,access);
     bool mutate=access.index==XR_LIR_SET_ADD || access.index==XR_LIR_SET_REMOVE || access.index==XR_LIR_SET_CLEAR;
     uint32_t first=0;
     if (mutate) {
@@ -203,7 +203,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_read(state,code,access.other,&incoming);
     case XR_RBC_VALUE_SLICE: {
         if (access.index==XR_LIR_SLICE_OP_CLEANUP) return true;
-        const uint32_t *args=code->arguments+access.first;
+        const uint32_t *args=rbc_value_arguments(code,access);
         if (access.index==XR_LIR_SLICE_OP_NEW) {
             bool binding;
             if (access.source==XR_LIR_STATE_REF) {

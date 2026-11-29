@@ -240,7 +240,7 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
     activation->backings_ready=true;
-    const uint32_t *args=activation->code->arguments+access.first;
+    const uint32_t *args=rbc_value_arguments(activation->code,access);
     XrtExternalOwner external; XrtPlace binding;
     status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding);
     XrtArrayUpdate update={.operation=random_bytes ? XRT_ARRAY_UPDATE_RANDOM_BYTES :
@@ -353,7 +353,7 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.operation!=XR_RBC_VALUE_ARRAY) return rbc_value_binding_step(module,stack,activation,access,source);
-    const uint32_t *args=access.count ? activation->code->arguments+access.first : NULL;
+    const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool create=access.index==XR_LIR_ARRAY_OP_NEW || access.index==XR_LIR_ARRAY_OP_REPEAT ||
         access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,create ? access.result : args[0]);

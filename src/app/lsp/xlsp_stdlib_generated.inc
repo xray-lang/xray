@@ -142,15 +142,15 @@ static const XlspSymbolInfo g_xlsp_stdlib_codegen_symbols[] = {
 // compress module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_compress_symbols[] = {
     {"gzip", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, level?: i64): Array<u8>", "wrap and compress. The trailer carries the CRC-32 of the input and its", NULL, 0},
-    {"gunzip", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>) throws(CompressionError): Array<u8>", "", NULL, 0},
+    {"gunzip", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, maxOutputBytes?: i64) throws(CompressionError): Array<u8>", "", NULL, 0},
     {"zlibCompress", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, level?: i64): Array<u8>", "", NULL, 0},
-    {"zlibDecompress", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>) throws(CompressionError): Array<u8>", "", NULL, 0},
+    {"zlibDecompress", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, maxOutputBytes?: i64) throws(CompressionError): Array<u8>", "", NULL, 0},
     {"crc32", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): i64", "", NULL, 0},
     {"adler32", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): i64", "", NULL, 0},
     {"isGzip", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): bool", "", NULL, 0},
     {"isZlib", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>): bool", "", NULL, 0},
     {"deflate", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, level?: i64): Array<u8>", "", NULL, 0},
-    {"inflate", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>) throws(CompressionError): Array<u8>", "", NULL, 0},
+    {"inflate", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, maxOutputBytes?: i64) throws(CompressionError): Array<u8>", "", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_COMPRESS_SYMBOL_COUNT 10
 
@@ -263,7 +263,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_http_symbols[] = {
 
 // http2 module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_http2_symbols[] = {
-    {"writeFrameHeader", XLSP_SYM_FUNCTION, "fn(out: ref Array<u8>, length: i64, kind: i64, flags: i64, streamId: i64): ()", "", NULL, 0},
+    {"writeFrameHeader", XLSP_SYM_FUNCTION, "fn(out: ref Array<u8>, length: i64, kind: i64, flags: i64, streamId: i64) throws(Http2Error): ()", "", NULL, 0},
     {"readFrameHeader", XLSP_SYM_FUNCTION, "fn(src: Array<u8>, pos: i64): FrameHeader?", "", NULL, 0},
     {"validateFrameHeader", XLSP_SYM_FUNCTION, "fn(header: FrameHeader): i64", "", NULL, 0},
     {"applySettingsPayload", XLSP_SYM_FUNCTION, "fn(settings: ref Settings, payload: Array<u8>, start: i64, length: i64): i64", "", NULL, 0},
@@ -274,7 +274,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_http2_symbols[] = {
     {"encodeGoaway", XLSP_SYM_FUNCTION, "fn(lastStreamId: i64, errorCode: i64): Array<u8>", "", NULL, 0},
     {"encodePingAck", XLSP_SYM_FUNCTION, "fn(payload: Array<u8>, start: i64): Array<u8>", "", NULL, 0},
     {"supported", XLSP_SYM_FUNCTION, "fn(): bool", "", NULL, 0},
-    {"request", XLSP_SYM_FUNCTION, "fn(url: string, method: string, headerNames: Array<string>, headerValues: Array<string>, body: Array<u8>, timeoutMs: i64): (i64, Array<string>, Array<string>, Array<u8>)", "", NULL, 0},
+    {"request", XLSP_SYM_FUNCTION, "fn(url: string, method: string, headerNames: Array<string>, headerValues: Array<string>, body: Array<u8>, timeoutMs: i64) throws(Http2Error): (i64, Array<string>, Array<string>, Array<u8>)", "", NULL, 0},
     {"NO_ERROR", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"PROTOCOL_ERROR", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"INTERNAL_ERROR", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
@@ -714,14 +714,14 @@ static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
 
 // url module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_url_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(url: string): URL", "Parse URL text into a URL handle.", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(url: string) throws(UrlError): URL", "Parse URL text into a URL handle (RFC 3986 generic syntax).", NULL, 0},
     {"format", XLSP_SYM_FUNCTION, "fn(obj: URL): string", "Build URL text from a URL handle.", NULL, 0},
     {"encode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-encode a string.", NULL, 0},
     {"decode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-decode a string.", NULL, 0},
     {"encodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL encode a string, using plus for spaces.", NULL, 0},
     {"decodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL decode a string, treating plus as space.", NULL, 0},
     {"parseQuery", XLSP_SYM_FUNCTION, "fn(qs: string) throws(UrlError): QueryParams", "Parse a form-encoded query while preserving order and duplicates.", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string): string", "Resolve a relative URL reference against a base URL.", NULL, 0},
+    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string) throws(UrlError): string", "Resolve a relative URL reference against a base URL.", NULL, 0},
     {"join", XLSP_SYM_FUNCTION, "fn(...parts: string): string", "Join URL path segments.", NULL, 0},
     {"UrlError", XLSP_SYM_CLASS, "type UrlError", "Enum type", NULL, 0},
     {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "Class type", NULL, 0},

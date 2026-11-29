@@ -3,12 +3,24 @@
 import url
 import { UrlError } from url
 
+// The byte offset of a percent-escape error, or -1 minus the offset of a
+// component that does not decode to UTF-8. parseQuery reports no host or
+// port errors; their arms keep the match exhaustive.
+fn queryErrorCode(e: UrlError) -> i64 {
+    return match (e) {
+        UrlError.InvalidPercentEncoding { byteOffset: offset } => offset,
+        UrlError.InvalidUtf8 { byteOffset: offset } => -1 - offset,
+        UrlError.InvalidHost { byteOffset: offset } => -1000 - offset,
+        UrlError.InvalidPort { byteOffset: offset } => -2000 - offset,
+    }
+}
+
 print(url.encode("hello 世界!"))
 print(url.decode("hello%20%E4%B8%96%E7%95%8C%21"))
 print(url.encodeForm("a b+c"))
 print(url.decodeForm("a+b%2Bc"))
 
-var r = url.parse("https://example.com:8080/path?q=1#top")
+var r = try! url.parse("https://example.com:8080/path?q=1#top")
 print(r.protocol)
 print(r.hostname)
 print(r.port)
@@ -18,7 +30,7 @@ print(r.hash)
 print(r.host)
 print(r.origin)
 print(url.format(r))
-print(url.format(url.parse("http://user:pass@example.com/path")))
+print(url.format(try! url.parse("http://user:pass@example.com/path")))
 
 var q = try! url.parseQuery("msg=hello+world&key=a%26b")
 print(q.get("msg")!)
@@ -32,14 +44,17 @@ print(q.encode())
 try {
     url.parseQuery("ok=1&bad=%GG")
 } catch (e: UrlError) {
-    print(match (e) {
-        UrlError.InvalidPercentEncoding { byteOffset: offset } => offset,
-    })
+    print(queryErrorCode(e))
 }
-print(url.resolve("https://example.com/a/b/c", "d.html"))
-print(url.resolve("https://example.com/a/b/c?old=1#top", "?new=2"))
-print(url.resolve("https://example.com/a/b/c?old=1", "#frag"))
-print(url.resolve("https://example.com/a/b/c", "//cdn.example.com/lib.js"))
-print(url.resolve("https://example.com/a/b/c", "../d/./e"))
+try {
+    url.parseQuery("ok=1&bad=%FF")
+} catch (e: UrlError) {
+    print(queryErrorCode(e))
+}
+print(try! url.resolve("https://example.com/a/b/c", "d.html"))
+print(try! url.resolve("https://example.com/a/b/c?old=1#top", "?new=2"))
+print(try! url.resolve("https://example.com/a/b/c?old=1", "#frag"))
+print(try! url.resolve("https://example.com/a/b/c", "//cdn.example.com/lib.js"))
+print(try! url.resolve("https://example.com/a/b/c", "../d/./e"))
 print(url.join("/api/", "/v1/", "/users"))
 print(url.join("", "/api/", "", "v1", "/users"))

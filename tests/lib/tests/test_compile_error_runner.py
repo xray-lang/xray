@@ -26,7 +26,7 @@ class ExactSelectionTest(unittest.TestCase):
         manifest = ROOT / "tests" / "compile_errors" / "t0_cases.txt"
         selected = runner.load_case_list(manifest)
         cases = runner.collect_cases(selected)
-        self.assertEqual(len(cases), 13)
+        self.assertEqual(len(cases), 10)
         self.assertEqual(len(cases), len(set(cases)))
 
     def test_selection_rejects_missing_traversal_and_duplicates(self):

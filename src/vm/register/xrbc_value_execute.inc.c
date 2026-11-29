@@ -863,7 +863,7 @@ static XR_NOINLINE bool rbc_value_snapshot_edge_scalars(XrRbcStack *stack, RbcVa
     size_t scalars = access.count - 1;
     if (scalars > activation->publication_capacity ||
         scalars > activation->snapshot_capacity / sizeof(uint64_t)) return false;
-    const uint32_t *pairs = activation->code->arguments + access.first;
+    const uint32_t *pairs = rbc_value_arguments(activation->code, access);
     for (uint32_t p = 0; p < access.count; ++p, pairs += 2) {
         if (pairs[1] == owner_target) continue;
         RbcValueOrigin origin = rbc_value_origin(activation, pairs[0]);
@@ -889,7 +889,7 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
     const uint32_t *pair = NULL;
     uint64_t bits = 0;
     if (access.count == 2) {
-        pair = code->arguments + access.first;
+        pair = rbc_value_arguments(code, access);
         if (pair[1] == transfer.target) pair += 2;
         RbcValueOrigin origin = rbc_value_origin(activation, pair[0]);
         if (origin.activation != activation || origin.value != pair[0]) return false;
@@ -1245,7 +1245,7 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
         if (status==XRT_MANAGED_OK) status=rbc_value_function_target(module,stack,&binding,access.index,&invoked);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         if (invoked.entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION) {
-            const uint32_t *arguments=caller->code->arguments+access.first;
+            const uint32_t *arguments=rbc_value_arguments(caller->code,access);
             XrRbcRegister *condition=rbc_value_register(stack,caller,arguments[0]);
             const XrtStringBacking *message=NULL;
             status=rbc_value_string_borrow(caller,arguments[1],&message);
@@ -2281,7 +2281,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
     if (!activation->owned_code || index >= activation->code->access_count) return XR_RBC_INVALID;
     XrRbcValueAccess access = activation->code->accesses[index];
     if (activation->backings_ready) {
-        const uint32_t *args = activation->code->arguments + access.first;
+        const uint32_t *args = rbc_value_arguments(activation->code, access);
         bool applied = false;
         XrtManagedStatus status = rbc_value_map_edit_local(stack, activation, access, args, &applied);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));
@@ -2374,7 +2374,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     if (!activation) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcValueCode *code = activation->code;
     const XrRbcValueAccess *access = &code->accesses[index];
-    const uint32_t *args = code->arguments + access->first;
+    const uint32_t *args = rbc_value_arguments(code, *access);
     const XrtArrayBacking *array = (const XrtArrayBacking *)rbc_value_operand_header(activation, index, 0);
     if (!array) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     const XrRbcRegister *position = rbc_value_register(stack, activation, args[1]);
@@ -2641,7 +2641,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_resolved(const XrRbcModule *mod
     RbcValueActivation *caller = rbc_value_owner_activation(stack, index);
     if (!caller) return xr_rbc_values_step(module, stack, index, pc, source);
     const XrRbcValueAccess access = caller->code->accesses[index];
-    const uint32_t *arguments = caller->code->arguments + access.first;
+    const uint32_t *arguments = rbc_value_arguments(caller->code, access);
     const XrRbcFunction *callee = &module->functions[access.index];
     const XrRbcValueCode *receiving = xr_rbc_module_value_code(module, access.index);
     size_t parent = stack->depth - 1, window = (size_t)access.window + 1;

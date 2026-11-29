@@ -1,6 +1,7 @@
 """Tests for focused selection in the tiered test runner."""
 
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -21,74 +22,36 @@ runner = load_module("tiered_test_runner_under_test", ROOT / "scripts" / "t.py")
 class FocusedSelectionTest(unittest.TestCase):
     def test_t0_is_a_bounded_exact_inventory(self):
         self.assertLess(len(runner.T0_CTEST_NAMES), 100)
-        self.assertEqual(len(runner.T0_CTEST_NAMES), len(set(runner.T0_CTEST_NAMES)))
-        self.assertTrue(set(runner.canonical_profile.T0_CTEST_NAMES) <=
-                        set(runner.T0_CTEST_NAMES))
+        self.assertEqual(runner.T0_CTEST_NAMES, tuple(runner.T0_TESTS))
+        self.assertEqual(len(runner.T0_BUILD_TARGETS), len(set(runner.T0_BUILD_TARGETS)))
+        self.assertEqual(
+            set(runner.T0_BUILD_TARGETS),
+            {target for targets in runner.T0_TESTS.values() for target in targets},
+        )
+        for name, targets in runner.T0_TESTS.items():
+            with self.subTest(name=name):
+                self.assertIsInstance(targets, tuple)
+                self.assertEqual(len(targets), len(set(targets)))
         self.assertNotIn(".*", runner.T0_INCLUDE)
 
-    def test_t0_defers_complete_matrices_without_removing_broad_coverage(self):
-        canonical = set(runner.canonical_profile.CTEST_NAMES)
-        feedback = set(runner.T0_CTEST_NAMES)
-        for name in runner.canonical_profile.T0_DEFERRED_CTEST_NAMES:
-            self.assertIn(name, canonical)
-            self.assertNotIn(name, feedback)
+    def test_t0_covers_lir_vm_native_and_their_differential(self):
+        for required in ("test_lir_core", "test_lir_lower", "test_lir_c",
+                         "register_vm", "lir_vm_source", "native_runtime_output",
+                         "skeleton_diff", "test_core_spec", "test_tiered_test_runner"):
+            self.assertIn(required, runner.T0_CTEST_NAMES)
+        self.assertEqual(runner.T0_TESTS["skeleton_diff"],
+                         ("lir_vm_run", "lir_c_run", "xray_native_runtime"))
+
+    def test_t0_tests_stay_in_the_broad_tiers(self):
         for tier in ("t1", "t2"):
             include, exclude, _ = runner.TIERS[tier]
-            for name in canonical:
+            for name in runner.T0_CTEST_NAMES:
                 with self.subTest(tier=tier, name=name):
                     self.assertTrue(not include or runner.re.search(include, name))
                     self.assertFalse(exclude and runner.re.search(exclude, name))
-        self.assertLessEqual(
-            set(runner.canonical_profile.T0_BUILD_TARGETS)
-            - set(runner.canonical_profile._SUPPORT_BUILD_TARGET_TESTS),
-            feedback,
-        )
-        self.assertFalse(
-            set(runner.canonical_profile.T0_DEFERRED_CTEST_NAMES)
-            & set(runner.canonical_profile.T0_BUILD_TARGETS)
-        )
 
-    def test_generic_identity_profile_reuses_the_shared_exact_inventory(self):
-        profile = runner.EXACT_PROFILES["generic-identity"]
-        self.assertIs(profile.tests, runner.canonical_profile.GENERIC_IDENTITY_CTEST_NAMES)
-        self.assertIs(
-            profile.targets, runner.canonical_profile.GENERIC_IDENTITY_BUILD_TARGETS
-        )
-        self.assertFalse(profile.include_xray)
-
-    def test_h2_reference_profile_reuses_the_shared_exact_inventory(self):
-        profile = runner.EXACT_PROFILES["h2-reference"]
-        self.assertIs(profile.tests, runner.canonical_profile.H2_REFERENCE_CTEST_NAMES)
-        self.assertIs(profile.targets, runner.canonical_profile.H2_REFERENCE_BUILD_TARGETS)
-        self.assertFalse(profile.include_xray)
-        self.assertIn("VM", profile.not_covered)
-
-    def test_h2_aggregate_reuses_the_shared_exact_inventory(self):
-        profile = runner.EXACT_PROFILES["h2"]
-        self.assertIs(profile.tests, runner.canonical_profile.H2_CTEST_NAMES)
-        self.assertIs(profile.targets, runner.canonical_profile.H2_BUILD_TARGETS)
-        for required in ("test_xr_program_provider_requirements", "test_provider_logical_admission"):
-            self.assertIn(required, profile.tests)
-            self.assertIn(required, profile.targets)
-        self.assertFalse(profile.include_xray)
-        self.assertIn("canonical", profile.not_covered)
-        self.assertIn("t2", profile.not_covered)
-        self.assertIn("ASan/LSan", profile.not_covered)
-
-    def test_h2_private_profiles_reuse_the_shared_exact_inventories(self):
-        for name, tests, targets in (
-            ("h2-source", runner.canonical_profile.H2_SOURCE_CTEST_NAMES,
-             runner.canonical_profile.H2_SOURCE_BUILD_TARGETS),
-            ("h2-vm", runner.canonical_profile.H2_VM_CTEST_NAMES,
-             runner.canonical_profile.H2_VM_BUILD_TARGETS),
-            ("h2-aot", runner.canonical_profile.H2_AOT_CTEST_NAMES,
-             runner.canonical_profile.H2_AOT_BUILD_TARGETS),
-        ):
-            with self.subTest(name=name):
-                profile = runner.EXACT_PROFILES[name]
-                self.assertIs(profile.tests, tests)
-                self.assertIs(profile.targets, targets)
-                self.assertFalse(profile.include_xray)
+    def test_only_owned_exact_profiles_remain(self):
+        self.assertEqual(set(runner.EXACT_PROFILES), {"infra"})
 
     def test_requested_build_dir_matches_fast_tree_selection(self):
         with mock.patch.dict(runner.os.environ, {}, clear=True), mock.patch.object(
@@ -298,8 +261,8 @@ class ProductionBuildPreflightTest(unittest.TestCase):
                 ctest.assert_not_called()
                 execute.assert_not_called()
 
-    def test_canonical_and_product_tiers_reject_fast_configuration(self):
-        for tier in ("canonical", "t2", "t3"):
+    def test_product_tiers_reject_fast_configuration(self):
+        for tier in ("t2", "t3"):
             with self.subTest(tier=tier), ExitStack() as stack:
                 stack.enter_context(mock.patch.dict(
                     runner.os.environ, {"XR_FAST": "1"}, clear=True))
@@ -325,60 +288,70 @@ class AutoRoutingTest(unittest.TestCase):
         self.assert_route("infra", "scripts/t.py",
                           "tests/lib/tests/test_t_runner.py")
 
-    def test_pure_h2_program_vm_aot_verifier_and_source_paths_use_aggregate(self):
-        paths = (
-            "src/program/xr_program_encode.c",
-            "src/vm/xr_program_vm.c",
-            "src/aot/program/xr_backend_ir_verify.c",
-            "src/program/xr_program_verify.c",
-            "src/program/xr_program_source_build.c",
-        )
-        for path in paths:
+    def test_every_routing_clause_matches_a_tracked_path(self):
+        # A clause naming a removed directory still compiles but routes
+        # nothing, which is how retired source trees once disabled t2.
+        tracked = runner.git_lines(["ls-files"])
+        self.assertTrue(tracked, "git ls-files listed no tracked paths")
+        self.assertEqual(runner.BACKEND_TOUCHED.pattern,
+                         runner.anchored_path_regex(runner.BACKEND_PATH_CLAUSES).pattern)
+        for clause in runner.BACKEND_PATH_CLAUSES:
+            pattern = re.compile(f"^({clause})")
+            with self.subTest(clause=clause):
+                self.assertTrue(
+                    any(pattern.search(path) for path in tracked),
+                    f"backend routing clause {clause!r} matches no tracked path")
+
+    def test_routing_cases_name_files_in_the_tree(self):
+        # Routing cases must describe the current tree, so a retired file
+        # fails here instead of keeping a stale case green.
+        for path in (*self.BACKEND_PATHS, *self.GENERAL_SOURCE_PATHS,
+                     *self.UNOWNED_TEST_PATHS):
             with self.subTest(path=path):
-                self.assert_route("h2", path)
-        self.assert_route("h2", *paths)
+                self.assertTrue((ROOT / path).is_file(), f"{path} is not in the tree")
 
-    def test_h2_owned_tests_and_contract_checkers_use_aggregate(self):
-        self.assert_route(
-            "h2",
-            "tests/unit/core/test_core_spec.c",
-            "tests/unit/program/test_xr_program_source_build.c",
-            "tests/unit/program/xr_program_panic_fixture.h",
-            "tests/unit/vm/test_xr_program_vm_runtime.c",
-            "tests/unit/aot/test_xr_program_aot_class.inc.c",
-            "scripts/check_xr_program_h2_backend_differential.py",
-            "tests/lib/tests/test_h2_backend_differential.py",
-        )
-
-    def test_canonical_only_program_governance_keeps_exact_profile(self):
-        self.assert_route("canonical", "scripts/program_source_fixtures.py",
-                          "tests/unit/program/xr_program_source_cases.json")
+    BACKEND_PATHS = (
+        "src/lir/xlir_c.c",
+        "src/lir/xlir_lower.c",
+        "src/xir/xxir.c",
+        "src/vm/register/xrbc.c",
+        "src/runtime/native/xnative_execution.c",
+        "xisa/core/registry.json",
+        "CMakeLists.txt",
+    )
+    GENERAL_SOURCE_PATHS = (
+        "src/frontend/parser/xparse.c",
+        "src/hir/xhir_body.c",
+        "src/toolchain/xcompiler_session.c",
+        "src/app/toolchain/xtc_host_toolchain.c",
+    )
+    UNOWNED_TEST_PATHS = (
+        "tests/unit/core/test_core_spec.c",
+        "tests/lir/lir_c_run.c",
+    )
 
     def test_documentation_does_not_widen_an_owned_change(self):
-        self.assert_route("h2", "src/program/xr_program_verify.c",
-                          "docs/canonical-program-vm.md")
+        self.assert_route("infra", "scripts/t.py", "docs/notes.md")
 
     def test_backend_and_general_source_changes_keep_broad_floors(self):
-        self.assert_route("t2", "src/aot/xi_cgen.c")
-        self.assert_route("t2", "CMakeLists.txt")
-        self.assert_route("t1", "src/frontend/parser/xparse.c")
+        for path in self.BACKEND_PATHS:
+            with self.subTest(path=path):
+                self.assert_route("t2", path)
+        for path in self.GENERAL_SOURCE_PATHS:
+            with self.subTest(path=path):
+                self.assert_route("t1", path)
 
-    def test_h2_mixed_with_canonical_only_paths_returns_to_canonical(self):
-        self.assert_route("canonical", "src/program/xr_program_verify.c",
-                          "scripts/program_source_fixtures.py")
+    def test_unowned_test_sources_and_core_spec_use_broad_tiers(self):
+        for path in self.UNOWNED_TEST_PATHS:
+            with self.subTest(path=path):
+                self.assert_route("t1", path)
+        self.assert_route("t2", "src/vm/register/xrbc.c",
+                          "tests/unit/core/test_core_spec.c")
 
-    def test_h2_mixed_with_cross_domain_or_unknown_paths_escalates_to_t2(self):
-        self.assert_route("t2", "src/program/xr_program_verify.c",
-                          "src/frontend/parser/xparse.c")
-        self.assert_route("t2", "src/vm/xr_program_vm.c", "new-root-tool.py")
-        self.assert_route("t2", "src/aot/program/xr_backend_ir.c",
-                          "src/aot/xi_cgen.c")
-        self.assert_route("t2", "src/program/xr_program_source_build.c",
-                          "xisa/core/registry.json")
-
-    def test_unknown_or_non_h2_mixed_paths_keep_existing_conservative_floor(self):
+    def test_unknown_or_mixed_paths_keep_existing_conservative_floor(self):
         self.assert_route("t1", "new-root-tool.py")
         self.assert_route("t1", "scripts/t.py", "src/frontend/parser/xparse.c")
+        self.assert_route("t2", "scripts/t.py", "src/vm/register/xrbc.c")
 
     def test_clean_and_documentation_only_changes_use_bounded_t0(self):
         self.assert_route("t0")
@@ -413,13 +386,13 @@ class PhaseTimingTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(runner, "refresh_cmake_manifest",
                                                  return_value=True))
             stack.enter_context(mock.patch.object(runner, "ctest_names",
-                                                 return_value=["test_xr_program_source_build"]))
+                                                 return_value=["test_lir_core"]))
             stack.enter_context(mock.patch.object(runner, "build_selected",
                                                  return_value=build_ok))
             ctest = stack.enter_context(mock.patch.object(runner.subprocess, "call",
                                                          return_value=ctest_code))
             corpus = stack.enter_context(mock.patch.object(runner, "run_regression_corpus"))
-            result = runner.main(["t.py", "t0", "-R", "^test_xr_program_source_build$"])
+            result = runner.main(["t.py", "t0", "-R", "^test_lir_core$"])
             corpus.assert_not_called()
         return result, output.getvalue(), ctest
 
@@ -433,7 +406,7 @@ class PhaseTimingTest(unittest.TestCase):
                     self.assertIn("timing: ctest=", output)
                     self.assertIn("unselected t0 tests and auxiliary corpora", output)
                     self.assertEqual(ctest.call_args.args[0][-3:],
-                                     ["-R", "^test_xr_program_source_build$", "--no-tests=error"])
+                                     ["-R", "^test_lir_core$", "--no-tests=error"])
 
     def test_failed_build_never_runs_ctest(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -550,9 +523,8 @@ class EmptySelectionTest(unittest.TestCase):
         self.assertEqual(result, 8, output)
         build.assert_called_once()
         self.assertIs(build.call_args.kwargs["required_targets"],
-                      runner.canonical_profile.T0_BUILD_TARGETS)
-        self.assertLess(len(build.call_args.kwargs["required_targets"]),
-                        len(runner.canonical_profile.BUILD_TARGETS))
+                      runner.T0_BUILD_TARGETS)
+        self.assertTrue(build.call_args.kwargs["include_xray"])
         ctest.assert_called_once()
 
     def test_complete_t3_builds_all_targets_after_inventory_refresh(self):
@@ -639,6 +611,57 @@ class EmptySelectionTest(unittest.TestCase):
         self.assertIn("PASS", output)
         build.assert_called_once()
         ctest.assert_called_once()
+
+
+class ExactInventoryRegistrationTest(unittest.TestCase):
+    """Every exact inventory must name tests and targets the build tree has.
+
+    A deregistered test does not shrink an exact profile; it turns every run of
+    that profile into an inventory mismatch before anything is built. The
+    mocked tests above cannot see that, so this class checks the real tree.
+    CTest passes its own tree in XRAY_T_RUNNER_BUILD; a direct unittest run
+    without a configured tree has nothing to compare against and skips.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        build = runner.os.environ.get("XRAY_T_RUNNER_BUILD")
+        if not build:
+            raise unittest.SkipTest("XRAY_T_RUNNER_BUILD names no configured build tree")
+        cls.build = Path(build)
+        cls.registered = set(runner.ctest_names(cls.build, []))
+        cls.targets = None
+        if (cls.build / "build.ninja").is_file():
+            listed = runner.proc.run(["ninja", "-C", str(cls.build), "-t", "targets", "all"])
+            if listed.ok:
+                cls.targets = {
+                    match.group(1)
+                    for match in (runner.NINJA_TARGET_RE.match(line) for line in
+                                  listed.stdout.decode("utf-8", "replace").splitlines())
+                    if match
+                }
+
+    def inventories(self):
+        yield "t0", runner.T0_CTEST_NAMES, runner.T0_BUILD_TARGETS
+        for name, profile in runner.EXACT_PROFILES.items():
+            yield name, profile.tests, profile.targets
+
+    def test_build_tree_registers_tests(self):
+        self.assertTrue(self.registered, f"ctest -N listed nothing in {self.build}")
+
+    def test_every_exact_test_is_registered(self):
+        for name, tests, _ in self.inventories():
+            with self.subTest(profile=name):
+                self.assertEqual(
+                    runner.canonical_profile.missing_names(tests, self.registered), ())
+
+    def test_every_exact_build_target_exists(self):
+        if self.targets is None:
+            self.skipTest("the build tree has no Ninja target inventory")
+        for name, _, targets in self.inventories():
+            with self.subTest(profile=name):
+                self.assertEqual(
+                    runner.canonical_profile.missing_names(targets, self.targets), ())
 
 
 class RegressionCorpusCommandTest(unittest.TestCase):

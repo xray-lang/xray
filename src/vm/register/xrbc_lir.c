@@ -2238,7 +2238,7 @@ static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *fu
             code->owner_plans = plans;
         }
         XrRbcValueAccess access = code->accesses[index];
-        const uint32_t *args = code->arguments ? code->arguments + access.first : NULL;
+        const uint32_t *args = rbc_value_arguments(code, access);
         uint32_t values[XR_RBC_OWNER_OPERANDS] = {0};
         if (op == XR_RBC_OWNER_ARRAY_GET || op == XR_RBC_OWNER_ARRAY_LEN) values[0] = args[0];
         else if (op == XR_RBC_OWNER_MAP_INDEX) { values[0] = args[0]; values[1] = args[1]; }
@@ -2279,7 +2279,7 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
         const XrRbcFunction *target = access.index < p->module.function_count ? &p->module.functions[access.index] : NULL;
         if (!callee || !target || target->callable || access.count > XR_RBC_CALL_PLAN_FORMALS ||
             callee->parameter_count != access.count || used + access.count > rows) continue;
-        const uint32_t *arguments = code->arguments + access.first;
+        const uint32_t *arguments = rbc_value_arguments(code, access);
         uint32_t landing = callee->homes ? callee->homes->landing_parameter : 0;
         XrRbcCallFormal *row = formals + used;
         bool planned = true;

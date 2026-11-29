@@ -21,18 +21,17 @@ fn _hexVal(c: i64) -> i64 {
     return -1
 }
 
+// Two lowercase hex digits per byte. The digits are ASCII, so the bytes are
+// always valid UTF-8.
 export fn hexEncode(data: Slice<u8>) -> string {
-    var src = data
     var alphabet: Slice<u8> = HEX.bytes()
-    var out = ""
-    for (var i = 0; i < len(src); i++) {
-        var b = src[i] as i64
-        var _encodedRune0 = rune((alphabet[b >> 4] as i64))!
-        out += "${_encodedRune0}"
-        var _encodedRune1 = rune((alphabet[b & 15] as i64))!
-        out += "${_encodedRune1}"
+    var out = Array<u8>(2 * len(data))
+    for (var i = 0; i < len(data); i++) {
+        var b = data[i] as i64
+        out[2 * i] = alphabet[b >> 4]
+        out[2 * i + 1] = alphabet[b & 15]
     }
-    return out
+    return try! string.fromUtf8(out[:])
 }
 
 export fn hexDecode(hex: string) throws(HexError) -> Array<u8> {

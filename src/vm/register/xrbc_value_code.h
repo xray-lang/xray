@@ -237,6 +237,16 @@ static inline uint32_t rbc_local_borrow_operand(const XrRbcValueCode *code, uint
     return literal ? XR_RBC_LITERAL_OPERAND | (literal - 1) : rbc_local_borrow_slot(code->homes, value);
 }
 
+/* The start of an access's operand span in its function's argument table.
+ * A function whose accesses name no operand never allocates that table, and
+ * offsetting a null pointer is undefined even by zero, so an access without
+ * operands has no span pointer at all. Readers of a span take it from here
+ * rather than offsetting the table themselves. */
+static inline const uint32_t *rbc_value_arguments(const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    return access.count ? code->arguments + access.first : NULL;
+}
+
 /* A plain local owner of one Header: a String or container value in its own
  * Frame home, reached directly rather than through a binding, formal, borrow,
  * literal cache, view or callable transport. The generic path re-derives
@@ -372,7 +382,7 @@ static inline bool rbc_value_map_index_word(const XrtValueImage *image, const Xr
     if (access.operation != XR_RBC_VALUE_MAP || access.index != XR_LIR_MAP_OP_INDEX || access.count != 2 ||
         !code->arguments || access.first > code->argument_count || access.count > code->argument_count - access.first)
         return false;
-    const uint32_t *args = code->arguments + access.first;
+    const uint32_t *args = rbc_value_arguments(code, access);
     return rbc_value_header_operand(image, code, args[0]) &&
         rbc_value_home_kind(image, code, args[0]) == XRT_VALUE_MAP_STRING_I64 &&
         (rbc_value_read_string(image, code, args[1]) || rbc_value_literal_keeper(code, args[1])) &&
@@ -383,7 +393,7 @@ static inline bool rbc_value_array_word(const XrtValueImage *image, const XrRbcV
     if (access.operation != XR_RBC_VALUE_ARRAY || access.index != operation || access.source || access.other ||
         access.window != UINT32_MAX || !code->arguments || access.first > code->argument_count ||
         access.count > code->argument_count - access.first) return false;
-    const uint32_t *args = code->arguments + access.first;
+    const uint32_t *args = rbc_value_arguments(code, access);
     if (operation == XR_LIR_ARRAY_OP_LEN)
         return access.count == 1 && rbc_value_backed_array(image, code, args[0]) &&
             rbc_value_register_operand(code, access.result);
