@@ -261,7 +261,11 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
 static void c_values_declarations(LirC *c) {
     if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
-    c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n");
+    /* Borrowed literals never touch the Frame, so a function may declare
+     * one that this code never enters or projects. */
+    c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
+        "    (void)xrl_payload;\n");
+    c_format(c, "    (void)&xrl_frame_%" PRIu32 ";\n", c->function.id);
     if (c->header_edges || c->binding_forwarding)
         c_text(c, "    XrtManagedFrameLocations xrl_frame_locations = {0};\n");
     if (c->binding_forwarding) c_text(c, "    bool xrl_binding_forwarded = false;\n    (void)xrl_binding_forwarded;\n");
@@ -607,36 +611,32 @@ static void c_values_root(LirC *c) {
             "    xrt_run_standalone(&xrt_standalone_source_map, xrl_invoke, &result);\n"));
     c_text(c, "    return result;\n}\n");
 }
+/* A borrowed literal reads the execution's String through a local that
+ * the first executed definition in this call fills, never through its
+ * reserved Frame cache, so it needs no Frame; an owned literal's own home
+ * takes one more reference to that String. */
 static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, uint32_t source, bool now) {
-    if (!c->homes || !c->homes->values || !c->homes->owned_frame_needed) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation cache"); return;
+    if (!c->homes || !c->homes->values) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation homes"); return;
     }
     const XrLirValueHome *home = c_string_home(c, v->result, false);
     if (!home || !c_string_owner_slot(c, home, true)) return;
-    const XrtManagedFrameSpec *frame = &c->homes->frame;
-    size_t slot = home->literal_cache_owner, offset = home->literal_cache_offset;
-    if (slot >= frame->slot_count || slot == home->first_owner || slot == home->temporary_first_owner ||
-        offset % _Alignof(XrtManagedHeader *) || offset > frame->payload_size ||
-        sizeof(XrtManagedHeader *) > frame->payload_size - offset || frame->owned_offsets[slot] != offset) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "String literal cache lost its distinct physical owner slot"); return;
-    }
     XrLirLiteral literal = {c->request->module, (uint32_t)v->bits};
     const uint8_t *bytes = NULL; size_t length = 0;
     if (xr_lir_literal_view(c->request->module, literal, &bytes, &length) != XR_LIR_OK) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "String literal cache has no admitted byte source"); return;
+        c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no admitted byte source"); return;
     }
     if (!now && c->deferred_literals && c->deferred_literals[v->result]) return;
+    if (home->literal_cache_borrow) {
+        c_format(c, "    if (!xrl_lit%" PRIu64 ") xrl_lit%" PRIu64 " = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(%"
+            PRIu64 "), (const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n",
+            v->bits, v->bits, v->bits, v->bits, length, source);
+        return;
+    }
     c_values_ensure(c, source);
-    c_format(c, "    if (!*(XrtManagedHeader **)((unsigned char *)xrl_payload + %zu))\n", offset);
-    c_format(c, "        xrt_native_literal_keep(xrl_frame, %zu, &xrl_literal_set, UINT32_C(%" PRIu64 "), "
-        "(const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n", slot, v->bits, v->bits, length, source);
-    if (home->literal_cache_borrow) return;
-    /* The keeper survives logical SSA consumption. Each executed definition
-     * acquires its own reference, so ordinary MOVE and DROP remain exact. */
-    c_format(c, "    { XrtManagedStatus status = xrt_place_copy_replace((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL},\n",
-        home->first_owner);
-    c_format(c, "        (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, NULL);\n", slot);
-    c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
+    c_format(c, "    xrt_native_literal_keep(xrl_frame, %zu, &xrl_literal_set, UINT32_C(%" PRIu64 "), "
+        "(const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n", home->first_owner, v->bits, v->bits,
+        length, source);
 }
 static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     c_values_string_literal_at(c, v, source, false);

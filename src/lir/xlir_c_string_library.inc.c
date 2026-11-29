@@ -238,8 +238,6 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
         return;
     }
     if (!c_string_append_events(c, v)) return;
-    if (right->literal_cache_borrow && !c_string_slot(c, right->literal_cache_owner, right->literal_cache_offset))
-        return;
     /* Frame setup precedes the suffix borrow. The runtime consumes the left
      * owner and publishes the complete result under one registered guard. */
     c_values_ensure(c, source);

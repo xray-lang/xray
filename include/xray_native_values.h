@@ -196,9 +196,12 @@ typedef struct XrtLiteralSet { uint32_t count; } XrtLiteralSet;
 /* An execution keeps one String per literal of a set, made from the given
  * bytes the first time the execution uses that literal and released when it
  * drains; strings are immutable and carry no identity, so every use may
- * share it. The frame is an active stable frame of this execution and its
- * slot is true-empty: the slot receives one more reference. Failure ends
- * this execution with the original status and source id. */
+ * share it. Borrowing returns that String, valid until the execution drains.
+ * Keeping gives an active stable frame's slot one more reference to it,
+ * replacing what the slot held. Failure ends this execution with the
+ * original status and source id. */
+XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, uint32_t ordinal,
+    const char *bytes, size_t length, uint32_t source_id);
 XRAY_API void xrt_native_literal_keep(XrtManagedFrame *, size_t slot, const XrtLiteralSet *set,
     uint32_t ordinal, const char *bytes, size_t length, uint32_t source_id);
 /* Format the admitted scalar with the shared integer text kernel and publish

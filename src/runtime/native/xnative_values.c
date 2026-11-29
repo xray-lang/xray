@@ -877,9 +877,9 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     *output = string;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_native_literal_place(XrtValueRoot *owner, XrtManagedFrame *frame, size_t slot,
-    const void *key, uint32_t count, uint32_t ordinal, const char *bytes, size_t length) {
-    if (!frame || !key || !ordinal || ordinal > count || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_native_literal_find(XrtValueRoot *owner, const void *key, uint32_t count,
+    uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed) {
+    if (!key || !ordinal || ordinal > count || (length && !bytes) || !borrowed) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *string = NULL;
     if (native_values_accepts_work(owner) && owner->managed)
         for (NativeLiteralTable *table = owner->managed->literals; table && !string; table = table->next)
@@ -888,11 +888,28 @@ XR_FUNCDEF XrtManagedStatus xrt_native_literal_place(XrtValueRoot *owner, XrtMan
         XrtManagedStatus status = native_literal_make(owner, key, count, ordinal, bytes, length, &string);
         if (status != XRT_MANAGED_OK) return status;
     }
+    *borrowed = string;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_native_literal_place(XrtValueRoot *owner, XrtManagedFrame *frame, size_t slot,
+    const void *key, uint32_t count, uint32_t ordinal, const char *bytes, size_t length) {
+    XrtManagedHeader *string = NULL;
+    XrtManagedStatus status = frame ? xrt_native_literal_find(owner, key, count, ordinal, bytes, length, &string) :
+        XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) return status;
     if (!xrt_managed_retain(string)) return XRT_MANAGED_REFCOUNT;
     XrtManagedHeader *owned = string;
-    XrtManagedStatus status = xrt_managed_slot_adopt(frame, slot, &owned);
+    status = xrt_managed_slot_replace(frame, slot, &owned);
     if (status != XRT_MANAGED_OK) xrt_managed_drop(owned);
     return status;
+}
+XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, uint32_t ordinal,
+    const char *bytes, size_t length, uint32_t source_id) {
+    XrtManagedHeader *string = NULL;
+    XrtManagedStatus status = set ? xrt_native_literal_find(xrt_value_root_current(source_id), set, set->count,
+        ordinal, bytes, length, &string) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return string;
 }
 XRAY_API void xrt_native_literal_keep(XrtManagedFrame *frame, size_t slot, const XrtLiteralSet *set,
     uint32_t ordinal, const char *bytes, size_t length, uint32_t source_id) {

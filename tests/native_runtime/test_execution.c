@@ -1155,9 +1155,9 @@ static void managed_scopes(void) {
     xrt_locations_release(map);
 }
 /* One execution makes each literal once: every keeper in every later frame
- * shares that String, the table holds one reference until the execution
- * drains, and a literal that cannot be made fails the execution and leaves
- * nothing behind. */
+ * and every borrow share that String, the table holds one reference until
+ * the execution drains, and a literal that cannot be made fails the
+ * execution and leaves nothing behind. */
 static const XrtLiteralSet literal_set = {2};
 typedef struct LiteralCall {
     XrtValueRoot *owner;
@@ -1182,6 +1182,9 @@ static void literal_root(void *context) {
         CHECK(first == second && first != empty && text->length == 5 && text->runes == 4 &&
             !memcmp(text->bytes,"key\xc3\xa9",5) && !((const XrtStringBacking *)empty)->length);
         CHECK(atomic_load(&first->references) == 3 && atomic_load(&empty->references) == 2);
+        /* Borrowing names the same String and takes no reference. */
+        CHECK(xrt_native_literal_borrow(&literal_set,1,"key\xc3\xa9",5,1) == first &&
+            atomic_load(&first->references) == 3);
         if (!round) {
             call->first = first;
             held = xrt_native_values_literal_stats(call->owner);

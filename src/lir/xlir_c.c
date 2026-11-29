@@ -56,6 +56,7 @@ typedef struct LirC {
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     bool literal_set; /* some String literal is kept through the execution's literal table */
+    uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
@@ -257,12 +258,16 @@ static void c_value(LirC *c, uint32_t id) {
             return;
         }
     }
-    if (c->homes && (c->homes->values[id].owner_count || c->homes->values[id].view_workspace)) {
+    if (c->homes && c->homes->values[id].literal_cache_borrow) {
+        const XrLirInstructionView *literal =
+            xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], id);
+        XR_CHECK(literal && literal->op == XR_LIR_STRING_LITERAL, "a borrowed literal names its definition");
+        c_format(c, "xrl_lit%" PRIu64, literal->bits);
+    } else if (c->homes && (c->homes->values[id].owner_count || c->homes->values[id].view_workspace)) {
         const XrLirValueHome *home = &c->homes->values[id];
         /* Project only the consumed home; rebuilding every address at each
          * acquisition point makes generated code quadratic in owned values. */
-        size_t offset = home->literal_cache_borrow ? home->literal_cache_offset : home->offset;
-        c_format(c, "(*(XrlValue_%" PRIu32 " *)((unsigned char *)xrl_payload + %zu))", home->type, offset);
+        c_format(c, "(*(XrlValue_%" PRIu32 " *)((unsigned char *)xrl_payload + %zu))", home->type, home->offset);
     } else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LOCAL)
         c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", c->homes->bindings[id].first_owner);
     else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LANDING)
@@ -985,9 +990,12 @@ static void c_loop_reads_edge(LirC *c, uint32_t target) {
             c_format(c, "    xrl_mm%" PRIu32 " = false;\n", r);
 }
 /* A function that makes String literals names the literal set once, so the
- * set stays used even where every literal is deferred to a path not taken. */
+ * set stays used even where every literal is deferred to a path not taken,
+ * and declares one local per borrowed literal, empty until this call first
+ * borrows it. */
 static void c_literal_set_declaration(LirC *c) {
     if (!c->literal_set) return;
+    bool named = false;
     for (uint32_t b = 0; b < c->view.block_count && c_request_poll(c); ++b) {
         XrLirBlock block; XrLirBlockView view;
         xr_lir_block_at(c->request->module, c->function, b, &block);
@@ -996,8 +1004,12 @@ static void c_literal_set_declaration(LirC *c) {
             XrLirInstructionView v;
             xr_lir_instruction_view(c->request->module, block, i, &v);
             if (v.op != XR_LIR_STRING_LITERAL) continue;
-            c_text(c, "    (void)&xrl_literal_set;\n");
-            return;
+            if (!named) c_text(c, "    (void)&xrl_literal_set;\n");
+            named = true;
+            if (!c->homes || !c->homes->values[v.result].literal_cache_borrow || c->literal_locals[v.bits - 1] == c->function.id)
+                continue;
+            c->literal_locals[v.bits - 1] = c->function.id;
+            c_format(c, "    XrtManagedHeader *xrl_lit%" PRIu64 " = NULL;\n    (void)&xrl_lit%" PRIu64 ";\n", v.bits, v.bits);
         }
     }
 }
@@ -1812,6 +1824,10 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         void *used = NULL;
         if (c_resource(&c, xr_compile_resources_calloc(request->resources, literal_count, 1, &used)))
             c.used_literals = used;
+        void *locals = NULL;
+        if (c.status == XR_LIR_C_OK &&
+            c_resource(&c, xr_compile_resources_calloc(request->resources, literal_count, sizeof(uint32_t), &locals)))
+            c.literal_locals = locals;
     }
     if (c.status == XR_LIR_C_OK)
         c_admit(&c);
@@ -1881,6 +1897,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.seen);
     xr_compile_resources_free(c.fixed_divisors);
     xr_compile_resources_free(c.used_literals);
+    xr_compile_resources_free(c.literal_locals);
     xr_compile_resources_free(c.used_map_literals);
     xr_compile_resources_free(c.callable_used);
     xr_compile_resources_free(c.constructed_types);

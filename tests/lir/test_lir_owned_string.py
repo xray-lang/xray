@@ -545,33 +545,40 @@ def main():
             for optimization in (('Od', 'O1', 'O2', 'Ox') if mode == 'raw' else ('O2',)):
                 compile_run(folder,generated,main,optimization,expected * 2,reuse_main=True)
             if name == 'literal-cache' and mode == 'raw':
-                # The initializer still owns its own reference. The append
-                # suffix only borrows the keeper inside the loop.
-                assert text.count('xrt_place_copy_replace(') == 1
+                # The initializer owns one more reference to the execution's
+                # literal; the append suffix only borrows it, through a local
+                # filled the first time a call reaches the runtime append.
+                assert text.count('xrt_native_literal_keep(') == 1 and text.count('xrt_native_literal_borrow(') == 1
+                assert 'xrt_place_copy_replace(' not in text
                 observation = folder / 'literal-cache-observation'
                 observation.mkdir()
                 observer = folder / 'literal-cache-observer.c'
                 observer.write_text('#include "xray_native_values.h"\n#include <string.h>\n#include <stdlib.h>\n'
                     'unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\n'
-                    'static size_t suffix_slot;\n'
-                    'static void observe_literal(XrtManagedFrame *frame,size_t slot,const XrtLiteralSet *set,uint32_t ordinal,\n'
+                    'static XrtManagedHeader *suffix_literal;\n'
+                    'static void observe_keep(XrtManagedFrame *frame,size_t slot,const XrtLiteralSet *set,uint32_t ordinal,\n'
                     '    const char *bytes,size_t length,uint32_t source){\n'
-                    ' ++observed_literals;\n if(!length)++observed_empty;\n'
-                    ' else if(length==3 && !memcmp(bytes,"\\303\\251\\0",3)){++observed_suffix;suffix_slot=slot;}else abort();\n'
+                    ' ++observed_literals;\n if(length)abort();\n ++observed_empty;\n'
                     ' xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source);}\n'
-                    # A held append copies the literal inline; only its first append to
-                    # the shared empty literal reaches the runtime, borrowing the keeper.
+                    'static XrtManagedHeader *observe_borrow(const XrtLiteralSet *set,uint32_t ordinal,\n'
+                    '    const char *bytes,size_t length,uint32_t source){\n'
+                    ' ++observed_literals;\n if(length!=3 || memcmp(bytes,"\\303\\251\\0",3))abort();\n ++observed_suffix;\n'
+                    ' XrtManagedHeader *literal=xrt_native_literal_borrow(set,ordinal,bytes,length,source);\n'
+                    ' suffix_literal=literal;\n return literal;}\n'
+                    # A held append copies the literal inline; only an append that
+                    # must copy or grow reaches the runtime, borrowing the literal.
                     'static void observe_append(XrtPlace binding,XrtManagedFrame *frame,size_t workspace,\n'
                     '    const XrtStringBacking *suffix,uint32_t source){\n'
-                    ' XrtManagedHeader *keeper=NULL;\n'
-                    ' if(xrt_managed_slot_borrow(frame,suffix_slot,&keeper)!=XRT_MANAGED_OK || !keeper ||\n'
-                    '    suffix!=(const XrtStringBacking *)keeper)abort();\n'
+                    ' if(!suffix_literal || suffix!=(const XrtStringBacking *)suffix_literal)abort();\n'
                     ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
                     '#define xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source) \\\n'
-                    '    observe_literal((frame),(slot),(set),(ordinal),(bytes),(length),(source))\n'
+                    '    observe_keep((frame),(slot),(set),(ordinal),(bytes),(length),(source))\n'
+                    '#define xrt_native_literal_borrow(set,ordinal,bytes,length,source) \\\n'
+                    '    observe_borrow((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_string_append_place observe_append\n'
                     f'#include "{generated.name}"\n'
-                    '#undef xrt_native_string_append_place\n#undef xrt_native_literal_keep\n', encoding='ascii')
+                    '#undef xrt_native_string_append_place\n#undef xrt_native_literal_keep\n'
+                    '#undef xrt_native_literal_borrow\n', encoding='ascii')
                 observed_main = folder / 'literal-cache-main.c'
                 observed_main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
                     'extern unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\nint main(void){\n'
@@ -580,9 +587,9 @@ def main():
                     ' if(xray_lir_entry()!=0 || observed_literals!=10u || observed_empty!=6u || observed_suffix!=4u || observed_appends<2u)return 2;\nreturn 0;}\n', encoding='ascii')
                 for optimization in ('Od', 'O2'):
                     compile_run(observation, observer, observed_main, optimization, expected * 2)
-                records.append({'case': name, 'result': 'FIRST_USE_PER_ACTIVATION',
+                records.append({'case': name, 'result': 'FIRST_USE_PER_CALL',
                                 'entryRuns': 2, 'literalFactoryCalls': 10, 'emptyFactories': 6, 'suffixFactories': 4,
-                                'zeroIterationBodyCalls': 0, 'borrowedSuffixMatchesKeeper': True})
+                                'zeroIterationBodyCalls': 0, 'borrowedSuffixMatchesLiteral': True})
             if name in frame_drops:
                 frame_observer(folder,generated,expected,frame_drops[name])
                 sink=folder/'standalone-read-only-output';sink.write_bytes(b'')
