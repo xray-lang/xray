@@ -142,8 +142,9 @@ static void c_held_text_reads(LirC *c, const XrLirInstructionView *v) {
 }
 /* A literal suffix is copied from its constant bytes; any other suffix from
  * its backing, which a held chain never aliases. A suffix carried unchanged
- * through a loop is a literal made before it, copied the same way, or a
- * String whose bytes and lengths are read once per entry into the loop. */
+ * through a loop is a literal made before it or a retained copy of one,
+ * copied the same way, or a String whose bytes and lengths are read once
+ * per entry into the loop. */
 static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t held = v->operands[0];
     switch (v->op) {
@@ -166,24 +167,22 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     case XR_LIR_STRING_HELD_APPEND: {
         const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
         const XrLirInstructionView *literal = xr_lir_internal_value_definition(function, v->operands[1]);
+        if (literal && literal->op != XR_LIR_STRING_LITERAL) literal = NULL;
         uint32_t read = xr_lir_loop_read(&c->loop_reads, c->block, c->instruction - 1);
-        bool kept = read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_APPEND_SUFFIX &&
-            !(literal && literal->op == XR_LIR_STRING_LITERAL);
-        if (kept) {
-            const XrLirInstructionView *outer = xr_lir_internal_value_definition(function, c->loop_reads.source[read - 1]);
-            if (outer && outer->op == XR_LIR_STRING_LITERAL) { literal = outer; kept = false; }
-        }
-        bool constant = literal && literal->op == XR_LIR_STRING_LITERAL;
+        bool kept = !literal && read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_APPEND_SUFFIX;
+        uint64_t ordinal = literal ? literal->bits : kept ? c->loop_reads.literal[read - 1] : 0;
+        bool constant = ordinal != 0;
+        kept = kept && !constant;
         size_t length = 0, runes = 0;
         if (constant) {
-            const XrLirLiteralData *bytes = &c->request->module->literals[literal->bits - 1];
+            const XrLirLiteralData *bytes = &c->request->module->literals[ordinal - 1];
             length = bytes->length;
             for (size_t i = 0; i < length; ++i) runes += ((unsigned char)bytes->bytes[i] & 0xC0u) != 0x80u;
             c_format(c, "    if (xrl_hu%" PRIu32 " && UINT64_C(%zu) < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
                 held, length, held, held);
             if (length) {
                 c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_literal%" PRIu64 ", %zu);\n",
-                    held, held, literal->bits, length);
+                    held, held, ordinal, length);
                 c_format(c, "    xrl_hn%" PRIu32 " += %zu; xrl_hr%" PRIu32 " += %zu;\n", held, length, held, runes);
                 c_held_text_store(c, held);
             }
@@ -216,7 +215,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         }
         const XrLirValueHome *home = &c->homes->values[held];
         c_text(c, "    } else {\n");
-        if (constant) c_values_literal_keeper(c, literal, source);
+        if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
         c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
             "xrl_frame, %zu, (const XrtStringBacking *)", home->first_owner, home->temporary_first_owner);

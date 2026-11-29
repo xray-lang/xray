@@ -20,7 +20,8 @@
  * An i64 Map index finds the same entry: the first execution still performs
  * the lookup and its missing-key failure. A held String append reads the
  * same suffix String, named by the value defined before the loop that the
- * suffix carries. */
+ * suffix carries, and by the String literal that value is, when it is one
+ * or a retained copy of one on every path. */
 typedef enum XrLirLoopReadKind {
     XR_LIR_LOOP_READ_MAP_INDEX = 1,
     XR_LIR_LOOP_READ_APPEND_SUFFIX
@@ -33,6 +34,7 @@ typedef struct XrLirLoopReads {
     uint32_t *loop;       /* read ordinal -> its loop */
     uint8_t *kind;        /* read ordinal -> XrLirLoopReadKind */
     uint32_t *source;     /* read ordinal -> a suffix's value from before the loop */
+    uint32_t *literal;    /* read ordinal -> String literal ordinal that value carries, or zero */
     uint32_t *header;     /* loop -> header block */
     uint8_t *inside;      /* loop * (block_count + 1) + block -> in that loop */
 } XrLirLoopReads;

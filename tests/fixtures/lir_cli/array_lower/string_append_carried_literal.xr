@@ -1,0 +1,52 @@
+// A suffix that is the same literal on every path, also one passed to a
+// small function expanded into its caller, appends its constant bytes; a
+// suffix chosen between two literals, passed in at run time or computed
+// reads its String once per entry into the loop.
+fn grow(piece: string, n: i64) -> string {
+    var text = ""
+    var i = 0
+    while (i < n) {
+        text += piece
+        i = i + 1
+    }
+    return text
+}
+
+fn either(left: bool, n: i64) -> string {
+    var text = ""
+    var piece = "x"
+    if (!left) {
+        piece = "yz"
+    }
+    var i = 0
+    while (i < n) {
+        text += piece
+        i = i + 1
+    }
+    return text
+}
+
+fn joined(head: string, n: i64) -> string {
+    var text = ""
+    const piece = head + "!"
+    var i = 0
+    while (i < n) {
+        text += piece
+        i = i + 1
+    }
+    return text
+}
+
+fn main() {
+    print(grow("ab", 3))
+    print(grow("π", 4))
+    print(len(grow("ab", 5000)))
+    print(grow("", 7) + "|")
+    print(either(true, 3))
+    print(either(false, 3))
+    print(joined("q", 3))
+    var head = "r"
+    head += "s"
+    print(grow(head, 2))
+}
+main()

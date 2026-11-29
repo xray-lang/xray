@@ -55,7 +55,7 @@ def main() -> None:
              "view_return_module_unrelated", "view_recursive_module_unrelated", "view_multiple_module_unrelated",
              "view_copy_unused_parameter", "view_call_module_write", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",
-             "string_append_invariant", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
+             "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
              "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values")
@@ -212,6 +212,16 @@ def main() -> None:
         if name == "string_append_invariant":
             assert generated_text.count("xrt_native_string_append_owned(") == 0
             assert generated_text.count("xrt_native_string_append_place(") == 12
+        if name == "string_append_carried_literal":
+            # The two-byte literals passed to the expanded calls append their
+            # constant bytes; the suffixes chosen between literals, passed in
+            # at run time or computed, and the parameter of the function
+            # itself, read their String once per entry into the loop.
+            literals = dict(re.findall(r"static const unsigned char xrl_literal(\d+)\[\] = \{([^}]*)\};",
+                                       generated_text))
+            constant = re.findall(r"memcpy\(xrl_he\d+ \+ xrl_hn\d+, xrl_literal(\d+), 2\);", generated_text)
+            assert sorted(literals[ordinal] for ordinal in constant) == ["0x61,0x62,0", "0x61,0x62,0", "0xcf,0x80,0"]
+            assert generated_text.count("xrt_string_bytes_put(") == 4
         if name in ("map_local_forwarding", "panic_map_stationary_cleanup", "map_edit_lifetime"):
             assert "xrt_managed_frame_try_forward(" not in generated_text
             assert "xrt_place_copy_replace(" in generated_text

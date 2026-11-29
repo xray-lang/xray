@@ -16,7 +16,9 @@
  *   uses except to read or to carry them on, finds the same entry on every
  *   iteration of one entry into the loop. A String literal the loop makes
  *   itself is a key with the same bytes on every iteration. Likewise a held
- *   append whose suffix threads through the loop copies the same String.
+ *   append whose suffix threads through the loop copies the same String;
+ *   when every path makes that String from one literal, directly or as a
+ *   retained copy, its bytes are known while compiling.
  */
 #include "xlir_loop_reads.h"
 #include "xlir_map.h"
@@ -37,6 +39,7 @@ typedef struct {
     uint32_t *rpo, *order, *idom;
     uint32_t *def_block;      /* value -> defining block, zero for formals */
     uint32_t *def_literal;    /* value -> String literal ordinal it was made from, or zero */
+    uint32_t *carried;        /* value -> String literal ordinal it carries unchanged, TOP or BOTTOM */
     uint32_t *lattice;        /* value -> threaded value for the current loop */
     uint8_t *bad;             /* value -> used inside the current loop other than to read or carry */
     uint8_t *in_loop;         /* loop ordinal * (n + 1) + block */
@@ -61,7 +64,7 @@ static void *loop_storage(uint64_t count, size_t size) {
 static void loops_free(Loops *c) {
     xr_free(c->succ_first); xr_free(c->succ); xr_free(c->pred_first); xr_free(c->pred);
     xr_free(c->rpo); xr_free(c->order); xr_free(c->idom); xr_free(c->def_block); xr_free(c->def_literal);
-    xr_free(c->lattice);
+    xr_free(c->carried); xr_free(c->lattice);
     xr_free(c->bad); xr_free(c->in_loop); xr_free(c->headers); xr_free(c->sizes); xr_free(c->assigned);
 }
 
@@ -311,6 +314,8 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
                 out->loop[read] = loop;
                 out->kind[read] = XR_LIR_LOOP_READ_APPEND_SUFFIX;
                 out->source[read] = suffix;
+                uint32_t carried = c->carried[suffix];
+                out->literal[read] = carried != LOOP_TOP && carried != LOOP_BOTTOM ? carried : 0;
                 continue;
             }
             if (loop_map_role(c, &v) != XR_LIR_MAP_OP_INDEX || v.type != XR_LIR_I64 || v.operand_count != 2) continue;
@@ -322,6 +327,51 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
             out->read[first[b] + i] = read + 1;
             out->loop[read] = loop;
             out->kind[read] = XR_LIR_LOOP_READ_MAP_INDEX;
+        }
+    }
+}
+
+/* The String literal each value carries unchanged: a literal itself, a
+ * retained copy of one, or a block parameter that every reachable edge into
+ * its block passes the same literal. Parameters and copies start unknown, so
+ * one carried around a loop keeps the literal that enters it. */
+static void loop_carried(Loops *c) {
+    uint32_t values = c->view.value_count;
+    for (uint32_t v = 1; v <= values; ++v) c->carried[v] = c->def_literal[v] ? c->def_literal[v] : LOOP_BOTTOM;
+    for (uint32_t b = 1; b <= c->n; ++b) {
+        if (!c->idom[b]) continue;
+        XrLirBlockView block = loop_block(c, b);
+        for (uint32_t p = 0; p < block.parameter_count && b != c->view.entry; ++p)
+            c->carried[block.parameters[p]] = LOOP_TOP;
+        for (uint32_t i = 0; i < block.instruction_count; ++i) {
+            XrLirInstructionView v = loop_view(c, b, i);
+            if (v.op == XR_LIR_STRING_RETAIN && v.result && v.result <= values) c->carried[v.result] = LOOP_TOP;
+        }
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t b = 1; b <= c->n; ++b) {
+            if (!c->idom[b]) continue;
+            XrLirBlockView block = loop_block(c, b);
+            for (uint32_t i = 0; i < block.instruction_count; ++i) {
+                XrLirInstructionView v = loop_view(c, b, i);
+                if (v.op == XR_LIR_STRING_RETAIN && v.result && v.result <= values && v.operand_count == 1) {
+                    uint32_t from = v.operands[0] && v.operands[0] <= values ? c->carried[v.operands[0]] : LOOP_BOTTOM;
+                    if (from != c->carried[v.result]) { c->carried[v.result] = from; changed = true; }
+                }
+                for (uint32_t e = 0; e < v.edge_count; ++e) {
+                    if (v.edges[e].target == c->view.entry) continue;
+                    XrLirBlockView into = loop_block(c, v.edges[e].target);
+                    uint32_t offset = xr_lir_edge_parameter_offset(&v, e);
+                    for (uint32_t p = 0; p < into.parameter_count; ++p) {
+                        uint32_t parameter = into.parameters[p], argument = p >= offset &&
+                            p - offset < v.edges[e].argument_count ? v.edges[e].arguments[p - offset] : 0;
+                        uint32_t met = loop_meet(c->carried[parameter], argument && argument <= values ?
+                            c->carried[argument] : LOOP_BOTTOM);
+                        if (met != c->carried[parameter]) { c->carried[parameter] = met; changed = true; }
+                    }
+                }
+            }
         }
     }
 }
@@ -339,10 +389,11 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
     uint64_t values = (uint64_t)c.view.value_count + 1;
     c.def_block = loop_storage(values, sizeof(*c.def_block));
     c.def_literal = loop_storage(values, sizeof(*c.def_literal));
+    c.carried = loop_storage(values, sizeof(*c.carried));
     c.lattice = loop_storage(values, sizeof(*c.lattice));
     c.bad = loop_storage(values, sizeof(*c.bad));
     out->first = loop_storage((uint64_t)c.n + 2, sizeof(*out->first));
-    if (!c.def_block || !c.def_literal || !c.lattice || !c.bad || !out->first) {
+    if (!c.def_block || !c.def_literal || !c.carried || !c.lattice || !c.bad || !out->first) {
         loops_free(&c); return XR_LIR_OUT_OF_MEMORY;
     }
     size_t total = 0;
@@ -360,14 +411,17 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
         }
         total += block.instruction_count;
     }
+    loop_carried(&c);
     out->read = loop_storage(total + 1, sizeof(*out->read));
     out->loop = loop_storage(total + 1, sizeof(*out->loop));
     out->kind = loop_storage(total + 1, sizeof(*out->kind));
     out->source = loop_storage(total + 1, sizeof(*out->source));
+    out->literal = loop_storage(total + 1, sizeof(*out->literal));
     out->header = loop_storage(c.loop_count, sizeof(*out->header));
     out->inside = loop_storage((uint64_t)c.loop_count * ((uint64_t)c.n + 1), sizeof(*out->inside));
     c.assigned = loop_storage(total + 1, sizeof(*c.assigned));
-    if (!out->read || !out->loop || !out->kind || !out->source || !out->header || !out->inside || !c.assigned) {
+    if (!out->read || !out->loop || !out->kind || !out->source || !out->literal || !out->header || !out->inside ||
+        !c.assigned) {
         loops_free(&c); return XR_LIR_OUT_OF_MEMORY;
     }
     out->block_count = c.n;
@@ -391,6 +445,7 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
 XR_FUNC void xr_lir_loop_reads_free(XrLirLoopReads *reads) {
     if (!reads) return;
     xr_free(reads->first); xr_free(reads->read); xr_free(reads->loop); xr_free(reads->kind); xr_free(reads->source);
+    xr_free(reads->literal);
     xr_free(reads->header); xr_free(reads->inside);
     *reads = (XrLirLoopReads){0};
 }
