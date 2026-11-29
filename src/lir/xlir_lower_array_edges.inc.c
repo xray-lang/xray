@@ -129,6 +129,35 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     return good;
 }
 
+/* A borrowed formal stays valid for the whole activation, yet it has no owner
+ * that a checked call can move. Retain one before the call so both selected
+ * edges receive an ordinary owner; the failure edge then retires it. */
+static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
+    Lower *c = f->owner;
+    uint32_t values = c->module->functions[f->function.id - 1].value_count;
+    uint32_t *copies = NULL;
+    bool good = true;
+    for (uint32_t e = 0; good && e < term->edge_count; ++e) {
+        XrLirValue *args = (XrLirValue *)term->edges[e].arguments;
+        for (uint32_t a = 0; good && a < term->edges[e].argument_count; ++a) {
+            uint32_t original = args[a].id;
+            XR_DCHECK(original && original <= values, "edge arguments precede the retained owners");
+            const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[original - 1];
+            if (!value->parameter || value->block || !xr_lir_invoke_edge_owner_type(c->module, value->type))
+                continue;
+            if (!copies && !(copies = lower_alloc(c, values, sizeof(*copies)))) return false;
+            if (!copies[original - 1]) {
+                XrLirValue retained = {0};
+                good = lower_edge_copy(f, f->blocks[b], args[a], &retained);
+                copies[original - 1] = retained.id;
+            }
+            args[a].id = copies[original - 1];
+        }
+    }
+    xr_free(copies);
+    return good;
+}
+
 static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
     if (term->edge_count < 2)
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], &term->edges[0]);
@@ -142,6 +171,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             managed |= lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
     if (!managed && !cells) return true;
     if (invoke && cells) return lower_unsupported(c, "managed Cell retirement across invoke successor");
+    if (invoke && !lower_invoke_borrowed_owners(f, b, term)) return false;
     size_t capacity = (size_t)term->edges[0].argument_count + term->edges[1].argument_count;
     if (capacity < term->edges[0].argument_count ||
         (invoke && term->operand_count > SIZE_MAX - capacity)) {

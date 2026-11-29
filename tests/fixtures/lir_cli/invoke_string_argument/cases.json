@@ -43,5 +43,10 @@
     "exit": 0,
     "stdout": "4\n-1\n3\n3\n-2\n3\n3\n-3\nxy!\nxy\nnone\nxy\n418\n8\n-4\ntoplevel\n",
     "stderr": ""
+  },
+  "live_formal": {
+    "exit": 0,
+    "stdout": "n=2ab\nfailed\ncat=3\ncat!3\nxyz:3\nxyz:-1\n1q\n[dd2\n<dd2\nnone\n99\n",
+    "stderr": ""
   }
 }

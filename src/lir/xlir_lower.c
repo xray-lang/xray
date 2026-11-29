@@ -2320,6 +2320,27 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
     return lower_type(f->owner,f->owner->source->functions[invoke->immediate].error_type);
 }
 
+/* A checked call moves Strings through the owner protocol of its selected
+ * edges when it borrows a caller-local String operand, or when a String is
+ * live into either successor. The decision reads only liveness, so block
+ * parameters and the call terminator agree on it. A cleanup frontier or a
+ * panic edge keeps the dominating-state form. */
+static bool lower_invoke_string_edges(const LowerFunction *f, const XrXirInstruction *call) {
+    if (lower_invoke_local_string(f->owner, f->source, call)) return true;
+    const XrXirBlock *normal = &f->source->blocks[call->targets[0]];
+    const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
+    if (normal->frontier || failure->frontier || normal->panic || failure->panic) return false;
+    const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
+    if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP))
+        return false;
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
+        if (f->cell_types[cell] == XR_LIR_STRING &&
+            (f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
+             f->live[(size_t)call->targets[1] * f->cell_count + cell]))
+            return true;
+    return false;
+}
+
 static bool lower_block_state_parameter(const LowerFunction *f, uint32_t block, uint32_t cell) {
     if (!f->live[(size_t)block * f->cell_count + cell]) return false;
     const Lower *c = f->owner;
@@ -2328,7 +2349,7 @@ static bool lower_block_state_parameter(const LowerFunction *f, uint32_t block, 
     if (!predecessor) return true;
     if (f->cell_types[cell] != XR_LIR_STRING) return false;
     const XrXirInstruction *call = lower_term(f->owner, source, predecessor - 1);
-    return call && lower_invoke_local_string(c, source, call);
+    return call && lower_invoke_string_edges(f, call);
 }
 
 static bool lower_blocks(LowerFunction *f) {
@@ -3673,18 +3694,6 @@ static bool lower_invoke_forward(LowerFunction *f, uint32_t from, uint32_t targe
     return true;
 }
 
-static bool lower_invoke_has_live_string(const LowerFunction *f, const XrXirInstruction *term) {
-    const XrXirBlock *normal = &f->source->blocks[term->targets[0]];
-    const XrXirBlock *failure = &f->source->blocks[term->targets[1]];
-    if (normal->frontier || failure->frontier || normal->panic || failure->panic) return false;
-    const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
-    if (!exit || exit->op != XR_XIR_PANIC_ERROR) return false;
-    for (uint32_t cell=0; cell<f->cell_count; ++cell)
-        if (f->cell_types[cell] == XR_LIR_STRING && lower_block_state_parameter(f, term->targets[0], cell))
-            return true;
-    return false;
-}
-
 static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstruction *term) {
     Lower *c=f->owner;
     uint32_t callee=(uint32_t)term->immediate, hidden=lower_hidden_state(c,callee);
@@ -3713,8 +3722,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     XrLirBlock normal=f->blocks[b];
     bool typed=!lower_empty_error(c->source->functions[callee].error_type);
     bool owned_result=lower_managed_type(c,result);
-    if (good && typed && (lower_invoke_local_string(c,f->source,term) ||
-        lower_invoke_has_live_string(f,term))) {
+    if (good && typed && lower_invoke_string_edges(f,term)) {
         /* The synchronous call borrows its operands. A receiver for each
          * possible return then transfers still-live owners or retires them. */
         call.op=XR_LIR_INVOKE;
