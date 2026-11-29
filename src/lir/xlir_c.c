@@ -264,6 +264,8 @@ static void c_value(LirC *c, uint32_t id) {
         c_format(c, "(*(XrlValue_%" PRIu32 " *)((unsigned char *)xrl_payload + %zu))", home->type, offset);
     } else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LOCAL)
         c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", c->homes->bindings[id].first_owner);
+    else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LANDING)
+        c_text(c, "(XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, .nulls=XRT_PLACE_NONNULL}");
     else c_format(c, "v%" PRIu32, id);
 }
 static XrLirType c_value_type(LirC *c, uint32_t id) {

@@ -453,6 +453,18 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         c->homes && i->result && i->result <= c->homes->value_count && c->homes->values[i->result].landing) {
         *handled = true; return true;
     }
+    /* A landing Map's Cell is the caller's landing: binding the adopted owner,
+     * releasing it, reading the Cell for the return and releasing the Cell
+     * leave the one owner where it is. */
+    if (c->homes && c->homes->landing_parameter) {
+        const XrLirHomeBinding *bindings = c->homes->bindings;
+        bool landing_cell = bindings && ((i->op == XR_LIR_CELL_NEW && i->type == XR_LIR_MAP_STRING_I64_CELL &&
+                bindings[i->result].kind == XR_LIR_HOME_BINDING_LANDING) ||
+            (i->op == XR_LIR_MAP_CELL_DROP && bindings[i->operands[0]].kind == XR_LIR_HOME_BINDING_LANDING));
+        bool landing_owner = (i->op == XR_LIR_MAP_DROP && c->homes->values[i->operands[0]].landing) ||
+            (i->op == XR_LIR_CELL_READ && i->type == XR_LIR_MAP_STRING_I64 && c->homes->values[i->result].landing);
+        if (landing_cell || landing_owner) { *handled = true; return true; }
+    }
     switch (i->op) {
     case XR_LIR_ASSERT_CONDITION: access.operation = XR_RBC_VALUE_ASSERT_CONDITION; break;
     case XR_LIR_SET_NEW: case XR_LIR_SET_LEN: case XR_LIR_SET_CONTAINS:

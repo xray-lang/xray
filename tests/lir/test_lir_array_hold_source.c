@@ -248,9 +248,10 @@ static uint32_t landing_of(const char *text, const char *name) {
     return landing;
 }
 /* A consumed Array or String that the body only holds, reads, updates or
- * appends to and returns on every path lives in its caller's result landing.
- * Any other use of it, a path that returns another value, or a dropped
- * formal keeps it adopted. */
+ * appends to and returns on every path, or a consumed Map changed through
+ * one Cell and returned from it, lives in its caller's result landing. Any
+ * other use of it, a path that returns another value, or a dropped formal
+ * keeps it adopted. */
 static void landing_formals(void) {
     const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(a, 1)\n    print(a[0])\n}\nmain()\n";
     char text[2048];
@@ -292,6 +293,23 @@ static void landing_formals(void) {
     CHECK(landing_of(text, "f1_f$consume") == 0);
     snprintf(text, sizeof(text), "fn f(s: string, n: i64) -> string {\n    var t = s\n"
         "    t = \"z\"\n    t += \"!\"\n    return t\n}\n%s", text_call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    /* A consumed Map bound to one Cell, changed through it and returned
+     * read from it lands; a read kept from before a later change, a read
+     * used for anything but the return, or a rebound Cell keeps it adopted. */
+    const char *map_call = "fn main() {\n    var m = {\"a\": 1}\n    m = f(m, 2)\n    print(m[\"a\"])\n}\nmain()\n";
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+        "    if (n > 3) { t.set(\"b\", n)\n        return t }\n    t.set(\"a\", n)\n    t.delete(\"c\")\n"
+        "    return t\n}\n%s", map_call);
+    CHECK(landing_of(text, "f1_f$consume") == 1);
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+        "    const before = t\n    t.set(\"a\", n)\n    return before\n}\n%s", map_call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+        "    t.set(\"a\", t[\"a\"] + n)\n    return t\n}\n%s", map_call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+        "    t = {\"z\": n}\n    t.set(\"a\", n)\n    return t\n}\n%s", map_call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
 }
 

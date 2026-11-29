@@ -31,6 +31,9 @@ static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcS
         *place=(XrtPlace){.frame=origin.activation->frame,.slot=binding->first_owner,.nulls=XRT_PLACE_NONNULL};
         return XRT_MANAGED_OK;
     }
+    /* A landing Map Cell is its caller's result landing. */
+    if (binding->kind==XR_LIR_HOME_BINDING_LANDING)
+        return rbc_value_place(rbc_value_origin(origin.activation,binding->source),false,0,place);
     if (binding->kind==XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         XrtManagedHeader *cell=NULL;
         XrtManagedStatus status=rbc_value_cell_borrow(module,stack,origin.activation,binding->source,&cell);

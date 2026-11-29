@@ -100,7 +100,11 @@ typedef enum XrLirHomeBindingKind {
     XR_LIR_HOME_BINDING_NONE, XR_LIR_HOME_BINDING_LOCAL, XR_LIR_HOME_BINDING_PARAMETER,
     XR_LIR_HOME_BINDING_CELL_BORROW, XR_LIR_HOME_BINDING_STATE_BORROW,
     /* source is the actual constructed Cell SSA, not a snapshot Map owner. */
-    XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW
+    XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW,
+    /* The Map Cell of a landing chain: its one owner is the caller's result
+     * landing, so it has no slot here; source names the adopted landing
+     * owner whose origin reaches that landing. */
+    XR_LIR_HOME_BINDING_LANDING
 } XrLirHomeBindingKind;
 typedef struct XrLirHomeBinding {
     XrLirHomeBindingKind kind;
@@ -117,7 +121,10 @@ typedef enum XrLirHomeWorkspaceKind {
     /* A READ Set formal has natural Header bytes and no owning Place. Its
      * selected-edge COPY pins one Header here before the complete edge MOVE. */
     XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE,
-    XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH
+    XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH,
+    /* A mutation of a landing Map Cell stages in the caller's landing
+     * temporary; it has no offset or slot here. */
+    XR_LIR_HOME_WORKSPACE_LANDING
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;
@@ -217,14 +224,16 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
 
 /* A consumed Array or String formal whose owner the body only moves along
  * one chain of holds, unholds and block edges, reads, updates or appends to
- * while held, and returns on every exit; the result has the formal's type.
- * Such a formal never needs a home of its own: the caller
- * places the argument in its result landing and the body works there, so the
- * call neither moves the owner in nor moves the result back. Returns the
- * one-based formal ordinal, zero for none. When members is given it has
- * value_count + 1 entries and receives every SSA member of that chain, the
- * formal itself excluded. Both the callee's homes and every caller use this
- * one predicate. */
+ * while held, and returns on every exit; or a consumed Map formal that the
+ * body only binds to one Cell, changes through it, and returns read from it
+ * on every exit. The result has the formal's type. Such a formal never
+ * needs a home of its own: the caller places the argument in its result
+ * landing and the body works there, so the call neither moves the owner in
+ * nor moves the result back. Returns the one-based formal ordinal, zero for
+ * none. When members is given it has value_count + 1 entries and receives
+ * every SSA member of that chain, the Map Cell included and the formal
+ * itself excluded. Both the callee's homes and every caller use this one
+ * predicate. */
 XR_FUNC uint32_t xr_lir_landing_formal(const XrLirModule *, uint32_t function, bool *members);
 
 typedef struct XrLirValueHomesRequest {

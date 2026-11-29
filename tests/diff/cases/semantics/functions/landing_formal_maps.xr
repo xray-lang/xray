@@ -1,0 +1,131 @@
+// A Map handed to a function that changes it and returns it on every path
+// comes back changed, whether the caller keeps it in a loop, shares it with
+// another binding first (which keeps its own entries), or the function
+// clears it; a function that returns a copy taken before its change still
+// returns that copy. Each function is large enough to stay a real call.
+
+fn tally(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
+    var t = m
+    var k = n
+    if (k == 100) {
+        k = 0
+    }
+    if (k == 101) {
+        k = 1
+    }
+    if (k == 102) {
+        k = 2
+    }
+    if (k == 103) {
+        k = 3
+    }
+    if (k == 104) {
+        k = 4
+    }
+    if (k == 105) {
+        k = 5
+    }
+    if (k == 106) {
+        k = 6
+    }
+    if (k == 107) {
+        k = 7
+    }
+    if (k == 108) {
+        k = 8
+    }
+    if (k == 109) {
+        k = 9
+    }
+    if (k == 110) {
+        k = 10
+    }
+    if (k == 111) {
+        k = 11
+    }
+    if (k == 50) {
+        t.clear()
+        return t
+    }
+    if (k < 0) {
+        t.delete(key)
+        return t
+    }
+    t.set(key, k)
+    t.set("count", k)
+    return t
+}
+
+fn before(m: Map<string, i64>, n: i64) -> Map<string, i64> {
+    var t = m
+    var k = n
+    if (k == 100) {
+        k = 0
+    }
+    if (k == 101) {
+        k = 1
+    }
+    if (k == 102) {
+        k = 2
+    }
+    if (k == 103) {
+        k = 3
+    }
+    if (k == 104) {
+        k = 4
+    }
+    if (k == 105) {
+        k = 5
+    }
+    if (k == 106) {
+        k = 6
+    }
+    if (k == 107) {
+        k = 7
+    }
+    if (k == 108) {
+        k = 8
+    }
+    if (k == 109) {
+        k = 9
+    }
+    if (k == 110) {
+        k = 10
+    }
+    if (k == 111) {
+        k = 11
+    }
+    const kept = t
+    t.set("late", k)
+    return kept
+}
+
+fn main() {
+    var m = {"start": 1}
+    var r = 0
+    while (r < 10) {
+        m = tally(m, "k${r % 3}", r)
+        r = r + 1
+    }
+    print(len(m))
+    print(m["k0"] + m["k1"] + m["k2"] + m["count"])
+
+    const keep = m
+    const c = tally(m, "extra", 104)
+    print(len(keep))
+    print(len(c))
+    print(c["extra"])
+    print(keep["count"])
+
+    m = tally(m, "k1", -1)
+    print(len(m))
+    print(keep["k1"])
+
+    m = tally(m, "x", 50)
+    print(len(m))
+
+    const b = before({"z": 3}, 5)
+    print(len(b))
+    print(b["z"])
+}
+main()

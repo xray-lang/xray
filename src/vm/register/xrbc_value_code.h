@@ -239,8 +239,8 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64;
 }
-/* A member of the landing chain: one Array or String Header that stays in
- * the caller's result landing for the whole call. Owner words reach it through the landing
+/* A member of the landing chain: one Array, String or Map Header that stays
+ * in the caller's result landing for the whole call. Owner words reach it through the landing
  * formal's caller owner field, exactly like a borrowed formal. */
 static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
@@ -252,7 +252,8 @@ static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrR
         !home->byte_count && home->offset == SIZE_MAX && home->first_owner == SIZE_MAX &&
         home->temporary_first_owner == SIZE_MAX && code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
         (!homes->bindings || !homes->bindings[value].type) && (xrt_value_kind_is_array(image->types[home->type - 1].kind) ||
-            image->types[home->type - 1].kind == XRT_VALUE_STRING);
+            image->types[home->type - 1].kind == XRT_VALUE_STRING ||
+            image->types[home->type - 1].kind == XRT_VALUE_MAP_STRING_I64);
 }
 /* A borrowed formal that an owner call fills from a plain local owner of its
  * caller: owner reads use the caller's owner field while this activation

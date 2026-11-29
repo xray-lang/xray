@@ -79,8 +79,11 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
             rbc_local_map_binding_slot(code->homes, args[0]) : 0;
         if (a.source != slot || a.other != (slot ? rbc_local_borrow_slot(code->homes, args[1]) : 0))
             return false;
-        return workspace->type==binding->type && workspace->first_owner<code->homes->frame.slot_count &&
-            code->homes->frame.owned_offsets && code->homes->frame.owned_offsets[workspace->first_owner]==workspace->offset &&
+        bool landing=binding->kind==XR_LIR_HOME_BINDING_LANDING;
+        if (landing != (workspace->kind==XR_LIR_HOME_WORKSPACE_LANDING)) return false;
+        return workspace->type==binding->type && (landing ? workspace->first_owner==SIZE_MAX :
+            workspace->first_owner<code->homes->frame.slot_count &&
+            code->homes->frame.owned_offsets && code->homes->frame.owned_offsets[workspace->first_owner]==workspace->offset) &&
             (count==1 || rbc_value_string_borrow_operand(module,code,args[1])) &&
             (count!=3 || rbc_value_scalar(code,function,args[2],XR_RBC_BITS));
     }

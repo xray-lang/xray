@@ -453,6 +453,50 @@ static void landing_formals(void) {
     CHECK(run(program, 3) == 11 * 1000 + 7 * 10 + 7 - 3);
     CHECK(run(program, 8) == 19 * 1000 + 15 * 10 + 15 - 8);
     xr_rbc_program_destroy(program);
+
+    /* A Map changed through its Cell lands too: the Cell is the caller's
+     * landing, so no adopt and no binding words remain, and a Map the caller
+     * still shares copies before it changes. */
+    program = callable(
+        "fn put(m:Map<string,i64>,n:i64)->Map<string,i64> {\n"
+        "    var t=m\n"
+        "    if (n>5) { t.delete(\"b\")\n        return t }\n"
+        "    t.set(\"a\",n)\n"
+        "    t.set(\"b\",n*2)\n"
+        "    return t\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var m={\"a\":0}\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        m=put(m,r)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    const keep=m\n"
+        "    const c=put(m,9)\n"
+        "    return len(c)*1000+len(keep)*100+m[\"a\"]*10-n\n"
+        "}\nrun(3)\n");
+    module = xr_rbc_program_view(program);
+    adopts = 0; accesses = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
+            adopts += (module->functions[f].code[pc] & 255u) == XR_RBC_OWNER_ADOPT;
+    const XrRbcValueCode *put = NULL;
+    for (size_t f = 0; f < module->function_count && !put; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        if (code && code->homes && code->homes->landing_parameter == 1) put = code;
+    }
+    CHECK(put);
+    for (uint32_t a = 0; a < put->access_count; ++a)
+        accesses += put->accesses[a].operation == XR_RBC_VALUE_BINDING_NEW ||
+            put->accesses[a].operation == XR_RBC_VALUE_BINDING_READ ||
+            put->accesses[a].operation == XR_RBC_VALUE_BINDING_DROP;
+    CHECK(adopts == 0 && accesses == 0);
+    /* n=3: m={a:2,b:4}; keep shares it and c deletes b from its own copy.
+     * n=7: the last turn already deleted b, so m={a:5}. */
+    CHECK(run(program, 3) == 1 * 1000 + 2 * 100 + 2 * 10 - 3);
+    CHECK(run(program, 7) == 1 * 1000 + 1 * 100 + 5 * 10 - 7);
+    xr_rbc_program_destroy(program);
 }
 
 /* Owner calls reuse a retired activation of the callee and copy formals by

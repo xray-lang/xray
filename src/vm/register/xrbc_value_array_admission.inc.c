@@ -42,6 +42,9 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
             binding->first_owner<code->homes->frame.slot_count && code->homes->frame.owned_offsets &&
             code->homes->frame.owned_offsets[binding->first_owner]==binding->offset;
     if (binding->offset!=SIZE_MAX || binding->first_owner!=SIZE_MAX) return false;
+    if (binding->kind==XR_LIR_HOME_BINDING_LANDING)
+        return kind==XRT_VALUE_MAP_STRING_I64 && !binding->parameter &&
+            rbc_value_landing_owner(xr_rbc_module_value_image(module),code,binding->source);
     if (binding->kind==XR_LIR_HOME_BINDING_PARAMETER)
         return binding->parameter && binding->parameter<=code->parameter_count &&
             code->parameters[binding->parameter-1]==value;

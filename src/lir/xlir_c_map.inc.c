@@ -195,12 +195,19 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (!workspace || !binding->type || workspace->type != binding->type) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its common binding workspace"); return;
     }
-    c_values_ensure(c, source);
+    /* A landing Cell changes in the caller's landing and stages in its temporary. */
+    bool landing = binding->kind == XR_LIR_HOME_BINDING_LANDING;
+    if (landing != (workspace->kind == XR_LIR_HOME_WORKSPACE_LANDING)) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its landing workspace"); return;
+    }
+    if (!landing) c_values_ensure(c, source);
     c_text(c, "    { bool removed = false;\n    ");
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);
     } else { c_text(c,"xrt_native_map_update_place("); c_value(c,v->operands[0]); }
-    c_format(c, ", xrl_frame, %zu, &(XrtMapUpdate){%s, ", workspace->first_owner,
+    if (landing) c_text(c, ", xrl_result.frame, xrl_result.temporary_first_owner");
+    else c_format(c, ", xrl_frame, %zu", workspace->first_owner);
+    c_format(c, ", &(XrtMapUpdate){%s, ",
         role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" : role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR");
     if (role == XR_LIR_MAP_OP_CLEAR) c_text(c, "NULL");
     else { c_text(c, "(const XrtStringBacking *)"); c_value(c, v->operands[1]); }
@@ -277,8 +284,21 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     c_format(c,"      XrtManagedStatus cleanup = xrt_managed_slot_drop(xrl_frame, %zu);\n",stage->first_owner);
     c_text(c,"      if (status == XRT_MANAGED_OK) status = cleanup;\n"); c_array_require(c,source); c_text(c,"    }\n");
 }
+/* A landing Map's Cell is the caller's landing: binding the adopted owner,
+ * releasing it, reading the Cell for the return and releasing the Cell all
+ * leave the one owner where it already is. */
+static bool c_map_landing_round_trip(const LirC *c, const XrLirInstructionView *v) {
+    const XrLirHomeBinding *bindings = c->homes ? c->homes->bindings : NULL;
+    if (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_MAP_STRING_I64_CELL)
+        return bindings && bindings[v->result].kind == XR_LIR_HOME_BINDING_LANDING;
+    if (v->op == XR_LIR_MAP_CELL_DROP)
+        return bindings && bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_LANDING;
+    if (v->op == XR_LIR_MAP_DROP) return c_landing(c, v->operands[0]);
+    return v->op == XR_LIR_CELL_READ && v->type == XR_LIR_MAP_STRING_I64 && c_landing(c, v->result);
+}
 static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c->status != XR_LIR_C_OK) return;
+    if (c_map_landing_round_trip(c, v)) return;
     if (v->op == XR_LIR_MAP_LITERAL_NEW) {
         XrLirMapLiteral literal = {0};
         if (!c_map_literal_view(c, v->bits, &literal)) return;
