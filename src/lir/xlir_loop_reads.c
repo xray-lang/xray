@@ -21,6 +21,7 @@
  *   retained copy, its bytes are known while compiling.
  */
 #include "xlir_loop_reads.h"
+#include "xlir_cfg.h"
 #include "xlir_map.h"
 #include "xlir_string.h"
 #include "base/xchecks.h"
@@ -35,8 +36,7 @@ typedef struct {
     XrLirFunction f;
     XrLirFunctionView view;
     uint32_t n;
-    uint32_t *succ_first, *succ, *pred_first, *pred;
-    uint32_t *rpo, *order, *idom;
+    XrLirCfg g;
     uint32_t *def_block;      /* value -> defining block, zero for formals */
     uint32_t *def_literal;    /* value -> String literal ordinal it was made from, or zero */
     uint32_t *carried;        /* value -> String literal ordinal it carries unchanged, TOP or BOTTOM */
@@ -62,105 +62,10 @@ static void *loop_storage(uint64_t count, size_t size) {
     return count && count <= SIZE_MAX / size ? xr_calloc((size_t)count, size) : NULL;
 }
 static void loops_free(Loops *c) {
-    xr_free(c->succ_first); xr_free(c->succ); xr_free(c->pred_first); xr_free(c->pred);
-    xr_free(c->rpo); xr_free(c->order); xr_free(c->idom); xr_free(c->def_block); xr_free(c->def_literal);
+    xr_lir_cfg_free(&c->g);
+    xr_free(c->def_block); xr_free(c->def_literal);
     xr_free(c->carried); xr_free(c->lattice);
     xr_free(c->bad); xr_free(c->in_loop); xr_free(c->headers); xr_free(c->sizes); xr_free(c->assigned);
-}
-
-static XrLirStatus loop_graph(Loops *c) {
-    uint32_t n = c->n;
-    size_t edges = 0;
-    for (uint32_t b = 1; b <= n; ++b) {
-        XrLirBlockView block = loop_block(c, b);
-        edges += loop_view(c, b, block.instruction_count - 1).edge_count;
-    }
-    c->succ_first = loop_storage((uint64_t)n + 2, sizeof(*c->succ_first));
-    c->pred_first = loop_storage((uint64_t)n + 2, sizeof(*c->pred_first));
-    c->succ = loop_storage(edges + 1, sizeof(*c->succ));
-    c->pred = loop_storage(edges + 1, sizeof(*c->pred));
-    if (!c->succ_first || !c->pred_first || !c->succ || !c->pred) return XR_LIR_OUT_OF_MEMORY;
-    size_t at = 0;
-    for (uint32_t b = 1; b <= n; ++b) {
-        c->succ_first[b] = (uint32_t)at;
-        XrLirBlockView block = loop_block(c, b);
-        XrLirInstructionView term = loop_view(c, b, block.instruction_count - 1);
-        for (uint32_t e = 0; e < term.edge_count; ++e) {
-            c->succ[at++] = term.edges[e].target;
-            ++c->pred_first[term.edges[e].target + 1];
-        }
-    }
-    c->succ_first[n + 1] = (uint32_t)at;
-    for (uint32_t b = 1; b <= n + 1; ++b) c->pred_first[b] += c->pred_first[b - 1];
-    uint32_t *fill = loop_storage((uint64_t)n + 2, sizeof(*fill));
-    if (!fill) return XR_LIR_OUT_OF_MEMORY;
-    memcpy(fill, c->pred_first, ((size_t)n + 2) * sizeof(*fill));
-    for (uint32_t b = 1; b <= n; ++b)
-        for (uint32_t s = c->succ_first[b]; s < c->succ_first[b + 1]; ++s) c->pred[fill[c->succ[s]]++] = b;
-    xr_free(fill);
-    return XR_LIR_OK;
-}
-
-/* Reverse postorder from the entry, then dominators by the iterative
- * intersection of predecessors' dominator chains. */
-static XrLirStatus loop_dominators(Loops *c) {
-    uint32_t n = c->n;
-    c->rpo = loop_storage((uint64_t)n + 1, sizeof(*c->rpo));
-    c->order = loop_storage((uint64_t)n + 1, sizeof(*c->order));
-    c->idom = loop_storage((uint64_t)n + 1, sizeof(*c->idom));
-    uint32_t *stack = loop_storage((uint64_t)n + 1, sizeof(*stack));
-    uint32_t *next = loop_storage((uint64_t)n + 1, sizeof(*next));
-    uint8_t *seen = loop_storage((uint64_t)n + 1, sizeof(*seen));
-    XrLirStatus status = c->rpo && c->order && c->idom && stack && next && seen ? XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
-    uint32_t post = 0, depth = 0;
-    if (status == XR_LIR_OK) {
-        stack[depth++] = c->view.entry; seen[c->view.entry] = 1;
-        while (depth) {
-            uint32_t b = stack[depth - 1];
-            uint32_t s = c->succ_first[b] + next[b];
-            if (s < c->succ_first[b + 1]) {
-                ++next[b];
-                uint32_t t = c->succ[s];
-                if (!seen[t]) { seen[t] = 1; stack[depth++] = t; }
-                continue;
-            }
-            --depth;
-            c->rpo[post++] = b;
-        }
-        for (uint32_t i = 0; i < post / 2; ++i) {
-            uint32_t swap = c->rpo[i]; c->rpo[i] = c->rpo[post - 1 - i]; c->rpo[post - 1 - i] = swap;
-        }
-        for (uint32_t i = 0; i < post; ++i) c->order[c->rpo[i]] = i + 1;
-        c->idom[c->view.entry] = c->view.entry;
-        for (bool changed = true; changed;) {
-            changed = false;
-            for (uint32_t i = 1; i < post; ++i) {
-                uint32_t b = c->rpo[i], chosen = 0;
-                for (uint32_t p = c->pred_first[b]; p < c->pred_first[b + 1]; ++p) {
-                    uint32_t q = c->pred[p];
-                    if (!c->idom[q]) continue;
-                    if (!chosen) { chosen = q; continue; }
-                    uint32_t x = q, y = chosen;
-                    while (x != y) {
-                        while (c->order[x] > c->order[y]) x = c->idom[x];
-                        while (c->order[y] > c->order[x]) y = c->idom[y];
-                    }
-                    chosen = x;
-                }
-                if (chosen && c->idom[b] != chosen) { c->idom[b] = chosen; changed = true; }
-            }
-        }
-    }
-    xr_free(stack); xr_free(next); xr_free(seen);
-    return status;
-}
-static bool loop_dominates(const Loops *c, uint32_t a, uint32_t b) {
-    if (!c->idom[b]) return false;
-    for (;;) {
-        if (b == a) return true;
-        if (b == c->view.entry) return false;
-        b = c->idom[b];
-    }
 }
 
 /* One natural loop per header: the blocks that reach a back edge into it
@@ -174,10 +79,10 @@ static XrLirStatus loop_find(Loops *c) {
     uint32_t *slot = loop_storage((uint64_t)n + 1, sizeof(*slot));
     XrLirStatus status = c->headers && c->sizes && c->in_loop && work && slot ? XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
     for (uint32_t u = 1; status == XR_LIR_OK && u <= n; ++u) {
-        if (!c->idom[u]) continue;
-        for (uint32_t s = c->succ_first[u]; s < c->succ_first[u + 1]; ++s) {
-            uint32_t h = c->succ[s];
-            if (!loop_dominates(c, h, u)) continue;
+        if (!c->g.idom[u]) continue;
+        for (uint32_t s = c->g.succ_first[u]; s < c->g.succ_first[u + 1]; ++s) {
+            uint32_t h = c->g.succ[s];
+            if (!xr_lir_cfg_dominates(&c->g, h, u)) continue;
             if (!slot[h]) { slot[h] = ++c->loop_count; c->headers[c->loop_count - 1] = h; }
             uint8_t *inside = c->in_loop + (size_t)(slot[h] - 1) * (n + 1);
             if (!inside[h]) { inside[h] = 1; ++c->sizes[slot[h] - 1]; }
@@ -185,9 +90,9 @@ static XrLirStatus loop_find(Loops *c) {
             if (!inside[u]) { inside[u] = 1; ++c->sizes[slot[h] - 1]; work[pending++] = u; }
             while (pending) {
                 uint32_t b = work[--pending];
-                for (uint32_t p = c->pred_first[b]; p < c->pred_first[b + 1]; ++p) {
-                    uint32_t q = c->pred[p];
-                    if (inside[q] || !c->idom[q]) continue;
+                for (uint32_t p = c->g.pred_first[b]; p < c->g.pred_first[b + 1]; ++p) {
+                    uint32_t q = c->g.pred[p];
+                    if (inside[q] || !c->g.idom[q]) continue;
                     inside[q] = 1; ++c->sizes[slot[h] - 1]; work[pending++] = q;
                 }
             }
@@ -237,8 +142,8 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
     /* Every edge entering the loop is a plain or conditional branch, which a
      * backend emits through its ordinary edge path. */
     uint32_t header = c->headers[loop];
-    for (uint32_t p = c->pred_first[header]; p < c->pred_first[header + 1]; ++p) {
-        uint32_t from = c->pred[p];
+    for (uint32_t p = c->g.pred_first[header]; p < c->g.pred_first[header + 1]; ++p) {
+        uint32_t from = c->g.pred[p];
         if (inside[from]) continue;
         XrLirBlockView block = loop_block(c, from);
         XrLirOp op = loop_view(c, from, block.instruction_count - 1).op;
@@ -256,7 +161,7 @@ static void loop_reads_in(Loops *c, uint32_t loop, XrLirLoopReads *out, const si
     for (bool changed = true; changed;) {
         changed = false;
         for (uint32_t b = 1; b <= n; ++b) {
-            if (!c->idom[b]) continue;
+            if (!c->g.idom[b]) continue;
             XrLirBlockView block = loop_block(c, b);
             XrLirInstructionView term = loop_view(c, b, block.instruction_count - 1);
             for (uint32_t e = 0; e < term.edge_count; ++e) {
@@ -339,7 +244,7 @@ static void loop_carried(Loops *c) {
     uint32_t values = c->view.value_count;
     for (uint32_t v = 1; v <= values; ++v) c->carried[v] = c->def_literal[v] ? c->def_literal[v] : LOOP_BOTTOM;
     for (uint32_t b = 1; b <= c->n; ++b) {
-        if (!c->idom[b]) continue;
+        if (!c->g.idom[b]) continue;
         XrLirBlockView block = loop_block(c, b);
         for (uint32_t p = 0; p < block.parameter_count && b != c->view.entry; ++p)
             c->carried[block.parameters[p]] = LOOP_TOP;
@@ -351,7 +256,7 @@ static void loop_carried(Loops *c) {
     for (bool changed = true; changed;) {
         changed = false;
         for (uint32_t b = 1; b <= c->n; ++b) {
-            if (!c->idom[b]) continue;
+            if (!c->g.idom[b]) continue;
             XrLirBlockView block = loop_block(c, b);
             for (uint32_t i = 0; i < block.instruction_count; ++i) {
                 XrLirInstructionView v = loop_view(c, b, i);
@@ -382,8 +287,7 @@ XR_FUNC XrLirStatus xr_lir_loop_reads(const XrLirModule *module, XrLirFunction f
     xr_lir_function_view(module, function, &c.view);
     c.n = c.view.block_count;
     if (!c.n || !c.view.entry) return XR_LIR_OK;
-    XrLirStatus status = loop_graph(&c);
-    if (status == XR_LIR_OK) status = loop_dominators(&c);
+    XrLirStatus status = xr_lir_cfg_build(module, function, &c.g);
     if (status == XR_LIR_OK) status = loop_find(&c);
     if (status != XR_LIR_OK || !c.loop_count) { loops_free(&c); return status; }
     uint64_t values = (uint64_t)c.view.value_count + 1;
