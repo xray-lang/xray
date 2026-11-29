@@ -95,7 +95,7 @@ static void inline_array_external_result(void) {
         const XrRbcValueCode *code = borrowed_codes[f];
         for (size_t pc = 0; pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], index = word >> 16;
-            if ((word & 255u) != XR_RBC_VALUE_ACCESS || index >= code->access_count) continue;
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count) continue;
             XrRbcValueAccess access = code->accesses[index];
             if (access.operation != XR_RBC_VALUE_ARRAY ||
                 (access.index != XR_LIR_ARRAY_OP_NEW && access.index != XR_LIR_ARRAY_OP_GET)) continue;

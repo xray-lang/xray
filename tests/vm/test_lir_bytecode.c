@@ -137,7 +137,7 @@ static void test_directory_frame_after_entry_jump(void) {
         const XrRbcValueCode *values = xr_rbc_module_value_code(module, n);
         if (values && values->directory_frame_source) count_code = &module->functions[n];
     }
-    CHECK(count_code && (count_code->code[0] & 255u) == XR_RBC_JMP);
+    CHECK(count_code && xr_rbc_word_op(count_code->code[0]) == XR_RBC_JMP);
     size_t marker = 1 + (count_code->code[0] >> 8);
     CHECK(marker > 1 && xr_rbc_value_instruction_valid(module, count_code, marker));
     uint32_t *words = (uint32_t *)(void *)count_code->code;
@@ -943,7 +943,7 @@ static void test_u64_ordered_comparisons(void) {
         const XrRbcFunction *code = &xr_rbc_program_view(program)->functions[0];
         unsigned unsigned_compares = 0;
         for (size_t pc = 0; pc < code->code_count; ++pc) {
-            unsigned op = code->code[pc] & 255;
+            unsigned op = xr_rbc_word_op(code->code[pc]);
             CHECK(op != XR_RBC_LT && op != XR_RBC_LE);
             unsigned_compares += op == XR_RBC_LTU || op == XR_RBC_LEU;
         }
@@ -963,7 +963,7 @@ static void test_recursive_and_loop(void) {
     const XrRbcFunction *fib = &xr_rbc_program_view(program)->functions[0];
     unsigned subtracts = 0, comparisons = 0;
     for (size_t pc = 0; pc < fib->code_count; ++pc) {
-        unsigned op = fib->code[pc] & 255;
+        unsigned op = xr_rbc_word_op(fib->code[pc]);
         subtracts += op == XR_RBC_SUBI;
         comparisons += op == XR_RBC_LTI;
         CHECK(op != XR_RBC_SUB && op != XR_RBC_LT);
@@ -1024,7 +1024,7 @@ static void test_immediate_selection(void) {
         }
         unsigned immediate = 0;
         for (size_t pc = 0; pc < bytecode->code_count; ++pc) {
-            unsigned op = bytecode->code[pc] & 255;
+            unsigned op = xr_rbc_word_op(bytecode->code[pc]);
             immediate += op == (unsigned)wanted;
         }
         unsigned expected_count = (unsigned)cases[n].encoded;
@@ -1090,7 +1090,7 @@ static void test_u8_immediate_selection(void) {
         const XrRbcFunction *bytecode = &xr_rbc_program_view(program)->functions[0];
         unsigned operations = 0, normalizations = 0;
         for (size_t pc = 0; pc < bytecode->code_count; ++pc) {
-            unsigned op = bytecode->code[pc] & 255;
+            unsigned op = xr_rbc_word_op(bytecode->code[pc]);
             operations += op == (unsigned)cases[n].opcode;
             normalizations += op == XR_RBC_ZEXT;
         }
@@ -1203,7 +1203,7 @@ static void test_comparisons(void) {
                 const XrRbcFunction *function = &xr_rbc_program_view(program)->functions[0];
                 unsigned loads = 0;
                 for (size_t pc = 0; pc < function->code_count; ++pc)
-                    if ((function->code[pc] & 255) == XR_RBC_LOADI)
+                    if (xr_rbc_word_op(function->code[pc]) == XR_RBC_LOADI)
                         ++loads;
                 CHECK(loads == 2);
             }
@@ -1614,7 +1614,7 @@ static void test_f64_constant_comparison(void) {
             const XrRbcFunction *bytecode = &xr_rbc_program_view(program)->functions[0];
             unsigned encoded = 0, loaded = 0;
             for (size_t pc = 0; pc < bytecode->code_count; ++pc) {
-                uint32_t op = bytecode->code[pc] & 255;
+                uint32_t op = xr_rbc_word_op(bytecode->code[pc]);
                 encoded += op == XR_RBC_FLEK;
                 loaded += op == XR_RBC_LOADK;
             }
@@ -1667,7 +1667,7 @@ static void test_f64_constant_spills_and_phi(void) {
     unsigned encoded = 0, ordinary = 0;
     bool last_encodable = false, first_fallback = false;
     for (size_t pc = 0; pc < bytecode->code_count; ++pc) {
-        uint32_t word = bytecode->code[pc], op = word & 255;
+        uint32_t word = bytecode->code[pc], op = xr_rbc_word_op(word);
         encoded += op == XR_RBC_FLEK;
         ordinary += op == XR_RBC_FLE;
         last_encodable |= op == XR_RBC_FLEK && (word >> 24) == 255;
@@ -2072,7 +2072,7 @@ static void test_literal_ownership(void) {
     CHECK(!memcmp(module->literals[0].bytes, expected, sizeof(expected)));
     uint32_t prints = 0;
     for (size_t pc = 0; pc < module->functions[0].code_count; ++pc)
-        if ((module->functions[0].code[pc] & 255) == XR_RBC_PRINT_LITERAL) {
+        if (xr_rbc_word_op(module->functions[0].code[pc]) == XR_RBC_PRINT_LITERAL) {
             CHECK((module->functions[0].code[pc] >> 8) == 0);++prints;
         }
     CHECK(prints == 2);
@@ -2452,7 +2452,7 @@ static void test_mixed_edge_scalar_copies(void) {
 static size_t owner_words(const XrRbcModule *module, uint32_t function, uint32_t op) {
     size_t count=0;
     for (size_t pc=0;pc<module->functions[function].code_count;++pc)
-        count+=(module->functions[function].code[pc]&255u)==op;
+        count+=xr_rbc_word_op(module->functions[function].code[pc])==op;
     return count;
 }
 static void owner_word_reject(XrRbcProgram *program, uint32_t function, size_t pc, uint32_t op) {
@@ -2529,7 +2529,7 @@ static void test_owner_words(void) {
     xr_rbc_execution_free(&accepted);
     const XrRbcFunction *physical=&module->functions[root];
     for(size_t pc=0;pc<physical->code_count;++pc) {
-        uint32_t op=physical->code[pc]&255u;
+        uint32_t op=xr_rbc_word_op(physical->code[pc]);
         if(op==XR_RBC_OWNER_DROP||op==XR_RBC_OWNER_COPY||op==XR_RBC_OWNER_EDGE)
             owner_word_reject(program,root,pc,XR_RBC_VALUE_ACCESS);
         if(op==XR_RBC_OWNER_EDGE) owner_word_reject(program,root,pc,XR_RBC_OWNER_DROP);
@@ -2539,7 +2539,7 @@ static void test_owner_words(void) {
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,formal_function);
     for(size_t pc=0;pc<formal_code->code_count;++pc) {
         uint32_t word=formal_code->code[pc];
-        if((word&255u)==XR_RBC_VALUE_ACCESS && code->accesses[word>>16].operation==XR_RBC_VALUE_COPY)
+        if(xr_rbc_word_op(word)==XR_RBC_VALUE_ACCESS && code->accesses[word>>16].operation==XR_RBC_VALUE_COPY)
             owner_word_reject(program,formal_function,pc,XR_RBC_OWNER_COPY);
     }
     CHECK(run(program,NULL,0)==405);

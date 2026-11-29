@@ -557,13 +557,13 @@ static bool rbc_checked_receivers(const XrRbcModule *module,const XrRbcFunction 
     bool primitive = rbc_value_checked_primitive(access.operation);
     uint32_t forwards = primitive ? 0 : access.source, stride = 2 + forwards;
     if (forwards>1 || function->code_count-pc<3+2*stride ||
-        function->code[pc+1] != (XR_RBC_EQI | (access.window<<8)) ||
-        function->code[pc+2] != (XR_RBC_JMP | (stride<<8))) return false;
+        xr_rbc_word_base(function->code[pc+1]) != (XR_RBC_EQI | (access.window<<8)) ||
+        xr_rbc_word_base(function->code[pc+2]) != (XR_RBC_JMP | (stride<<8))) return false;
     for (uint32_t n=0;n<2;++n) {
         size_t site=pc+3+stride*n;
         uint32_t word=function->code[site];
         if ((word&65535u)!=XR_RBC_VALUE_ACCESS || (word>>16)>=code->access_count ||
-            (function->code[site+stride-1]&255u)!=XR_RBC_JMP) return false;
+            xr_rbc_word_op(function->code[site+stride-1])!=XR_RBC_JMP) return false;
         XrRbcValueAccess receiver=code->accesses[word>>16];
         XrRbcValueOperation operation = primitive ?
             (n ? XR_RBC_VALUE_CHECKED_RESULT : XR_RBC_VALUE_CHECKED_ERROR) :
@@ -593,7 +593,7 @@ static bool rbc_checked_array_home(const XrRbcModule *module, const XrRbcValueCo
  * contain only the compiler's direct jump to that initial instruction. */
 static bool rbc_directory_frame_entry(const XrRbcFunction *function, size_t pc) {
     return !pc || (pc < function->code_count && pc - 1 <= XR_RBC_JUMP_MAX &&
-        (function->code[0] & 255u) == XR_RBC_JMP && (function->code[0] >> 8) == pc - 1);
+        xr_rbc_word_op(function->code[0]) == XR_RBC_JMP && (function->code[0] >> 8) == pc - 1);
 }
 
 /* Held Array owners keep fixed scalar elements in a local home with staging
@@ -619,7 +619,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
     if (!module || !function || !function->code || pc>=function->code_count) return false;
     uint32_t word=function->code[pc];
-    XrRbcOp op = (XrRbcOp)(word & 255u);
+    XrRbcOp op = xr_rbc_word_op(word);
     if ((word >> 8) & 255) return false;
     const XrRbcValueCode *code = rbc_value_code(module,function);
     size_t index = word >> 16;
@@ -671,7 +671,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         (a.operation<XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_STRING_REPLACE) && a.index) return false;
     if (a.operation == XR_RBC_VALUE_ARRAY_HELD_WRITE) {
         /* The completion reads its operands from the held word it follows. */
-        uint32_t prior = pc ? function->code[pc - 1] : 0, prior_op = prior & 255u;
+        uint32_t prior = pc ? function->code[pc - 1] : 0, prior_op = xr_rbc_word_op(prior);
         if ((prior_op != XR_RBC_ARRAY_HELD_SET && prior_op != XR_RBC_ARRAY_HELD_SET_U8 &&
              prior_op != XR_RBC_ARRAY_HELD_PUSH && prior_op != XR_RBC_ARRAY_HELD_PUSH_U8) ||
             ((prior >> 8) & 255u) != a.window) return false;
@@ -846,7 +846,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         bool failed = a.operation == XR_RBC_VALUE_CHECKED_ERROR;
         size_t distance = failed ? 3 : 5;
         if (a.source || a.other || a.index >= code->access_count || pc < distance ||
-            function->code[pc - distance] != (XR_RBC_VALUE_ACCESS | (a.index << 16))) return false;
+            xr_rbc_word_base(function->code[pc - distance]) != (XR_RBC_VALUE_ACCESS | (a.index << 16))) return false;
         XrRbcValueAccess next = code->accesses[a.index];
         return rbc_value_checked_primitive(next.operation) &&
             a.result == (failed ? next.other : next.result) &&
@@ -874,7 +874,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             previous = function->code[pc - 2];
             close = previous >> 16;
         }
-        return (previous & 255u) == XR_RBC_VALUE_ACCESS && close < code->access_count &&
+        return xr_rbc_word_op(previous) == XR_RBC_VALUE_ACCESS && close < code->access_count &&
             code->accesses[close].operation == XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED &&
             code->accesses[close].result == a.other;
     }
@@ -1019,7 +1019,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         XrRbcValueAccess origin=code->accesses[a.index];
         if (origin.operation!=XR_RBC_VALUE_INVOKE || origin.source>1) return false;
         size_t distance=failed ? 3u : 5u+origin.source;
-        if (pc<distance || function->code[pc-distance]!=(XR_RBC_VALUE_ACCESS | (a.index<<16))) return false;
+        if (pc<distance || xr_rbc_word_base(function->code[pc-distance])!=(XR_RBC_VALUE_ACCESS | (a.index<<16))) return false;
         return a.result==(failed ? origin.other : origin.result) &&
             rbc_checked_receivers(module,function,code,pc-distance,a.index,origin);
     }

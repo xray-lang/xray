@@ -183,7 +183,7 @@ static bool rbc_lir_value_append(RbcLirCompiler *c, XrRbcValueAccess access) {
     if (!rbc_lir_emit(c, op, 0, 0, 0, (int64_t)index)) return false;
     if ((op == XR_RBC_MAP_READ || op == XR_RBC_OWNER_MAP_INDEX) && c->code_count - c->blocks[c->diagnostic->block] >= 2) {
         uint32_t *literal = &c->code[c->code_count - 2];
-        if ((*literal & 255u) == XR_RBC_STRING_LITERAL_BORROW &&
+        if (xr_rbc_word_op(*literal) == XR_RBC_STRING_LITERAL_BORROW &&
             rbc_literal_map_pair(code, *literal, literal[1]))
             *literal = (*literal & ~255u) | XR_RBC_STRING_LITERAL_MAP_READ;
     }

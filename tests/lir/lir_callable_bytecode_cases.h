@@ -106,7 +106,7 @@ static void callable_raw_receiving(const XrRbcProgram *program) {
         if (scenario==5) {
             bool replaced=false;
             for (size_t pc=0;pc<raw.functions[0].code_count;++pc)
-                if ((raw.words[pc]&255)==XR_RBC_VALUE_ACCESS && (raw.words[pc]>>16)==reference) {
+                if (xr_rbc_word_op(raw.words[pc])==XR_RBC_VALUE_ACCESS && (raw.words[pc]>>16)==reference) {
                     CHECK(xr_rbc_encode(&raw.words[pc],(XrRbcOperands){.op=XR_RBC_LOADI,.a=0,.immediate=1}));
                     replaced=true;
                 }
@@ -188,7 +188,7 @@ static void callable_frame_receiving(const XrRbcProgram *program) {
         if (scenario==9 || scenario==10) {
             uint32_t reference=0; size_t reference_pc=0;
             for (size_t pc=0;pc<raw.functions[0].code_count;++pc)
-                if ((raw.words[pc]&255)==XR_RBC_VALUE_ACCESS && (raw.words[pc]>>16)==producer) {
+                if (xr_rbc_word_op(raw.words[pc])==XR_RBC_VALUE_ACCESS && (raw.words[pc]>>16)==producer) {
                     reference=raw.words[pc]; reference_pc=pc;
                 }
             CHECK(reference);
@@ -200,7 +200,7 @@ static void callable_frame_receiving(const XrRbcProgram *program) {
         if (scenario==11 || scenario==12) {
             bool replaced=false;
             for (size_t pc=0;pc<raw.functions[0].code_count;++pc)
-                if ((raw.words[pc]&255)==XR_RBC_CELL_NEW) {
+                if (xr_rbc_word_op(raw.words[pc])==XR_RBC_CELL_NEW) {
                     uint32_t destination=(raw.words[pc]>>8)&255;
                     CHECK(xr_rbc_encode(&raw.words[pc],scenario==11 ?
                         (XrRbcOperands){.op=XR_RBC_MOV,.a=destination,.b=destination} :

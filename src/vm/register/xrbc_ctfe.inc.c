@@ -133,7 +133,7 @@ static bool rbc_ctfe_admit(RbcCtfeRun *run, const XrRbcCtfeRequest *request) {
     for (size_t index = 0; index < request->function_count; ++index) {
         const XrRbcFunction *function = &request->functions[index];
         for (size_t pc = 0; pc < function->code_count; ++pc) {
-            uint32_t op = function->code[pc] & 255;
+            uint32_t op = xr_rbc_word_op(function->code[pc]);
             if (!rbc_ctfe_opcode(op))
                 return rbc_ctfe_fail(run, op < XR_RBC_OP_COUNT ? XR_RBC_CTFE_UNSUPPORTED : XR_RBC_CTFE_INVALID,
                     function->source_ids ? function->source_ids[pc] : 0);

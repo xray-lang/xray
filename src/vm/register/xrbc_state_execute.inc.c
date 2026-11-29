@@ -92,14 +92,14 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_read(const XrtModuleAccess *access,
 static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     XrRbcRegister *registers, XrtModuleAccess *accesses, uint32_t word, uint32_t source,
     size_t *pc) {
-    uint32_t op = word & 255, a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
+    uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     if (op == XR_RBC_STATE_REFERENCE) {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleAccess *published = &accesses[(size_t)row.slot * 2 + 1];
         registers[a].state_ref = published;
         if (*pc < function->code_count) {
             uint32_t next = function->code[*pc];
-            if ((next & 255) == XR_RBC_STATE_READ && ((next >> 16) & 255) == a) {
+            if (xr_rbc_word_op(next) == XR_RBC_STATE_READ && ((next >> 16) & 255) == a) {
                 uint32_t read_source = function->source_ids ? function->source_ids[*pc] : 0;
                 ++*pc;
                 xr_rbc_state_ready(published,read_source);
@@ -127,7 +127,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
  * reference acquired by construction belongs to State before failure exits. */
 static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
     XrRbcRegister *registers, XrtModuleAccess *accesses, uint32_t word, uint32_t source) {
-    uint32_t op = word & 255, a = (word >> 8) & 255;
+    uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255;
     XrtManagedStatus status;
     if (op == XR_RBC_MODULE_BEGIN || op == XR_RBC_MODULE_READY) {
         status = op == XR_RBC_MODULE_BEGIN ? xrt_module_begin(registers[a].state,word >> 16) :

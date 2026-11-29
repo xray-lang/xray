@@ -15,7 +15,8 @@
 #include "xrbc.h"
 #include "base/xchecks.h"
 
-XR_STATIC_ASSERT(XR_RBC_OP_COUNT <= 256, "opcodes must fit their eight-bit field");
+XR_STATIC_ASSERT(XR_RBC_WORD_OP_COUNT <= 256, "opcodes and their dispatch copies must fit eight bits");
+XR_STATIC_ASSERT(XR_RBC_REPLICAS == 3, "the replica tables in xrbc.h spell out three copies");
 
 typedef enum {
     XR_FMT_NONE,

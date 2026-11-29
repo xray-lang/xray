@@ -75,10 +75,17 @@ static const void *const dispatch[] = {
 #define XR_RBC_LABEL(name, format) &&xr_rbc_##name,
     XR_RBC_OPS(XR_RBC_LABEL)
 #undef XR_RBC_LABEL
+#define XR_RBC_REPLICA_LABELS(name) &&xr_rbc_##name##_R1, &&xr_rbc_##name##_R2, &&xr_rbc_##name##_R3,
+    XR_RBC_REPLICATED(XR_RBC_REPLICA_LABELS)
+#undef XR_RBC_REPLICA_LABELS
 };
 #define XR_RBC_CASE(name) xr_rbc_##name:
+/* Copies of one handler are otherwise identical, and the compiler would fold
+ * them back into one block with one indirect jump. Each copy marks its
+ * dispatch with its own copy number; the mark emits no instruction. */
 #define XR_RBC_NEXT()                                                                              \
     do {                                                                                           \
+        XR_RBC_COPY_MARK();                                                                        \
         XR_RBC_FETCH();                                                                            \
         goto *dispatch[op];                                                                        \
     } while (0)
@@ -86,6 +93,48 @@ static const void *const dispatch[] = {
 #define XR_RBC_CASE(name) case XR_RBC_##name:
 #define XR_RBC_NEXT() goto xr_rbc_next
 #endif
+#define XR_RBC_COPY_MARK() do { } while (0)
+
+#ifdef XR_RBC_CTFE_METERED
+#define XR_RBC_BACKEDGE_CHARGE(offset) \
+    do { if ((offset) < 0 && !rbc_ctfe_charge(run, XR_RBC_SOURCE())) return XR_RBC_INVALID; } while (0)
+#else
+#define XR_RBC_BACKEDGE_CHARGE(offset) do { } while (0)
+#endif
+/* Follow the jump word in `instruction` and dispatch from this handler. */
+#define XR_RBC_TAKE_JUMP() \
+    do { \
+        uint32_t jump_bits = instruction >> 8; \
+        int32_t jump = jump_bits <= XR_RBC_JUMP_MAX ? (int32_t)jump_bits : (int32_t)jump_bits - 16777216; \
+        XR_RBC_BACKEDGE_CHARGE(jump); \
+        pc += (size_t)jump; \
+        XR_RBC_NEXT(); \
+    } while (0)
+#define XR_RBC_BRANCH(take) \
+    do { \
+        bool taken = (take); \
+        instruction = code[pc++]; \
+        if (taken) XR_RBC_TAKE_JUMP(); \
+        XR_RBC_NEXT(); \
+    } while (0)
+#define XR_RBC_IMMEDIATE_RHS() \
+    ((instruction >> 16) <= INT16_MAX ? (int64_t)(instruction >> 16) : (int64_t)(instruction >> 16) - 65536)
+/* A float comparison followed by `EQI A, 0` and its jump pair branches on the
+ * result in place. Admission guarantees the successor exists, and EQI retains
+ * its complete jump/skip pair. The boolean register stays set for any later
+ * independent use. Every comparison expands its own copy so each dispatches
+ * from its own jump. */
+#define XR_RBC_FLOAT_COMPARE_TAIL() \
+    do { \
+        uint32_t fused = code[pc]; \
+        if (xr_rbc_word_op(fused) == XR_RBC_EQI && (fused >> 8) == XR_RBC_A()) { \
+            bool take = XR_RBC_REG(XR_RBC_A()) == 0; \
+            ++pc; \
+            instruction = code[pc++]; \
+            if (take) XR_RBC_TAKE_JUMP(); \
+        } \
+        XR_RBC_NEXT(); \
+    } while (0)
 
 XR_DCHECK(stack->depth > 0, "interpreter requires an active frame");
 frame = &stack->frames[stack->depth - 1];
@@ -100,27 +149,12 @@ XR_RBC_NEXT();
 xr_rbc_next : XR_RBC_FETCH();
 switch (op) {
 #endif
-XR_RBC_CASE(MOV) {
-    XR_RBC_SLOT(XR_RBC_A()) = XR_RBC_SLOT(XR_RBC_B());
-    XR_RBC_NEXT();
-}
 #if defined(__clang__) || defined(__GNUC__)
 XR_RBC_CASE(AGGREGATE_ACCESS) {
     XR_RBC_AGGREGATE_EXECUTE();
     XR_RBC_NEXT();
 }
 #endif
-XR_RBC_CASE(LOADK) {
-    uint32_t index = instruction >> 16;
-    XR_RBC_REG(XR_RBC_A()) = constants[index];
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(LOADI) {
-    uint32_t bits = instruction >> 16;
-    int64_t value = bits <= INT16_MAX ? (int64_t) bits : (int64_t) bits - 65536;
-    XR_RBC_REG(XR_RBC_A()) = (uint64_t) value;
-    XR_RBC_NEXT();
-}
 /* A Map read that finds the same entry on every iteration of one entry
  * into its loop keeps its first result: register A is set once register
  * A + 1 holds it. A kept result goes to register B and the C words that read
@@ -174,33 +208,6 @@ XR_RBC_CASE(CELL_WRITE) {
     cell->bits = XR_RBC_REG(XR_RBC_B());
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(ADD) {
-    XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) + XR_RBC_REG(XR_RBC_C()));
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(ADDI) {
-    uint64_t value = XR_RBC_C() <= INT8_MAX ? (uint64_t)XR_RBC_C() : (uint64_t)XR_RBC_C() - 256;
-    XR_RBC_REG(XR_RBC_A()) = XR_RBC_REG(XR_RBC_B()) + value;
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(SUBI) {
-    uint64_t value = XR_RBC_C() <= INT8_MAX ? (uint64_t)XR_RBC_C() : (uint64_t)XR_RBC_C() - 256;
-    XR_RBC_REG(XR_RBC_A()) = XR_RBC_REG(XR_RBC_B()) - value;
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(SUB) {
-    XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) - XR_RBC_REG(XR_RBC_C()));
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(MUL) {
-    XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) * XR_RBC_REG(XR_RBC_C()));
-    XR_RBC_NEXT();
-}
-XR_RBC_CASE(MULI) {
-    uint64_t value = XR_RBC_C() <= INT8_MAX ? (uint64_t)XR_RBC_C() : (uint64_t)XR_RBC_C() - 256;
-    XR_RBC_REG(XR_RBC_A()) = XR_RBC_REG(XR_RBC_B()) * value;
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(NEG) {
     XR_RBC_REG(XR_RBC_A()) = 0 - XR_RBC_REG(XR_RBC_B());
     XR_RBC_NEXT();
@@ -231,45 +238,34 @@ XR_RBC_CASE(FDIV) {
 }
 XR_RBC_CASE(FEQ) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) == xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(FNE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) != xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(FLT) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) < xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(FLE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) <= xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(FLEK) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) <= xr_rbc_float(constants[XR_RBC_C()]);
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 #if defined(__clang__) || defined(__GNUC__)
 #include "xrbc_state_dispatch.inc.c"
 #endif
 XR_RBC_CASE(FGT) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) > xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(FGE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) >= xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
-    goto xr_rbc_float_compare;
-}
-xr_rbc_float_compare: {
-    // Admission guarantees the successor exists, and EQI retains its complete
-    // jump/skip pair. Keep the boolean register for any later independent use.
-    if (code[pc] == ((uint32_t)XR_RBC_EQI | (XR_RBC_A() << 8))) {
-        bool take = XR_RBC_REG(XR_RBC_A()) == 0;
-        ++pc;
-        instruction = code[pc++];
-        if (take) goto xr_rbc_jump;
-    }
-    XR_RBC_NEXT();
+    XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(ITOF) {
     int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
@@ -325,13 +321,6 @@ XR_RBC_CASE(SEXT) {
  * owner in its Frame home, whose length is current. An unsigned comparison
  * rejects negative indices. A write that cannot complete in place runs the
  * following completion word, which keeps ordinary copy-on-write semantics. */
-XR_RBC_CASE(ARRAY_HELD_GET) {
-    const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
-    uint64_t index = XR_RBC_REG(XR_RBC_C());
-    if (XR_UNLIKELY(index >= array->length)) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
-    memcpy(&XR_RBC_REG(XR_RBC_A()), array->elements + (size_t)index * sizeof(uint64_t), sizeof(uint64_t));
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(ARRAY_HELD_GET_U8) {
     const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
     uint64_t index = XR_RBC_REG(XR_RBC_C());
@@ -381,10 +370,6 @@ XR_RBC_CASE(ARRAY_HELD_PUSH_U8) {
     }
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(ARRAY_HELD_LEN) {
-    XR_RBC_REG(XR_RBC_A()) = (uint64_t)((const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array)->length;
-    XR_RBC_NEXT();
-}
 XR_RBC_CASE(AND) {
     XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) & XR_RBC_REG(XR_RBC_C()));
     XR_RBC_NEXT();
@@ -409,54 +394,44 @@ XR_RBC_CASE(USHR) {
     XR_RBC_BINARY(XR_RBC_REG(XR_RBC_B()) >> (XR_RBC_REG(XR_RBC_C()) & 63));
     XR_RBC_NEXT();
 }
-/* Each comparison owns its handler and dispatches both successors itself,
- * so a loop's back edge and its exit are predicted at that comparison rather
- * than at a dispatch shared by every jump. */
-#ifdef XR_RBC_CTFE_METERED
-#define XR_RBC_BACKEDGE_CHARGE(offset) \
-    do { if ((offset) < 0 && !rbc_ctfe_charge(run, XR_RBC_SOURCE())) return XR_RBC_INVALID; } while (0)
+#undef XR_RBC_COPY_MARK
+#if defined(__clang__) || defined(__GNUC__)
+#define XR_RBC_COPY_MARK() __asm__ volatile("" : : "i"(0))
 #else
-#define XR_RBC_BACKEDGE_CHARGE(offset) do { } while (0)
+#define XR_RBC_COPY_MARK() do { } while (0)
 #endif
-#define XR_RBC_BRANCH(take) \
-    do { \
-        bool taken = (take); \
-        instruction = code[pc++]; \
-        if (taken) { \
-            uint32_t jump_bits = instruction >> 8; \
-            int32_t jump = jump_bits <= XR_RBC_JUMP_MAX ? (int32_t)jump_bits : (int32_t)jump_bits - 16777216; \
-            XR_RBC_BACKEDGE_CHARGE(jump); \
-            pc += (size_t)jump; \
-            XR_RBC_NEXT(); \
-        } \
-        XR_RBC_NEXT(); \
-    } while (0)
-#define XR_RBC_IMMEDIATE_RHS() \
-    ((instruction >> 16) <= INT16_MAX ? (int64_t)(instruction >> 16) : (int64_t)(instruction >> 16) - 65536)
-XR_RBC_CASE(LTI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) < XR_RBC_IMMEDIATE_RHS()); }
-XR_RBC_CASE(LEI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) <= XR_RBC_IMMEDIATE_RHS()); }
-XR_RBC_CASE(GTI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) > XR_RBC_IMMEDIATE_RHS()); }
-XR_RBC_CASE(GEI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) >= XR_RBC_IMMEDIATE_RHS()); }
-XR_RBC_CASE(EQI) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) == XR_RBC_IMMEDIATE_RHS()); }
-XR_RBC_CASE(LT) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) < xr_rbc_signed(XR_RBC_REG(XR_RBC_B()))); }
-XR_RBC_CASE(LE) { XR_RBC_BRANCH(xr_rbc_signed(XR_RBC_REG(XR_RBC_A())) <= xr_rbc_signed(XR_RBC_REG(XR_RBC_B()))); }
-XR_RBC_CASE(EQ) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) == XR_RBC_REG(XR_RBC_B())); }
-XR_RBC_CASE(LTU) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) < XR_RBC_REG(XR_RBC_B())); }
-XR_RBC_CASE(LEU) { XR_RBC_BRANCH(XR_RBC_REG(XR_RBC_A()) <= XR_RBC_REG(XR_RBC_B())); }
-#undef XR_RBC_IMMEDIATE_RHS
-#undef XR_RBC_BRANCH
-#undef XR_RBC_BACKEDGE_CHARGE
-XR_RBC_CASE(JMP)
-xr_rbc_jump: {
-    uint32_t bits = instruction >> 8;
-    int32_t offset = bits <= XR_RBC_JUMP_MAX ? (int32_t) bits : (int32_t) bits - 16777216;
-#ifdef XR_RBC_CTFE_METERED
-    if (offset < 0 && !rbc_ctfe_charge(run, XR_RBC_SOURCE())) return XR_RBC_INVALID;
+#define XR_RBC_RCASE(name) XR_RBC_CASE(name)
+#include "xrbc_dispatch_replicated.inc.c"
+#undef XR_RBC_RCASE
+#undef XR_RBC_COPY_MARK
+#if defined(__clang__) || defined(__GNUC__)
+#define XR_RBC_COPY_MARK() __asm__ volatile("" : : "i"(1))
+#else
+#define XR_RBC_COPY_MARK() do { } while (0)
 #endif
-    // Preparation checked the target; unsigned addition also handles backedges.
-    pc += (size_t) offset;
-    XR_RBC_NEXT();
-}
+#define XR_RBC_RCASE(name) XR_RBC_CASE(name##_R1)
+#include "xrbc_dispatch_replicated.inc.c"
+#undef XR_RBC_RCASE
+#undef XR_RBC_COPY_MARK
+#if defined(__clang__) || defined(__GNUC__)
+#define XR_RBC_COPY_MARK() __asm__ volatile("" : : "i"(2))
+#else
+#define XR_RBC_COPY_MARK() do { } while (0)
+#endif
+#define XR_RBC_RCASE(name) XR_RBC_CASE(name##_R2)
+#include "xrbc_dispatch_replicated.inc.c"
+#undef XR_RBC_RCASE
+#undef XR_RBC_COPY_MARK
+#if defined(__clang__) || defined(__GNUC__)
+#define XR_RBC_COPY_MARK() __asm__ volatile("" : : "i"(3))
+#else
+#define XR_RBC_COPY_MARK() do { } while (0)
+#endif
+#define XR_RBC_RCASE(name) XR_RBC_CASE(name##_R3)
+#include "xrbc_dispatch_replicated.inc.c"
+#undef XR_RBC_RCASE
+#undef XR_RBC_COPY_MARK
+#define XR_RBC_COPY_MARK() do { } while (0)
 XR_RBC_CASE(CALL) {
     uint32_t target = instruction >> 16;
     const XrRbcFunction *callee = &module->functions[target];
@@ -602,7 +577,7 @@ XR_RBC_CASE(STRING_LITERAL_BORROW) {
 }
 XR_RBC_CASE(STRING_LITERAL_MAP_READ) {
     uint32_t read = code[pc++];
-    if ((read & 255u) == XR_RBC_OWNER_MAP_INDEX && XR_LIKELY(xr_rbc_map_index_inline(stack, read >> 16, registers)))
+    if (xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX && XR_LIKELY(xr_rbc_map_index_inline(stack, read >> 16, registers)))
         XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_map_read_step(module, stack, read >> 16, pc, instruction >> 16);
     if (status != XR_RBC_OK) return status;
@@ -804,3 +779,9 @@ return XR_RBC_INVALID;
 #undef XR_RBC_AGGREGATE_EXECUTE
 #undef XR_RBC_CASE
 #undef XR_RBC_NEXT
+#undef XR_RBC_COPY_MARK
+#undef XR_RBC_BACKEDGE_CHARGE
+#undef XR_RBC_TAKE_JUMP
+#undef XR_RBC_BRANCH
+#undef XR_RBC_IMMEDIATE_RHS
+#undef XR_RBC_FLOAT_COMPARE_TAIL

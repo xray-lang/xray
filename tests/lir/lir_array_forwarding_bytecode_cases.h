@@ -38,7 +38,7 @@ static uint32_t array_forwarding_encoded_sites(const XrRbcModule *module) {
         const XrRbcFunction *function=&module->functions[f];
         for (size_t pc=0;pc<function->code_count;++pc) {
             uint32_t word=function->code[pc];
-            if ((word&255)!=XR_RBC_VALUE_ACCESS && (word&255)!=XR_RBC_OWNER_BINDING_MOVE) continue;
+            if (xr_rbc_word_op(word)!=XR_RBC_VALUE_ACCESS && xr_rbc_word_op(word)!=XR_RBC_OWNER_BINDING_MOVE) continue;
             XrRbcValueAccess a=code->accesses[word>>16];
             if ((a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_READ) || !a.index) continue;
             const XrLirHomeEvent *event=&code->homes->events[a.index-1];
@@ -85,7 +85,7 @@ static void array_forwarding_bytecode_corruptions(void) {
     uint32_t *words=(uint32_t *)module->functions[0].code;
     uint32_t tested=0;
     for (size_t pc=0;pc<module->functions[0].code_count;++pc) {
-        uint32_t word=words[pc]; if ((word&255)!=XR_RBC_VALUE_ACCESS && (word&255)!=XR_RBC_OWNER_BINDING_MOVE) continue;
+        uint32_t word=words[pc]; if (xr_rbc_word_op(word)!=XR_RBC_VALUE_ACCESS && xr_rbc_word_op(word)!=XR_RBC_OWNER_BINDING_MOVE) continue;
         XrRbcValueAccess *access=&accesses[word>>16];
         if ((access->operation!=XR_RBC_VALUE_BINDING_NEW && access->operation!=XR_RBC_VALUE_BINDING_READ) || !access->index) continue;
         XrLirHomeEvent *event=&events[access->index-1]; XrLirHomeEvent original=*event;
@@ -203,7 +203,7 @@ static void array_forwarding_branch_drop(void) {
         const XrRbcModule *module=xr_rbc_program_view(program); const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
         const XrRbcFunction *function=&module->functions[0]; size_t direct=0;
         CHECK(array_forwarding_encoded_sites(module)==1);
-        for (size_t pc=0;pc<function->code_count;++pc) if ((function->code[pc]&255)==XR_RBC_JMP) {
+        for (size_t pc=0;pc<function->code_count;++pc) if (xr_rbc_word_op(function->code[pc])==XR_RBC_JMP) {
             uint32_t bits=function->code[pc]>>8; int32_t offset=bits<=XR_RBC_JUMP_MAX ? (int32_t)bits : (int32_t)bits-16777216;
             size_t target=pc+1+(size_t)offset; CHECK(target<function->code_count); uint32_t word=function->code[target];
             uint32_t op=word&65535u;
@@ -245,7 +245,7 @@ typedef struct ArrayForwardProbe { XrRbcExecution *execution; uint32_t index; si
  * interpreter does. */
 static XrRbcStatus array_forwarding_word_step(const XrRbcModule *module,XrRbcStack *stack,size_t pc) {
     uint32_t word=module->functions[0].code[pc];
-    return (word&255u)==XR_RBC_OWNER_BINDING_MOVE ? xr_rbc_binding_move_step(module,stack,word>>16,pc+1) :
+    return xr_rbc_word_op(word)==XR_RBC_OWNER_BINDING_MOVE ? xr_rbc_binding_move_step(module,stack,word>>16,pc+1) :
         xr_rbc_values_step(module,stack,word>>16,pc+1,0);
 }
 static void array_forwarding_probe_root(void *context) {

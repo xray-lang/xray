@@ -144,7 +144,7 @@ static void map_literal_operand_boundaries(void) {
         size_t encoded=0;
         for(size_t pc=0;pc<view->functions[0].code_count;++pc) {
             uint32_t word=view->functions[0].code[pc];
-            if((word&255)==XR_RBC_VALUE_ACCESS&&(word>>16)==selected)++encoded;
+            if(xr_rbc_word_op(word)==XR_RBC_VALUE_ACCESS&&(word>>16)==selected)++encoded;
         }
         CHECK(encoded==1);
         XrtLocationOwner *locations=xr_rbc_program_locations(program);CHECK(locations);

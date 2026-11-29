@@ -119,6 +119,10 @@ add_test(NAME skeleton_diff COMMAND ${XRAY_PYTHON} -X utf8
     --work ${CMAKE_CURRENT_BINARY_DIR}/skeleton-diff ${skeleton_native_options})
 set_tests_properties(skeleton_diff PROPERTIES LABELS "unit;vm;lir;native;fast" TIMEOUT 120)
 
+add_test(NAME rbc_opcode_reads COMMAND ${XRAY_PYTHON} -X utf8
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_opcode_reads.py --root ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(rbc_opcode_reads PROPERTIES LABELS "unit;vm;fast" TIMEOUT 30)
+
 add_test(NAME lir_spill_cfg COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_spill_cfg.py
     --driver $<TARGET_FILE:lir_pipeline_eval> --compiler "${CMAKE_C_COMPILER}"

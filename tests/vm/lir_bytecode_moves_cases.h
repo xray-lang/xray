@@ -12,7 +12,7 @@
 static size_t move_count(const XrRbcFunction *function) {
     size_t count = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc)
-        if ((function->code[pc] & 255) == XR_RBC_MOV) ++count;
+        if (xr_rbc_word_op(function->code[pc]) == XR_RBC_MOV) ++count;
     return count;
 }
 
@@ -133,7 +133,7 @@ static void test_copy_cycle(uint32_t cycle, XrLirType type) {
     size_t saves = 0, restores = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
         uint32_t word = function->code[pc];
-        if ((word & 255) != XR_RBC_MOV) continue;
+        if (xr_rbc_word_op(word) != XR_RBC_MOV) continue;
         if (((word >> 8) & 255) == temporary) ++saves;
         if (((word >> 16) & 255) == temporary) ++restores;
     }

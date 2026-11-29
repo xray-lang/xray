@@ -51,7 +51,7 @@ _Static_assert(sizeof(XrtFunction) % sizeof(uint64_t) == 0 &&
     _Alignof(XrtFunction) <= _Alignof(uint64_t), "indexed callable storage fits complete register lanes");
 static inline bool xr_rbc_aggregate_return_word(const XrRbcAggregateAccess *accesses,
     size_t count, uint32_t word) {
-    return (word & 255) == XR_RBC_AGGREGATE_ACCESS && accesses && (word >> 16) < count &&
+    return xr_rbc_word_op(word) == XR_RBC_AGGREGATE_ACCESS && accesses && (word >> 16) < count &&
         (accesses[word >> 16].operation == XR_RBC_AGGREGATE_RETURN ||
          accesses[word >> 16].operation == XR_RBC_FUNCTION_RETURN ||
          accesses[word >> 16].operation == XR_RBC_FUNCTION_SCOPE_RETURN);

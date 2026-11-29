@@ -273,7 +273,7 @@ static void raw_callable_rejection(CallableRawFixture *raw,const XrRbcProgram *p
         CHECK(rbc_aggregate_metadata_valid(&raw->module,function) && rbc_aggregate_calls_valid(&raw->module,function));
         for (size_t pc=0;pc<function->code_count;++pc) {
             uint32_t word=function->code[pc];
-            bool changed=!f && (word&255)==XR_RBC_VALUE_ACCESS && (word>>16)==access;
+            bool changed=!f && xr_rbc_word_op(word)==XR_RBC_VALUE_ACCESS && (word>>16)==access;
             CHECK(xr_rbc_instruction_valid(&raw->module,function,pc)==!changed);
             rejected+=changed;
         }

@@ -195,7 +195,7 @@ static void slice_bytecode_lossy_utf8(void) {
     size_t decodes=0;
     for (size_t pc=0;pc<function->code_count;++pc) {
         uint32_t word=function->code[pc];
-        if ((word&255)!=XR_RBC_VALUE_ACCESS) continue;
+        if (xr_rbc_word_op(word)!=XR_RBC_VALUE_ACCESS) continue;
         XrRbcValueAccess access=code->accesses[word>>16];
         if (access.operation!=XR_RBC_VALUE_SLICE || access.index!=XR_LIR_SLICE_OP_LOSSY_UTF8) continue;
         CHECK(access.count==1 && !access.source && !access.other && !access.window);

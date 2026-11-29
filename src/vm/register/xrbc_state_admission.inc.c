@@ -157,7 +157,7 @@ static bool xr_rbc_state_layout_valid(const XrRbcModule *module) {
     return true;
 }
 static bool xr_rbc_state_instruction_valid(const XrRbcModule *module, const XrRbcFunction *function, uint32_t word) {
-    uint32_t op = word & 255, a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24, index = word >> 16;
+    uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24, index = word >> 16;
     const XrtModuleLayoutSpec *spec = module->state_spec;
     if (!spec || !function->register_kinds || a >= function->register_count) return false;
     if (op == XR_RBC_MODULE_BEGIN || op == XR_RBC_MODULE_READY)

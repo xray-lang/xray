@@ -76,7 +76,7 @@ static void state_transport_copies(const XrRbcFunction *function, bool spills) {
     size_t moves = 0, stores = 0, loads = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
         uint32_t word = function->code[pc], a = (word >> 8) & 255u;
-        XrRbcOp op = (XrRbcOp)(word & 255u);
+        XrRbcOp op = xr_rbc_word_op(word);
         if (op != XR_RBC_MOV && op != XR_RBC_SPILL && op != XR_RBC_RELOAD) continue;
         if (function->register_kinds[a] != XR_RBC_STATE_REF) continue;
         if (op == XR_RBC_MOV) {
@@ -175,7 +175,7 @@ static void test_state_reference_edges(void) {
     unsigned producers = 0;
     for (size_t pc = 0; pc < physical->code_count; ++pc) {
         uint32_t word = physical->code[pc];
-        if ((word & 255u) != XR_RBC_STATE_REFERENCE) continue;
+        if (xr_rbc_word_op(word) != XR_RBC_STATE_REFERENCE) continue;
         uint32_t current = (word >> 8) & 255u;
         if (producers) CHECK(current == destination);
         destination = current;

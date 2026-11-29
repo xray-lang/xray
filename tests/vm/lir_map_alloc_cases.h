@@ -88,9 +88,9 @@ static void map_borrowed_literal_fault_and_skip(void) {
     uint32_t *words = (uint32_t *)(void *)function->code;
     /* The borrowed literal pairs with the owner Map index that reads its keeper. */
     for (size_t pc = 0; pc < function->code_count; ++pc) {
-        if ((words[pc] & 255u) != XR_RBC_STRING_LITERAL_MAP_READ) continue;
+        if (xr_rbc_word_op(words[pc]) != XR_RBC_STRING_LITERAL_MAP_READ) continue;
         CHECK(!literal_source && pc + 1 < function->code_count);
-        CHECK((words[pc + 1] & 255u) == XR_RBC_OWNER_MAP_INDEX);
+        CHECK(xr_rbc_word_op(words[pc + 1]) == XR_RBC_OWNER_MAP_INDEX);
         literal_source = function->source_ids[pc];
         uint32_t original = words[pc];
         words[pc] = (original & ~255u) | XR_RBC_VALUE_ACCESS;

@@ -289,7 +289,7 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
     if (write) {
         const XrRbcFunction *function=&module->functions[frame->function];
         if (pc<2 || pc>function->code_count) return XRT_MANAGED_ARGUMENT;
-        uint32_t word=function->code[pc-2], op=word&255u;
+        uint32_t word=function->code[pc-2], op=xr_rbc_word_op(word);
         bool set=op==XR_RBC_ARRAY_HELD_SET || op==XR_RBC_ARRAY_HELD_SET_U8;
         const XrtBackingTypes *types=NULL;
         status=xrt_native_values_backings(xrt_value_root_current(source),&types);

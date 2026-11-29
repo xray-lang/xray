@@ -1043,11 +1043,15 @@ static void test_source_maps(void) {
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
-    uint32_t invalid = XR_RBC_OP_COUNT;
-    functions[0] = (XrRbcFunction) {&invalid, 1, NULL, 0, 1, 0, NULL, 0, 0};
-    module.function_count = 1;
-    CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
-    CHECK(!execution);
+    // Dispatch copies follow the base opcodes; the first byte past them and the
+    // last byte name no handler.
+    uint32_t invalid[] = {XR_RBC_WORD_OP_COUNT, 255};
+    for (size_t i = 0; i < 2; ++i) {
+        functions[0] = (XrRbcFunction) {&invalid[i], 1, NULL, 0, 1, 0, NULL, 0, 0};
+        module.function_count = 1;
+        CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_INVALID);
+        CHECK(!execution);
+    }
     xrt_locations_release(owner);
 }
 
@@ -1268,7 +1272,7 @@ static XrRbcProgram *compile_math_lerp(void) {
     size_t calls = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
         uint32_t word = function->code[pc];
-        if ((word & 255u) != XR_RBC_CALLN) continue;
+        if (xr_rbc_word_op(word) != XR_RBC_CALLN) continue;
         uint32_t native = word >> 16, base = (word >> 8) & 255u;
         CHECK(native < view->native_count && view->natives[native] == XR_RBC_NATIVE_MATH_LERP);
         CHECK(base + 5 == function->register_count);

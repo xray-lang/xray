@@ -27,7 +27,7 @@ static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueO
     bool found = false;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t word = entry->code[pc], index = word >> 16;
-        if ((word & 255u) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
+        if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
             accesses[index].operation != operation) continue;
         CHECK(xr_rbc_value_instruction_valid(&raw, entry, pc));
         accesses[index].index = invalid_index;

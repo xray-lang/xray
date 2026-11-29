@@ -139,7 +139,7 @@ static void check_receiving(const XrRbcProgram *program) {
             if (code->homes->values[v].owner_count) CHECK(code->locations[v].kind == XR_RBC_VALUE_NOWHERE);
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
             uint32_t word = module->functions[f].code[pc];
-            if ((word & 255) == XR_RBC_VALUE_ACCESS) CHECK((word >> 16) < code->access_count);
+            if (xr_rbc_word_op(word) == XR_RBC_VALUE_ACCESS) CHECK((word >> 16) < code->access_count);
         }
     }
 }
@@ -243,7 +243,7 @@ static void scalar_body_calls(void) {
         CHECK(typed ? caller != NULL : caller == NULL);
         unsigned ordinary_calls = 0;
         for (size_t pc = 0; pc < code->functions[0].code_count; ++pc)
-            ordinary_calls += (code->functions[0].code[pc] & 255) == XR_RBC_CALL;
+            ordinary_calls += xr_rbc_word_op(code->functions[0].code[pc]) == XR_RBC_CALL;
         CHECK(ordinary_calls == 2);
         for (size_t n = 0; caller && n < caller->access_count; ++n)
             CHECK(caller->accesses[n].operation != XR_RBC_VALUE_CALL);
@@ -431,7 +431,7 @@ static void map_outcome_lifetime(void) {
         const XrRbcFunction *physical=&view->functions[f];
         for (size_t pc=0;code && pc<physical->code_count;++pc) {
             uint32_t word=physical->code[pc];
-            if ((word&255)!=XR_RBC_MAP_READ) continue;
+            if (xr_rbc_word_op(word)!=XR_RBC_MAP_READ) continue;
             CHECK(!(word&0xff00u) && (word>>16)<code->access_count);
             XrRbcValueAccess row=code->accesses[word>>16];
             CHECK(row.operation==XR_RBC_VALUE_MAP && row.index==XR_LIR_MAP_OP_GET);

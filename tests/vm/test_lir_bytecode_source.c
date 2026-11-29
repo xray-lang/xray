@@ -119,7 +119,7 @@ static void local_map_edit(void) {
     size_t edits = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t original = words[pc];
-        if ((original & 255u) != XR_RBC_MAP_EDIT) continue;
+        if (xr_rbc_word_op(original) != XR_RBC_MAP_EDIT) continue;
         ++edits;
         words[pc] = (original & ~255u) | XR_RBC_MAP_READ;
         uint64_t argument = 3;
@@ -163,7 +163,7 @@ static void local_owner_array_words(void) {
     uint32_t *words = (uint32_t *)(void *)entry->code;
     size_t gets = 0, lengths = 0, reads = 0, held_gets = 0, held_pushes = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
-        uint32_t op = words[pc] & 255u;
+        uint32_t op = xr_rbc_word_op(words[pc]);
         gets += op == XR_RBC_OWNER_ARRAY_GET; lengths += op == XR_RBC_OWNER_ARRAY_LEN; reads += op == XR_RBC_OWNER_CELL_READ;
         held_gets += op == XR_RBC_ARRAY_HELD_GET; held_pushes += op == XR_RBC_ARRAY_HELD_PUSH;
     }
@@ -173,7 +173,7 @@ static void local_owner_array_words(void) {
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
-        uint32_t original = words[pc], op = original & 255u;
+        uint32_t original = words[pc], op = xr_rbc_word_op(original);
         bool held = op == XR_RBC_ARRAY_HELD_GET || op == XR_RBC_ARRAY_HELD_PUSH;
         if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_CELL_READ && !held)
             continue;
@@ -218,7 +218,7 @@ static void local_string_words(void) {
     uint32_t *words = (uint32_t *)(void *)entry->code;
     size_t equals = 0, lengths = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
-        uint32_t op = words[pc] & 255u;
+        uint32_t op = xr_rbc_word_op(words[pc]);
         equals += op == XR_RBC_OWNER_STRING_EQUAL; lengths += op == XR_RBC_OWNER_STRING_LENGTH;
     }
     CHECK(equals == 4 && lengths == 2);
@@ -227,7 +227,7 @@ static void local_string_words(void) {
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
-        uint32_t original = words[pc], op = original & 255u;
+        uint32_t original = words[pc], op = xr_rbc_word_op(original);
         if (op != XR_RBC_OWNER_STRING_EQUAL && op != XR_RBC_OWNER_STRING_LENGTH) continue;
         const uint32_t replacements[] = {XR_RBC_VALUE_ACCESS,
             op == XR_RBC_OWNER_STRING_EQUAL ? XR_RBC_OWNER_STRING_LENGTH : XR_RBC_OWNER_STRING_EQUAL};
@@ -274,7 +274,7 @@ static void owner_calls(void) {
         const XrRbcFunction *function = &module->functions[f];
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
         for (size_t pc = 0; pc < function->code_count; ++pc) {
-            uint32_t word = function->code[pc], op = word & 255u;
+            uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
             calls += op == XR_RBC_OWNER_CALL; returns += op == XR_RBC_OWNER_RETURN;
             generic_calls += op == XR_RBC_VALUE_ACCESS && code && (word >> 16) < code->access_count &&
                 code->accesses[word >> 16].operation == XR_RBC_VALUE_CALL;
@@ -290,7 +290,7 @@ static void owner_calls(void) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
         uint32_t *words = (uint32_t *)(void *)function->code;
         for (size_t pc = 0; pc < function->code_count; ++pc) {
-            uint32_t original = words[pc], op = original & 255u;
+            uint32_t original = words[pc], op = xr_rbc_word_op(original);
             bool generic_call = op == XR_RBC_VALUE_ACCESS && code && (original >> 16) < code->access_count &&
                 code->accesses[original >> 16].operation == XR_RBC_VALUE_CALL;
             if (op != XR_RBC_OWNER_CALL && op != XR_RBC_OWNER_RETURN && !generic_call) continue;
@@ -361,7 +361,7 @@ static void owner_transfers(void) {
     size_t counts[XR_RBC_OP_COUNT] = {0};
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            ++counts[module->functions[f].code[pc] & 255u];
+            ++counts[xr_rbc_word_op(module->functions[f].code[pc])];
     CHECK(counts[XR_RBC_OWNER_ADOPT] == 1 && counts[XR_RBC_OWNER_ARRAY_HOLD] >= 1 &&
         counts[XR_RBC_OWNER_ARRAY_UNHOLD] >= 1 && counts[XR_RBC_OWNER_STRING_APPEND] == 1 &&
         counts[XR_RBC_OWNER_ARRAY_GET] >= 1 && counts[XR_RBC_OWNER_ARRAY_LEN] >= 1 &&
@@ -399,7 +399,7 @@ static void landing_formals(void) {
     size_t adopts = 0, holds = 0, returns = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
-            uint32_t op = module->functions[f].code[pc] & 255u;
+            uint32_t op = xr_rbc_word_op(module->functions[f].code[pc]);
             adopts += op == XR_RBC_OWNER_ADOPT;
             holds += op == XR_RBC_OWNER_ARRAY_HOLD;
             returns += op == XR_RBC_OWNER_RETURN;
@@ -435,7 +435,7 @@ static void landing_formals(void) {
     adopts = 0; size_t appends = 0, accesses = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
-            uint32_t op = module->functions[f].code[pc] & 255u;
+            uint32_t op = xr_rbc_word_op(module->functions[f].code[pc]);
             adopts += op == XR_RBC_OWNER_ADOPT;
             appends += op == XR_RBC_OWNER_STRING_APPEND;
         }
@@ -480,7 +480,7 @@ static void landing_formals(void) {
     adopts = 0; accesses = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            adopts += (module->functions[f].code[pc] & 255u) == XR_RBC_OWNER_ADOPT;
+            adopts += xr_rbc_word_op(module->functions[f].code[pc]) == XR_RBC_OWNER_ADOPT;
     const XrRbcValueCode *put = NULL;
     for (size_t f = 0; f < module->function_count && !put; ++f) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
@@ -533,17 +533,17 @@ static void literal_table_reads(void) {
         }
         bool literal = false;
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
-            uint32_t word = module->functions[f].code[pc], op = word & 255u;
+            uint32_t word = module->functions[f].code[pc], op = xr_rbc_word_op(word);
             literal |= op == XR_RBC_STRING_LITERAL_BORROW || op == XR_RBC_STRING_LITERAL_MAP_READ;
             if (op == XR_RBC_MAP_EDIT) literal_keys += (code->accesses[word >> 16].other & XR_RBC_LITERAL_OPERAND) != 0;
             if (op != XR_RBC_STRING_LITERAL_MAP_READ) continue;
             /* The read the literal pairs with names that literal for its key. */
             CHECK(pc + 1 < module->functions[f].code_count);
             uint32_t read = module->functions[f].code[pc + 1];
-            if ((read & 255u) == XR_RBC_MAP_READ)
+            if (xr_rbc_word_op(read) == XR_RBC_MAP_READ)
                 CHECK(code->accesses[read >> 16].other & XR_RBC_LITERAL_OPERAND);
             else
-                CHECK((read & 255u) == XR_RBC_OWNER_MAP_INDEX &&
+                CHECK(xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX &&
                     code->owner_plans[read >> 16].operands[1].offset == XR_RBC_OWNER_LITERAL);
             ++paired;
         }
@@ -553,6 +553,135 @@ static void literal_table_reads(void) {
     /* Each turn adds b (2) and count(m) = r + 2. */
     CHECK(run(program, 3) == 4 + 5 + 6);
     CHECK(run(program, 5) == 4 + 5 + 6 + 7 + 8);
+    xr_rbc_program_destroy(program);
+}
+
+typedef struct {
+    size_t first, last;
+} ReplicaLoop;
+
+static size_t replica_loops(const XrRbcFunction *function, ReplicaLoop *loops, size_t capacity) {
+    size_t count = 0;
+    for (size_t pc = 0; pc < function->code_count; ++pc) {
+        uint32_t word = function->code[pc];
+        if (xr_rbc_word_op(word) != XR_RBC_JMP) continue;
+        int64_t offset = (int64_t)(word >> 8);
+        if (offset > XR_RBC_JUMP_MAX) offset -= INT64_C(16777216);
+        if (offset >= 0) continue;
+        CHECK(count < capacity);
+        loops[count++] = (ReplicaLoop){(size_t)((int64_t)pc + 1 + offset), pc};
+    }
+    return count;
+}
+
+static bool replica_consumed(const XrRbcFunction *function, size_t pc) {
+    if (!pc) return false;
+    uint32_t previous = xr_rbc_word_op(function->code[pc - 1]), op = xr_rbc_word_op(function->code[pc]);
+    bool float_compare = previous == XR_RBC_FEQ || previous == XR_RBC_FNE || previous == XR_RBC_FLT ||
+        previous == XR_RBC_FLE || previous == XR_RBC_FLEK || previous == XR_RBC_FGT || previous == XR_RBC_FGE;
+    return (op == XR_RBC_JMP && xr_rbc_op_is_comparison(previous)) ||
+        (op == XR_RBC_EQI && float_compare && (function->code[pc] >> 8) == ((function->code[pc - 1] >> 8) & 255u));
+}
+
+/* Checks every function's copies and returns the most distinct copies one
+ * opcode received inside a single innermost loop. */
+static uint32_t replica_layout(const XrRbcModule *module) {
+    uint32_t widest = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *function = &module->functions[f];
+        ReplicaLoop loops[64];
+        size_t count = replica_loops(function, loops, 64);
+        for (size_t pc = 0; pc < function->code_count; ++pc) {
+            uint32_t word = function->code[pc], replica = xr_rbc_word_replica(word);
+            if (!replica) continue;
+            /* Copies exist only for listed opcodes, inside a loop, on words
+             * that dispatch on their own. */
+            bool inside = false;
+            for (size_t l = 0; l < count; ++l) inside |= loops[l].first <= pc && pc <= loops[l].last;
+            CHECK(xr_rbc_op_replicated(xr_rbc_word_op(word)) && inside && !replica_consumed(function, pc));
+        }
+        for (size_t l = 0; l < count; ++l) {
+            bool innermost = true;
+            for (size_t o = 0; o < count; ++o)
+                innermost &= o == l || !(loops[l].first <= loops[o].first && loops[o].last <= loops[l].last);
+            if (!innermost) continue;
+            uint8_t seen[XR_RBC_OP_COUNT] = {0}, occurrences[XR_RBC_OP_COUNT] = {0};
+            for (size_t pc = loops[l].first; pc <= loops[l].last; ++pc) {
+                uint32_t op = xr_rbc_word_op(function->code[pc]);
+                if (!xr_rbc_op_replicated(op) || replica_consumed(function, pc)) continue;
+                uint8_t bit = (uint8_t)(1u << xr_rbc_word_replica(function->code[pc]));
+                /* Up to one occurrence per copy, every occurrence has its own. */
+                CHECK(occurrences[op] > XR_RBC_REPLICAS || !(seen[op] & bit));
+                seen[op] |= bit;
+                ++occurrences[op];
+            }
+            for (uint32_t op = 0; op < XR_RBC_OP_COUNT; ++op) {
+                uint32_t distinct = 0;
+                for (uint32_t r = 0; r <= XR_RBC_REPLICAS; ++r) distinct += (seen[op] >> r) & 1u;
+                if (distinct > widest) widest = distinct;
+            }
+        }
+    }
+    return widest;
+}
+
+/* Every word back on its base handler: the copies must not change a result. */
+static void replica_reset(XrRbcProgram *program) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t f = 0; f < module->function_count; ++f) {
+        uint32_t *words = (uint32_t *)(void *)module->functions[f].code;
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) words[pc] = xr_rbc_word_base(words[pc]);
+    }
+}
+
+/* Repeated opcodes inside one loop body run on distinct dispatch copies, so
+ * each copy's indirect jump has one successor. Inner loops choose first;
+ * jump pairs that comparisons consume and EQI folded into a float comparison
+ * keep the base handler; more occurrences than copies reuse them. */
+static void dispatch_replicas(void) {
+    XrRbcProgram *program = callable(
+        "fn run(n:i64)->i64 {\n"
+        "    var t=0\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        var i=0\n"
+        "        while (i<8) {\n"
+        "            t=t+i*3+1\n"
+        "            i=i+1\n"
+        "        }\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    var f=0.5\n"
+        "    var k=0\n"
+        "    while (k<n) {\n"
+        "        if (f<2.0) {t=t+1}\n"
+        "        f=f+0.25\n"
+        "        k=k+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    CHECK(replica_layout(module) >= 2);
+    /* 92 per outer turn; f stays below 2.0 for the first six turns. */
+    CHECK(run(program, 3) == 3 * 92 + 3 && run(program, 10) == 10 * 92 + 6);
+    replica_reset(program);
+    CHECK(run(program, 3) == 3 * 92 + 3 && run(program, 10) == 10 * 92 + 6);
+    xr_rbc_program_destroy(program);
+
+    program = callable(
+        "fn many(n:i64)->i64 {\n"
+        "    var a=0\n    var b=0\n    var c=0\n    var d=0\n    var e=0\n    var g=0\n"
+        "    var i=0\n"
+        "    while (i<n) {\n"
+        "        a=a+1\n        b=b+2\n        c=c+3\n        d=d+4\n        e=e+5\n        g=g+6\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return a+b+c+d+e+g\n"
+        "}\nmany(4)\n");
+    CHECK(replica_layout(xr_rbc_program_view(program)) == XR_RBC_REPLICAS + 1);
+    CHECK(run(program, 4) == 4 * 21 && run(program, 7) == 7 * 21);
+    replica_reset(program);
+    CHECK(run(program, 4) == 4 * 21);
     xr_rbc_program_destroy(program);
 }
 
@@ -596,7 +725,7 @@ static void owner_call_reuse(void) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
         for (size_t pc = 0; code && pc < module->functions[f].code_count; ++pc) {
             uint32_t word = module->functions[f].code[pc];
-            if ((word & 255u) == XR_RBC_OWNER_CALL && code->call_plans && code->call_plans[word >> 16].callee)
+            if (xr_rbc_word_op(word) == XR_RBC_OWNER_CALL && code->call_plans && code->call_plans[word >> 16].callee)
                 ++planned;
         }
     }
@@ -638,7 +767,7 @@ static void kept_map_reads(void) {
     size_t counts[XR_RBC_OP_COUNT] = {0};
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            ++counts[module->functions[f].code[pc] & 255u];
+            ++counts[xr_rbc_word_op(module->functions[f].code[pc])];
     CHECK(counts[XR_RBC_MAP_MEMO] == 2 && counts[XR_RBC_MAP_MEMO_KEEP] == 2);
     CHECK(run(program, 2) == 90 && run(program, 0) == 0 && run(program, 4) == 180);
     xr_rbc_program_destroy(program);
@@ -659,7 +788,7 @@ static void kept_map_reads(void) {
     size_t kept = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            kept += (module->functions[f].code[pc] & 255u) == XR_RBC_MAP_MEMO;
+            kept += xr_rbc_word_op(module->functions[f].code[pc]) == XR_RBC_MAP_MEMO;
     CHECK(!kept && run(program, 3) == 3 && run(program, 1) == 2);
     xr_rbc_program_destroy(program);
 }
@@ -686,7 +815,7 @@ static void numbered_values(void) {
     size_t gets = 0, products = 0, other_products = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
-            uint32_t word = module->functions[f].code[pc], op = word & 255u;
+            uint32_t word = module->functions[f].code[pc], op = xr_rbc_word_op(word);
             gets += op == XR_RBC_ARRAY_HELD_GET;
             if (op == XR_RBC_MULI) {
                 if ((word >> 24) == 3) ++products; else ++other_products;
@@ -744,7 +873,7 @@ static void local_array_updates(void) {
     uint32_t *words = (uint32_t *)(void *)entry->code;
     size_t sets = 0, pushes = 0, legacy = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
-        uint32_t op = words[pc] & 255u;
+        uint32_t op = xr_rbc_word_op(words[pc]);
         sets += op == XR_RBC_ARRAY_HELD_SET; pushes += op == XR_RBC_ARRAY_HELD_PUSH;
         legacy += op == XR_RBC_OWNER_BINDING_MOVE;
     }
@@ -754,7 +883,7 @@ static void local_array_updates(void) {
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
     for (size_t pc = 0; pc + 1 < entry->code_count; ++pc) {
-        uint32_t original = words[pc], op = original & 255u;
+        uint32_t original = words[pc], op = xr_rbc_word_op(original);
         if (op != XR_RBC_ARRAY_HELD_SET && op != XR_RBC_ARRAY_HELD_PUSH) continue;
         uint32_t completion = words[pc + 1];
         words[pc] = (original & ~255u) | (op == XR_RBC_ARRAY_HELD_SET ? XR_RBC_ARRAY_HELD_SET_U8 : XR_RBC_ARRAY_HELD_PUSH_U8);
@@ -800,7 +929,7 @@ static void inline_array_push_generic(void) {
     size_t pushes = 0;
     for (size_t pc = 0; pc < entry->code_count; ++pc) {
         uint32_t word = entry->code[pc];
-        if ((word & 255u) != XR_RBC_VALUE_ACCESS || (word >> 16) >= code->access_count) continue;
+        if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || (word >> 16) >= code->access_count) continue;
         XrRbcValueAccess access = code->accesses[word >> 16];
         pushes += access.operation == XR_RBC_VALUE_ARRAY && access.index == XR_LIR_ARRAY_OP_PUSH && access.other;
     }
@@ -1489,6 +1618,7 @@ int main(int argc, char **argv) {
     owner_transfers();
     landing_formals();
     literal_table_reads();
+    dispatch_replicas();
     owner_call_reuse();
     numbered_values();
     kept_map_reads();

@@ -1642,8 +1642,8 @@ static size_t rbc_lir_jump_target(const RbcLirCompiler *c, size_t pc) {
 static bool rbc_lir_thread_jumps(RbcLirCompiler *c) {
     size_t first = 0;
     while (first < c->code_count) {
-        if ((c->code[first] & 255) == XR_RBC_JMP &&
-            (c->code[rbc_lir_jump_target(c, first)] & 255) == XR_RBC_JMP)
+        if (xr_rbc_word_op(c->code[first]) == XR_RBC_JMP &&
+            xr_rbc_word_op(c->code[rbc_lir_jump_target(c, first)]) == XR_RBC_JMP)
             break;
         ++first;
     }
@@ -1659,16 +1659,16 @@ static bool rbc_lir_thread_jumps(RbcLirCompiler *c) {
     // Resolve each functional-graph path once. A pure jump cycle keeps a
     // representative self-loop, and instruction/source positions stay fixed.
     for (size_t pc = 0; pc < c->code_count; ++pc) {
-        if ((c->code[pc] & 255) != XR_RBC_JMP || states[pc])
+        if (xr_rbc_word_op(c->code[pc]) != XR_RBC_JMP || states[pc])
             continue;
         size_t cursor = pc;
-        while ((c->code[cursor] & 255) == XR_RBC_JMP && !states[cursor]) {
+        while (xr_rbc_word_op(c->code[cursor]) == XR_RBC_JMP && !states[cursor]) {
             states[cursor] = 1;
             cursor = rbc_lir_jump_target(c, cursor);
         }
         size_t target = states[cursor] == 2 ? targets[cursor] : cursor;
         cursor = pc;
-        while ((c->code[cursor] & 255) == XR_RBC_JMP && states[cursor] == 1) {
+        while (xr_rbc_word_op(c->code[cursor]) == XR_RBC_JMP && states[cursor] == 1) {
             size_t next = rbc_lir_jump_target(c, cursor);
             targets[cursor] = target;
             states[cursor] = 2;
@@ -1676,7 +1676,7 @@ static bool rbc_lir_thread_jumps(RbcLirCompiler *c) {
         }
     }
     for (size_t pc = 0; pc < c->code_count; ++pc) {
-        if ((c->code[pc] & 255) != XR_RBC_JMP)
+        if (xr_rbc_word_op(c->code[pc]) != XR_RBC_JMP)
             continue;
         uint32_t word;
         // A chain may span more than one encodable displacement. Keep the
@@ -1698,7 +1698,7 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     if (!count)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "function has no emitted instructions");
     size_t jump = 0;
-    while (jump < count && (c->code[jump] & 255) != XR_RBC_JMP) ++jump;
+    while (jump < count && xr_rbc_word_op(c->code[jump]) != XR_RBC_JMP) ++jump;
     if (jump == count) return true;
     if (count > SIZE_MAX / (sizeof(size_t) + sizeof(uint8_t)))
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "control-flow workspace exceeds address space");
@@ -1713,7 +1713,7 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     flags[0] = REACHABLE;
     while (first < pending) {
         size_t pc = positions[first++], successors[2], successors_count = 0;
-        uint32_t op = c->code[pc] & 255;
+        uint32_t op = xr_rbc_word_op(c->code[pc]);
         if (op == XR_RBC_JMP) {
             successors[successors_count++] = rbc_lir_jump_target(c, pc);
         } else if (!xr_rbc_op_is_exit(op) &&
@@ -1724,7 +1724,7 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
             XR_DCHECK(pc + 1 < count, "emitted fallthrough stays inside its function");
             successors[successors_count++] = pc + 1;
             if (rbc_lir_paired_jump(op)) {
-                XR_DCHECK(pc + 2 < count && (c->code[pc + 1] & 255) == XR_RBC_JMP,
+                XR_DCHECK(pc + 2 < count && xr_rbc_word_op(c->code[pc + 1]) == XR_RBC_JMP,
                     "comparisons retain their paired jump and skip successor");
                 flags[pc + 1] |= PAIRED;
                 successors[successors_count++] = pc + 2;
@@ -1743,7 +1743,7 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
         if (!(flags[pc] & REACHABLE)) continue;
         // A paired jump is part of the preceding comparison's encoding even
         // when its taken target coincides with the skip successor.
-        if (!(flags[pc] & PAIRED) && (c->code[pc] & 255) == XR_RBC_JMP &&
+        if (!(flags[pc] & PAIRED) && xr_rbc_word_op(c->code[pc]) == XR_RBC_JMP &&
             rbc_lir_jump_target(c, pc) == next) continue;
         flags[pc] |= RETAIN;
         next = pc;
@@ -1758,7 +1758,7 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     for (size_t pc = 0; pc < count; ++pc) {
         if (!(flags[pc] & RETAIN)) continue;
         uint32_t word = c->code[pc];
-        if ((word & 255) == XR_RBC_JMP) {
+        if (xr_rbc_word_op(word) == XR_RBC_JMP) {
             size_t target = rbc_lir_jump_target(c, pc);
             bool fits = xr_rbc_jump(&word, positions[pc], positions[target], retained);
             XR_DCHECK(fits, "compaction cannot increase a jump displacement");
@@ -1778,7 +1778,7 @@ static bool rbc_lir_cells_compact(RbcLirCompiler *c) {
     uint32_t count=0;
     for (size_t pc=0;pc<c->code_count;++pc) {
         uint32_t word=c->code[pc];
-        if ((word&255)!=XR_RBC_CELL_NEW) continue;
+        if (xr_rbc_word_op(word)!=XR_RBC_CELL_NEW) continue;
         uint32_t previous=word>>16;
         if (previous>=c->cell_count || c->cell_kinds[previous]!=XR_RBC_BITS || count>UINT16_MAX)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"scalar Cell lost its reserved constructor ordinal");
@@ -1790,6 +1790,7 @@ static bool rbc_lir_cells_compact(RbcLirCompiler *c) {
     c->cell_count=count;
     return true;
 }
+#include "xrbc_lir_replicas.inc.c"
 /* The kept read at an instruction: its ordinal + 1 when the result lives in
  * a plain register and the loop is entered through an edge. */
 static uint32_t rbc_lir_memo_read(const RbcLirCompiler *c, XrLirBlock block, uint32_t ordinal,
@@ -1834,7 +1835,7 @@ static bool rbc_lir_memo_close(RbcLirCompiler *c) {
     size_t at = c->memo_open - 1, span = c->code_count - at;
     c->memo_open = 0;
     uint32_t word = c->code[at], flag = (word >> 8) & 255u, result = (word >> 16) & 255u;
-    uint32_t read = c->code[c->code_count - 1] & 255u, literal = span == 3 ? c->code[at + 1] & 255u : 0;
+    uint32_t read = xr_rbc_word_op(c->code[c->code_count - 1]), literal = span == 3 ? xr_rbc_word_op(c->code[at + 1]) : 0;
     bool exact = (span == 2 || (span == 3 && (literal == XR_RBC_STRING_LITERAL_MAP_READ ||
         literal == XR_RBC_STRING_LITERAL_BORROW))) &&
         (read == XR_RBC_OWNER_MAP_INDEX || read == XR_RBC_MAP_READ || read == XR_RBC_VALUE_ACCESS);
@@ -1931,7 +1932,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "branch exceeds jump encoding");
     }
     if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
-        !rbc_lir_cells_compact(c)) return false;
+        !rbc_lir_cells_compact(c) || !rbc_lir_assign_replicas(c)) return false;
     XrLirArrayShape array_result={0};
     if(c->view.result==XR_LIR_ARRAY && xr_lir_array_result_view(c->input,c->function,&array_result)!=XR_LIR_OK)
         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"cannot read owned Array result shape");
@@ -2218,7 +2219,7 @@ static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, Xr
 static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *function) {
     XrRbcOwnerPlan *plans = NULL;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
-        uint32_t word = function->code[pc], op = word & 255u, index = word >> 16;
+        uint32_t word = function->code[pc], op = xr_rbc_word_op(word), index = word >> 16;
         if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_MAP_INDEX &&
             op != XR_RBC_OWNER_STRING_EQUAL && op != XR_RBC_OWNER_STRING_LENGTH && op != XR_RBC_OWNER_STRING_APPEND &&
             op != XR_RBC_OWNER_ARRAY_HOLD && op != XR_RBC_STRING_LITERAL_BORROW) continue;
@@ -2252,7 +2253,7 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
     size_t rows = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
         uint32_t word = function->code[pc];
-        if ((word & 255u) == XR_RBC_OWNER_CALL && (word >> 16) < code->access_count)
+        if (xr_rbc_word_op(word) == XR_RBC_OWNER_CALL && (word >> 16) < code->access_count)
             rows += code->accesses[word >> 16].count;
     }
     if (!rows) return true;
@@ -2264,7 +2265,7 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
     size_t used = 0;
     for (size_t pc = 0; pc < function->code_count; ++pc) {
         uint32_t word = function->code[pc], index = word >> 16;
-        if ((word & 255u) != XR_RBC_OWNER_CALL || index >= code->access_count) continue;
+        if (xr_rbc_word_op(word) != XR_RBC_OWNER_CALL || index >= code->access_count) continue;
         XrRbcValueAccess access = code->accesses[index];
         const XrRbcValueCode *callee = access.index < p->module.function_count ? p->value_codes[access.index] : NULL;
         const XrRbcFunction *target = access.index < p->module.function_count ? &p->module.functions[access.index] : NULL;

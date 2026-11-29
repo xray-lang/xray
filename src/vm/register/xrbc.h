@@ -142,6 +142,93 @@ typedef enum {
     XR_RBC_OP_COUNT
 } XrRbcOp;
 
+/* Dispatch replicas. Every handler ends in its own indirect jump to the next
+ * word's handler, and the CPU predicts that jump per jump address. When one
+ * opcode occurs twice in a loop body with different successors, its jump
+ * alternates between two targets and must be predicted from history, whose
+ * tables collide differently each time unrelated handlers move: identical
+ * bytecode then runs 10-25% slower in one build than in another. The listed
+ * handlers therefore exist XR_RBC_REPLICAS more times as separate copies
+ * whose opcodes follow the base opcodes. The builder gives repeated
+ * occurrences inside one loop distinct copies; everything except dispatch
+ * reads the base opcode through xr_rbc_word_op. */
+#define XR_RBC_REPLICATED(X)                                                                       \
+    X(MOV) X(LOADK) X(LOADI) X(ADD) X(ADDI) X(SUB) X(SUBI) X(MUL) X(MULI)                          \
+    X(LT) X(LE) X(EQ) X(LTU) X(LEU) X(LTI) X(LEI) X(GTI) X(GEI) X(EQI) X(JMP)                      \
+    X(ARRAY_HELD_GET) X(ARRAY_HELD_LEN)
+#define XR_RBC_REPLICAS 3u
+
+enum {
+#define XR_RBC_REPLICA_INDEX(name) XR_RBC_REPLICA_INDEX_##name,
+    XR_RBC_REPLICATED(XR_RBC_REPLICA_INDEX)
+#undef XR_RBC_REPLICA_INDEX
+    XR_RBC_REPLICATED_COUNT
+};
+
+enum {
+#define XR_RBC_REPLICA_OPS(name)                                                                   \
+    XR_RBC_##name##_R1 = XR_RBC_OP_COUNT + XR_RBC_REPLICAS * XR_RBC_REPLICA_INDEX_##name,           \
+    XR_RBC_##name##_R2, XR_RBC_##name##_R3,
+    XR_RBC_REPLICATED(XR_RBC_REPLICA_OPS)
+#undef XR_RBC_REPLICA_OPS
+    XR_RBC_WORD_OP_COUNT = XR_RBC_OP_COUNT + XR_RBC_REPLICAS * XR_RBC_REPLICATED_COUNT
+};
+
+/* The base opcode of a word, or XR_RBC_OP_COUNT when the low byte names no
+ * handler. Only dispatch may read the low byte directly. */
+static inline XrRbcOp xr_rbc_word_op(uint32_t word) {
+    static const uint8_t bases[] = {
+#define XR_RBC_REPLICA_BASE(name) XR_RBC_##name, XR_RBC_##name, XR_RBC_##name,
+        XR_RBC_REPLICATED(XR_RBC_REPLICA_BASE)
+#undef XR_RBC_REPLICA_BASE
+    };
+    uint32_t op = word & 255u;
+    if (op < XR_RBC_OP_COUNT) return (XrRbcOp)op;
+    op -= XR_RBC_OP_COUNT;
+    return op < sizeof(bases) ? (XrRbcOp)bases[op] : XR_RBC_OP_COUNT;
+}
+
+/* The word as it reads on its base handler; whole-word comparisons use it. */
+static inline uint32_t xr_rbc_word_base(uint32_t word) {
+    return (word & ~255u) | (uint32_t)xr_rbc_word_op(word);
+}
+
+/* 0 when a word runs on its base handler, 1..XR_RBC_REPLICAS on a copy. */
+static inline uint32_t xr_rbc_word_replica(uint32_t word) {
+    uint32_t op = word & 255u;
+    return op >= XR_RBC_OP_COUNT && op < XR_RBC_WORD_OP_COUNT ?
+        (op - XR_RBC_OP_COUNT) % XR_RBC_REPLICAS + 1u : 0;
+}
+
+/* Whether the base opcode has copies. */
+static inline bool xr_rbc_op_replicated(uint32_t op) {
+    switch (op) {
+#define XR_RBC_REPLICA_CASE(name) case XR_RBC_##name:
+    XR_RBC_REPLICATED(XR_RBC_REPLICA_CASE)
+#undef XR_RBC_REPLICA_CASE
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* The word re-encoded to run on copy `replica` (0 is the base handler). Words
+ * whose opcode has no copies, and replica numbers out of range, keep their
+ * base opcode. Operands never change. */
+static inline uint32_t xr_rbc_word_on_replica(uint32_t word, uint32_t replica) {
+    uint32_t op = xr_rbc_word_op(word), slot = 0;
+    switch (op) {
+#define XR_RBC_REPLICA_SLOT(name) case XR_RBC_##name: slot = XR_RBC_REPLICA_INDEX_##name; break;
+    XR_RBC_REPLICATED(XR_RBC_REPLICA_SLOT)
+#undef XR_RBC_REPLICA_SLOT
+    default:
+        replica = 0;
+        break;
+    }
+    if (!replica || replica > XR_RBC_REPLICAS) return (word & ~255u) | op;
+    return (word & ~255u) | (XR_RBC_OP_COUNT + XR_RBC_REPLICAS * slot + replica - 1u);
+}
+
 /* Held Array words read a view register: the borrowed backing of an owner
  * that stays in its Frame home between hold and unhold. GET and LEN read it
  * directly after one bounds check; the _U8 forms move one zero-extended

@@ -288,7 +288,7 @@ static bool xr_rbc_typed_container_function_valid(const XrRbcModule *module,cons
 
 static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
-    uint32_t word = function->code[pc], op = word & 255;
+    uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
     uint32_t a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     uint32_t index = word >> 16, registers = function->register_count;
     size_t remaining = function->code_count - pc;
@@ -337,7 +337,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (a >= registers || b >= registers || (c != 8 && c != 16 && c != 32)) return false;
         break;
     case XR_RBC_LTI: case XR_RBC_LEI: case XR_RBC_GTI: case XR_RBC_GEI: case XR_RBC_EQI:
-        if (a >= registers || remaining <= 2 || (function->code[pc + 1] & 255) != XR_RBC_JMP)
+        if (a >= registers || remaining <= 2 || xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP)
             return false;
         break;
     case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI:
@@ -345,7 +345,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ:
     case XR_RBC_LTU: case XR_RBC_LEU:
         if (a >= registers || b >= registers || c) return false;
-        if (comparison && (remaining <= 2 || (function->code[pc + 1] & 255) != XR_RBC_JMP))
+        if (comparison && (remaining <= 2 || xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP))
             return false;
         break;
     case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL:
@@ -380,7 +380,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         uint32_t write = remaining > 2 ? function->code[pc + 1] : 0;
         if (!xr_rbc_module_code_owner(module) || a >= registers || b >= registers ||
             (set ? c >= registers : c != 0) || remaining <= 2 ||
-            (write & 255) != XR_RBC_VALUE_ACCESS || ((write >> 8) & 255) || !code || !code->accesses ||
+            xr_rbc_word_op(write) != XR_RBC_VALUE_ACCESS || ((write >> 8) & 255) || !code || !code->accesses ||
             (write >> 16) >= code->access_count) return false;
         XrRbcValueAccess completion = code->accesses[write >> 16];
         if (completion.operation != XR_RBC_VALUE_ARRAY_HELD_WRITE || completion.window != a) return false;
@@ -394,9 +394,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_MAP_MEMO: {
         if (!xr_rbc_module_code_owner(module) || a + 1u >= registers || b >= registers || c < 2u || c > 3u ||
             remaining <= c + 1u ||
-            function->code[pc + c] != ((uint32_t)XR_RBC_MAP_MEMO_KEEP | a << 8 | b << 16)) return false;
+            xr_rbc_word_base(function->code[pc + c]) != ((uint32_t)XR_RBC_MAP_MEMO_KEEP | a << 8 | b << 16)) return false;
         for (uint32_t w = 1; w < c; ++w) {
-            uint32_t skipped = function->code[pc + w] & 255u;
+            uint32_t skipped = xr_rbc_word_op(function->code[pc + w]);
             bool read = w + 1u == c;
             if (read ? skipped != XR_RBC_OWNER_MAP_INDEX && skipped != XR_RBC_MAP_READ && skipped != XR_RBC_VALUE_ACCESS :
                 skipped != XR_RBC_STRING_LITERAL_MAP_READ && skipped != XR_RBC_STRING_LITERAL_BORROW) return false;
@@ -446,7 +446,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         uint32_t type = rbc_result_value_type(value_code);
         if ((value_code && value_code->error_type) || function->callable || function->aggregate_result_type ||
             rbc_requires_typed_value(image, type)) return false;
-        if (op==XR_RBC_RET0) return word==XR_RBC_RET0;
+        if (op==XR_RBC_RET0) return xr_rbc_word_base(word)==XR_RBC_RET0;
         return a < registers && !(word >> 16) &&
             (function->result_kind == XR_RBC_BITS || function->result_kind == XR_RBC_SLICE_I64 ||
                 function->result_kind == XR_RBC_BOXED || function->result_kind == XR_RBC_STRING);

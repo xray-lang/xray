@@ -436,7 +436,7 @@ static void compiled_source_maps(void) {
         const XrRbcFunction *function = &program->module.functions[f];
         CHECK(function->source_ids && function->source_id_count == function->code_count);
         if (!f) {
-            CHECK((function->code[0] & 255) == XR_RBC_LOADI);
+            CHECK(xr_rbc_word_op(function->code[0]) == XR_RBC_LOADI);
             CHECK(function->source_ids[0] == 1);
         }
         for (size_t pc = 0; pc < function->code_count; ++pc) {
@@ -687,7 +687,7 @@ static void jump_threading(void) {
     compiler.status = XR_RBC_COMPILE_OK;
     diagnostic = (XrRbcCompileDiagnostic) {0};
     CHECK(rbc_lir_thread_jumps(&compiler));
-    CHECK(live_allocations == live && (code[1] & 255) == XR_RBC_JMP);
+    CHECK(live_allocations == live && xr_rbc_word_op(code[1]) == XR_RBC_JMP);
     for (size_t pc = 1; pc <= 3; ++pc)
         CHECK(rbc_lir_jump_target(&compiler, pc) == 4);
     for (size_t pc = 5; pc <= 7; ++pc)
@@ -769,7 +769,7 @@ static void jump_compaction(void) {
     code[2] = XR_RBC_RET0;
     compiler.code_count = 3;
     CHECK(rbc_lir_compact_jumps(&compiler) && compiler.code_count == 3);
-    CHECK((code[1] & 255) == XR_RBC_JMP && rbc_lir_jump_target(&compiler, 1) == 2);
+    CHECK(xr_rbc_word_op(code[1]) == XR_RBC_JMP && rbc_lir_jump_target(&compiler, 1) == 2);
     CHECK(xr_rbc_jump(&code[0], 0, 0, 2));
     code[1] = XR_RBC_RET0;
     compiler.code_count = 2;
@@ -784,7 +784,7 @@ static void jump_compaction(void) {
         compiler.aggregate_accesses = &access;
         compiler.aggregate_access_count = 1;
         CHECK(rbc_lir_compact_jumps(&compiler) && compiler.code_count == 1);
-        CHECK((code[0] & 255) == XR_RBC_AGGREGATE_ACCESS && live_allocations == live);
+        CHECK(xr_rbc_word_op(code[0]) == XR_RBC_AGGREGATE_ACCESS && live_allocations == live);
     }
     attempts = 0;
 }
@@ -1118,7 +1118,7 @@ static void compacted_frame_scalar_cells(void) {
         CHECK(rbc_lir_emit(&c,op.op,op.a,op.b,op.c,op.immediate));
     }
     CHECK(xr_rbc_jump(words,0,4,8)); CHECK(rbc_lir_compact_jumps(&c)); CHECK(rbc_lir_cells_compact(&c));
-    CHECK(c.code_count==4 && c.cell_count==1 && (words[1]&255)==XR_RBC_CELL_NEW && !(words[1]>>16));
+    CHECK(c.code_count==4 && c.cell_count==1 && xr_rbc_word_op(words[1])==XR_RBC_CELL_NEW && !(words[1]>>16));
     for (uint32_t n=0;n<4;++n) CHECK(sources[n]==n+5);
     XrRbcFunction function={.code=words,.code_count=c.code_count,.register_count=2,.cell_count=c.cell_count};
     XrRbcModule module={.functions=&function,.function_count=1}; XrtLocationOwner *locations=NULL;

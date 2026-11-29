@@ -100,7 +100,7 @@ static XrRbcValueAccess nullable_array_access(const XrRbcModule *module, uint32_
     CHECK(code);
     for (size_t pc = 0; pc < target->code_count; ++pc) {
         uint32_t word = target->code[pc], index = word >> 16;
-        if ((word & 255u) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
+        if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
             code->accesses[index].operation != operation) continue;
         CHECK(xr_rbc_value_instruction_valid(module, target, pc));
         return code->accesses[index];
@@ -605,7 +605,7 @@ static void late_frame_scalar_cells(void) {
         uint32_t mask=0;
         for (size_t pc=0;pc<function->code_count;++pc) {
             uint32_t word=function->code[pc];
-            if ((word&255)!=XR_RBC_CELL_NEW) continue;
+            if (xr_rbc_word_op(word)!=XR_RBC_CELL_NEW) continue;
             CHECK((word>>16)<3 && !(mask&(1u<<(word>>16)))); mask|=1u<<(word>>16);
         }
         CHECK(mask==7); sparse=true;
@@ -901,9 +901,9 @@ static void scope_receiving(void) {
             }
         if (mutation>=7) for (size_t pc=0;pc+1<root->code_count;++pc) {
             uint32_t word=raw.words[pc],scope=mutation==7 ? 2u : 1u;
-            bool leave=(word&255)==XR_RBC_VALUE_ACCESS ?
+            bool leave=xr_rbc_word_op(word)==XR_RBC_VALUE_ACCESS ?
                 raw.accesses[word>>16].operation==XR_RBC_VALUE_FUNCTION_SCOPE_EXIT && raw.accesses[word>>16].other==scope :
-                (word&255)==XR_RBC_AGGREGATE_ACCESS && aggregate[word>>16].operation==XR_RBC_FUNCTION_SCOPE_LEAVE &&
+                xr_rbc_word_op(word)==XR_RBC_AGGREGATE_ACCESS && aggregate[word>>16].operation==XR_RBC_FUNCTION_SCOPE_LEAVE &&
                 aggregate[word>>16].destination==scope;
             if (!leave) continue;
             CHECK(xr_rbc_jump(&raw.words[pc],pc,pc+1,root->code_count)); changed=true; break;
@@ -916,7 +916,7 @@ static void scope_receiving(void) {
     size_t call_pc=SIZE_MAX,leave_pc=SIZE_MAX;
     for (size_t pc=0;pc<root->code_count;++pc) {
         uint32_t word=raw.words[pc];
-        if ((word&255)!=XR_RBC_VALUE_ACCESS) continue;
+        if (xr_rbc_word_op(word)!=XR_RBC_VALUE_ACCESS) continue;
         XrRbcValueAccess access=raw.accesses[word>>16];
         if (access.operation==XR_RBC_VALUE_FUNCTION_CALL) call_pc=pc;
         if (access.operation==XR_RBC_VALUE_FUNCTION_SCOPE_EXIT && access.other==1) leave_pc=pc;

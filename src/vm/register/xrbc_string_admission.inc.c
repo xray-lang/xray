@@ -607,7 +607,7 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     for (size_t pc = 0; pc < f->code_count; ++pc) g->indices[pc] = UINT32_MAX;
     g->indices[0] = 0;
     for (size_t pc = 0; pc < f->code_count; ++pc) {
-        XrRbcOp op = (XrRbcOp)(f->code[pc] & 255);
+        XrRbcOp op = xr_rbc_word_op(f->code[pc]);
         if (op == XR_RBC_JMP) {
             size_t target;
             if (!rbc_string_jump(f, pc, &target)) return XR_RBC_INVALID;
@@ -751,7 +751,7 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
     rbc_string_state_copy(&g->work, &block->state);
     for (size_t pc = block->begin; pc < block->end; ++pc) {
         uint32_t word = f->code[pc];
-        XrRbcOperands v = {(XrRbcOp)(word & 255), (word >> 8) & 255,
+        XrRbcOperands v = {xr_rbc_word_op(word), (word >> 8) & 255,
             (word >> 16) & 255, word >> 24, word >> 16};
         if (xr_rbc_op_is_comparison(v.op) && !xr_rbc_op_is_immediate_comparison(v.op)) {
             return g->work.state[v.a] == RBC_BITS && g->work.state[v.b] == RBC_BITS &&
@@ -796,7 +796,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
             rbc_array_kind(f->register_kinds[r]) || rbc_array_cell_kind(f->register_kinds[r]) ||
             xr_rbc_array_ref_family(f->register_kinds[r]) < XR_RBC_ARRAY_FAMILY_COUNT;
     for (size_t pc = 0; pc < f->code_count; ++pc) {
-        uint32_t word = f->code[pc], op = word & 255;
+        uint32_t word = f->code[pc], op = xr_rbc_word_op(word);
         numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;

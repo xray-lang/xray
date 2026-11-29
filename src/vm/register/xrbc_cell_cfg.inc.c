@@ -18,7 +18,7 @@ static bool rbc_cell_successors(RbcStringGraph *g, RbcCellBlock *nodes) {
         bool terminal=false;
         node->parent=UINT32_MAX;
         for (size_t pc=block->begin;pc<block->end;++pc) {
-            uint32_t word=f->code[pc],op=word&255;
+            uint32_t word=f->code[pc],op=xr_rbc_word_op(word);
             if (op==XR_RBC_CELL_NEW) node->constructor=true;
             if (op==XR_RBC_JMP) {
                 size_t target;
@@ -80,7 +80,7 @@ static bool rbc_cell_components(RbcCellBlock *nodes, size_t count, uint32_t *sta
 static XrRbcStatus rbc_cell_constructors(RbcStringGraph *g) {
     const XrRbcFunction *f=g->work.function;
     bool constructed=false;
-    for (size_t pc=0;pc<f->code_count;++pc) constructed|=(f->code[pc]&255)==XR_RBC_CELL_NEW;
+    for (size_t pc=0;pc<f->code_count;++pc) constructed|=xr_rbc_word_op(f->code[pc])==XR_RBC_CELL_NEW;
     // Reserved capacity alone grants no live Cell and needs no producer proof.
     // READ/WRITE can legally name a caller-owned ready Cell through raw BITS.
     if (!constructed) return XR_RBC_OK;
@@ -95,7 +95,7 @@ static XrRbcStatus rbc_cell_constructors(RbcStringGraph *g) {
     status=XR_RBC_INVALID;
     for (size_t pc=0;pc<f->code_count;++pc) {
         uint32_t word=f->code[pc];
-        if ((word&255)!=XR_RBC_CELL_NEW) continue;
+        if (xr_rbc_word_op(word)!=XR_RBC_CELL_NEW) continue;
         uint32_t ordinal=word>>16;
         if (ordinal>=f->cell_count || seen[ordinal] ||
             (f->cell_kinds && f->cell_kinds[ordinal]!=XR_RBC_BITS)) goto done;

@@ -30,7 +30,7 @@ static void xr_rbc_entry_read(XrRbcEntryState *state, uint32_t slot) {
 
 static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunction *function, uint32_t word,
     XrRbcEntryState *state) {
-    uint32_t op = word & 255, a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
+    uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     bool writes = false;
     switch (op) {
     case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
@@ -131,7 +131,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
         memset(targets, 0, function->code_count);
         targets[0] = 1;
         for (size_t pc = 0; pc < function->code_count; ++pc) {
-            uint32_t word = function->code[pc], op = word & 255;
+            uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
             if (op == XR_RBC_JMP) {
                 uint32_t bits = word >> 8;
                 int32_t offset = bits <= XR_RBC_JUMP_MAX ? (int32_t)bits : (int32_t)bits - 16777216;
