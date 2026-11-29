@@ -380,12 +380,25 @@ static bool lir_home_borrows_literal_key(const XrLirModule *module, const XrLirI
 }
 
 /* Managed owners and their last use stay in their defining block. Only
- * synchronous uses can read the keeper. A Map write retains a new key itself
- * before publication, just as when the caller owns a separate reference. */
+ * synchronous uses can borrow the execution's literal. A Map write retains
+ * a new key itself before publication, just as when the caller owns a
+ * separate reference. */
 static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values, size_t count) {
-    enum { BORROW = 1, RELEASE = 2, OTHER = 4 };
+    enum { BORROW = 1, RELEASE = 2, OTHER = 4, LITERAL = 8 };
     uint8_t *uses = xr_calloc(count, sizeof(*uses));
     if (!uses) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify String literal borrows");
+    for (uint32_t block = 0; block < c->view.block_count; ++block) {
+        XrLirBlock id; XrLirBlockView view;
+        xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
+        for (uint32_t n = 0; n < view.instruction_count; ++n) {
+            XrLirInstructionView v;
+            if (xr_lir_instruction_view(c->input, id, n, &v) != XR_LIR_OK) {
+                xr_free(uses);
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "String literal producer disappeared");
+            }
+            if (v.op == XR_LIR_STRING_LITERAL && v.result && v.result < count) uses[v.result] = LITERAL;
+        }
+    }
     for (uint32_t block = 0; block < c->view.block_count; ++block) {
         XrLirBlock id; XrLirBlockView view;
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
@@ -397,7 +410,7 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
             }
             for (uint32_t a = 0; a < v.operand_count; ++a) {
                 uint32_t operand = v.operands[a];
-                if (values[operand].literal_cache_owner == SIZE_MAX) continue;
+                if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
                     v.op == XR_LIR_STRING_HELD_APPEND || lir_home_borrows_literal_key(c->input, &v)))
@@ -410,7 +423,7 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
         }
     }
     for (size_t v = 1; v < count; ++v)
-        values[v].literal_cache_borrow = uses[v] == (BORROW | RELEASE);
+        values[v].literal_borrow = uses[v] == (LITERAL | BORROW | RELEASE);
     xr_free(uses);
     return true;
 }
@@ -944,9 +957,9 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
     b->homes->values = values;
     for (size_t v = 0; v < count; ++v) values[v] = (XrLirValueHome){.type=0,
         .offset=SIZE_MAX, .first_owner=SIZE_MAX, .temporary_offset=SIZE_MAX, .temporary_first_owner=SIZE_MAX,
-        .literal_cache_offset=SIZE_MAX, .literal_cache_owner=SIZE_MAX,.view_parameter=UINT32_MAX};
+        .view_parameter=UINT32_MAX};
     if (!lir_home_callable_rows(b,ownership,values) || !lir_home_stationary_owners(b, ownership, values, count)) return false;
-    if (!lir_home_landing(b, values, count)) return false;
+    if (!lir_home_landing(b, values, count) || !lir_home_literal_borrows(c, values, count)) return false;
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
         XrLirType type; XrLirValueLayoutKey key;
@@ -977,7 +990,8 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             (!xrt_value_kind_is_array(spec.kind) && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64)))
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single owner Header");
         if (slice) { if (!lir_home_slice(b, home, v)) return false; }
-        else if (!home->parameter && !home->landing && (!home->stationary_owner || home->stationary_owner == v) &&
+        else if (!home->parameter && !home->landing && !home->literal_borrow &&
+            (!home->stationary_owner || home->stationary_owner == v) &&
             !lir_home_reserve(b, &spec, &home->offset, &home->first_owner)) return false;
         if (borrowed) home->first_owner = SIZE_MAX;
         if (!lir_home_byte_spans(b, home, &spec)) return false;
@@ -996,7 +1010,6 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         home->offset = owner->offset;
         home->first_owner = owner->first_owner;
     }
-    bool has_literal_cache = false;
     for (uint32_t block = 0; block < c->view.block_count; ++block) {
         XrLirBlock id; XrLirBlockView view;
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
@@ -1005,24 +1018,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             if (home->type == 0 || home->owner_count) continue;
             if (!lir_home_temporary(b, home)) return false;
         }
-        /* One linear instruction scan selects actual literal producers. An
-         * unused String descriptor does not allocate activation cache storage. */
-        for (uint32_t n = 0; n < view.instruction_count; ++n) {
-            XrLirInstructionView instruction;
-            if (xr_lir_instruction_view(c->input, id, n, &instruction) != XR_LIR_OK)
-                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "literal home producer disappeared");
-            if (instruction.op != XR_LIR_STRING_LITERAL) continue;
-            XrLirValueHome *home = &values[instruction.result];
-            XrtValuePlanSpec spec; uint32_t ordinal;
-            if (!lir_home_spec(b, (XrLirValueLayoutKey){XR_LIR_STRING,0,0}, &spec, &ordinal)) return false;
-            if (home->parameter || home->type != ordinal + 1 || home->owner_count != 1 ||
-                spec.kind != XRT_VALUE_STRING || home->literal_cache_owner != SIZE_MAX)
-                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "literal cache lost its exact String home");
-            if (!lir_home_reserve(b, &spec, &home->literal_cache_offset, &home->literal_cache_owner)) return false;
-            has_literal_cache = true;
-        }
     }
-    if (has_literal_cache && !lir_home_literal_borrows(c, values, count)) return false;
     for (uint32_t v = 1; b->homes->landing_parameter && v <= c->view.value_count; ++v)
         if (values[v].landing) values[v].parameter = b->homes->landing_parameter;
     XrLirValueLayoutKey key; XrtValuePlanSpec result;
@@ -1280,11 +1276,12 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
              * A landing member stages in the caller's landing instead. */
             XrLirValueHome *producer = home->stationary_owner && home->stationary_owner != fact.value ?
                 &((XrLirValueHome *)b->homes->values)[home->stationary_owner] : NULL;
-            if (home->owner_count && !home->landing && producer) {
+            if (home->owner_count && !home->landing && !home->literal_borrow && producer) {
                 if (producer->type != home->type || !lir_home_temporary(b, producer)) return false;
                 home->temporary_offset = producer->temporary_offset;
                 home->temporary_first_owner = producer->temporary_first_owner;
-            } else if (home->owner_count && !home->landing && !lir_home_temporary(b, home)) return false;
+            } else if (home->owner_count && !home->landing && !home->literal_borrow && !lir_home_temporary(b, home))
+                return false;
         }
         XrLirHomeEvent row = {.kind=(uint32_t)fact.kind,.block=fact.block,.instruction=fact.instruction,.source=fact.value,
             .argument=fact.argument,.edge=fact.edge,.target_block=fact.target_block,.target=fact.target_value,

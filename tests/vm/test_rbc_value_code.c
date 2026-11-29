@@ -441,7 +441,7 @@ static void map_outcome_lifetime(void) {
                 CHECK(key_home->parameter && !row.source && !row.other && row.window==receiver->parameter-1);
                 ++formal_reads;
             } else {
-                CHECK(!key_home->parameter && !key_home->literal_cache_borrow &&
+                CHECK(!key_home->parameter && !key_home->literal_borrow &&
                     row.source==receiver->first_owner+1 && row.other==key_home->first_owner+1 &&
                     row.window==UINT32_MAX);
                 ++local_reads;

@@ -499,6 +499,63 @@ static void landing_formals(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* Borrowed literals read the execution's literal table: a literal key pairs
+ * with its keyed read and an in-place edit names it by literal index, and a
+ * function whose only managed values are a borrowed Map formal and literal
+ * keys owns no Frame slot at all. */
+static void literal_table_reads(void) {
+    XrRbcProgram *program = callable(
+        "fn count(m:Map<string,i64>)->i64 {\n"
+        "    return m[\"a\"]+m[\"b\"]\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var m={\"a\":1,\"b\":2}\n"
+        "    var r=0\n"
+        "    var t=0\n"
+        "    while (r<n) {\n"
+        "        m.set(\"a\",r)\n"
+        "        t=t+m[\"b\"]+count(m)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t paired = 0, literal_keys = 0, borrowed = 0, frameless = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        if (!code || !code->homes) continue;
+        for (uint32_t v = 1; v <= code->homes->value_count; ++v) {
+            const XrLirValueHome *home = &code->homes->values[v];
+            if (!home->literal_borrow) continue;
+            CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX &&
+                home->temporary_first_owner == SIZE_MAX);
+            ++borrowed;
+        }
+        bool literal = false;
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
+            uint32_t word = module->functions[f].code[pc], op = word & 255u;
+            literal |= op == XR_RBC_STRING_LITERAL_BORROW || op == XR_RBC_STRING_LITERAL_MAP_READ;
+            if (op == XR_RBC_MAP_EDIT) literal_keys += (code->accesses[word >> 16].other & XR_RBC_LITERAL_OPERAND) != 0;
+            if (op != XR_RBC_STRING_LITERAL_MAP_READ) continue;
+            /* The read the literal pairs with names that literal for its key. */
+            CHECK(pc + 1 < module->functions[f].code_count);
+            uint32_t read = module->functions[f].code[pc + 1];
+            if ((read & 255u) == XR_RBC_MAP_READ)
+                CHECK(code->accesses[read >> 16].other & XR_RBC_LITERAL_OPERAND);
+            else
+                CHECK((read & 255u) == XR_RBC_OWNER_MAP_INDEX &&
+                    code->owner_plans[read >> 16].operands[1].offset == XR_RBC_OWNER_LITERAL);
+            ++paired;
+        }
+        frameless += literal && !code->homes->owned_frame_needed;
+    }
+    CHECK(paired == 3 && literal_keys == 1 && borrowed >= 4 && frameless == 1);
+    /* Each turn adds b (2) and count(m) = r + 2. */
+    CHECK(run(program, 3) == 4 + 5 + 6);
+    CHECK(run(program, 5) == 4 + 5 + 6 + 7 + 8);
+    xr_rbc_program_destroy(program);
+}
+
 /* Owner calls reuse a retired activation of the callee and copy formals by
  * a plan made at emission. Recursion keeps one activation per depth, a call
  * with more formals than a plan holds resolves them each time, and a callee
@@ -1431,6 +1488,7 @@ int main(int argc, char **argv) {
     owner_calls();
     owner_transfers();
     landing_formals();
+    literal_table_reads();
     owner_call_reuse();
     numbered_values();
     kept_map_reads();

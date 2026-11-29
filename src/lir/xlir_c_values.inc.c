@@ -612,22 +612,21 @@ static void c_values_root(LirC *c) {
     c_text(c, "    return result;\n}\n");
 }
 /* A borrowed literal reads the execution's String through a local that
- * the first executed definition in this call fills, never through its
- * reserved Frame cache, so it needs no Frame; an owned literal's own home
- * takes one more reference to that String. */
+ * the first executed definition in this call fills, so it needs no Frame;
+ * an owned literal's own home takes one more reference to that String. */
 static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, uint32_t source, bool now) {
     if (!c->homes || !c->homes->values) {
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation homes"); return;
     }
-    const XrLirValueHome *home = c_string_home(c, v->result, false);
-    if (!home || !c_string_owner_slot(c, home, true)) return;
+    const XrLirValueHome *home = c_string_home(c, v->result, c->homes->values[v->result].literal_borrow);
+    if (!home || (!home->literal_borrow && !c_string_owner_slot(c, home, true))) return;
     XrLirLiteral literal = {c->request->module, (uint32_t)v->bits};
     const uint8_t *bytes = NULL; size_t length = 0;
     if (xr_lir_literal_view(c->request->module, literal, &bytes, &length) != XR_LIR_OK) {
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no admitted byte source"); return;
     }
     if (!now && c->deferred_literals && c->deferred_literals[v->result]) return;
-    if (home->literal_cache_borrow) {
+    if (home->literal_borrow) {
         c_format(c, "    if (!xrl_lit%" PRIu64 ") xrl_lit%" PRIu64 " = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(%"
             PRIu64 "), (const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n",
             v->bits, v->bits, v->bits, v->bits, length, source);
@@ -776,7 +775,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_DROP) {
-        if (c->homes->values[v->operands[0]].literal_cache_borrow) return true;
+        if (c->homes->values[v->operands[0]].literal_borrow) return true;
         c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", c->homes->values[v->operands[0]].first_owner);
         c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;

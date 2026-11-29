@@ -258,7 +258,7 @@ static void c_value(LirC *c, uint32_t id) {
             return;
         }
     }
-    if (c->homes && c->homes->values[id].literal_cache_borrow) {
+    if (c->homes && c->homes->values[id].literal_borrow) {
         const XrLirInstructionView *literal =
             xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], id);
         XR_CHECK(literal && literal->op == XR_LIR_STRING_LITERAL, "a borrowed literal names its definition");
@@ -955,7 +955,7 @@ static bool c_deferred_literals(LirC *c) {
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if (!pass) {
                     if (v.op == XR_LIR_STRING_LITERAL && v.result && v.result <= c->view.value_count &&
-                        c->homes->values[v.result].literal_cache_borrow) deferred[v.result] = 1;
+                        c->homes->values[v.result].literal_borrow) deferred[v.result] = 1;
                     continue;
                 }
                 uint32_t read = xr_lir_loop_read(&c->loop_reads, block.id, i);
@@ -1006,7 +1006,7 @@ static void c_literal_set_declaration(LirC *c) {
             if (v.op != XR_LIR_STRING_LITERAL) continue;
             if (!named) c_text(c, "    (void)&xrl_literal_set;\n");
             named = true;
-            if (!c->homes || !c->homes->values[v.result].literal_cache_borrow || c->literal_locals[v.bits - 1] == c->function.id)
+            if (!c->homes || !c->homes->values[v.result].literal_borrow || c->literal_locals[v.bits - 1] == c->function.id)
                 continue;
             c->literal_locals[v.bits - 1] = c->function.id;
             c_format(c, "    XrtManagedHeader *xrl_lit%" PRIu64 " = NULL;\n    (void)&xrl_lit%" PRIu64 ";\n", v.bits, v.bits);

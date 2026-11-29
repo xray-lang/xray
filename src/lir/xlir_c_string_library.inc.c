@@ -43,6 +43,12 @@ static const XrLirValueHome *c_string_home(LirC *c, uint32_t value, bool borrowe
             c_error(c, XR_LIR_C_INVALID_LIR, "String append cannot consume a borrowed formal");
             return NULL;
         }
+    } else if (home->literal_borrow) {
+        /* A borrowed literal reads the execution's String; it has no slot. */
+        if (!borrowed || home->offset != SIZE_MAX || home->first_owner != SIZE_MAX) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "String append cannot consume a borrowed literal");
+            return NULL;
+        }
     } else if (!c_string_owner_slot(c, home, false)) return NULL;
     return home;
 }

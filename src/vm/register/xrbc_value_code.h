@@ -155,11 +155,17 @@ static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
- * offset and Frame slot of a plain local owner or literal keeper, or, with
- * offset UINT32_MAX, the zero-based ordinal of a borrowed formal. */
+ * offset and Frame slot of a plain local owner; with offset UINT32_MAX, the
+ * zero-based ordinal of a borrowed formal; with offset XR_RBC_OWNER_LITERAL,
+ * the zero-based module literal index of a borrowed String literal, read
+ * from the execution's literal table. */
 typedef struct XrRbcOwnerOperand {
     uint32_t offset, slot;
 } XrRbcOwnerOperand;
+#define XR_RBC_OWNER_LITERAL (UINT32_MAX - 1u)
+/* A Map word's key operand names a one-based local slot, or with this bit a
+ * zero-based module literal index read from the execution's literal table. */
+#define XR_RBC_LITERAL_OPERAND UINT32_C(0x80000000)
 #define XR_RBC_OWNER_OPERANDS 2u
 /* An owner read word's operands and, for a Map index whose result is a plain
  * register, that register; UINT32_MAX otherwise. */
@@ -201,6 +207,9 @@ typedef struct XrRbcValueCode {
      * acquire a typed activation or execute a new dispatch path. */
     bool string_binding_setup;
     bool map_formal_reads; /* Prepare borrowed Map addresses only for keyed formal reads. */
+    /* Value -> one-based module literal index of a borrowed String literal,
+     * zero otherwise; NULL when the function borrows none. */
+    const uint32_t *literals;
     const XrRbcValueAccess *accesses;
     size_t access_count;
     /* One per access, filled only for owner read words of compiler-owned
@@ -217,6 +226,16 @@ typedef struct XrRbcValueCode {
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
 } XrRbcValueCode;
+/* The one-based module literal index a borrowed String literal reads. */
+static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
+    return code->literals && value && value <= code->value_count ? code->literals[value] : 0;
+}
+/* A Map word's key or source operand: the literal flag with a borrowed
+ * literal's index, a one-based local slot, or zero to resolve dynamically. */
+static inline uint32_t rbc_local_borrow_operand(const XrRbcValueCode *code, uint32_t value) {
+    uint32_t literal = rbc_value_literal_index(code, value);
+    return literal ? XR_RBC_LITERAL_OPERAND | (literal - 1) : rbc_local_borrow_slot(code->homes, value);
+}
 
 /* A plain local owner of one Header: a String or container value in its own
  * Frame home, reached directly rather than through a binding, formal, borrow,
@@ -230,7 +249,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
     if (!home->type || home->type > image->type_count || home->parameter || home->borrow_source ||
         home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *) || home->byte_count ||
         home->transport != XR_LIR_CALLABLE_TRANSPORT_NONE || home->cell_transport || home->view_workspace ||
-        home->view_storage != XR_LIR_SLICE_STORAGE_NONE || home->literal_cache_borrow || home->offset == SIZE_MAX ||
+        home->view_storage != XR_LIR_SLICE_STORAGE_NONE || home->literal_borrow || home->offset == SIZE_MAX ||
         home->first_owner >= homes->frame.slot_count || !homes->frame.owned_offsets ||
         homes->frame.owned_offsets[home->first_owner] != home->offset ||
         code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type))
@@ -267,7 +286,7 @@ static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrR
         code->parameters[home->parameter - 1] == value && home->type && home->type <= image->type_count &&
         !home->borrow_source && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) &&
         !home->byte_count && home->transport == XR_LIR_CALLABLE_TRANSPORT_NONE && !home->cell_transport &&
-        !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_cache_borrow &&
+        !home->view_workspace && home->view_storage == XR_LIR_SLICE_STORAGE_NONE && !home->literal_borrow &&
         code->locations[value].kind == XR_RBC_VALUE_NOWHERE && !(homes->bindings && homes->bindings[value].type);
 }
 /* A read operand: a plain local owner or such a borrowed formal. */
@@ -339,16 +358,12 @@ static inline bool rbc_value_held_append_word(const XrtValueImage *image, const 
     if (!rbc_value_local_string(image, code, access.source) && !rbc_value_landing_owner(image, code, access.source))
         return false;
     const XrLirValueHome *suffix = &code->homes->values[access.other];
-    return suffix->literal_cache_borrow ? suffix->literal_cache_owner < code->homes->frame.slot_count :
+    return suffix->literal_borrow ? rbc_value_literal_index(code, access.other) != 0 :
         rbc_value_read_string(image, code, access.other);
 }
-/* A borrowed String literal read from its Frame keeper slot. */
+/* A borrowed String literal, read from the execution's literal table. */
 static inline bool rbc_value_literal_keeper(const XrRbcValueCode *code, uint32_t value) {
-    const XrLirValueHomes *homes = code->homes;
-    if (!homes || !homes->values || !value || value > homes->value_count) return false;
-    const XrLirValueHome *home = &homes->values[value];
-    return home->literal_cache_borrow && home->literal_cache_owner < homes->frame.slot_count &&
-        homes->frame.owned_offsets && homes->frame.owned_offsets[home->literal_cache_owner] == home->literal_cache_offset;
+    return rbc_value_literal_index(code, value) != 0;
 }
 /* An i64 Map index whose Map and key are local owners and whose result is a
  * register: the word reads both Headers from their slots and probes inline. */
@@ -470,7 +485,7 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     }
     if (access.operation == XR_RBC_VALUE_STRING_LITERAL && code->homes && code->homes->values &&
         access.result && access.result <= code->homes->value_count &&
-        code->homes->values[access.result].literal_cache_borrow) return XR_RBC_STRING_LITERAL_BORROW;
+        code->homes->values[access.result].literal_borrow) return XR_RBC_STRING_LITERAL_BORROW;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
     if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
@@ -512,7 +527,7 @@ static inline bool rbc_literal_map_pair(const XrRbcValueCode *code, uint32_t fir
     return rbc_value_access_opcode(NULL, code, first >> 16, NULL) == XR_RBC_STRING_LITERAL_BORROW &&
         (read_op == XR_RBC_MAP_READ ? rbc_value_access_opcode(NULL, code, second >> 16, NULL) == XR_RBC_MAP_READ :
             read.operation == XR_RBC_VALUE_MAP && read.index == XR_LIR_MAP_OP_INDEX) &&
-        read.other && read.other == rbc_local_borrow_slot(code->homes, literal.result) &&
+        read.other && read.other == rbc_local_borrow_operand(code, literal.result) &&
         read.count == 2 && code->arguments && read.first <= code->argument_count &&
         code->argument_count - read.first >= 2 && code->arguments[(size_t)read.first + 1] == literal.result;
 }

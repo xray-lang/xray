@@ -53,7 +53,7 @@ static bool rbc_class_string_operand(const XrRbcModule *module, const XrRbcValue
     const XrLirValueHome *home=rbc_value_home(code,value);
     if (!home || home->type!=type) return false;
     if (kind==XRT_VALUE_STRING)
-        return destination ? rbc_value_string_destination(module,code,value,false) :
+        return destination ? rbc_value_string_destination(module,code,value) :
             rbc_value_string_borrow_operand(module,code,value);
     return destination ? rbc_value_host_nullable_backing(module,code,value,XRT_VALUE_STRING) :
         rbc_value_inline(module,code,value,false);

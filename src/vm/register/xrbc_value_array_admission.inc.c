@@ -73,8 +73,8 @@ static const XrLirHomeWorkspace *rbc_value_binding_workspace(const XrRbcValueCod
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset ||
         workspace->first_owner==binding->first_owner) return NULL;
     const XrLirValueHome *source=rbc_value_home(code,input);
-    if (source && (workspace->first_owner==source->first_owner || workspace->first_owner==source->temporary_first_owner ||
-        workspace->first_owner==source->literal_cache_owner)) return NULL;
+    if (source && (workspace->first_owner==source->first_owner || workspace->first_owner==source->temporary_first_owner))
+        return NULL;
     return workspace;
 }
 static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCode *code,

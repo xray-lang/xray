@@ -80,6 +80,13 @@ static inline const XrtManagedHeader *rbc_map_borrow_local_slot(
     return *(XrtManagedHeader *const *)(payload + slot->owner_offset);
 }
 
+/* A key operand names a one-based local slot or, flagged, a borrowed
+ * literal whose String the execution's literal table holds. */
+static inline const XrtManagedHeader *rbc_map_borrow_key(const RbcValueActivation *activation, uint32_t operand) {
+    if (operand & XR_RBC_LITERAL_OPERAND)
+        return activation->literals ? activation->literals[operand & ~XR_RBC_LITERAL_OPERAND] : NULL;
+    return rbc_map_borrow_local_slot(&activation->frame_locations, operand - 1);
+}
 static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, const uint32_t *args, bool *applied) {
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
@@ -88,7 +95,7 @@ static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActi
     XrRbcRegister *item = rbc_value_register(stack, activation, remove ? access.result : args[2]);
     if (!item) return XRT_MANAGED_ARGUMENT;
     XrtMapUpdate update = {.operation=remove ? XRT_MAP_UPDATE_REMOVE : XRT_MAP_UPDATE_SET};
-    if (access.other) update.key = (const XrtStringBacking *)rbc_map_borrow_local_slot(locations, access.other - 1);
+    if (access.other) update.key = (const XrtStringBacking *)rbc_map_borrow_key(activation, access.other);
     else {
         XrtManagedStatus status = rbc_value_string_borrow(activation, args[1], &update.key);
         if (status != XRT_MANAGED_OK) return status;
@@ -168,7 +175,8 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
 static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, const XrRbcValueAccess *access, const XrtStringBacking *key, bool *missing) {
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    if ((access->source || access->other) && (!locations->frame || *locations->busy))
+    bool slot_key = access->other && !(access->other & XR_RBC_LITERAL_OPERAND);
+    if ((access->source || slot_key) && (!locations->frame || *locations->busy))
         return XRT_MANAGED_ARGUMENT;
 
     const XrtMapBacking *map = NULL;
@@ -190,7 +198,7 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     if (!map) return XRT_MANAGED_ARGUMENT;
     if (!key) {
         if (access->other) {
-            key = (const XrtStringBacking *)rbc_map_borrow_local_slot(locations, access->other - 1);
+            key = (const XrtStringBacking *)rbc_map_borrow_key(activation, access->other);
         } else {
             XrtManagedStatus status = rbc_value_string_borrow(activation, args[1], &key);
             if (status != XRT_MANAGED_OK) return status;
@@ -252,16 +260,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_read_step(const XrRbcModule *module, X
          * Borrow it once. A cold creation fails at the literal, before any
          * Map lookup or result publication. */
         const XrRbcValueAccess *literal = &activation->code->accesses[literal_index];
-        const XrLirValueHome *home = &activation->code->homes->values[literal->result];
-        XrtManagedStatus status = rbc_value_read_literal_cache(activation, home, &keeper);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc - 1));
-        if (!keeper) {
-            uint32_t source = rbc_value_source(module, stack, pc - 1);
-            status = rbc_value_literal_factory(module, activation, *literal, source, home);
-            if (status == XRT_MANAGED_OK) status = rbc_value_read_literal_cache(activation, home, &keeper);
-            if (status != XRT_MANAGED_OK || !keeper)
-                xrt_native_managed_failure(status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status, source);
-        }
+        uint32_t source = rbc_value_source(module, stack, pc - 1);
+        XrtManagedStatus status = rbc_value_literal_find(module, activation, literal->result, source, &keeper);
+        if (status != XRT_MANAGED_OK || !keeper)
+            xrt_native_managed_failure(status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status, source);
     }
     bool missing = false;
     XrtManagedStatus status = rbc_map_read(module, stack, activation, access, (const XrtStringBacking *)keeper, &missing);

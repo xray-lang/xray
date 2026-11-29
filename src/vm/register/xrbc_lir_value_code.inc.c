@@ -12,6 +12,7 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->parameters);
     xr_free((void *)code->accesses);
     xr_free((void *)code->owner_plans);
+    xr_free((void *)code->literals);
     xr_free((void *)code->call_plans);
     xr_free((void *)code->call_formals);
     xr_free((void *)code->arguments);
@@ -532,6 +533,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_STRING_LITERAL:
         access.operation = XR_RBC_VALUE_STRING_LITERAL;
         if (!rbc_lir_literal(c,(uint32_t)i->bits,&access.index)) return false;
+        /* A borrowed literal reads the execution's literal table by index. */
+        if (c->homes && i->result && i->result <= c->homes->value_count &&
+            c->homes->values[i->result].literal_borrow) {
+            XrRbcValueCode *code = c->value_code;
+            if (!code->literals) {
+                uint32_t *literals = xr_calloc((size_t)code->value_count + 1, sizeof(*literals));
+                if (!literals) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own borrowed literal indexes");
+                code->literals = literals;
+            }
+            ((uint32_t *)code->literals)[i->result] = access.index + 1;
+        }
         break;
     case XR_LIR_STRING_I64: access.operation = XR_RBC_VALUE_STRING_I64; break;
     case XR_LIR_STRING_F64: access.operation = XR_RBC_VALUE_STRING_F64; break;
@@ -564,7 +576,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     }
     case XR_LIR_STRING_DROP:
-        if (c->homes && c->homes->values[access.source].literal_cache_borrow) {
+        if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;
             return true;
         }
@@ -740,11 +752,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             } else if (!map && !checked && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
                 access.source = rbc_local_map_binding_slot(c->homes, i->operands[0]);
-                if (access.source) access.other = rbc_local_borrow_slot(c->homes, i->operands[1]);
+                if (access.source) access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
             }
         } else if (map && xr_lir_map_reads_key(map) && i->operand_count == 2) {
             access.source = rbc_local_borrow_slot(c->homes, i->operands[0]);
-            access.other = rbc_local_borrow_slot(c->homes, i->operands[1]);
+            access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
             access.window = rbc_map_formal(c->value_code, i->operands[0]);
             if (access.window != UINT32_MAX) c->value_code->map_formal_reads = true;
         }

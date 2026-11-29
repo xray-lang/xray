@@ -36,14 +36,12 @@ typedef struct XrLirValueHome {
      * stays SIZE_MAX. offset/temporary_offset project the corresponding bundle
      * value field, never a second allocation of the natural bytes. */
     uint32_t view_workspace;
-    /* A literal's private activation cache owns one immutable String.
-     * Normal SSA COPY/MOVE/DROP never consumes the cache;
-     * the Frame retires it. SIZE_MAX means no cache, including all formals.
-     * Its actual owner offset is part of the same sealed Frame inventory. */
-    size_t literal_cache_offset, literal_cache_owner;
-    /* Only admitted synchronous operands borrow this immutable keeper.
-     * The logical SSA owner remains empty, including at its recorded DROP. */
-    bool literal_cache_borrow;
+    /* A String literal whose every use is a synchronous borrow: it borrows
+     * the execution's String for that literal and has no slot, staging or
+     * owner of its own, like a borrowed formal; its recorded DROP releases
+     * nothing. Any other literal has an ordinary home that its definition
+     * fills with one more reference to the same String. */
+    bool literal_borrow;
     /* Verified single-owner MOVE chain. Every member uses the physical
      * owner of this one-based producer. The selected edges do not move it. */
     uint32_t stationary_owner;

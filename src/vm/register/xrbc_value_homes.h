@@ -51,9 +51,8 @@ static inline uint32_t rbc_local_borrow_slot(const XrLirValueHomes *homes, uint3
     const XrLirValueHome *home = &homes->values[value];
     if (home->parameter || home->borrow_source || home->owner_count != 1 ||
         home->size != sizeof(XrtManagedHeader *)) return 0;
-    size_t slot = home->literal_cache_borrow ? home->literal_cache_owner : home->first_owner;
-    size_t offset = home->literal_cache_borrow ? home->literal_cache_offset : home->offset;
-    if (offset == SIZE_MAX || slot >= UINT32_MAX || slot >= homes->frame.slot_count ||
+    size_t slot = home->first_owner, offset = home->offset;
+    if (home->literal_borrow || offset == SIZE_MAX || slot >= UINT32_MAX || slot >= homes->frame.slot_count ||
         !homes->frame.owned_offsets || homes->frame.owned_offsets[slot] != offset) return 0;
     return (uint32_t)slot + 1;
 }

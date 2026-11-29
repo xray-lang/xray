@@ -403,21 +403,18 @@ static XrLirValueLayouts *layouts(XrLirModule *module,XrtBillingOwner *billing) 
     }
     XrLirValueLayouts *set=NULL; HOME(xr_lir_value_layouts_create(module,roots,count,billing,&set)); return set;
 }
-static unsigned kinds,array_roles,map_roles,literal_caches,string_roles,string_stages;
+static unsigned kinds,array_roles,map_roles,literal_borrows,string_roles,string_stages;
 static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billing,
     const XrtBackingTypes *types,const XrtValueKind *workspace_kinds,uint32_t string_type) {
     for (uint32_t v=0;v<=homes->value_count;++v) {
         const XrLirValueHome *home=&homes->values[v];
-        if (home->literal_cache_owner==SIZE_MAX) { CHECK(home->literal_cache_offset==SIZE_MAX); continue; }
+        if (!home->literal_borrow) continue;
+        /* A borrowed literal reads the execution's String: like a borrowed
+         * formal it has one logical owner but no slot, staging or keeper. */
         CHECK(v && home->type && !home->parameter && home->size==sizeof(XrtManagedHeader *) && home->owner_count==1);
-        CHECK(home->literal_cache_owner<homes->frame.slot_count &&
-            homes->frame.owned_offsets[home->literal_cache_owner]==home->literal_cache_offset);
-        CHECK(home->literal_cache_offset<=homes->frame.payload_size &&
-            home->size<=homes->frame.payload_size-home->literal_cache_offset &&
-            !(home->literal_cache_offset%_Alignof(XrtManagedHeader *)));
-        CHECK(home->literal_cache_owner!=home->first_owner && home->literal_cache_owner!=home->temporary_first_owner &&
-            home->literal_cache_offset!=home->offset && home->literal_cache_offset!=home->temporary_offset);
-        ++literal_caches;
+        CHECK(home->offset==SIZE_MAX && home->first_owner==SIZE_MAX &&
+            home->temporary_offset==SIZE_MAX && home->temporary_first_owner==SIZE_MAX);
+        ++literal_borrows;
     }
     for (uint32_t v=0;homes->bindings && v<=homes->value_count;++v) {
         const XrLirHomeBinding *row=&homes->bindings[v];
@@ -979,7 +976,7 @@ int main(void) {
     CHECK(kinds==((1u<<XR_LIR_HOME_BINDING_LOCAL)|(1u<<XR_LIR_HOME_BINDING_PARAMETER)|
         (1u<<XR_LIR_HOME_BINDING_CELL_BORROW)|(1u<<XR_LIR_HOME_BINDING_STATE_BORROW)));
     unsigned expected_map_roles=(1u<<(XR_LIR_MAP_OP_CLEAR-XR_LIR_MAP_OP_NEW+1))-1u;
-    CHECK(array_roles==254 && map_roles==expected_map_roles && literal_caches); array_cell_cfg(); array_block_cells();
+    CHECK(array_roles==254 && map_roles==expected_map_roles && literal_borrows); array_cell_cfg(); array_block_cells();
     callable_projection(false,false); callable_projection(true,false); callable_projection(true,true);
     callable_targets_and_join(0); callable_targets_and_join(1); callable_targets_and_join(2); callable_targets_and_join(3);
     puts("binding homes: four Array families, Map roles, real pending slots, loop lifetime, input retirement and allocation rollback passed");

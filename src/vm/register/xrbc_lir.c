@@ -1812,7 +1812,7 @@ static bool rbc_lir_memo_open(RbcLirCompiler *c, XrLirBlock block, uint32_t n, c
     XrLirInstructionView next;
     *close = read != 0;
     if (!read && i->op == XR_LIR_STRING_LITERAL && n + 1 < bv->instruction_count && c->homes &&
-        i->result && i->result <= c->homes->value_count && c->homes->values[i->result].literal_cache_borrow &&
+        i->result && i->result <= c->homes->value_count && c->homes->values[i->result].literal_borrow &&
         xr_lir_instruction_view(c->input, block, n + 1, &next) == XR_LIR_OK &&
         next.operand_count == 2 && next.operands[1] == i->result) {
         read = rbc_lir_memo_read(c, block, n + 1, &next);
@@ -2197,16 +2197,21 @@ static void rbc_lir_select_calls(XrRbcProgram *p) {
     }
 }
 /* The operands an owner read word resolves on every execution: a local
- * owner's or literal keeper's payload offset and slot, or a formal ordinal. */
+ * owner's payload offset and slot, a formal ordinal, or a borrowed literal's
+ * module literal index. */
 static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, XrRbcOwnerOperand *out) {
     const XrLirValueHome *home = &code->homes->values[value];
     if (home->parameter) {
         *out = (XrRbcOwnerOperand){UINT32_MAX, home->parameter - 1};
         return true;
     }
-    size_t offset = home->literal_cache_borrow ? home->literal_cache_offset : home->offset;
-    size_t slot = home->literal_cache_borrow ? home->literal_cache_owner : home->first_owner;
-    if (offset >= UINT32_MAX || slot >= UINT32_MAX) return false;
+    uint32_t literal = rbc_value_literal_index(code, value);
+    if (literal) {
+        *out = (XrRbcOwnerOperand){XR_RBC_OWNER_LITERAL, literal - 1};
+        return true;
+    }
+    size_t offset = home->offset, slot = home->first_owner;
+    if (offset >= XR_RBC_OWNER_LITERAL || slot >= UINT32_MAX) return false;
     *out = (XrRbcOwnerOperand){(uint32_t)offset, (uint32_t)slot};
     return true;
 }

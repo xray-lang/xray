@@ -77,7 +77,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window];
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
             rbc_local_map_binding_slot(code->homes, args[0]) : 0;
-        if (a.source != slot || a.other != (slot ? rbc_local_borrow_slot(code->homes, args[1]) : 0))
+        if (a.source != slot || a.other != (slot ? rbc_local_borrow_operand(code, args[1]) : 0))
             return false;
         bool landing=binding->kind==XR_LIR_HOME_BINDING_LANDING;
         if (landing != (workspace->kind==XR_LIR_HOME_WORKSPACE_LANDING)) return false;
@@ -101,7 +101,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         (a.window != UINT32_MAX && !code->map_formal_reads) ||
         !rbc_value_string_borrow_operand(module,code,args[1]) ||
         a.source != rbc_local_borrow_slot(code->homes, args[0]) ||
-        a.other != rbc_local_borrow_slot(code->homes, args[1])) return false;
+        a.other != rbc_local_borrow_operand(code, args[1])) return false;
     if (a.index==XR_LIR_MAP_OP_GET) return strings ?
         rbc_value_host_nullable_backing(module,code,a.result,XRT_VALUE_STRING) :
         rbc_value_nullable_i64(module,code,function,a.result);

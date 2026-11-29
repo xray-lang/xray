@@ -69,9 +69,11 @@ struct RbcValueActivation {
     bool owned_code; /* Only a genuine immutable code owner supplies sealed plans. */
     bool backings_ready; /* Set only after this execution's complete backing setup succeeds. */
     bool receiving_call;
-    /* Compiler-owned code with resolved owner plans and an entered Frame:
-     * the inline owner reads need nothing else from the activation. */
+    /* Compiler-owned code with resolved owner plans and, when it owns any
+     * slot, an entered Frame: the inline owner reads need nothing else. */
     bool inline_owner_reads;
+    /* The execution's borrowed literal Strings by module literal index. */
+    XrtManagedHeader **literals;
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
 };
@@ -93,6 +95,10 @@ typedef struct RbcValueFunctionCache {
 struct XrRbcValueRuntime {
     XrtBillingOwner *billing;
     XrtManagedRoot *root;
+    /* The module's literals borrowed from the execution's literal table, by
+     * module literal index, empty until first use; the table outlives them. */
+    XrtManagedHeader **literals;
+    uint32_t literal_count;
     RbcValueActivation *top;
     RbcValueFunctionCache *functions;
     uint32_t function_count;
@@ -300,6 +306,18 @@ static XrtManagedStatus rbc_value_function_cache(XrRbcValueRuntime *runtime, con
         memset(memory,0,module->function_count * sizeof(*runtime->functions));
         runtime->functions = memory;
         runtime->function_count = (uint32_t)module->function_count;
+        /* Activations keep this array's address, so it is made once, before any. */
+        if (module->literal_count) {
+            if (module->literal_count > UINT32_MAX || module->literal_count > SIZE_MAX / sizeof(*runtime->literals))
+                return XRT_MANAGED_OVERFLOW;
+            void *literals = NULL;
+            status = xrt_managed_metadata_allocate(runtime->billing,
+                module->literal_count * sizeof(*runtime->literals),&literals);
+            if (status != XRT_MANAGED_OK) return status;
+            memset(literals,0,module->literal_count * sizeof(*runtime->literals));
+            runtime->literals = literals;
+            runtime->literal_count = (uint32_t)module->literal_count;
+        }
     }
     if (function >= runtime->function_count) return XRT_MANAGED_ARGUMENT;
     *output = &runtime->functions[function];
@@ -387,7 +405,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     *activation = (RbcValueActivation){.previous=runtime->top,.code=code,.image=image,
         .function=function,.depth=stack->depth,
         .bytes=bytes,.edge_capacity=leaves,.publication_capacity=rows,.snapshot_capacity=snapshots,
-        .owned_code=cache->owned_code};
+        .owned_code=cache->owned_code,.literals=runtime->literals};
     size_t offset = sizeof(*activation);
 #define RBC_VALUE_PART(field,n,t) do { offset=(offset+7u)&~(size_t)7u; \
     activation->field=(t *)((uint8_t *)memory+offset); offset+=(n)*sizeof(t); } while(0)
@@ -450,7 +468,7 @@ static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *module, XrRbcStack 
         activation->payload = activation->frame_locations.payload;
         activation->inline_owner_reads = activation->owned_code && code->owner_plans && activation->payload;
         if (code->string_binding_setup) xrt_native_string_binding_prepare(source);
-    }
+    } else activation->inline_owner_reads = activation->owned_code && code->owner_plans;
     if (checked) runtime->top = activation;
     return XR_RBC_OK;
 }
@@ -473,6 +491,8 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
             xrt_managed_metadata_free(billing,runtime->functions[n].spare,runtime->functions[n].layout.bytes);
     if (runtime->functions)
         xrt_managed_metadata_free(billing,runtime->functions,(size_t)runtime->function_count * sizeof(*runtime->functions));
+    if (runtime->literals)
+        xrt_managed_metadata_free(billing,runtime->literals,(size_t)runtime->literal_count * sizeof(*runtime->literals));
     rbc_value_environment_set_drop(runtime);
     xrt_managed_metadata_free(billing,runtime,sizeof(*runtime));
     xrt_billing_owner_drop(billing);
@@ -559,18 +579,30 @@ static XrtManagedStatus rbc_value_borrow_header(RbcValueOrigin origin, const XrL
     place.nulls = XRT_PLACE_NONNULL;
     return xrt_place_borrow(place, output);
 }
-static XrtManagedStatus rbc_value_read_literal_cache(RbcValueActivation *activation,
-    const XrLirValueHome *home, const XrtManagedHeader **out) {
-    const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    if (!activation->owned_code || !activation->frame ||
-        home->literal_cache_owner >= locations->slot_count) return XRT_MANAGED_ARGUMENT;
-    const XrtManagedSlot *slot = &locations->slots[home->literal_cache_owner];
-    XR_DCHECK(locations->frame == activation->frame && locations->payload == activation->payload &&
-        slot->owner_offset == home->literal_cache_offset && slot->owner_offset != SIZE_MAX,
-        "the admitted String cache uses its actual Frame slot");
-    if (*locations->busy || slot->pending.value || slot->pending.allocation_bytes)
-        return XRT_MANAGED_ARGUMENT;
-    *out = *(XrtManagedHeader **)(activation->payload + slot->owner_offset);
+/* A borrowed literal read after its definition ran: the value runtime
+ * remembered the execution's String for it then. */
+static XrtManagedStatus rbc_value_literal_read(const RbcValueActivation *activation, uint32_t value,
+    const XrtManagedHeader **out) {
+    uint32_t literal = rbc_value_literal_index(activation->code, value);
+    const XrtManagedHeader *string = literal && activation->literals ? activation->literals[literal - 1] : NULL;
+    if (!string) return XRT_MANAGED_ARGUMENT;
+    *out = string;
+    return XRT_MANAGED_OK;
+}
+/* A borrowed literal's String: the execution's literal table keeps it, and
+ * the value runtime remembers it by module literal index after first use. */
+static XrtManagedStatus rbc_value_literal_find(const XrRbcModule *module, RbcValueActivation *activation,
+    uint32_t value, uint32_t source, const XrtManagedHeader **out) {
+    uint32_t literal = rbc_value_literal_index(activation->code, value);
+    if (!literal || literal > module->literal_count || !activation->literals) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader **cached = &activation->literals[literal - 1];
+    if (!*cached) {
+        XrRbcLiteral bytes = module->literals[literal - 1];
+        XrtManagedStatus status = xrt_native_literal_find(xrt_value_root_current(source), module->literals,
+            (uint32_t)module->literal_count, literal, bytes.bytes, bytes.length, cached);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    *out = *cached;
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_string_borrow(RbcValueActivation *activation, uint32_t value,
@@ -585,8 +617,8 @@ static XrtManagedStatus rbc_value_string_borrow(RbcValueActivation *activation, 
         *out=borrowed; return XRT_MANAGED_OK;
     }
     const XrtManagedHeader *header = NULL;
-    XrtManagedStatus status = home && home->literal_cache_borrow ?
-        rbc_value_read_literal_cache(origin.activation, home, &header) :
+    XrtManagedStatus status = home && home->literal_borrow ?
+        rbc_value_literal_read(origin.activation, origin.value, &header) :
         rbc_value_borrow_header(origin, home, &header);
     if (status == XRT_MANAGED_OK && !header) return XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) *out=(const XrtStringBacking *)header;
@@ -983,26 +1015,18 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
     }
     return xrt_place_edge_transfer(scratch->edges,home->owner_count,&publication);
 }
+/* The execution keeps one String per module literal: a borrowed literal
+ * remembers it, and an owned literal's home takes one more reference. */
 static XrtManagedStatus rbc_value_literal_factory(const XrRbcModule *module, RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source, const XrLirValueHome *home) {
-    XrtPlace cache={.frame=activation->frame,.slot=home->literal_cache_owner,.nulls=XRT_PLACE_NULLABLE};
-    const XrtManagedHeader *cached=NULL;
-    XrtManagedStatus status = home->literal_cache_borrow ?
-        rbc_value_read_literal_cache(activation, home, &cached) : xrt_place_borrow(cache, &cached);
-    if (status != XRT_MANAGED_OK) return status;
-    /* The execution keeps one String per module literal; the keeper takes
-     * one more reference to it instead of making its own copy. */
-    if (!cached) {
-        if (access.index>=module->literal_count) return XRT_MANAGED_ARGUMENT;
-        XrRbcLiteral literal=module->literals[access.index];
-        status=xrt_native_literal_place(xrt_value_root_current(source),activation->frame,home->literal_cache_owner,
-            module->literals,(uint32_t)module->literal_count,access.index+1,literal.bytes,literal.length);
+    if (access.index>=module->literal_count) return XRT_MANAGED_ARGUMENT;
+    if (home->literal_borrow) {
+        const XrtManagedHeader *string=NULL;
+        return rbc_value_literal_find(module,activation,access.result,source,&string);
     }
-    if (status!=XRT_MANAGED_OK || home->literal_cache_borrow) return status;
-    XrtPlace destination;
-    status=rbc_value_place((RbcValueOrigin){activation,access.result},false,0,&destination);
-    cache.nulls=XRT_PLACE_NONNULL;
-    return status==XRT_MANAGED_OK ? xrt_place_copy_replace(destination,cache,NULL) : status;
+    XrRbcLiteral literal=module->literals[access.index];
+    return xrt_native_literal_place(xrt_value_root_current(source),activation->frame,home->first_owner,
+        module->literals,(uint32_t)module->literal_count,access.index+1,literal.bytes,literal.length);
 }
 static XrtManagedStatus rbc_value_factory(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
@@ -1159,7 +1183,10 @@ static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *m
     rbc_value_activation_restart(activation, runtime->top, stack->depth, false);
     activation->receiving_call = true;
     runtime->top = activation;
-    if (!frame) return activation;
+    if (!frame) {
+        activation->inline_owner_reads = activation->owned_code && code->owner_plans;
+        return activation;
+    }
     XrtManagedStatus status = xrt_managed_frame_enter_locations(runtime->root, &homes->frame, &activation->frame_locations);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     activation->frame = activation->frame_locations.frame;
@@ -2316,6 +2343,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_edge_step(const XrRbcModule *module,
  * which resolves the same operand. */
 static inline const XrtManagedHeader *rbc_value_plan_header(const RbcValueActivation *activation,
     XrRbcOwnerOperand at) {
+    /* A borrowed literal is the execution's String; empty until first use. */
+    if (at.offset == XR_RBC_OWNER_LITERAL) return activation->literals ? activation->literals[at.slot] : NULL;
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
     size_t slot = at.slot, offset = at.offset;
     if (at.offset == UINT32_MAX) {
@@ -2462,7 +2491,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_index_step(const XrRbcModule *module, 
         return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     return xr_rbc_map_read_step(module, stack, index, pc, UINT32_MAX);
 }
-/* A literal whose keeper already holds its String only needs the check. */
+/* A literal whose String this execution already remembered only needs the check. */
 static XR_AINLINE bool xr_rbc_literal_borrow_inline(XrRbcStack *stack, uint32_t index) {
     RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
     return activation && activation->depth == stack->depth && activation->inline_owner_reads &&
@@ -2738,17 +2767,15 @@ static XR_AINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *module
     return xr_rbc_owner_return_resolved(module, stack, index, pc);
 }
 
-/* A borrowed literal only materializes its Frame keeper. The ordinary
- * factory still owns first use and failure, including the source and cleanup. */
+/* A borrowed literal only needs the execution's String remembered. The
+ * ordinary factory still owns first use and failure, including the source. */
 static XR_NOINLINE XrRbcStatus xr_rbc_string_literal_borrow_step(const XrRbcModule *module,
     XrRbcStack *stack, uint32_t index, size_t pc) {
     RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
     if (activation && activation->depth == stack->depth && activation->owned_code &&
         index < activation->code->access_count) {
-        const XrRbcValueAccess *access = &activation->code->accesses[index];
-        const XrLirValueHome *home = &activation->code->homes->values[access->result];
         const XrtManagedHeader *cached = NULL;
-        if (rbc_value_read_literal_cache(activation, home, &cached) == XRT_MANAGED_OK && cached)
+        if (rbc_value_literal_read(activation, activation->code->accesses[index].result, &cached) == XRT_MANAGED_OK)
             return XR_RBC_OK;
     }
     return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));

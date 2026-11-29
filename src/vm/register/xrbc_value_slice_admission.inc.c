@@ -115,7 +115,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
         return code->strict_utf8 && code->parameter_count==1 && args[0]==code->parameters[0] &&
             kind==XRT_VALUE_SLICE_U8 && rbc_value_host_nullable_backing(module,code,access.result,XRT_VALUE_STRING);
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8)
-        return kind==XRT_VALUE_SLICE_U8 && rbc_value_string_destination(module,code,access.result,false);
+        return kind==XRT_VALUE_SLICE_U8 && rbc_value_string_destination(module,code,access.result);
     if (access.index==XR_LIR_SLICE_OP_COPY)
         return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==
             (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8);
