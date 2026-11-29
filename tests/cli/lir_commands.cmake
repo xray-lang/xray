@@ -84,6 +84,15 @@ if(NOT WIN32)
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib")
 endif()
 
+# crypto.encrypt draws a fresh IV, so its output is opened by an independent
+# AES-256-CBC instead of being compared with a fixed expectation.
+add_test(NAME test_crypto_aead_interop
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_crypto_aead_interop.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR} --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/crypto-aead-interop)
+set_tests_properties(test_crypto_aead_interop PROPERTIES
+    TIMEOUT 300 PROCESSORS 1 LABELS "cli;lir;native;stdlib")
+
 add_test(NAME test_lir_cli_math_rounding
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
