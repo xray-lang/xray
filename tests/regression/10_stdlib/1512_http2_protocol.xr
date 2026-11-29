@@ -202,7 +202,7 @@ fn test_hpack_round_trips_a_full_request() {
 @test
 fn test_frame_header_round_trip() {
     var out = Array<u8>()
-    http2.writeFrameHeader(ref out, 16384, 0x1, 0x5, 2147483647)
+    try! http2.writeFrameHeader(ref out, 16384, 0x1, 0x5, 2147483647)
     assertEqual(len(out), 9)
     var parsed = http2.readFrameHeader(out, 0)
     assert(parsed != null)
