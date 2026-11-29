@@ -20,6 +20,7 @@
 #include "lir/xlir_internal.h"
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_verify.h"
+#include "lir/xlir_inline.h"
 #include "lir/xlir_print.h"
 #include "lir/xlir_state.h"
 #include "lir/xlir_callable.h"
@@ -694,6 +695,71 @@ static void floating_negation_source(void) {
     }
     CHECK(lir_ops == source_ops); xr_lir_lowered_free(&output); xr_free(path);
 }
+static uint32_t call_count(const XrLirModule *module, XrLirFunction function) {
+    XrLirFunctionView fv;
+    OK(xr_lir_function_view(module, function, &fv));
+    uint32_t calls = 0;
+    for (uint32_t b = 0; b < fv.block_count; ++b) {
+        XrLirBlock block;
+        XrLirBlockView bv;
+        OK(xr_lir_block_at(module, function, b, &block));
+        OK(xr_lir_block_view(module, block, &bv));
+        for (uint32_t i = 0; i < bv.instruction_count; ++i) {
+            XrLirInstructionView instruction;
+            OK(xr_lir_instruction_view(module, block, i, &instruction));
+            calls += instruction.op == XR_LIR_CALL;
+        }
+    }
+    return calls;
+}
+
+/* A catch that lets Missing escape gives the program a startup entry. It ends
+ * every block in invoke, uncaught_error or ret, so a call there never
+ * expands; calls in the module initializer still do. */
+static void inlining_keeps_startup_shape(void) {
+    SourceFixture fixture = source_fixture(
+        "enum Refusal { Denied { code: i64 }, Missing { code: i64 } }\n"
+        "fn add(a: i64, b: i64) -> i64 { return a + b }\n"
+        "fn read(missing: bool) throws(Refusal) -> i64 {\n"
+        "    if (missing) { throw Refusal.Denied { code: 11 } }\n"
+        "    return 4\n"
+        "}\n"
+        "try {\n"
+        "    print(add(read(false), 1))\n"
+        "} catch (Refusal.Denied { code }) {\n"
+        "    print(code)\n"
+        "}\n");
+    XrLirLowered output = {0};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    XrLirModule *inlined = NULL;
+    OK(xr_lir_inline_managed(output.module, &inlined));
+    CHECK(inlined);
+    OK(xr_lir_verify(inlined, NULL));
+    XrLirFunction startup = {0}, kept = {0};
+    uint32_t modules = 0, before = 0, after = 0;
+    OK(xr_lir_startup_entry(output.module, &startup, &modules));
+    OK(xr_lir_startup_entry(inlined, &kept, &modules));
+    CHECK(startup.id && kept.id == startup.id && call_count(output.module, startup) &&
+        call_count(inlined, kept) == call_count(output.module, startup));
+    for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
+        XrLirFunction function;
+        OK(xr_lir_function_at(output.module, f, &function));
+        before += call_count(output.module, function);
+        OK(xr_lir_function_at(inlined, f, &function));
+        after += call_count(inlined, function);
+    }
+    CHECK(after < before);
+    xr_lir_module_destroy(inlined);
+    xr_lir_lowered_free(&output);
+    /* The product request expands calls during lowering and must verify. */
+    request.inline_calls = true;
+    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_verify(output.module, NULL));
+    xr_lir_lowered_free(&output);
+    source_fixture_free(&fixture);
+}
+
 static void swapped_backedge(void) {
     XrLirLowered output =
         lower_text("fn swap(n:i64)->i64{var a=1\nvar b=2\nvar i=0\nwhile(i<n){const "
@@ -1599,6 +1665,7 @@ int main(int argc, char **argv) {
     floating_negation_source();
     floating_conversion_source();
     swapped_backedge();
+    inlining_keeps_startup_shape();
     fixed_division(argv[1]);
     unsupported();
     class_parent_views(argv[1]);

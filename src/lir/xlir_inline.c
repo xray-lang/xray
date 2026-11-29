@@ -30,6 +30,11 @@ typedef struct {
     uint32_t index, low, component, component_size;
     bool active, self, returns, eligible, cell_storage, managed_owners, borrow_scope, error_edges;
     bool cleanup_related;
+    /* The verifier fixes this function's block shape: the startup entry ends
+     * every block in invoke, uncaught_error or ret, a test error boundary is
+     * one invoke with its two exits, and a strict UTF-8 decoder starts with
+     * its decode. An expansion would add blocks the shape forbids. */
+    bool fixed_shape;
     /* Managed inlining still excludes Cell and Ref storage, Slice loans and an
      * entry block with parameters. */
     bool cells_or_refs, slices, entry_parameters;
@@ -99,6 +104,14 @@ static uint64_t inline_scratch(const XrLirInstructionView *v) {
     return count;
 }
 
+/* Whether no call in this caller may expand. Continuations cannot relocate
+ * Cell storage or a Slice loan; without managed inlining they cannot carry
+ * managed owners either; and a fixed verifier shape admits no new blocks. */
+static bool inline_caller_blocked(const Inliner *c, const InlineFunction *caller) {
+    if (caller->fixed_shape) return true;
+    return c->managed ? caller->cell_storage || caller->cells_or_refs || caller->slices :
+        caller->managed_owners || caller->cell_storage;
+}
 static XrLirStatus inline_graph_storage(Inliner *c) {
     uint64_t count = (uint64_t)c->count + 1;
     c->info = inline_storage(count, sizeof(*c->info));
@@ -106,11 +119,16 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
     c->active = inline_storage(count, sizeof(*c->active));
     c->graph_stack = inline_storage(count, sizeof(*c->graph_stack));
     if (!c->info || !c->functions || !c->active || !c->graph_stack) return XR_LIR_OUT_OF_MEMORY;
+    XrLirFunction startup = {0};
+    uint32_t module_count = 0;
+    XrLirStatus status = xr_lir_startup_entry(c->input, &startup, &module_count);
+    if (status != XR_LIR_OK) return status;
     for (uint32_t f = 0; f < c->count; ++f) {
         InlineFunction *info = &c->info[f + 1];
         xr_lir_function_view(c->input, (XrLirFunction){c->input, f + 1}, &info->view);
         const XrLirFunctionData *source = &c->input->functions[f];
         info->cleanup_related = source->has_cleanups || source->cleanup_owner;
+        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->strict_utf8;
         for (uint32_t v = 1; v <= info->view.value_count; ++v) {
             XrLirType type = XR_LIR_TYPE_INVALID;
             xr_lir_value_type(c->input, (XrLirValue){c->input, f + 1, v}, &type);
@@ -325,12 +343,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             XrLirInstructionView v = inline_view(b->owner, b->source, block + 1, n);
             if (v.op != XR_LIR_CALL) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
-            /* Continuations cannot relocate Cell storage or a Slice loan. Without
-             * managed inlining they cannot carry managed owners either. */
-            const InlineFunction *caller = &b->owner->info[b->source];
-            bool blocked = b->owner->managed ? caller->cell_storage || caller->cells_or_refs || caller->slices :
-                caller->managed_owners || caller->cell_storage;
-            if (!callee->eligible || blocked) continue;
+            if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
             if (callee->view.value_count < callee->view.parameter_count) return XR_LIR_VERIFY_ERROR;
             uint64_t blocks = (uint64_t)callee->view.block_count + 1;
             uint64_t threads = b->owner->managed ? inline_threads(b->owner, b->source, block + 1, n, NULL) : 0;
@@ -671,9 +684,8 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
 static bool inline_candidates(const Inliner *c) {
     for (uint32_t f = 1; f <= c->count; ++f) {
         const InlineFunction *caller = &c->info[f];
-        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || caller->cleanup_related || !caller->count) continue;
-        if (c->managed ? caller->cell_storage || caller->cells_or_refs || caller->slices :
-            caller->managed_owners || caller->cell_storage) continue;
+        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || caller->cleanup_related || !caller->count ||
+            inline_caller_blocked(c, caller)) continue;
         for (size_t e = caller->first; e < caller->first + caller->count; ++e)
             if (c->info[c->edges[e]].eligible) return true;
     }
