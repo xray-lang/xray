@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 from pathlib import Path
 
@@ -324,6 +325,75 @@ class BaselineTests(unittest.TestCase):
                                                   "m": "failed", "t": "failed"})
 
 
+def _candidate(source: Path, build: Path):
+    """The parts of a Tree the baseline layout reads."""
+    return types.SimpleNamespace(roots=at.Roots(source=str(source), build=str(build)),
+                                 build=build)
+
+
+class BaselineLayoutTests(unittest.TestCase):
+    """Where the merge-base checkout and its build tree live."""
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="affected_layout.")).resolve()
+        self.source = self.temp / "xray"
+
+    def tearDown(self):
+        shutil.rmtree(self.temp, ignore_errors=True)
+
+    def test_checkout_is_a_sibling_with_the_build_where_the_candidates_is(self):
+        checkout, build = at.baseline_paths(_candidate(self.source, self.source / "build"))
+        self.assertEqual(checkout.parent, self.source.parent)
+        self.assertTrue(checkout.name.startswith("xray.affected-baseline-"), checkout)
+        self.assertEqual(build, checkout / "build")
+        nested = at.baseline_paths(_candidate(self.source, self.source / "out" / "release"))
+        self.assertEqual(nested[1], nested[0] / "out" / "release")
+
+    def test_out_of_tree_build_keeps_the_baseline_build_in_its_cache(self):
+        outside = self.temp / "elsewhere"
+        checkout, build = at.baseline_paths(_candidate(self.source, outside))
+        self.assertEqual(checkout.parent, self.source.parent)
+        self.assertEqual(build, outside / "affected-tests" / "merge-base-build")
+
+    def test_each_build_tree_owns_its_checkout(self):
+        first = at.baseline_paths(_candidate(self.source, self.source / "build"))
+        second = at.baseline_paths(_candidate(self.source, self.source / "build-release"))
+        self.assertNotEqual(first[0], second[0])
+        self.assertEqual(first, at.baseline_paths(_candidate(self.source, self.source / "build")))
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_directory_that_is_not_the_checkout_is_never_checked_out(self):
+        # The candidate is a worktree nested in the main checkout, so a plain
+        # directory at the baseline path resolves to the main checkout.
+        main = self.temp / "main"
+        main.mkdir()
+        tracked = main / "tracked.txt"
+        tracked.write_text("base\n", encoding="utf-8")
+        (main / ".gitignore").write_text("wt*\n", encoding="utf-8")
+
+        def git(*args):
+            subprocess.run(["git", "-C", str(main), "-c", "user.name=fixture",
+                            "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false", *args],
+                           check=True, capture_output=True)
+
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        commit = subprocess.run(["git", "-C", str(main), "rev-parse", "HEAD"], check=True,
+                                capture_output=True, text=True).stdout.strip()
+        worktree = main / "wt"
+        git("worktree", "add", "-q", "--detach", str(worktree), commit)
+        candidate = _candidate(worktree, worktree / "build")
+        leftover = at.baseline_paths(candidate)[0]
+        leftover.mkdir()
+        (leftover / "stray.txt").write_text("stray\n", encoding="utf-8")
+        tracked.write_text("uncommitted\n", encoding="utf-8")
+        with self.assertRaises(at.Failure):
+            at.baseline_checkout(candidate, commit)
+        self.assertEqual(tracked.read_text(encoding="utf-8"), "uncommitted\n")
+
+
 def _tool(name):
     return shutil.which(name)
 
@@ -347,7 +417,26 @@ class FixtureRepositoryTest(unittest.TestCase):
             add_test(NAME beta COMMAND test_beta)
             add_test(NAME case_data COMMAND ${CMAKE_COMMAND} -E cat
                      ${CMAKE_SOURCE_DIR}/tests/data/case.txt)
+            add_test(NAME scan COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/scan.cmake
+                     ${CMAKE_SOURCE_DIR}/data)
             """)
+        # Behaves like the repository's source scanners: it skips every path
+        # with a component named build and also reads a sibling checkout.
+        _write(self.repo / "scan.cmake", """\
+            get_filename_component(root "${CMAKE_ARGV3}" DIRECTORY)
+            file(GLOB_RECURSE paths "${CMAKE_ARGV3}/*" "${root}/../neighbour/*")
+            foreach(path IN LISTS paths)
+              if(path MATCHES "/build/")
+                continue()
+              endif()
+              file(READ "${path}" text)
+              if(text MATCHES "residue")
+                message(FATAL_ERROR "residue in ${path}")
+              endif()
+            endforeach()
+            """)
+        _write(self.repo / "data/notes.txt", "clean\n")
+        self.neighbour = self.temp / "neighbour"
         _write(self.repo / "alpha.c", '#include "shared.h"\nint main(void) { return SHARED; }\n')
         _write(self.repo / "beta.c", "int main(void) { return 0; }\n")
         _write(self.repo / "shared.h", "#define SHARED 0\n")
@@ -396,7 +485,7 @@ class FixtureRepositoryTest(unittest.TestCase):
         _write(self.repo / "notes/new.txt", "untracked\n")
         selection = self.selection()
         self.assertTrue(selection["superset"])
-        self.assertEqual(sorted(selection["tests"]), ["alpha", "beta", "case_data"])
+        self.assertEqual(sorted(selection["tests"]), ["alpha", "beta", "case_data", "scan"])
 
     def test_run_compares_with_a_baseline_built_at_the_merge_base(self):
         _write(self.repo / "beta.c", "int main(void) { return 1; }\n")
@@ -413,6 +502,37 @@ class FixtureRepositoryTest(unittest.TestCase):
         again = self.selector("--run", "-j", "2")
         self.assertEqual(again.returncode, 1, again.stdout + again.stderr)
         self.assertNotIn("not cached yet", again.stdout)
+
+    def assert_scan_still_fails_at_base(self):
+        """Commit an edit that selects only `scan`; its failure at `base` is not new."""
+        if "build" in self.temp.resolve().parts:
+            self.skipTest("the temporary directory has a component named build")
+        _write(self.repo / "data/notes.txt", "still clean\n")
+        self.git("commit", "-q", "-am", "touch the scanned data")
+        result = self.selector("--run", "-j", "2")
+        output = result.stdout + result.stderr
+        self.assertIn("selected 1 of 4", output)
+        self.assertIn("new failures: 0\n", output)
+        self.assertIn("still failing: 1\n  scan", output)
+        self.assertEqual(result.returncode, 0, output)
+        # The baseline checkout is the candidate's sibling, with its build
+        # tree inside it at the candidate's relative path.
+        siblings = sorted(p.name for p in self.temp.iterdir() if p.name.startswith("repo."))
+        self.assertEqual(len(siblings), 1, siblings)
+        self.assertTrue((self.temp / siblings[0] / "build" / "CMakeCache.txt").is_file(), output)
+        cached = sorted(p.name for p in (self.build / "affected-tests").iterdir() if p.is_dir())
+        self.assertEqual(cached, ["baselines"])
+
+    def test_failure_at_base_under_ancestor_sensitive_scanner_is_not_new(self):
+        _write(self.repo / "data/residue.txt", "residue\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "red at base")
+        self.git("branch", "-q", "-f", "base")
+        self.assert_scan_still_fails_at_base()
+
+    def test_failure_from_a_sibling_checkout_is_seen_at_base(self):
+        _write(self.neighbour / "residue.txt", "residue\n")
+        self.assert_scan_still_fails_at_base()
 
 
 class LiveTreeTests(unittest.TestCase):
