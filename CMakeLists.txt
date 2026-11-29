@@ -1527,12 +1527,19 @@ if(BUILD_TESTS)
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_commit_messages.py --self-test)
     add_test(NAME affected_tests_selector
         COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_affected_tests.py)
+    add_test(NAME scanner_checkout_location
+        COMMAND ${XRAY_PYTHON} -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/test_scanner_checkout_location.py)
     set_tests_properties(local_build_slots local_merge_queue PROPERTIES
         LABELS "tooling;fast" TIMEOUT 180 RUN_SERIAL TRUE)
     set_tests_properties(meta_ownership_scope PROPERTIES LABELS "metadata;memory;fast" TIMEOUT 10)
     set_tests_properties(validation_tier_scope PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(child_process_cleanup PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
     set_tests_properties(commit_message_rules PROPERTIES LABELS "tooling;fast" TIMEOUT 30)
+    # Source scanners skip directories by name; this pins that a checkout under
+    # such a name (a CI workspace like /x/build/xray) is still scanned.
+    set_tests_properties(scanner_checkout_location PROPERTIES
+        LABELS "tooling;meta;surface;fast" TIMEOUT 60)
     # The live checks compare the area table with this tree's registered labels.
     set_tests_properties(affected_tests_selector PROPERTIES LABELS "tooling;fast" TIMEOUT 120
         ENVIRONMENT "XRAY_AFFECTED_TESTS_BUILD=${CMAKE_BINARY_DIR}")

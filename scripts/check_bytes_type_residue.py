@@ -127,10 +127,15 @@ def iter_text_files(root: Path):
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
-            if any(part in SKIP_DIR_NAMES for part in path.parts):
+            # Skipped directory names are matched below the root only. The
+            # directories above the checkout are not part of it, and a CI
+            # workspace such as /x/build/xray would otherwise skip every file
+            # and pass the gate without scanning anything.
+            rel_path = path.relative_to(root)
+            if any(part in SKIP_DIR_NAMES for part in rel_path.parts):
                 continue
             if path.is_file() and any(str(path).endswith(suffix) for suffix in TEXT_SUFFIXES):
-                if rel(root, path) in SKIP_REMOVED_TYPE_SCAN_FILES:
+                if rel_path in SKIP_REMOVED_TYPE_SCAN_FILES:
                     continue
                 yield path
 

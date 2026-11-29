@@ -45,7 +45,11 @@ def search_pattern(pattern: str, scope: str) -> bool:
         return _file_matches(root, regex)
 
     for path in root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.parts):
+        # Match skipped names below the scope only. The directories above the
+        # checkout are not part of it: under a CI workspace such as
+        # /x/build/xray every file would be skipped and every covered row would
+        # fail.
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
         if path.is_file() and _file_matches(path, regex):
             return True

@@ -113,6 +113,10 @@ CATEGORIES: tuple[str, ...] = tuple(form.category for form in REMOVED_FORMS)
 
 # In-repo scan roots (relative to --root).
 IN_REPO_SCAN_DIRS = ("tests", "stdlib", "docs/knowledge", "spec/source", "src/app/lsp")
+# Public documentation and tooling roots, where long numeric type spellings are
+# drift as well. External roots (knowledge checkouts, the VS Code extension) are
+# always public.
+NUMERIC_PUBLIC_SCAN_DIRS = frozenset({"docs/knowledge", "spec/source", "src/app/lsp"})
 
 TEXT_SUFFIXES = (
     ".xr",
@@ -160,8 +164,28 @@ class Hit:
     text: str
 
 
+@dataclass(frozen=True)
+class ScanRoot:
+    """One directory tree to scan.
+
+    Files are classified by `label` joined with their path below `path`, never
+    by their absolute path. The directories above a checkout are not part of
+    it: a CI workspace such as /x/build/xray would otherwise exclude every file
+    and pass the gate without scanning anything. `label` is the tree's path
+    relative to --root for in-repo trees and empty for external ones.
+    """
+
+    path: Path
+    label: Path
+    numeric_public: bool
+
+
 def is_excluded(path: Path) -> bool:
-    """True for fixtures that intentionally preserve removed surface forms."""
+    """True for fixtures that intentionally preserve removed surface forms.
+
+    `path` is the scan root's label joined with the file's path below that
+    root, never an absolute path (see :class:`ScanRoot`).
+    """
     parts = path.parts
     if any(part in SKIP_DIR_NAMES for part in parts):
         return True
@@ -192,8 +216,13 @@ def display_path(path: Path, root: Path) -> str:
         return str(path)
 
 
-def compute_scan_roots(root: Path, extra_knowledge: list[str], include_external: bool) -> list[Path]:
-    roots: list[Path] = [root / rel for rel in IN_REPO_SCAN_DIRS]
+def compute_scan_roots(
+    root: Path, extra_knowledge: list[str], include_external: bool
+) -> list[ScanRoot]:
+    roots: list[ScanRoot] = [
+        ScanRoot(root / rel, Path(rel), rel in NUMERIC_PUBLIC_SCAN_DIRS)
+        for rel in IN_REPO_SCAN_DIRS
+    ]
     if include_external:
         # Auto-detect a sibling xray-docs/knowledge checkout. Handles both a
         # direct sibling of the repo and the roadmap-worktree nesting layout.
@@ -202,19 +231,19 @@ def compute_scan_roots(root: Path, extra_knowledge: list[str], include_external:
             root / ".." / ".." / "xray-docs" / "knowledge",
         ):
             if candidate.is_dir():
-                roots.append(candidate)
+                roots.append(ScanRoot(candidate, Path(), True))
         for candidate in (
             root / ".." / "xray-vscode" / "src",
             root / ".." / "xray-vscode" / "syntaxes",
         ):
             if candidate.is_dir():
-                roots.append(candidate)
-    roots.extend(Path(k) for k in extra_knowledge)
+                roots.append(ScanRoot(candidate, Path(), True))
+    roots.extend(ScanRoot(Path(k), Path(), True) for k in extra_knowledge)
 
     seen: set[Path] = set()
-    unique: list[Path] = []
+    unique: list[ScanRoot] = []
     for candidate in roots:
-        resolved = candidate.resolve()
+        resolved = candidate.path.resolve()
         if resolved in seen:
             continue
         seen.add(resolved)
@@ -222,40 +251,31 @@ def compute_scan_roots(root: Path, extra_knowledge: list[str], include_external:
     return unique
 
 
-def iter_text_files(scan_roots: list[Path]):
+def iter_text_files(scan_roots: list[ScanRoot]):
     seen: set[Path] = set()
-    for base in scan_roots:
+    for scan_root in scan_roots:
+        base = scan_root.path
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
-            if not path.name.endswith(TEXT_SUFFIXES) or is_excluded(path) or not path.is_file():
+            if not path.name.endswith(TEXT_SUFFIXES):
+                continue
+            if is_excluded(scan_root.label / path.relative_to(base)) or not path.is_file():
                 continue
             resolved = path.resolve()
             if resolved in seen:
                 continue
             seen.add(resolved)
-            yield path, resolved
+            yield path, scan_root.numeric_public
 
 
-def scan_file(root: Path, path: Path, resolved: Path) -> list[Hit]:
+def scan_file(root: Path, path: Path, numeric_public: bool) -> list[Hit]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (UnicodeDecodeError, OSError):
         return []
     rel_path = display_path(path, root)
     hits: list[Hit] = []
-    normalized = str(resolved).replace("\\", "/")
-    numeric_public = any(
-        marker in normalized
-        for marker in (
-            "/docs/knowledge/",
-            "/spec/source/",
-            "/src/app/lsp/",
-            "/xray-docs/knowledge/",
-            "/xray-vscode/src/",
-            "/xray-vscode/syntaxes/",
-        )
-    )
     for lineno, line in enumerate(lines, 1):
         for form in REMOVED_FORMS:
             if form.category == "NUMERIC_TYPE_LONG_SPELLING" and not numeric_public:
@@ -265,12 +285,12 @@ def scan_file(root: Path, path: Path, resolved: Path) -> list[Hit]:
     return hits
 
 
-def build_inventory(root: Path, scan_roots: list[Path]) -> dict[str, list[Hit]]:
+def build_inventory(root: Path, scan_roots: list[ScanRoot]) -> dict[str, list[Hit]]:
     by_category: dict[str, list[Hit]] = defaultdict(list)
     for category in CATEGORIES:
         by_category[category]
-    for path, resolved in iter_text_files(scan_roots):
-        for hit in scan_file(root, path, resolved):
+    for path, numeric_public in iter_text_files(scan_roots):
+        for hit in scan_file(root, path, numeric_public):
             by_category[hit.category].append(hit)
     return {category: by_category[category] for category in CATEGORIES}
 
@@ -333,7 +353,7 @@ def main() -> int:
         action="append",
         default=[],
         metavar="DIR",
-        help="additional knowledge root to scan (repeatable)",
+        help="additional public knowledge root to scan (repeatable)",
     )
     parser.add_argument(
         "--no-external",
