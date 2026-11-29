@@ -1,0 +1,16 @@
+// hexEncode writes two lowercase digits per byte. Every byte value is
+// encoded once, then the empty input; the expected output is Python's
+// bytes.hex for the same bytes.
+import encoding
+
+var all = Array<u8>()
+for (var i = 0; i < 256; i++) {
+    all.push(i as u8)
+}
+var text = encoding.hexEncode(all[:])
+print(len(text))
+for (var row = 0; row < 8; row++) {
+    print(text.slice(row * 64, row * 64 + 64))
+}
+var empty: Array<u8> = []
+print("[" + encoding.hexEncode(empty[:]) + "]")
