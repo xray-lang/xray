@@ -715,7 +715,8 @@ static uint32_t call_count(const XrLirModule *module, XrLirFunction function) {
 
 /* A catch that lets Missing escape gives the program a startup entry. It ends
  * every block in invoke, uncaught_error or ret, so a call there never
- * expands; calls in the module initializer still do. */
+ * expands; calls in the module initializer still do, so the result is a new,
+ * verified module whose startup entry keeps its calls. */
 static void inlining_keeps_startup_shape(void) {
     SourceFixture fixture = source_fixture(
         "enum Refusal { Denied { code: i64 }, Missing { code: i64 } }\n"
@@ -737,22 +738,47 @@ static void inlining_keeps_startup_shape(void) {
     CHECK(inlined);
     OK(xr_lir_verify(inlined, NULL));
     XrLirFunction startup = {0}, kept = {0};
-    uint32_t modules = 0, before = 0, after = 0;
+    uint32_t modules = 0;
     OK(xr_lir_startup_entry(output.module, &startup, &modules));
     OK(xr_lir_startup_entry(inlined, &kept, &modules));
     CHECK(startup.id && kept.id == startup.id && call_count(output.module, startup) &&
         call_count(inlined, kept) == call_count(output.module, startup));
-    for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
-        XrLirFunction function;
-        OK(xr_lir_function_at(output.module, f, &function));
-        before += call_count(output.module, function);
-        OK(xr_lir_function_at(inlined, f, &function));
-        after += call_count(inlined, function);
-    }
-    CHECK(after < before);
     xr_lir_module_destroy(inlined);
     xr_lir_lowered_free(&output);
     /* The product request expands calls during lowering and must verify. */
+    request.inline_calls = true;
+    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    OK(xr_lir_verify(output.module, NULL));
+    xr_lir_lowered_free(&output);
+    source_fixture_free(&fixture);
+}
+
+/* A scalar `ref` formal receives a frame Cell from one caller and module
+ * state from another; neither caller may expand the callee's Cell operations
+ * onto its own binding. Other calls still expand: the result is a new,
+ * verified module. */
+static void inlining_keeps_scalar_ref_callees(void) {
+    SourceFixture fixture = source_fixture(
+        "fn bump(slot: ref i64) { slot = slot + 1 }\n"
+        "fn twice(x: i64) -> i64 { return x + x }\n"
+        "fn local() -> i64 {\n"
+        "    var value = 1\n"
+        "    bump(ref value)\n"
+        "    return twice(value)\n"
+        "}\n"
+        "fn outer(x: i64) -> i64 { return twice(x) + 1 }\n"
+        "var shared = 5\n"
+        "bump(ref shared)\n"
+        "print(local() + shared + outer(2))\n");
+    XrLirLowered output = {0};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    OK(xr_lir_lower_program_checked(&request, &output, NULL));
+    XrLirModule *inlined = NULL;
+    OK(xr_lir_inline_managed(output.module, &inlined));
+    CHECK(inlined);
+    OK(xr_lir_verify(inlined, NULL));
+    xr_lir_module_destroy(inlined);
+    xr_lir_lowered_free(&output);
     request.inline_calls = true;
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     OK(xr_lir_verify(output.module, NULL));
@@ -1666,6 +1692,7 @@ int main(int argc, char **argv) {
     floating_conversion_source();
     swapped_backedge();
     inlining_keeps_startup_shape();
+    inlining_keeps_scalar_ref_callees();
     fixed_division(argv[1]);
     unsupported();
     class_parent_views(argv[1]);

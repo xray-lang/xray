@@ -35,6 +35,11 @@ typedef struct {
      * one invoke with its two exits, and a strict UTF-8 decoder starts with
      * its decode. An expansion would add blocks the shape forbids. */
     bool fixed_shape;
+    /* A scalar `ref` formal reads and writes whatever binding its call site
+     * passes, a frame Cell or module state, through one polymorphic type. An
+     * expanded body would apply Cell operations to the caller's concrete
+     * binding, so such a function is never a callee. */
+    bool scalar_refs;
     /* Managed inlining still excludes Cell and Ref storage, Slice loans and an
      * entry block with parameters. */
     bool cells_or_refs, slices, entry_parameters;
@@ -140,6 +145,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 type == XR_LIR_MAP_STRING_I64_REF || type == XR_LIR_SET_I64_REF;
             info->managed_owners |= xr_lir_block_owner_type(c->input, type) || cell_or_ref;
             info->cells_or_refs |= cell_or_ref;
+            info->scalar_refs |= type == XR_LIR_I64_REF;
             XrLirTypeView shape;
             info->slices |= type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->input, type, &shape) == XR_LIR_OK &&
                 shape.kind == XR_LIR_TYPE_SLICE;
@@ -233,7 +239,7 @@ static void inline_components(Inliner *c) {
         InlineFunction *info = &c->info[f + 1];
         bool owners = c->managed ? info->cells_or_refs || info->slices || info->entry_parameters :
             info->managed_owners;
-        info->eligible = info->view.kind == XR_LIR_FUNCTION_DEFINITION && info->returns &&
+        info->eligible = info->view.kind == XR_LIR_FUNCTION_DEFINITION && info->returns && !info->scalar_refs &&
             !info->view.error && !info->error_edges && !info->cleanup_related &&
             !info->self && !info->cell_storage && !owners && !info->borrow_scope &&
             c->info[info->component].component_size == 1 &&
