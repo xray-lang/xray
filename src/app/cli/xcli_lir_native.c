@@ -242,6 +242,11 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
     /* Integer division is checked before C emission. IEEE floating division
      * by a literal zero remains a valid source operation under MSVC C4723. */
     if (okay && !host->msvc.clang) okay = native_arg(command, "/wd4723");
+    /* C4702 comes from the optimizer: once it inlines a call whose result
+     * makes a failure certain, such as an index that is always negative, it
+     * reports the code after the failure as unreachable. That code is the
+     * ordinary path the program would take otherwise. */
+    if (okay && !host->msvc.clang) okay = native_arg(command, "/wd4702");
     if (okay) okay = native_arg(command, "/X") && native_arg(command, "/c") &&
         native_join(command, "/I", inputs->include) &&
         native_join(command, "/I", host->msvc.vc_include) &&
