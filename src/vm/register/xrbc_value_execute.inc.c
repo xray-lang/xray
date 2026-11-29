@@ -305,7 +305,7 @@ static XrtManagedStatus rbc_value_function_cache(XrRbcValueRuntime *runtime, con
     *output = &runtime->functions[function];
     return XRT_MANAGED_OK;
 }
-static void rbc_value_retire_activation(XrRbcValueRuntime *runtime, RbcValueActivation *activation) {
+static XR_AINLINE void rbc_value_retire_activation(XrRbcValueRuntime *runtime, RbcValueActivation *activation) {
     RbcValueFunctionCache *cache = runtime->functions && activation->function < runtime->function_count ?
         &runtime->functions[activation->function] : NULL;
     if (cache && cache->ready && !cache->spare && cache->layout.bytes == activation->bytes) {
@@ -314,6 +314,29 @@ static void rbc_value_retire_activation(XrRbcValueRuntime *runtime, RbcValueActi
     }
     xrt_managed_metadata_free(runtime->billing,activation,activation->bytes);
 }
+/* A retired activation of the same function keeps its layout and the
+ * addresses of all its parts; reusing it restarts only per-call state, an
+ * inline payload and the formals. The Frame, if any, is entered afterwards. */
+static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activation, RbcValueActivation *previous,
+    size_t depth, bool formals) {
+    activation->previous = previous;
+    activation->depth = depth;
+    activation->frame = NULL;
+    activation->frame_locations = (XrtManagedFrameLocations){0};
+    activation->publication_count = 0;
+    activation->backings_ready = activation->receiving_call = activation->inline_owner_reads = false;
+    activation->invoke_error = activation->invoke_status = 0;
+    activation->receiving_slice_call = NULL;
+    activation->payload = NULL;
+    for (uint32_t p = 0; formals && p < activation->code->parameter_count; ++p) {
+        activation->parameters[p] = (RbcValueOrigin){0};
+        activation->borrowed_parameters[p] = NULL;
+        memset(&activation->parameter_storage[p], 0, sizeof(activation->parameter_storage[p]));
+        activation->formal_owners[p] = (RbcFormalOwner){0};
+    }
+}
+static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *, XrRbcStack *, XrRbcValueRuntime *,
+    const XrRbcValueCode *, RbcValueActivation *, uint32_t, uint32_t, XrtManagedStatus *);
 static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t function, uint32_t source, XrtManagedStatus *checked) {
     const XrRbcValueCode *code = xr_rbc_module_value_code(module,function);
@@ -327,9 +350,12 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     XrRbcValueRuntime *runtime = stack->values;
     if (runtime->top && runtime->top->depth == stack->depth) return XR_RBC_INVALID;
-    RbcValueFunctionCache *cache = NULL;
-    status = rbc_value_function_cache(runtime,module,function,&cache);
-    if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
+    RbcValueFunctionCache *cache = runtime->functions && function < runtime->function_count ?
+        &runtime->functions[function] : NULL;
+    if (!cache) {
+        status = rbc_value_function_cache(runtime,module,function,&cache);
+        if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
+    }
     if (!cache->ready) {
         cache->image = xr_rbc_module_value_image(module);
         cache->owned_code = xr_rbc_module_code_owner(module) != NULL;
@@ -344,11 +370,20 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     size_t payload_alignment = layout.payload_alignment;
     void *memory = cache->spare;
     cache->spare = NULL;
-    if (!memory) {
-        status = xrt_managed_metadata_allocate(runtime->billing,bytes,&memory);
-        if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
-    }
     RbcValueActivation *activation = memory;
+    if (activation) {
+        /* An inline payload keeps its address and restarts empty. */
+        void *payload = activation->payload;
+        rbc_value_activation_restart(activation,runtime->top,stack->depth,true);
+        if (code->homes && !code->homes->owned_frame_needed && code->homes->frame.payload_size) {
+            activation->payload = payload;
+            memset(payload,0,code->homes->frame.payload_size);
+        }
+        return rbc_values_enter_frame(module,stack,runtime,code,activation,function,source,checked);
+    }
+    status = xrt_managed_metadata_allocate(runtime->billing,bytes,&memory);
+    if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
+    activation = memory;
     *activation = (RbcValueActivation){.previous=runtime->top,.code=code,.image=image,
         .function=function,.depth=stack->depth,
         .bytes=bytes,.edge_capacity=leaves,.publication_capacity=rows,.snapshot_capacity=snapshots,
@@ -382,6 +417,14 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     if (code->parameter_count)
         memset(activation->parameters,0,(size_t)((uint8_t *)(activation->formal_owners + code->parameter_count) -
             (uint8_t *)activation->parameters));
+    return rbc_values_enter_frame(module,stack,runtime,code,activation,function,source,checked);
+}
+/* Publishes a prepared activation and enters its aggregate bank and Frame. */
+static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *module, XrRbcStack *stack, XrRbcValueRuntime *runtime,
+    const XrRbcValueCode *code, RbcValueActivation *activation, uint32_t function, uint32_t source,
+    XrtManagedStatus *checked) {
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    size_t bytes = activation->bytes;
     if (!checked) runtime->top = activation;
     const XrRbcFunction *physical=&module->functions[function];
     if ((physical->aggregate_size || physical->environment_size) && !xr_rbc_aggregate_reserve(stack,&stack->frames[stack->depth-1],physical)) {
@@ -1087,10 +1130,46 @@ static XrRbcStatus rbc_value_enter(const XrRbcModule *module, XrRbcStack *stack,
         return XR_RBC_OUT_OF_MEMORY;
     return xr_rbc_values_begin(module, stack, function, source);
 }
+/* An owner call whose callee has a retired activation enters it without the
+ * generic preparation: the register frame is pushed, the activation keeps its
+ * layout and part addresses, and only per-call state and formals restart.
+ * Callees with aggregate or environment banks, inline payloads, directory or
+ * String binding setup take the generic entry, signalled by NULL. */
+static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t function, size_t base, uint32_t destination, size_t pc, uint32_t source) {
+    XrRbcValueRuntime *runtime = stack->values;
+    RbcValueFunctionCache *cache = function < runtime->function_count ? &runtime->functions[function] : NULL;
+    RbcValueActivation *activation = cache ? cache->spare : NULL;
+    const XrRbcFunction *callee = &module->functions[function];
+    if (!activation || callee->aggregate_size || callee->environment_size) return NULL;
+    const XrRbcValueCode *code = activation->code;
+    const XrLirValueHomes *homes = code->homes;
+    bool frame = homes && homes->owned_frame_needed;
+    if (code->directory_frame_source || code->string_binding_setup || (frame && !runtime->root) ||
+        (homes && !frame && homes->frame.payload_size)) return NULL;
+    stack->frames[stack->depth - 1].pc = pc;
+    size_t cell_base = stack->cell_count, spill_base = stack->spill_count;
+    stack->frames[stack->depth++] = (XrRbcFrame){function, 0, base, destination, cell_base, 0, spill_base, 0};
+    xr_rbc_cells_begin(stack, cell_base, callee->cell_count);
+    xr_rbc_entry_clear(stack->slots + base, &stack->entries[function]);
+    stack->cell_count += callee->cell_count; stack->spill_count += callee->spill_count;
+    cache->spare = NULL;
+    /* The owner call writes every formal part itself. */
+    rbc_value_activation_restart(activation, runtime->top, stack->depth, false);
+    activation->receiving_call = true;
+    runtime->top = activation;
+    if (!frame) return activation;
+    XrtManagedStatus status = xrt_managed_frame_enter_locations(runtime->root, &homes->frame, &activation->frame_locations);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    activation->frame = activation->frame_locations.frame;
+    activation->payload = activation->frame_locations.payload;
+    activation->inline_owner_reads = activation->owned_code && code->owner_plans && activation->payload;
+    return activation;
+}
 /* Every typed return leaves its activation the same way once its result is
  * delivered: Frame, invoke status, activation and banks. */
-static void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *activation, XrRbcFrame frame, bool failed,
-    uint32_t source) {
+static XR_AINLINE void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *activation, const XrRbcFrame *frame,
+    bool failed, uint32_t source) {
     if (activation->frame) {
         XrtManagedStatus status = xrt_managed_frame_leave(stack->values->root, activation->frame);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -1101,7 +1180,7 @@ static void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *activation, X
     }
     stack->values->top = activation->previous;
     rbc_value_retire_activation(stack->values, activation);
-    stack->cell_count = frame.cell_base; stack->spill_count = frame.spill_base; --stack->depth;
+    stack->cell_count = frame->cell_base; stack->spill_count = frame->spill_base; --stack->depth;
 }
 /* A landing call runs its callee on the argument inside the call's own result
  * home, so the argument first moves there unless both already share a slot. */
@@ -1359,7 +1438,7 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
         } else stack->slots[0].bits=bits;
     }
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-    rbc_value_leave(stack,activation,frame,failed,source);
+    rbc_value_leave(stack,activation,&frame,failed,source);
     return XR_RBC_OK;
 }
 static XrtManagedStatus rbc_value_publish_leaf(RbcValueActivation *activation,uint32_t result) {
@@ -2340,6 +2419,21 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_view_step(const XrRbcModule *module,
         (XrtManagedHeader *)header;
     return XR_RBC_OK;
 }
+/* The view words of the current activation run inside the interpreter: an
+ * unhold has nothing to write back, and a hold whose owner field is idle only
+ * loads its Header into the view register. Every other case takes the step. */
+static XR_AINLINE bool xr_rbc_array_view_inline(XrRbcStack *stack, uint32_t index, XrRbcRegister *registers,
+    bool hold) {
+    RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+    if (!activation || activation->depth != stack->depth || !activation->owned_code ||
+        index >= activation->code->access_count) return false;
+    if (!hold) return true;
+    const XrRbcOwnerPlan *plans = activation->code->owner_plans;
+    const XrtManagedHeader *header = plans ? rbc_value_plan_header(activation, plans[index].operands[0]) : NULL;
+    if (!header) return false;
+    registers[activation->code->accesses[index].window].array = (XrtManagedHeader *)header;
+    return true;
+}
 /* The common i64 Map read runs inside the interpreter: compiler-owned code,
  * the current activation, two local owners in idle slots, a cached key hash,
  * a present key and a register result. Every other case, including a missing
@@ -2462,11 +2556,54 @@ static XR_NOINLINE XrRbcStatus xr_rbc_binding_move_step(const XrRbcModule *modul
     stack->frames[stack->depth - 1].pc = forwarded ? pc + 1 : pc;
     return XR_RBC_OK;
 }
+/* A planned owner call copies its scalar formals register to register and
+ * fills its owner formals from the caller values and slots resolved at
+ * emission, then enters its callee like any owner call. */
+static XR_NOINLINE XrRbcStatus rbc_value_planned_call(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *caller, uint32_t index, const XrRbcCallPlan *plan, size_t pc) {
+    uint32_t source = rbc_value_source(module, stack, pc);
+    const XrRbcValueAccess access = caller->code->accesses[index];
+    const XrRbcFunction *callee = &module->functions[access.index];
+    size_t parent = stack->depth - 1, window = (size_t)access.window + 1;
+    if (stack->frames[parent].base > SIZE_MAX - window) return XR_RBC_OUT_OF_MEMORY;
+    size_t base = stack->frames[parent].base + window;
+    if ((base > stack->slot_capacity || callee->register_count > stack->slot_capacity - base ||
+            stack->depth == stack->frame_capacity || callee->cell_count > stack->cell_capacity - stack->cell_count ||
+            callee->spill_count > stack->spill_capacity - stack->spill_count) &&
+        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+    /* Read every scalar before the callee window, which may overlap them, is cleared. */
+    const XrRbcRegister *from = stack->slots + stack->frames[parent].base;
+    uint64_t bits[XR_RBC_CALL_PLAN_FORMALS];
+    for (uint32_t p = 0; p < access.count; ++p)
+        if (plan->formals[p].to != UINT32_MAX) bits[p] = from[plan->formals[p].from].bits;
+    if (plan->landing_from != plan->landing_to) {
+        XrtManagedStatus status = rbc_value_landing_argument(caller, access, plan->callee->homes->landing_parameter);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    }
+    RbcValueActivation *child = rbc_value_owner_enter(module, stack, access.index, base, access.result, pc, source);
+    if (!child) {
+        XrRbcStatus result = rbc_value_enter(module, stack, access.index, base, access.result, pc, source);
+        if (result != XR_RBC_OK) return result;
+        child = stack->values->top;
+        child->receiving_call = true;
+    }
+    XrRbcRegister *to = stack->slots + base;
+    for (uint32_t p = 0; p < access.count; ++p) {
+        const XrRbcCallFormal formal = plan->formals[p];
+        if (formal.to != UINT32_MAX) { to[formal.to].bits = bits[p]; continue; }
+        child->parameters[p] = (RbcValueOrigin){caller, formal.from};
+        child->borrowed_parameters[p] = NULL;
+        memset(&child->parameter_storage[p], 0, sizeof(child->parameter_storage[p]));
+        child->formal_owners[p] = caller->frame_locations.frame ?
+            (RbcFormalOwner){&caller->frame_locations, formal.slot} : (RbcFormalOwner){0};
+    }
+    return XR_RBC_OK;
+}
 /* The selected call passes plain scalars by value and lends plain local
  * owners to owner formals, exactly as the generic call does for these kinds.
  * Scalars are snapshotted first: reserve may move the banks and the callee
  * window may overlap the caller's argument registers. */
-static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module, XrRbcStack *stack,
+static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_resolved(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     uint32_t source = rbc_value_source(module, stack, pc);
     RbcValueActivation *caller = rbc_value_owner_activation(stack, index);
@@ -2496,18 +2633,25 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
         XrtManagedStatus status = rbc_value_landing_argument(caller, access, landing);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     }
-    XrRbcStatus result = rbc_value_enter(module, stack, access.index, base, access.result, pc, source);
-    if (result != XR_RBC_OK) return result;
-    RbcValueActivation *child = stack->values->top;
-    child->receiving_call = true;
+    RbcValueActivation *child = rbc_value_owner_enter(module, stack, access.index, base, access.result, pc, source);
+    if (!child) {
+        XrRbcStatus result = rbc_value_enter(module, stack, access.index, base, access.result, pc, source);
+        if (result != XR_RBC_OK) return result;
+        child = stack->values->top;
+        child->receiving_call = true;
+    }
     scalars = 0;
     for (uint32_t p = 0; p < access.count; ++p) {
         uint32_t to = receiving->parameters[p];
+        /* Every part of an owner formal is written here; a plain scalar
+         * formal has no typed home, so nothing reads its parts. */
         if (!rbc_value_scalar_formal(receiving, p)) {
             uint32_t actual = p + 1 == landing ? access.result : arguments[p];
             child->parameters[p] = (RbcValueOrigin){caller, actual};
-            if (caller->frame_locations.frame) child->formal_owners[p] = (RbcFormalOwner){&caller->frame_locations,
-                caller->code->homes->values[actual].first_owner};
+            child->borrowed_parameters[p] = NULL;
+            memset(&child->parameter_storage[p], 0, sizeof(child->parameter_storage[p]));
+            child->formal_owners[p] = caller->frame_locations.frame ? (RbcFormalOwner){&caller->frame_locations,
+                caller->code->homes->values[actual].first_owner} : (RbcFormalOwner){0};
             continue;
         }
         XrRbcRegister *output = rbc_value_register(stack, child, to);
@@ -2516,9 +2660,28 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module,
     }
     return xr_rbc_callable_arguments_valid(module, callee, stack->slots + base) ? XR_RBC_OK : XR_RBC_INVALID;
 }
+/* A planned call takes its own small step; every other owner call resolves
+ * its formals each time. */
+static XR_AINLINE XrRbcStatus xr_rbc_owner_call_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *caller = rbc_value_owner_activation(stack, index);
+    const XrRbcCallPlan *plan = caller && caller->code->call_plans ? &caller->code->call_plans[index] : NULL;
+    if (plan && plan->callee) return rbc_value_planned_call(module, stack, caller, index, plan, pc);
+    return xr_rbc_owner_call_resolved(module, stack, index, pc);
+}
+/* The landing chain's result already sits in the caller's destination, so a
+ * landing return only closes its scopes and leaves its activation. */
+static XR_NOINLINE XrRbcStatus rbc_value_landing_return(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, size_t pc) {
+    XrRbcStatus result = xr_rbc_closure_scope_return(module, stack, NULL, 0, 0);
+    if (result != XR_RBC_OK) return result;
+    rbc_value_leave(stack, activation, &stack->frames[stack->depth - 1], false,
+        activation->frame ? rbc_value_source(module, stack, pc) : 0);
+    return XR_RBC_OK;
+}
 /* A scalar result returns to the receiving caller's register as the generic
  * return does. Entry returns and invoked callees keep the generic word. */
-static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *module, XrRbcStack *stack,
+static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_resolved(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     uint32_t source = rbc_value_source(module, stack, pc);
     RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
@@ -2528,13 +2691,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *modul
         caller->depth != depth - 1) return xr_rbc_values_step(module, stack, index, pc, source);
     const XrRbcFrame frame = stack->frames[depth - 1];
     uint32_t value = activation->code->accesses[index].source;
-    if (value && activation->code->homes && activation->code->homes->values[value].landing) {
-        /* The result already sits in the caller's destination. */
-        XrRbcStatus result = xr_rbc_closure_scope_return(module, stack, NULL, 0, source);
-        if (result != XR_RBC_OK) return result;
-        rbc_value_leave(stack, activation, frame, false, source);
-        return XR_RBC_OK;
-    }
+    if (value && activation->code->homes && activation->code->homes->values[value].landing)
+        return rbc_value_landing_return(module, stack, activation, pc);
     if (value && activation->code->homes && activation->code->homes->values[value].owner_count) {
         /* A local owner result moves into the caller's plain local destination. */
         size_t to = rbc_value_local_slot(caller, frame.destination);
@@ -2544,7 +2702,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *modul
         XrtManagedStatus status = xrt_managed_frame_local_transfer(&caller->frame_locations, to,
             &activation->frame_locations, activation->code->homes->values[value].first_owner, false);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        rbc_value_leave(stack, activation, frame, false, source);
+        rbc_value_leave(stack, activation, &frame, false, source);
         return XR_RBC_OK;
     }
     XrRbcStatus result = xr_rbc_closure_scope_return(module, stack, NULL, 0, source);
@@ -2561,8 +2719,20 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *modul
     XrRbcRegister *output = rbc_value_register(stack, caller, frame.destination);
     if (!output && value) return XR_RBC_INVALID;
     if (output) output->bits = bits;
-    rbc_value_leave(stack, activation, frame, false, source);
+    rbc_value_leave(stack, activation, &frame, false, source);
     return XR_RBC_OK;
+}
+/* A landing return of a receiving call takes its own small step. */
+static XR_AINLINE XrRbcStatus xr_rbc_owner_return_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    if (activation && activation->receiving_call && !activation->invoke_error && stack->depth >= 2 &&
+        activation->previous && activation->previous->depth == stack->depth - 1 && activation->code->homes) {
+        uint32_t value = activation->code->accesses[index].source;
+        if (value && activation->code->homes->values[value].landing)
+            return rbc_value_landing_return(module, stack, activation, pc);
+    }
+    return xr_rbc_owner_return_resolved(module, stack, index, pc);
 }
 
 /* A borrowed literal only materializes its Frame keeper. The ordinary

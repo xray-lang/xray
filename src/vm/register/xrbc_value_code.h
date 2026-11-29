@@ -167,6 +167,23 @@ typedef struct XrRbcOwnerPlan {
     XrRbcOwnerOperand operands[XR_RBC_OWNER_OPERANDS];
     uint32_t result;
 } XrRbcOwnerPlan;
+/* One formal of a planned owner call: a plain scalar copied from caller
+ * register from to callee register to, or, with to UINT32_MAX, an owner
+ * formal naming caller value from (the call's result for a landing formal)
+ * and that value's caller Frame slot. */
+typedef struct XrRbcCallFormal {
+    uint32_t from, to;
+    size_t slot;
+} XrRbcCallFormal;
+#define XR_RBC_CALL_PLAN_FORMALS 8u
+/* A selected owner call resolved once at emission, compiler-owned code only.
+ * callee is NULL where the call keeps resolving its formals each time. A
+ * landing argument moves between the two caller slots when they differ. */
+typedef struct XrRbcCallPlan {
+    const struct XrRbcValueCode *callee;
+    const XrRbcCallFormal *formals;
+    size_t landing_from, landing_to;
+} XrRbcCallPlan;
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
     const XrRbcValueLocation *locations; /* SSA indexed, including unused zero. */
@@ -189,6 +206,10 @@ typedef struct XrRbcValueCode {
     /* One per access, filled only for owner read words of compiler-owned
      * code; NULL when the function has none. */
     const XrRbcOwnerPlan *owner_plans;
+    /* One per access, filled only for planned owner calls of compiler-owned
+     * code, with call_formals holding their rows; NULL when there are none. */
+    const XrRbcCallPlan *call_plans;
+    const XrRbcCallFormal *call_formals;
     const uint32_t *arguments;
     size_t argument_count;
     const struct XrtPodDisplay *displays;

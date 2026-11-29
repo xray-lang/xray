@@ -156,6 +156,8 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
 }
 
 static XR_AINLINE void xr_rbc_entry_clear(XrRbcRegister *registers, const XrRbcEntry *entry) {
-    for (unsigned i = 0; i < entry->count; ++i)
+    /* The byte list may alias the registers it clears, so read its length once. */
+    const unsigned count = entry->count;
+    for (unsigned i = 0; i < count; ++i)
         registers[entry->registers[i]] = (XrRbcRegister){0};
 }

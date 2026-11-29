@@ -645,11 +645,13 @@ XR_RBC_CASE(OWNER_MAP_INDEX) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(OWNER_ARRAY_HOLD) {
+    if (XR_LIKELY(xr_rbc_array_view_inline(stack, instruction >> 16, registers, true))) XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_array_view_step(module, stack, instruction >> 16, pc, true);
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(OWNER_ARRAY_UNHOLD) {
+    if (XR_LIKELY(xr_rbc_array_view_inline(stack, instruction >> 16, registers, false))) XR_RBC_NEXT();
     XrRbcStatus status = xr_rbc_array_view_step(module, stack, instruction >> 16, pc, false);
     if (status != XR_RBC_OK) return status;
     XR_RBC_NEXT();

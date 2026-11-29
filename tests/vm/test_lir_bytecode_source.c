@@ -410,6 +410,63 @@ static void landing_formals(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* Owner calls reuse a retired activation of the callee and copy formals by
+ * a plan made at emission. Recursion keeps one activation per depth, a call
+ * with more formals than a plan holds resolves them each time, and a callee
+ * with owners of its own still enters its Frame. */
+static void owner_call_reuse(void) {
+    XrRbcProgram *program = callable(
+        "fn deep(a:Array<i64>,d:i64)->Array<i64> {\n"
+        "    var b=a\n"
+        "    if (d>0) { b=deep(b,d-1) }\n"
+        "    b[d%len(b)]=b[d%len(b)]+d\n"
+        "    return b\n"
+        "}\n"
+        "fn wide(a:Array<i64>,p1:i64,p2:i64,p3:i64,p4:i64,p5:i64,p6:i64,p7:i64,p8:i64,p9:i64)->Array<i64> {\n"
+        "    var b=a\n"
+        "    b[0]=b[0]+p1+p2+p3+p4+p5+p6+p7+p8+p9\n"
+        "    return b\n"
+        "}\n"
+        "fn named(a:Array<i64>,n:i64)->Array<i64> {\n"
+        "    var b=a\n"
+        "    const s=\"k\"+\"v\"\n"
+        "    b[1]=b[1]+len(s)*n\n"
+        "    return b\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[0,0,0]\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        a=deep(a,r%5)\n"
+        "        a=wide(a,1,2,3,4,5,6,7,8,r)\n"
+        "        a=named(a,r)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    return a[0]*1000000+a[1]*1000+a[2]\n"
+        "}\nrun(3)\n");
+    size_t planned = 0;
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        for (size_t pc = 0; code && pc < module->functions[f].code_count; ++pc) {
+            uint32_t word = module->functions[f].code[pc];
+            if ((word & 255u) == XR_RBC_OWNER_CALL && code->call_plans && code->call_plans[word >> 16].callee)
+                ++planned;
+        }
+    }
+    CHECK(planned >= 3);
+    /* Per round r: deep adds 0..r%5 spread over the three cells, wide adds
+     * 36+r to cell 0 and named adds 2r to cell 1. */
+    int64_t cells[3] = {0, 0, 0};
+    for (int64_t r = 0; r < 7; ++r) {
+        for (int64_t d = 0; d <= r % 5; ++d) cells[d % 3] += d;
+        cells[0] += 36 + r;
+        cells[1] += 2 * r;
+    }
+    CHECK(run(program, 7) == (uint64_t)(cells[0] * 1000000 + cells[1] * 1000 + cells[2]));
+    xr_rbc_program_destroy(program);
+}
+
 /* A Map read whose Map and key reach an inner loop unchanged keeps its
  * first result for that entry of the loop, whether the key is a literal made
  * inside the loop or a value from before it. Each entry reads its own Map;
@@ -1285,6 +1342,7 @@ int main(int argc, char **argv) {
     owner_calls();
     owner_transfers();
     landing_formals();
+    owner_call_reuse();
     numbered_values();
     kept_map_reads();
     local_array_updates();
