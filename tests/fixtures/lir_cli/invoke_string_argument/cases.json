@@ -38,5 +38,10 @@
     "exit": 0,
     "stdout": "11\n2\n22\n0\n",
     "stderr": ""
+  },
+  "local_optional": {
+    "exit": 0,
+    "stdout": "4\n-1\n3\n3\n-2\n3\n3\n-3\nxy!\nxy\nnone\nxy\n418\n8\n-4\ntoplevel\n",
+    "stderr": ""
   }
 }
