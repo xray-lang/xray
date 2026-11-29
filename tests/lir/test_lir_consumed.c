@@ -28,6 +28,7 @@ typedef enum ConsumedMode {
     CONSUMED_ADOPT_TWICE,       /* the callee adopts its formal twice */
     CONSUMED_ADOPT_BORROWED,    /* the callee adopts a formal it only borrows */
     CONSUMED_FUNCTION_REF,      /* a function value names a consuming body */
+    CONSUMED_ADOPT_LATE,        /* another operation runs before the adopt */
     CONSUMED_MODE_COUNT
 } ConsumedMode;
 
@@ -83,6 +84,9 @@ static XrLirStatus consumed_build(ConsumedMode mode, XrLirModule **output, char 
     XrLirBlock entry = body(&b, take);
     XrLirValue a = formal(&b, take, 0, true), other = formal(&b, take, 1, true);
     XrLirValue owner = a;
+    if (mode == CONSUMED_ADOPT_LATE)
+        (void)value(&b, entry, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I64,.intrinsic=length,
+            .operands=&other,.operand_count=1});
     if (mode != CONSUMED_NO_ADOPT)
         owner = value(&b, entry, (XrLirInstruction){.op=XR_LIR_PARAMETER_ADOPT,.type=XR_LIR_ARRAY,
             .operands=mode == CONSUMED_ADOPT_BORROWED ? &other : &a,.operand_count=1});
@@ -183,7 +187,8 @@ int main(void) {
         [CONSUMED_NO_ADOPT] = "consumed formal requires exactly one entry adopt",
         [CONSUMED_ADOPT_TWICE] = "consumed formal requires exactly one entry adopt",
         [CONSUMED_ADOPT_BORROWED] = "construction refused",
-        [CONSUMED_FUNCTION_REF] = "construction refused"};
+        [CONSUMED_FUNCTION_REF] = "construction refused",
+        [CONSUMED_ADOPT_LATE] = "consumed formal adopt follows another operation"};
     for (ConsumedMode mode = CONSUMED_BORROWED_ACTUAL; mode < CONSUMED_MODE_COUNT; ++mode) {
         XrLirModule *rejected = NULL;
         XrLirStatus status = consumed_build(mode, &rejected, reason);
@@ -191,7 +196,7 @@ int main(void) {
             fprintf(stderr, "consumed mode %d: status %d, reason \"%s\"\n", (int)mode, (int)status, reason);
         CHECK(status != XR_LIR_OK && !rejected && !strcmp(reason, reasons[mode]));
     }
-    puts("consumed formals: one entry adopt, owned call operands, dead sources transfer and live ones copy; "
-        "borrowed, reused or aliased operands and stray adopts refuse");
+    puts("consumed formals: one leading entry adopt, owned call operands, dead sources transfer and live ones copy; "
+        "borrowed, reused or aliased operands, stray adopts and late adopts refuse");
     return 0;
 }

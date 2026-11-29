@@ -1,0 +1,42 @@
+var log = "start"
+fn tag(text: string) -> string {
+    var t = text
+    t += "!"
+    return t
+}
+fn grow(items: Array<i64>, n: i64) -> Array<i64> {
+    var a = items
+    a.push(n)
+    return a
+}
+fn put(table: Map<string, i64>, n: i64) -> Map<string, i64> {
+    var m = table
+    m.set("k", n)
+    return m
+}
+fn both(text: string, items: Array<i64>) -> i64 {
+    var t = text
+    var a = items
+    t += "?"
+    a.push(len(t))
+    log = t
+    return len(a)
+}
+fn run() -> i64 {
+    var s = "a"
+    var xs: Array<i64> = [1]
+    var table = {"k": 0}
+    var i = 0
+    while (i < 3) {
+        s = tag(s)
+        xs = grow(xs, i)
+        table = put(table, i)
+        i = i + 1
+    }
+    print(s)
+    print(len(xs))
+    print(table["k"])
+    return both(s, xs)
+}
+print(run())
+print(log)

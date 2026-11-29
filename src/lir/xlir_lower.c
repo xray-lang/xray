@@ -4136,12 +4136,12 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (lower_hidden_state(c, index) && good)
         good = lower_build(c, xr_lir_function_parameter(c->module, f.function,
             f.source->parameter_count, &f.state));
+    if (good) good = lower_adopt_formals(&f);
     if (good && directory_source) {
         XrLirInstruction frame = {.op=XR_LIR_HOST_DIRECTORY_FRAME,.type=XR_LIR_UNIT,
             .source=lower_directory_source(c, index, directory_source)};
         good = lower_build(c, xr_lir_emit_effect(c->module, f.blocks[0], &frame));
     }
-    if (good) good = lower_adopt_formals(&f);
     for (uint32_t p = 0; p < f.source->parameter_count && good; ++p)
         if (f.source->parameters[p] == XR_XIR_STRING || xr_lir_boxed_type(c->module, lower_type(c, f.source->parameters[p]))) {
             XrLirValue retained = {0};

@@ -273,9 +273,31 @@ static bool c_values_declare(LirC *c, uint32_t value) {
     return c->homes && (c->homes->values[value].owner_count || c->homes->values[value].view_workspace ||
         (c->homes->bindings && c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_LOCAL));
 }
+/* The caller takes a consumed argument out of its own slot before the call,
+ * so until the formal's adopt runs its reference is held only by the C
+ * parameter. Adopts are the formals' first uses, all in the entry block;
+ * this names the non-landing ones at or after an entry ordinal and, when
+ * asked, releases them on a failure path. */
+static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
+    if (!c->view.consumed_parameter_count || c->block != c->view.entry) return false;
+    XrLirBlock block; XrLirBlockView view;
+    xr_lir_block_at(c->request->module, c->function, c->view.entry - 1, &block);
+    xr_lir_block_view(c->request->module, block, &view);
+    bool waiting = false;
+    for (uint32_t i = from; i < view.instruction_count && c_request_poll(c); ++i) {
+        XrLirInstructionView v;
+        xr_lir_instruction_view(c->request->module, block, i, &v);
+        if (v.op != XR_LIR_PARAMETER_ADOPT || c_landing(c, v.result)) continue;
+        waiting = true;
+        if (!drop) return true;
+        c_text(c, " xrt_managed_drop("); c_value(c, v.operands[0]); c_text(c, ");");
+    }
+    return waiting;
+}
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;
+    bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
     c_text(c, "    if (!xrl_frame) {\n");
     c_text(c, "        xrl_root = xrt_native_managed_root(");
     c_owned_source(c, source);
@@ -283,13 +305,19 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     if (c->header_edges || c->binding_forwarding)
         c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
     else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
-    c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+    c_text(c, waiting ? "        if (status != XRT_MANAGED_OK) {" : "        if (status != XRT_MANAGED_OK)");
+    if (waiting) c_values_unadopted(c, c->instruction - 1, true);
+    c_text(c, " xrt_native_managed_failure(status, ");
     c_owned_source(c, source);
-    c_text(c, ");\n");
+    c_text(c, waiting ? "); }\n" : ");\n");
     if (c->header_edges || c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
-    if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING)
-        c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
+    /* Preparing string bindings can fail; it waits until no formal is held
+     * only by its C parameter. */
+    if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) {
+        if (waiting) c->binding_prepare_deferred = true;
+        else c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
+    }
     c_text(c, "    }\n");
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {

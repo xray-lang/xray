@@ -53,6 +53,8 @@ typedef struct {
     uint8_t *text;        /* String values, whose chains use the String hold operations */
     uint32_t *unheld;     /* values the current instruction sees unheld */
     uint32_t unheld_count;
+    uint32_t *adopted;    /* adopted chain owners whose holds wait for the last adopt */
+    uint32_t adopted_count;
     uint32_t operands[3]; /* rewritten operands of the instruction being copied */
 } Hold;
 
@@ -63,7 +65,7 @@ static void hold_end(void *context) {
     Hold *c = context;
     xr_free(c->first); xr_free(c->role); xr_free(c->source); xr_free(c->parent);
     xr_free(c->borrowed); xr_free(c->uses); xr_free(c->mutated); xr_free(c->unheld);
-    xr_free(c->implicit); xr_free(c->explicit); xr_free(c->text);
+    xr_free(c->adopted); xr_free(c->implicit); xr_free(c->explicit); xr_free(c->text);
     *c = (Hold){0};
 }
 static XrLirInstructionView hold_view(const Hold *c, uint32_t block, uint32_t ordinal) {
@@ -103,11 +105,12 @@ static XrLirStatus hold_allocate(Hold *c) {
     c->uses = hold_storage(values, sizeof(*c->uses));
     c->mutated = hold_storage(values, sizeof(*c->mutated));
     c->unheld = hold_storage(values, sizeof(*c->unheld));
+    c->adopted = hold_storage(values, sizeof(*c->adopted));
     c->implicit = hold_storage(values, sizeof(*c->implicit));
     c->explicit = hold_storage(values, sizeof(*c->explicit));
     c->text = hold_storage(values, sizeof(*c->text));
-    if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld || !c->implicit ||
-        !c->explicit || !c->text) return XR_LIR_OUT_OF_MEMORY;
+    if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld || !c->adopted ||
+        !c->implicit || !c->explicit || !c->text) return XR_LIR_OUT_OF_MEMORY;
     uint64_t total = 0;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
         XrLirBlockView view;
@@ -356,9 +359,25 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         if (status != XR_LIR_OK) return status;
     }
     c->unheld_count = 0;
-    if (v.result && !(active && (role == HOLD_ROLE_READ || role == HOLD_ROLE_APPEND)) && hold_chain(c, v.result))
-        return hold_emit(c, emitter, true, v.result);
-    return XR_LIR_OK;
+    bool produced = v.result && !(active && (role == HOLD_ROLE_READ || role == HOLD_ROLE_APPEND)) &&
+        hold_chain(c, v.result);
+    /* Adopts stay the entry block's leading run, so a caller's consumed
+     * reference is never held by a bare formal across another operation:
+     * the hold of an adopted owner waits for the last adopt. */
+    if (v.op == XR_LIR_PARAMETER_ADOPT) {
+        XrLirBlockView view;
+        xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, block}, &view);
+        if (ordinal + 1 < view.instruction_count && hold_view(c, block, ordinal + 1).op == XR_LIR_PARAMETER_ADOPT) {
+            if (produced) c->adopted[c->adopted_count++] = v.result;
+            return XR_LIR_OK;
+        }
+    }
+    for (uint32_t a = 0; a < c->adopted_count; ++a) {
+        XrLirStatus status = hold_emit(c, emitter, true, c->adopted[a]);
+        if (status != XR_LIR_OK) return status;
+    }
+    c->adopted_count = 0;
+    return produced ? hold_emit(c, emitter, true, v.result) : XR_LIR_OK;
 }
 
 XR_FUNC XrLirStatus xr_lir_array_hold(const XrLirModule *input, XrLirModule **output) {

@@ -90,13 +90,21 @@ static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
 }
 /* The adopted formal already carries the caller's reference. Adoption is
  * the entry block's first event, so the home's slot is still empty and takes
- * the reference directly. */
+ * the reference directly. A failure releases it and every formal still
+ * waiting for its own adopt; string bindings deferred until then prepare
+ * after the last one. */
 static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
     c_format(c, "    XrtManagedStatus status=xrt_managed_slot_adopt(xrl_frame, %zu, &owner);\n",home->first_owner);
-    c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
+    c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);");
+    c_values_unadopted(c, c->instruction, true);
+    c_text(c, "\n"); c_array_require(c,source);
     c_text(c, "    } }\n");
+    if (c->binding_prepare_deferred && !c_values_unadopted(c, c->instruction, false)) {
+        c_format(c, "    xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
+        c->binding_prepare_deferred = false;
+    }
 }
 static const XrLirHomeWorkspace *c_array_workspace(LirC *c) {
     for (size_t i=0;i<c->homes->workspace_count;++i) {

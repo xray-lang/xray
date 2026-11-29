@@ -1587,8 +1587,22 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
 #include "xlir_ownership.inc.c"
 
 /* A consumed formal is read exactly once, by the adopt at the start of its
- * transfer: an entry-block instruction. Every later use names that owner. */
+ * transfer. Every later use names that owner. The adopts are the entry
+ * block's leading instructions: until its adopt runs, the caller's
+ * reference is held by nothing but the formal, so no other operation, and
+ * no failure it might raise, may come between. */
 static XrLirStatus lir_consumed_formals(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
+    if (f->consumed_parameter_count && f->entry && f->entry <= f->block_count) {
+        const XrLirBlockData *entry = &f->blocks[f->entry - 1];
+        bool leading = true;
+        for (uint32_t i = 0; i < entry->instruction_count; ++i) {
+            bool adopt = entry->instructions[i].view.op == XR_LIR_PARAMETER_ADOPT;
+            if (adopt && !leading)
+                return xr_lir_internal_error(d, "consumed formal adopt follows another operation",
+                    function, f->entry, i, NULL);
+            leading = leading && adopt;
+        }
+    }
     for (uint32_t c = 0; c < f->consumed_parameter_count; ++c) {
         uint32_t id = f->parameters[f->consumed_parameters[c]], uses = 0;
         bool adopted = false;

@@ -273,14 +273,42 @@ static void landing_formals(void) {
     CHECK(landing_of(text, "f1_f$consume") == 0);
 }
 
+/* String and Map formals that the body binds and returns are consumed like
+ * Array ones: the twin adopts each formal by its own type, the adopts lead
+ * its entry block, and a caller that no longer needs its argument hands the
+ * one reference over, while one that still reads it passes a copy. */
+static void consumed_string_map_formals(void) {
+    Text printed = held_program(
+        "fn tag(s: string, n: i64) -> string {\n    var t = s\n    t += \"x\"\n    return t\n}\n"
+        "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n    t.set(\"k\", n)\n"
+        "    return t\n}\n"
+        "fn both(s: string, a: Array<i64>) -> i64 {\n    var t = s\n    var b = a\n    t += \"y\"\n"
+        "    b.push(len(t))\n    return len(b)\n}\n"
+        "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
+        "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"
+        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
+    char *tag = function_text(&printed, "@\"f1_tag$consume\"(%0: string consumed, %1: i64) -> string");
+    CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
+    char *put = function_text(&printed, "@\"f2_put$consume\"(%0: map_string_i64 consumed, %1: i64)");
+    CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
+    char *both = function_text(&printed, "@\"f3_both$consume\"(%0: string consumed, %1: array consumed)");
+    CHECK(strstr(both, "^b0:\n    %2 = adopt string %0\n    %3 = adopt array %1\n"));
+    char *main_body = function_text(&printed, "func @f4_main()");
+    CHECK(occurrences(main_body, "call @\"f1_tag$consume\"") == 2 && occurrences(main_body, "call @\"f2_put$consume\"") == 1);
+    /* Only the call followed by another read of its argument copies it. */
+    CHECK(occurrences(main_body, "string_retain") == 1);
+    free(tag); free(put); free(both); free(main_body); free(printed.bytes);
+}
+
 int main(void) {
+    consumed_string_map_formals();
     landing_formals();
     inlined_managed_calls();
     whole_function_chain();
     call_alias_in_loop();
     string_elements_unheld();
     late_release_round_trip();
-    puts("lowered local Arrays: whole-function chains held, call aliases unheld and held again, String elements "
+    puts("lowered local Arrays: String and Map formals consumed, whole-function chains held, call aliases unheld and held again, String elements "
         "unheld, late-released round trips held");
     return 0;
 }

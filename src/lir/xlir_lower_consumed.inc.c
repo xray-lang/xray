@@ -34,8 +34,9 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
 static bool lower_consumable_formal(Lower *c, uint32_t index, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[index];
     if (c->owned_bindings && c->owned_bindings[index] && c->owned_bindings[index][p]) return false;
-    return lower_type(c, f->parameters[p]) == XR_LIR_ARRAY &&
-        xr_lir_identity_free_owner(XR_LIR_ARRAY, lower_array_element(c, f->parameters[p]));
+    XrLirType type = lower_type(c, f->parameters[p]);
+    return xr_lir_consumable_type(type) &&
+        xr_lir_identity_free_owner(type, type == XR_LIR_ARRAY ? lower_array_element(c, f->parameters[p]) : 0);
 }
 static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
@@ -156,7 +157,7 @@ static bool lower_adopt_formals(LowerFunction *f) {
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (formals[p] != LOWER_FORMAL_CONSUMED) continue;
         XrLirValue formal = f->values[p];
-        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT, .type = XR_LIR_ARRAY,
+        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT, .type = lower_type(c, f->source->parameters[p]),
             .operands = &formal, .operand_count = 1, .source = lower_source(c)};
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &adopt, &f->values[p]))) return false;
     }

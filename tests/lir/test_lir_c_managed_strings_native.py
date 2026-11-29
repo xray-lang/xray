@@ -243,6 +243,7 @@ def main():
         ('managed-state-scalar', True, False, b'17\n42\n47\n'),
         ('managed-state-string', False, False, 'seed\né\0next\né\0next\né\0next!!!\nseed\n'.encode()),
         ('managed-state-panic', False, True, b''),
+        ('managed-state-consumed', False, False, b'a!!!\n4\n2\n5\na!!!?\n'),
     ]
     for name, scalar, panic, expected_state in state_cases:
         generated = root / (name + '-generated.c')
@@ -251,6 +252,14 @@ def main():
         assert re.search(r'static const XrtValueImage xrl_value_image\s*=', emitted)
         assert re.search(r'static const XrtModuleLayoutSpec xrl_state_spec\s*=\s*\{\s*&xrl_value_image,', emitted)
         assert 'XrtModuleTypeSpec' not in emitted
+        if name == 'managed-state-consumed':
+            # The caller has already taken each consumed argument from its
+            # slot, so a failure before the last adopt releases every formal
+            # not yet adopted: both of them when the frame cannot be entered,
+            # the second when the first adopt fails.
+            assert re.search(r'if \(status != XRT_MANAGED_OK\) \{ xrt_managed_drop\(p0\); '
+                             r'xrt_managed_drop\(p1\); xrt_native_managed_failure\(', emitted)
+            assert 'if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner); xrt_managed_drop(p1);' in emitted
         if scalar:
             assert 'xrt_native_managed_root(' not in emitted and 'xrt_managed_frame_enter' not in emitted
         else:

@@ -91,6 +91,7 @@ typedef struct LirC {
     size_t view_call_cursor, view_event_cursor, landing_call_cursor;
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
+    bool binding_prepare_deferred; /* string bindings prepare after the formals are adopted */
     size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
     /* One-based operand of the call being emitted that its callee runs in
@@ -108,6 +109,7 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_values_call_landing(LirC *, uint32_t, uint32_t);
@@ -647,7 +649,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
             break;
         case XR_LIR_PARAMETER_ADOPT:
-            if (v->type != XR_LIR_ARRAY) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal requires an Array owner");
+            if (!xr_lir_consumable_type(v->type)) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal has no owner home");
             break;
         case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
             break;
@@ -1608,6 +1610,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             if (c_indirect_parameter(c, type))
                 c_format(c, "    %s p%" PRIu32 " = *arg%" PRIu32 ";\n", c_type(c, type), p, p);
         }
+        c->binding_prepare_deferred = false;
         c_declarations(c);
         c_format(c, "    goto bb%" PRIu32 ";\n", c->view.entry);
         for (uint32_t b = 0; b < c->view.block_count && c->status == XR_LIR_C_OK; ++b) {
@@ -1628,6 +1631,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 c_instruction(c, &v);
             }
         }
+        XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
         xr_lir_loop_reads_free(&c->loop_reads);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;

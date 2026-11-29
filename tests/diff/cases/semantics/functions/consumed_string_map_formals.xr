@@ -1,0 +1,62 @@
+// String and Map values handed to a function that binds, changes and
+// returns them come back changed, while every other holder of the same
+// value keeps what it saw: a copy taken before the call, the original kept
+// by a caller that reads it afterwards, and the value passed to a function
+// that recurses with it.
+
+fn grow(s: string, n: i64) -> string {
+    var t = s
+    if (n == 0) {
+        return t
+    }
+    t += "x"
+    return grow(t, n - 1)
+}
+
+fn count(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
+    var t = m
+    if (n == 0) {
+        return t
+    }
+    t.set(key, t[key] + 1)
+    return count(t, key, n - 1)
+}
+
+fn both(s: string, m: Map<string, i64>) -> string {
+    var t = s
+    var u = m
+    u.set("seen", len(t))
+    t += "!"
+    return t + "${u["seen"]}"
+}
+
+fn main() {
+    var s = "a"
+    var i = 0
+    while (i < 3) {
+        s = grow(s, 2)
+        i = i + 1
+    }
+    print(s)
+
+    const before = s
+    s = grow(s, 1)
+    print(before)
+    print(s)
+
+    const kept = grow(s, 3)
+    print(s)
+    print(kept)
+
+    var m = {"k": 0, "seen": 0}
+    m = count(m, "k", 4)
+    const snapshot = m
+    m = count(m, "k", 2)
+    print(snapshot["k"])
+    print(m["k"])
+
+    print(both(s, m))
+    print(m["seen"])
+    print(both("", {"seen": 9}))
+}
+main()
