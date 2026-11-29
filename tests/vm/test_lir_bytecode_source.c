@@ -67,9 +67,9 @@ static uint32_t source_callee(const XrXirModule *module) {
     return selected;
 }
 
-static XrLirLowered lower(const char *text, bool local) {
+static XrLirLowered lower_with(const char *text, bool local, bool inline_calls) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls};
     XrLirLowered result = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = local
@@ -84,8 +84,11 @@ static XrLirLowered lower(const char *text, bool local) {
     return result;
 }
 
-static XrRbcProgram *callable(const char *text) {
-    XrLirLowered lowered = lower(text, true);
+static XrLirLowered lower(const char *text, bool local) {
+    return lower_with(text, local, false);
+}
+
+static XrRbcProgram *callable_lowered(XrLirLowered lowered) {
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
     CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program,
@@ -93,6 +96,15 @@ static XrRbcProgram *callable(const char *text) {
     // Neither Source nor LIR remains alive during any execution below.
     xr_lir_lowered_free(&lowered);
     return program;
+}
+
+static XrRbcProgram *callable(const char *text) {
+    return callable_lowered(lower(text, true));
+}
+
+/* The product request: small direct calls expand into their callers. */
+static XrRbcProgram *callable_inlined(const char *text) {
+    return callable_lowered(lower_with(text, true, true));
 }
 
 static uint64_t run(XrRbcProgram *program, uint64_t argument) {
@@ -583,46 +595,62 @@ static bool replica_consumed(const XrRbcFunction *function, size_t pc) {
         (op == XR_RBC_EQI && float_compare && (function->code[pc] >> 8) == ((function->code[pc - 1] >> 8) & 255u));
 }
 
-/* Checks every function's copies and returns the most distinct copies one
- * opcode received inside a single innermost loop. */
-static uint32_t replica_layout(const XrRbcModule *module) {
-    uint32_t widest = 0;
+/* Copies exist only for listed opcodes and only on words that dispatch on
+ * their own. */
+static void replica_words(const XrRbcModule *module) {
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
+        for (size_t pc = 0; pc < function->code_count; ++pc)
+            if (xr_rbc_word_replica(function->code[pc]))
+                CHECK(xr_rbc_op_replicated(xr_rbc_word_op(function->code[pc])) && !replica_consumed(function, pc));
+    }
+}
+
+/* The smallest jump-closed range holding a word with `marker`, as function
+ * and range; that is the innermost loop around the marker. */
+static bool replica_innermost(const XrRbcModule *module, uint32_t marker, size_t *function, ReplicaLoop *loop) {
+    size_t best = SIZE_MAX;
+    for (size_t f = 0; f < module->function_count; ++f) {
         ReplicaLoop loops[64];
-        size_t count = replica_loops(function, loops, 64);
-        for (size_t pc = 0; pc < function->code_count; ++pc) {
-            uint32_t word = function->code[pc], replica = xr_rbc_word_replica(word);
-            if (!replica) continue;
-            /* Copies exist only for listed opcodes, inside a loop, on words
-             * that dispatch on their own. */
-            bool inside = false;
-            for (size_t l = 0; l < count; ++l) inside |= loops[l].first <= pc && pc <= loops[l].last;
-            CHECK(xr_rbc_op_replicated(xr_rbc_word_op(word)) && inside && !replica_consumed(function, pc));
-        }
+        size_t count = replica_loops(&module->functions[f], loops, 64);
         for (size_t l = 0; l < count; ++l) {
-            bool innermost = true;
-            for (size_t o = 0; o < count; ++o)
-                innermost &= o == l || !(loops[l].first <= loops[o].first && loops[o].last <= loops[l].last);
-            if (!innermost) continue;
-            uint8_t seen[XR_RBC_OP_COUNT] = {0}, occurrences[XR_RBC_OP_COUNT] = {0};
-            for (size_t pc = loops[l].first; pc <= loops[l].last; ++pc) {
-                uint32_t op = xr_rbc_word_op(function->code[pc]);
-                if (!xr_rbc_op_replicated(op) || replica_consumed(function, pc)) continue;
-                uint8_t bit = (uint8_t)(1u << xr_rbc_word_replica(function->code[pc]));
-                /* Up to one occurrence per copy, every occurrence has its own. */
-                CHECK(occurrences[op] > XR_RBC_REPLICAS || !(seen[op] & bit));
-                seen[op] |= bit;
-                ++occurrences[op];
-            }
-            for (uint32_t op = 0; op < XR_RBC_OP_COUNT; ++op) {
-                uint32_t distinct = 0;
-                for (uint32_t r = 0; r <= XR_RBC_REPLICAS; ++r) distinct += (seen[op] >> r) & 1u;
-                if (distinct > widest) widest = distinct;
-            }
+            bool holds = false;
+            for (size_t pc = loops[l].first; pc <= loops[l].last; ++pc)
+                holds |= xr_rbc_word_op(module->functions[f].code[pc]) == marker;
+            if (!holds || loops[l].last - loops[l].first >= best) continue;
+            best = loops[l].last - loops[l].first;
+            *function = f;
+            *loop = loops[l];
         }
     }
-    return widest;
+    return best != SIZE_MAX;
+}
+
+/* Occurrences of op that dispatch on their own inside the innermost loop
+ * around marker, and how many distinct copies they use. */
+static void replica_spread(const XrRbcModule *module, uint32_t marker, uint32_t op,
+    uint32_t *occurrences, uint32_t *distinct) {
+    size_t f = 0;
+    ReplicaLoop loop = {0};
+    CHECK(replica_innermost(module, marker, &f, &loop));
+    const XrRbcFunction *function = &module->functions[f];
+    uint32_t seen = 0;
+    *occurrences = 0;
+    for (size_t pc = loop.first; pc <= loop.last; ++pc) {
+        if (xr_rbc_word_op(function->code[pc]) != op || replica_consumed(function, pc)) continue;
+        ++*occurrences;
+        seen |= 1u << xr_rbc_word_replica(function->code[pc]);
+    }
+    *distinct = 0;
+    for (uint32_t r = 0; r <= XR_RBC_REPLICAS; ++r) *distinct += (seen >> r) & 1u;
+}
+
+/* The copy of the backward jump closing the innermost loop around marker. */
+static uint32_t replica_back_edge(const XrRbcModule *module, uint32_t marker) {
+    size_t f = 0;
+    ReplicaLoop loop = {0};
+    CHECK(replica_innermost(module, marker, &f, &loop));
+    return xr_rbc_word_replica(module->functions[f].code[loop.last]);
 }
 
 /* Every word back on its base handler: the copies must not change a result. */
@@ -661,7 +689,10 @@ static void dispatch_replicas(void) {
         "    return t\n"
         "}\nrun(3)\n");
     const XrRbcModule *module = xr_rbc_program_view(program);
-    CHECK(replica_layout(module) >= 2);
+    uint32_t occurrences = 0, distinct = 0;
+    replica_words(module);
+    replica_spread(module, XR_RBC_MULI, XR_RBC_ADDI, &occurrences, &distinct);
+    CHECK(occurrences == 2 && distinct == 2);
     /* 92 per outer turn; f stays below 2.0 for the first six turns. */
     CHECK(run(program, 3) == 3 * 92 + 3 && run(program, 10) == 10 * 92 + 6);
     replica_reset(program);
@@ -678,10 +709,52 @@ static void dispatch_replicas(void) {
         "    }\n"
         "    return a+b+c+d+e+g\n"
         "}\nmany(4)\n");
-    CHECK(replica_layout(xr_rbc_program_view(program)) == XR_RBC_REPLICAS + 1);
+    module = xr_rbc_program_view(program);
+    replica_words(module);
+    replica_spread(module, XR_RBC_ADDI, XR_RBC_ADDI, &occurrences, &distinct);
+    CHECK(occurrences == 7 && distinct == XR_RBC_REPLICAS + 1);
     CHECK(run(program, 4) == 4 * 21 && run(program, 7) == 7 * 21);
     replica_reset(program);
     CHECK(run(program, 4) == 4 * 21);
+    xr_rbc_program_destroy(program);
+
+    /* The inlined helper's loop is emitted after the caller's loop yet runs
+     * inside it, so the two back edges are one loop nest and must not share
+     * a copy. */
+    program = callable_inlined(
+        "fn mark(flags:Array<i64>,p:i64,n:i64)->Array<i64> {\n"
+        "    var f=flags\n"
+        "    var m=p*p\n"
+        "    while (m<=n) {\n"
+        "        f[m]=0\n"
+        "        m=m+p\n"
+        "    }\n"
+        "    return f\n"
+        "}\n"
+        "fn count(n:i64)->i64 {\n"
+        "    var flags:Array<i64>=[]\n"
+        "    var i=0\n"
+        "    while (i<=n) {\n"
+        "        flags.push(1)\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    var c=0\n"
+        "    var p=2\n"
+        "    while (p<=n) {\n"
+        "        if (flags[p]==1) {\n"
+        "            c=c+1\n"
+        "            flags=mark(flags,p,n)\n"
+        "        }\n"
+        "        p=p+1\n"
+        "    }\n"
+        "    return c\n"
+        "}\ncount(100)\n");
+    module = xr_rbc_program_view(program);
+    replica_words(module);
+    CHECK(replica_back_edge(module, XR_RBC_ARRAY_HELD_SET) != replica_back_edge(module, XR_RBC_ARRAY_HELD_GET));
+    CHECK(run(program, 100) == 25 && run(program, 1000) == 168);
+    replica_reset(program);
+    CHECK(run(program, 1000) == 168);
     xr_rbc_program_destroy(program);
 }
 

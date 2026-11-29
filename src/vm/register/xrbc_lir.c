@@ -1692,6 +1692,29 @@ static bool rbc_lir_paired_jump(uint32_t op) {
     return xr_rbc_op_is_comparison(op);
 }
 
+/* The words control can reach next from pc: a jump's target; otherwise the
+ * fallthrough unless the word leaves the function, and for a comparison also
+ * the skip successor after its paired jump. Returns the successor count. */
+static size_t rbc_lir_successors(const RbcLirCompiler *c, size_t pc, size_t out[2]) {
+    uint32_t word = c->code[pc], op = xr_rbc_word_op(word);
+    if (op == XR_RBC_JMP) {
+        out[0] = rbc_lir_jump_target(c, pc);
+        return 1;
+    }
+    if (xr_rbc_op_is_exit(op) ||
+        ((op == XR_RBC_VALUE_ACCESS || op == XR_RBC_OWNER_RETURN) && c->value_code &&
+            (word >> 16) < c->value_code->access_count &&
+            c->value_code->accesses[word >> 16].operation == XR_RBC_VALUE_RETURN) ||
+        xr_rbc_aggregate_return_word(c->aggregate_accesses, c->aggregate_access_count, word)) return 0;
+    XR_DCHECK(pc + 1 < c->code_count, "emitted fallthrough stays inside its function");
+    out[0] = pc + 1;
+    if (!rbc_lir_paired_jump(op)) return 1;
+    XR_DCHECK(pc + 2 < c->code_count && xr_rbc_word_op(c->code[pc + 1]) == XR_RBC_JMP,
+        "comparisons retain their paired jump and skip successor");
+    out[1] = pc + 2;
+    return 2;
+}
+
 static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     enum { REACHABLE = 1, PAIRED = 2, RETAIN = 4 };
     size_t count = c->code_count;
@@ -1712,24 +1735,9 @@ static bool rbc_lir_compact_jumps(RbcLirCompiler *c) {
     positions[0] = 0;
     flags[0] = REACHABLE;
     while (first < pending) {
-        size_t pc = positions[first++], successors[2], successors_count = 0;
-        uint32_t op = xr_rbc_word_op(c->code[pc]);
-        if (op == XR_RBC_JMP) {
-            successors[successors_count++] = rbc_lir_jump_target(c, pc);
-        } else if (!xr_rbc_op_is_exit(op) &&
-            !((op == XR_RBC_VALUE_ACCESS || op == XR_RBC_OWNER_RETURN) && c->value_code &&
-                (c->code[pc] >> 16) < c->value_code->access_count &&
-                c->value_code->accesses[c->code[pc] >> 16].operation == XR_RBC_VALUE_RETURN) &&
-            !xr_rbc_aggregate_return_word(c->aggregate_accesses, c->aggregate_access_count, c->code[pc])) {
-            XR_DCHECK(pc + 1 < count, "emitted fallthrough stays inside its function");
-            successors[successors_count++] = pc + 1;
-            if (rbc_lir_paired_jump(op)) {
-                XR_DCHECK(pc + 2 < count && xr_rbc_word_op(c->code[pc + 1]) == XR_RBC_JMP,
-                    "comparisons retain their paired jump and skip successor");
-                flags[pc + 1] |= PAIRED;
-                successors[successors_count++] = pc + 2;
-            }
-        }
+        size_t pc = positions[first++], successors[2];
+        size_t successors_count = rbc_lir_successors(c, pc, successors);
+        if (successors_count == 2) flags[pc + 1] |= PAIRED;
         for (size_t n = 0; n < successors_count; ++n) {
             size_t target = successors[n];
             if (!(flags[target] & REACHABLE)) {
