@@ -1,0 +1,51 @@
+enum ReadError { Invalid { count: i64 } }
+fn measure(value: string, ok: bool) throws(ReadError) -> i64 {
+    if (!ok) { throw ReadError.Invalid { count: len(value) } }
+    return len(value)
+}
+fn label(value: string, ok: bool) throws(ReadError) -> string {
+    if (!ok) { throw ReadError.Invalid { count: 0 } }
+    return value + "!"
+}
+
+fn literal(ok: bool) -> i64 {
+    return (try? measure("abcd", ok)) ?? -1
+}
+fn kept(ok: bool) {
+    const local = "猫\0" + "x"
+    const n = try? measure(local, ok)
+    print(n ?? -2)
+    print(len(local))
+}
+fn dead(ok: bool) -> i64 {
+    const local = "ab" + "c"
+    return (try? measure(local, ok)) ?? -3
+}
+fn owned(ok: bool) {
+    const local = "x" + "y"
+    const text = try? label(local, ok)
+    print(text ?? "none")
+    print(local)
+}
+fn repeated(limit: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < limit; i++) {
+        const piece = "p" + string(i)
+        total += (try? measure(piece, i % 3 != 0)) ?? 100
+    }
+    return total
+}
+
+print(literal(true))
+print(literal(false))
+kept(true)
+kept(false)
+print(dead(true))
+print(dead(false))
+owned(true)
+owned(false)
+print(repeated(12))
+const top = "top" + "level"
+print((try? measure(top, true)) ?? -4)
+print((try? measure(top, false)) ?? -4)
+print(top)
