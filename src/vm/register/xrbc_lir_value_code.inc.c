@@ -447,9 +447,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     if (*handled) return true;
     XrRbcValueAccess access = {.result=i->result,.source=i->operand_count ? i->operands[0] : 0,
         .other=i->operand_count > 1 ? i->operands[1] : 0};
-    /* The landing formal already lives where its chain does: no adopt word. */
-    if (i->op == XR_LIR_PARAMETER_ADOPT && c->homes && i->result && i->result <= c->homes->value_count &&
-        c->homes->values[i->result].landing) { *handled = true; return true; }
+    /* The landing formal already lives where its chain does: no adopt word,
+     * and a String hold or unhold on that chain has nothing to move. */
+    if ((i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_STRING_HOLD || i->op == XR_LIR_STRING_UNHOLD) &&
+        c->homes && i->result && i->result <= c->homes->value_count && c->homes->values[i->result].landing) {
+        *handled = true; return true;
+    }
     switch (i->op) {
     case XR_LIR_ASSERT_CONDITION: access.operation = XR_RBC_VALUE_ASSERT_CONDITION; break;
     case XR_LIR_SET_NEW: case XR_LIR_SET_LEN: case XR_LIR_SET_CONTAINS:

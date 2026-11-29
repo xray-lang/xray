@@ -370,8 +370,9 @@ static void owner_transfers(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* A consumed formal that is only held, updated and returned lives in its
- * caller's result landing: the body has no adopt word and returns nothing.
+/* A consumed formal that is only held, updated or appended to and returned
+ * lives in its caller's result landing: the body has no adopt word and
+ * returns nothing.
  * The caller either shares the slot or first moves the argument there; a
  * shared Array still copies on write and a full one still grows. */
 static void landing_formals(void) {
@@ -407,6 +408,50 @@ static void landing_formals(void) {
     /* n=3: a=[2,3,4,4,0,1,2], keep shares it; c and d copy on their write. */
     CHECK(run(program, 3) == 9 * 10000 + 3 * 1000 + 4 * 100 + 2 * 10 + 7 - 3);
     CHECK(run(program, 8) == 14 * 10000 + 4 * 1000 + 5 * 100 + 3 * 10 + 12 - 8);
+    xr_rbc_program_destroy(program);
+
+    /* A String appended to on its held chain lands the same way: no adopt and
+     * no hold words, the append runs as an owner word, and a String still
+     * shared by the caller copies before it grows. */
+    program = callable(
+        "fn tagged(s:string,n:i64)->string {\n"
+        "    var t=s\n"
+        "    var i=0\n"
+        "    while (i<n) { t+=\"ab\"; i=i+1 }\n"
+        "    return t\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var s=\"x\"\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        s=tagged(s,r%3)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    const keep=s\n"
+        "    const c=tagged(s,2)\n"
+        "    return len(c)*1000+len(keep)*10+len(s)-n\n"
+        "}\nrun(3)\n");
+    module = xr_rbc_program_view(program);
+    adopts = 0; size_t appends = 0, accesses = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
+            uint32_t op = module->functions[f].code[pc] & 255u;
+            adopts += op == XR_RBC_OWNER_ADOPT;
+            appends += op == XR_RBC_OWNER_STRING_APPEND;
+        }
+    const XrRbcValueCode *tagged = NULL;
+    for (size_t f = 0; f < module->function_count && !tagged; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        if (code && code->homes && code->homes->landing_parameter == 1) tagged = code;
+    }
+    CHECK(tagged);
+    for (uint32_t a = 0; a < tagged->access_count; ++a)
+        accesses += tagged->accesses[a].operation == XR_RBC_VALUE_STRING_HOLD ||
+            tagged->accesses[a].operation == XR_RBC_VALUE_STRING_UNHOLD;
+    CHECK(adopts == 0 && appends >= 1 && accesses == 0);
+    /* n=3 appends 0, 1 and 2 times: s is "xababab"; c copies keep's String. */
+    CHECK(run(program, 3) == 11 * 1000 + 7 * 10 + 7 - 3);
+    CHECK(run(program, 8) == 19 * 1000 + 15 * 10 + 15 - 8);
     xr_rbc_program_destroy(program);
 }
 

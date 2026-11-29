@@ -702,12 +702,19 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.first && !a.count && !a.window && rbc_value_string(module,code,a.result,true) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.index,XR_RBC_BITS);
-    case XR_RBC_VALUE_STRING_HOLD: case XR_RBC_VALUE_STRING_UNHOLD:
+    case XR_RBC_VALUE_STRING_HOLD: case XR_RBC_VALUE_STRING_UNHOLD: {
+        /* A landing chain holds and unholds in its caller's result landing. */
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
+        if (!a.other && !a.index && !a.count && !a.window && !a.first &&
+            rbc_value_landing_owner(image,code,a.source) && rbc_value_landing_owner(image,code,a.result)) return true;
         return !a.other && !a.index && !a.count && !a.window && !a.first && rbc_value_string(module,code,a.result,true) &&
             rbc_value_string(module,code,a.source,false) && !rbc_value_home(code,a.source)->parameter;
+    }
     case XR_RBC_VALUE_STRING_HELD_APPEND:
         return !a.result && !a.index && !a.count && !a.window && !a.first && xr_rbc_module_code_owner(module) &&
-            rbc_value_string(module,code,a.source,false) && !rbc_value_home(code,a.source)->parameter &&
+            rbc_value_string(module,code,a.source,false) &&
+            (!rbc_value_home(code,a.source)->parameter ||
+                rbc_value_landing_owner(xr_rbc_module_value_image(module),code,a.source)) &&
             rbc_value_home(code,a.source)->owner_count == 1 && rbc_value_string_borrow_operand(module,code,a.other);
     case XR_RBC_VALUE_PARAMETER_ADOPT:
         return !a.other && !a.index && !a.count && !a.window && rbc_value_owner(module,code,a.result,true) &&

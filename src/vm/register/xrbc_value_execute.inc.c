@@ -1133,8 +1133,8 @@ static XrRbcStatus rbc_value_enter(const XrRbcModule *module, XrRbcStack *stack,
 /* An owner call whose callee has a retired activation enters it without the
  * generic preparation: the register frame is pushed, the activation keeps its
  * layout and part addresses, and only per-call state and formals restart.
- * Callees with aggregate or environment banks, inline payloads, directory or
- * String binding setup take the generic entry, signalled by NULL. */
+ * Callees with aggregate or environment banks, inline payloads or a
+ * directory frame take the generic entry, signalled by NULL. */
 static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t function, size_t base, uint32_t destination, size_t pc, uint32_t source) {
     XrRbcValueRuntime *runtime = stack->values;
@@ -1145,7 +1145,7 @@ static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *m
     const XrRbcValueCode *code = activation->code;
     const XrLirValueHomes *homes = code->homes;
     bool frame = homes && homes->owned_frame_needed;
-    if (code->directory_frame_source || code->string_binding_setup || (frame && !runtime->root) ||
+    if (code->directory_frame_source || (frame && !runtime->root) ||
         (homes && !frame && homes->frame.payload_size)) return NULL;
     stack->frames[stack->depth - 1].pc = pc;
     size_t cell_base = stack->cell_count, spill_base = stack->spill_count;
@@ -1164,6 +1164,8 @@ static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *m
     activation->frame = activation->frame_locations.frame;
     activation->payload = activation->frame_locations.payload;
     activation->inline_owner_reads = activation->owned_code && code->owner_plans && activation->payload;
+    /* String bindings need the Root's backing family, prepared once per Root. */
+    if (code->string_binding_setup) xrt_native_string_binding_prepare(source);
     return activation;
 }
 /* Every typed return leaves its activation the same way once its result is

@@ -309,13 +309,16 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
     return XRT_MANAGED_OK;
 }
 /* A held String keeps its backing fields current, so its owner home is
- * always an ordinary String; holding only proves the absence of aliases. */
+ * always an ordinary String; holding only proves the absence of aliases. A
+ * landing String lives in its caller's home, staging included. */
 static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool append=access.operation==XR_RBC_VALUE_STRING_HELD_APPEND;
     uint32_t owner=append ? access.source : access.result;
     const XrLirValueHome *home=rbc_value_home(activation->code,owner);
+    RbcValueOrigin origin_owner=rbc_value_origin(activation,owner);
+    if (!origin_owner.activation) return XRT_MANAGED_ARGUMENT;
     XrtPlace place;
-    XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,owner),false,0,&place);
+    XrtManagedStatus status=rbc_value_place(origin_owner,false,0,&place);
     if (status!=XRT_MANAGED_OK) return status;
     if (!append) {
         if (rbc_value_home(activation->code,access.source)->first_owner==home->first_owner) return XRT_MANAGED_OK;
@@ -341,7 +344,8 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
     status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
     activation->backings_ready=true;
-    return xrt_string_backing_append_place(place,activation->frame,home->temporary_first_owner,types,suffix);
+    const XrLirValueHome *staged=rbc_value_home(origin_owner.activation->code,origin_owner.value);
+    return xrt_string_backing_append_place(place,origin_owner.activation->frame,staged->temporary_first_owner,types,suffix);
 }
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {

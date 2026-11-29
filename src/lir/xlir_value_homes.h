@@ -215,9 +215,10 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
     return producer && producer == homes->values[target].stationary_owner;
 }
 
-/* A consumed Array formal whose owner the body only moves along one chain of
- * holds, unholds and block edges, reads and updates while held, and returns
- * on every exit. Such a formal never needs a home of its own: the caller
+/* A consumed Array or String formal whose owner the body only moves along
+ * one chain of holds, unholds and block edges, reads, updates or appends to
+ * while held, and returns on every exit; the result has the formal's type.
+ * Such a formal never needs a home of its own: the caller
  * places the argument in its result landing and the body works there, so the
  * call neither moves the owner in nor moves the result back. Returns the
  * one-based formal ordinal, zero for none. When members is given it has

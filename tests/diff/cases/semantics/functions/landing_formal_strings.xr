@@ -1,0 +1,86 @@
+// A String handed to a function that appends to it and returns it on
+// every path comes back changed, whether the caller keeps using it in a
+// loop, shares it with another binding first (which keeps its own text),
+// or passes a String that must grow its storage. The function is large
+// enough to stay a real call.
+
+fn pad(s: string, n: i64, piece: string) -> string {
+    var t = s
+    var k = n
+    if (k == 100) {
+        k = 0
+    }
+    if (k == 101) {
+        k = 1
+    }
+    if (k == 102) {
+        k = 2
+    }
+    if (k == 103) {
+        k = 3
+    }
+    if (k == 104) {
+        k = 4
+    }
+    if (k == 105) {
+        k = 5
+    }
+    if (k == 106) {
+        k = 6
+    }
+    if (k == 107) {
+        k = 7
+    }
+    if (k == 108) {
+        k = 8
+    }
+    if (k == 109) {
+        k = 9
+    }
+    if (k == 110) {
+        k = 10
+    }
+    if (k == 111) {
+        k = 11
+    }
+    if (k == 7) {
+        return t
+    }
+    var i = 0
+    while (i < k) {
+        t += piece
+        i = i + 1
+    }
+    return t
+}
+
+fn main() {
+    var s = ""
+    var r = 0
+    while (r < 10) {
+        s = pad(s, r % 4, "ab")
+        r = r + 1
+    }
+    print(s)
+    print(len(s))
+
+    const keep = s
+    const c = pad(s, 3, "é")
+    print(keep)
+    print(c)
+
+    s = pad(s, 7, "zz")
+    print(len(s))
+    s = pad(s, 105, "-")
+    print(s)
+
+    var big = "start"
+    var g = 0
+    while (g < 40) {
+        big = pad(big, 6, "0123456789")
+        g = g + 1
+    }
+    print(len(big))
+    print(len(keep))
+}
+main()

@@ -247,9 +247,10 @@ static uint32_t landing_of(const char *text, const char *name) {
     source_fixture_free(&source);
     return landing;
 }
-/* A consumed Array that the body only holds, reads, updates and returns on
- * every path lives in its caller's result landing. Any other use of it, a
- * path that returns another Array, or a dropped formal keeps it adopted. */
+/* A consumed Array or String that the body only holds, reads, updates or
+ * appends to and returns on every path lives in its caller's result landing.
+ * Any other use of it, a path that returns another value, or a dropped
+ * formal keeps it adopted. */
 static void landing_formals(void) {
     const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(a, 1)\n    print(a[0])\n}\nmain()\n";
     char text[2048];
@@ -270,6 +271,27 @@ static void landing_formals(void) {
     CHECK(landing_of(text, "f1_f$consume") == 0);
     snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
         "    b = [i]\n    return b\n}\n%s", call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    /* A consumed String appended to on one held chain and returned lands the
+     * same way; reading it elsewhere, returning another String or rebinding
+     * it keeps it adopted. */
+    const char *text_call = "fn main() {\n    var s = \"a\"\n    s = f(s, 2)\n    print(s)\n}\nmain()\n";
+    snprintf(text, sizeof(text), "fn f(s: string, n: i64) -> string {\n    var t = s\n"
+        "    var i = 0\n    while (i < n) { t += \"x\"; i = i + 1 }\n    return t\n}\n%s", text_call);
+    CHECK(landing_of(text, "f1_f$consume") == 1);
+    snprintf(text, sizeof(text), "fn f(n: i64, s: string) -> string {\n    var t = s\n"
+        "    if (n > 2) { return t }\n    t += \"y\"\n    return t\n}\n"
+        "fn main() {\n    var s = \"a\"\n    s = f(1, s)\n    print(s)\n}\nmain()\n");
+    CHECK(landing_of(text, "f1_f$consume") == 2);
+    snprintf(text, sizeof(text), "fn g(s: string) -> i64 { return len(s) }\n"
+        "fn f(s: string, n: i64) -> string {\n    var t = s\n    t += \"${g(t)}\"\n    return t\n}\n%s",
+        text_call);
+    CHECK(landing_of(text, "f2_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(s: string, n: i64) -> string {\n    var t = s\n"
+        "    if (n > 0) { return \"z\" }\n    return t\n}\n%s", text_call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(s: string, n: i64) -> string {\n    var t = s\n"
+        "    t = \"z\"\n    t += \"!\"\n    return t\n}\n%s", text_call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
 }
 

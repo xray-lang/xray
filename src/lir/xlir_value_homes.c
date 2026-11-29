@@ -591,9 +591,13 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
-    /* A direct call lands its owned result in this value's own home. */
+    /* A direct call lands its owned result in this value's own home. A String
+     * result starts a chain when its callee runs a landing formal: the
+     * argument's owner then reaches that home without moving. */
     if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY || definition->type == XR_LIR_MAP_STRING_I64))
         return true;
+    if (definition->op == XR_LIR_CALL && definition->type == XR_LIR_STRING)
+        return xr_lir_landing_formal(module, definition->callee, NULL) != 0;
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
@@ -705,11 +709,17 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
 }
 
 /* The only operations a landing chain member may appear in, always as the
- * Array operand: a hold or unhold continues the chain, held reads and
- * updates keep it, and a return ends it. */
-static bool lir_landing_use(XrLirOp op, uint32_t operand) {
-    switch (op) {
-    case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_RET:
+ * owner operand: a hold or unhold continues the chain, held reads, updates
+ * and appends keep it, and a return ends it. */
+static bool lir_landing_use(XrLirType type, XrLirOp op, uint32_t operand) {
+    if (op == XR_LIR_RET) return operand == 0;
+    switch (type == XR_LIR_STRING ? op : XR_LIR_OP_INVALID) {
+    case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
+        return operand == 0;
+    default: break;
+    }
+    switch (type == XR_LIR_ARRAY ? op : XR_LIR_OP_INVALID) {
+    case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         return operand == 0;
     default:
@@ -722,7 +732,9 @@ static const XrLirBlockData *lir_landing_target(const XrLirFunctionData *f, cons
 /* Grows the chain from the adopted owner through holds, unholds and edges,
  * then proves every use stays on it, every edge into a member carries a
  * member and every exit returns one. */
-static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool *members) {
+static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, XrLirType type, bool *members) {
+    XrLirOp hold = type == XR_LIR_STRING ? XR_LIR_STRING_HOLD : XR_LIR_ARRAY_HOLD;
+    XrLirOp unhold = type == XR_LIR_STRING ? XR_LIR_STRING_UNHOLD : XR_LIR_ARRAY_UNHOLD;
     uint32_t adopted = 0, formal_uses = 0;
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
@@ -730,7 +742,7 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool 
             for (uint32_t a = 0; a < i->operand_count; ++a)
                 if (i->operands[a] == formal) {
                     ++formal_uses;
-                    if (i->op == XR_LIR_PARAMETER_ADOPT && i->type == XR_LIR_ARRAY && i->result) adopted = i->result;
+                    if (i->op == XR_LIR_PARAMETER_ADOPT && i->type == type && i->result) adopted = i->result;
                 }
             for (uint32_t e = 0; e < i->edge_count; ++e)
                 for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
@@ -744,7 +756,7 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool 
         for (uint32_t b = 0; b < f->block_count; ++b)
             for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
                 const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-                if ((i->op == XR_LIR_ARRAY_HOLD || i->op == XR_LIR_ARRAY_UNHOLD) && i->operand_count == 1 &&
+                if ((i->op == hold || i->op == unhold) && i->operand_count == 1 &&
                     members[i->operands[0]] && i->result && !members[i->result])
                     changed = members[i->result] = true;
                 for (uint32_t e = 0; e < i->edge_count; ++e) {
@@ -767,7 +779,7 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool 
                 returns = true;
             }
             for (uint32_t a = 0; a < i->operand_count; ++a)
-                if (members[i->operands[a]] && !lir_landing_use(i->op, a)) return false;
+                if (members[i->operands[a]] && !lir_landing_use(type, i->op, a)) return false;
             /* Only plain branches carry the chain; their arguments map one to
              * one onto the target's parameters. */
             bool branch = i->op == XR_LIR_BR || i->op == XR_LIR_CONDBR;
@@ -789,7 +801,8 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool 
 XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t function, bool *members) {
     if (!module || !function || function > module->function_count) return 0;
     const XrLirFunctionData *f = &module->functions[function - 1];
-    if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_ARRAY ||
+    if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
+        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING) ||
         !f->consumed_parameter_count || f->has_cleanups || f->closure.callable || f->test_error_boundary ||
         f->value_count == UINT32_MAX) return 0;
     bool *scratch = members ? members : xr_calloc((size_t)f->value_count + 1, sizeof(*scratch));
@@ -797,8 +810,8 @@ XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t fu
     uint32_t landing = 0;
     for (uint32_t k = 0; k < f->consumed_parameter_count && !landing; ++k) {
         uint32_t p = f->consumed_parameters[k];
-        if (p < f->parameter_count && f->parameter_types[p] == XR_LIR_ARRAY &&
-            lir_landing_chain(f, f->parameters[p], scratch)) landing = p + 1;
+        if (p < f->parameter_count && f->parameter_types[p] == f->result &&
+            lir_landing_chain(f, f->parameters[p], f->result, scratch)) landing = p + 1;
     }
     if (!landing && members) memset(members, 0, ((size_t)f->value_count + 1) * sizeof(*members));
     if (!members) xr_free(scratch);
@@ -810,7 +823,7 @@ XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t fu
 static bool lir_home_landing(LirHomeBuilder *b, XrLirValueHome *values, size_t count) {
     LirHomeCompiler *c = &b->compiler;
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    if (!f->consumed_parameter_count || f->result != XR_LIR_ARRAY) return true;
+    if (!f->consumed_parameter_count || (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING)) return true;
     bool *members = xr_calloc(count, sizeof(*members));
     if (!members) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify the landing chain");
     uint32_t landing = xr_lir_landing_formal(c->input, c->function.id, members), adopted = 0;
@@ -867,8 +880,8 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             if (c->view.parameters[p] == v) home->parameter = p + 1;
         bool slice = spec.kind == XRT_VALUE_SLICE_I64 || spec.kind == XRT_VALUE_SLICE_U8;
         if (home->landing && (slice || spec.owned_count != 1 || spec.size != sizeof(XrtManagedHeader *) ||
-            !xrt_value_kind_is_array(spec.kind)))
-            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single Array Header");
+            (!xrt_value_kind_is_array(spec.kind) && spec.kind != XRT_VALUE_STRING)))
+            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single owner Header");
         if (slice) { if (!lir_home_slice(b, home, v)) return false; }
         else if (!home->parameter && !home->landing && (!home->stationary_owner || home->stationary_owner == v) &&
             !lir_home_reserve(b, &spec, &home->offset, &home->first_owner)) return false;

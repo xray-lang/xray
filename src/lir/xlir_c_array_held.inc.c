@@ -149,7 +149,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     uint32_t held = v->operands[0];
     switch (v->op) {
     case XR_LIR_STRING_HOLD:
-        c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result, source);
         c_held_text_load(c, v->result);
         c_format(c, "    xrl_hd%" PRIu32 " = false;\n", v->result);
@@ -157,7 +157,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
         return;
     case XR_LIR_STRING_UNHOLD:
-        c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_text_flush(c, held);
         c_held_move(c, held, v->result, source);
         return;
@@ -217,7 +217,11 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_text(c, "    } else {\n");
         if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
-        c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
+        /* A landing String grows in its caller's slot, staging included. */
+        if (home->landing)
+            c_text(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
+                ".nulls=XRT_PLACE_NONNULL}, xrl_result.frame, xrl_result.temporary_first_owner, (const XrtStringBacking *)");
+        else c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
             "xrl_frame, %zu, (const XrtStringBacking *)", home->first_owner, home->temporary_first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
