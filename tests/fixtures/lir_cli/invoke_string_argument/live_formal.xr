@@ -1,0 +1,51 @@
+enum ReadError { Invalid { count: i64 } }
+fn check(value: string, ok: bool) throws(ReadError) -> i64 {
+    if (!ok) { throw ReadError.Invalid { count: len(value) } }
+    return len(value)
+}
+
+fn joined(name: string, tail: string, ok: bool) throws(ReadError) -> string {
+    const n = try check(name, ok)
+    return tail + string(n) + name
+}
+fn handled(name: string, ok: bool) -> string {
+    try {
+        const n = try check(name, ok)
+        return name + "=" + string(n)
+    } catch (error: ReadError) {
+        return name + "!" + string(match (error) { ReadError.Invalid { count } => count })
+    }
+}
+fn optional(name: string, ok: bool) -> string {
+    const n = (try? check(name, ok)) ?? -1
+    return name + ":" + string(n)
+}
+fn asserted(name: string) -> string {
+    const n = try! check(name, true)
+    return string(n) + name
+}
+fn branched(name: string, flag: bool, ok: bool) throws(ReadError) -> string {
+    var prefix = "<"
+    if (flag) { prefix = "[" }
+    const n = try check(name, ok)
+    return prefix + name + string(n)
+}
+fn repeated(name: string, limit: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < limit; i++) {
+        total += (try? check(name, i % 2 == 0)) ?? len(name) * 10
+    }
+    return total
+}
+
+print(try! joined("ab", "n=", true))
+print((try? joined("ab", "n=", false)) ?? "failed")
+print(handled("cat", true))
+print(handled("cat", false))
+print(optional("xyz", true))
+print(optional("xyz", false))
+print(asserted("q"))
+print(try! branched("dd", true, true))
+print(try! branched("dd", false, true))
+print((try? branched("dd", true, false)) ?? "none")
+print(repeated("abc", 6))
