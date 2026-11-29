@@ -1,0 +1,70 @@
+// A loop that writes a held Array on every iteration, and leaves only
+// through its header, makes a shared owner unshared once on entry; its
+// writes then store without testing the owner. A loop that runs no
+// iteration copies nothing. A conditional write or a second exit keeps the
+// test at each write. Every shared copy keeps its old elements.
+fn every_iteration() {
+    var a: Array<i64> = [1, 2, 3, 4]
+    var b = a
+    var i = 0
+    while (i < len(a)) { a[i] = a[i] + 10; i = i + 1 }
+    print(a)
+    print(b)
+}
+
+fn zero_trip(n: i64) {
+    var a: Array<i64> = [5, 6]
+    var b = a
+    var i = 0
+    while (i < n) { a[i] = 0; i = i + 1 }
+    print(a)
+    print(b)
+}
+
+fn conditional() {
+    var a: Array<i64> = [1, -2, 3, -4]
+    var b = a
+    var i = 0
+    while (i < len(a)) {
+        if (a[i] < 0) { a[i] = 0 }
+        i = i + 1
+    }
+    print(a)
+    print(b)
+}
+
+fn early_exit() {
+    var a: Array<i64> = [1, 2, 3]
+    var b = a
+    var i = 0
+    while (i < len(a)) {
+        if (a[i] == 2) { break }
+        a[i] = a[i] * 5
+        i = i + 1
+    }
+    print(a)
+    print(b)
+}
+
+fn nested() {
+    var a: Array<i64> = [1, 2, 3]
+    var b = a
+    var r = 0
+    while (r < 3) {
+        var i = 0
+        while (i < len(a)) { a[i] = a[i] + 1; i = i + 1 }
+        r = r + 1
+    }
+    print(a)
+    print(b)
+}
+
+fn main() {
+    every_iteration()
+    zero_trip(0)
+    zero_trip(1)
+    conditional()
+    early_exit()
+    nested()
+}
+main()

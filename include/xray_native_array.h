@@ -38,7 +38,10 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
     /* Fill the logical elements of Array<u8> from the system CSPRNG.
      * Use index zero and item.kind U8. The item value is unused. */
-    XRT_ARRAY_UPDATE_RANDOM_BYTES
+    XRT_ARRAY_UPDATE_RANDOM_BYTES,
+    /* Leave the binding's backing unshared with its elements unchanged. Use
+     * index zero and the Array's item kind. The item value is unused. */
+    XRT_ARRAY_UPDATE_UNSHARE
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;
@@ -134,7 +137,8 @@ XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind bindin
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *);
 /* Generated code completes a held write here when the owner is shared, the
- * index is out of bounds or a push needs capacity. The held view's length was
+ * index is out of bounds or a push needs capacity, and makes the owner of a
+ * loop that writes on every iteration unshared before it starts. The held view's length was
  * written back first; the backing may move, so the caller reloads its view. */
 XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);

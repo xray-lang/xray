@@ -39,7 +39,7 @@ def main() -> None:
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
-             "element_update", "element_update_carried", "held_bounds",
+             "element_update", "element_update_carried", "held_bounds", "held_entry_unshare",
              "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
@@ -207,6 +207,15 @@ def main() -> None:
             # Every held chain here stays in one owner home, so its views share
             # one set of locals and no edge copies a view.
             assert "xrl_te" not in generated_text
+        if name == "held_entry_unshare":
+            # The loops that write on every iteration, the zero-trip one
+            # included, make the owner unshared on entry and store without a
+            # test; the conditional write and the loop with a break keep the
+            # test at their write.
+            shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("if (xrl_hu")) for body in re.findall(
+                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
+                if "xrl_he" in body)
+            assert shapes == [(0, 1), (0, 1), (1, 0), (1, 0), (1, 0)], shapes
         # Every owned append runs on a held String: an inline copy with the
         # ordinary in-place append as its only runtime path.
         if name.startswith("string_append_"):

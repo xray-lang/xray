@@ -17,7 +17,7 @@
  *   constant and only grows that way stays non-negative.
  */
 #include "xlir_held_facts.h"
-#include "xlir_cfg.h"
+#include "xlir_array.h"
 #include "base/xmalloc.h"
 #include <string.h>
 
@@ -194,13 +194,134 @@ static void held_nonnegative(Held *c) {
     }
 }
 
+/* What a loop header may compute and still be evaluated again on an edge
+ * entering the loop: integers, comparisons and held lengths. */
+static bool held_header_instruction(const XrLirInstructionView *v) {
+    switch (v->op) {
+    case XR_LIR_CONST: return v->type >= XR_LIR_I1 && v->type <= XR_LIR_U64;
+    case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+    case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
+    case XR_LIR_ARRAY_HELD_LEN: case XR_LIR_STRING_HELD_LEN:
+        return true;
+    default:
+        return false;
+    }
+}
+static bool held_array(const Held *c, uint32_t value) {
+    XrLirType type = XR_LIR_TYPE_INVALID;
+    return xr_lir_value_held(c->m, (XrLirValue){c->m, c->f.id, value}) &&
+        xr_lir_value_type(c->m, (XrLirValue){c->m, c->f.id, value}, &type) == XR_LIR_OK && type == XR_LIR_ARRAY;
+}
+/* Whether a block dominates every back edge into a header: it then runs on
+ * every iteration that returns to the header. */
+static bool held_every_iteration(const Held *c, uint32_t header, uint32_t block) {
+    for (uint32_t p = c->g.pred_first[header]; p < c->g.pred_first[header + 1]; ++p) {
+        uint32_t latch = c->g.pred[p];
+        if (c->g.idom[latch] && xr_lir_cfg_dominates(&c->g, header, latch) &&
+            !xr_lir_cfg_dominates(&c->g, block, latch)) return false;
+    }
+    return true;
+}
+/* The natural loop of a header, marked in inside; false when no back edge
+ * enters it. */
+static bool held_loop(const Held *c, uint32_t header, uint8_t *inside, uint32_t *stack) {
+    uint32_t n = c->view.block_count;
+    size_t depth = 0;
+    memset(inside, 0, (size_t)n + 1);
+    inside[header] = 1;
+    for (uint32_t p = c->g.pred_first[header]; p < c->g.pred_first[header + 1]; ++p) {
+        uint32_t latch = c->g.pred[p];
+        if (!c->g.idom[latch] || !xr_lir_cfg_dominates(&c->g, header, latch) || inside[latch]) continue;
+        inside[latch] = 1;
+        stack[depth++] = latch;
+    }
+    bool any = depth != 0;
+    while (depth) {
+        uint32_t b = stack[--depth];
+        for (uint32_t p = c->g.pred_first[b]; p < c->g.pred_first[b + 1]; ++p) {
+            uint32_t q = c->g.pred[p];
+            if (inside[q] || !c->g.idom[q]) continue;
+            inside[q] = 1;
+            stack[depth++] = q;
+        }
+    }
+    return any;
+}
+/* The loops whose entering edges may make a written view unshared, and the
+ * writes inside them that may then skip the shared-owner test. */
+static XrLirStatus held_entries(Held *c, XrLirHeldFacts *out) {
+    uint32_t n = c->view.block_count;
+    uint8_t *inside = held_storage((uint64_t)n + 1, sizeof(*inside));
+    uint32_t *stack = held_storage((uint64_t)n + 1, sizeof(*stack));
+    out->entry_first = held_storage((uint64_t)n + 2, sizeof(*out->entry_first));
+    out->entry_view = held_storage((uint64_t)c->view.value_count + 1, sizeof(*out->entry_view));
+    out->entry_body = held_storage((uint64_t)n + 1, sizeof(*out->entry_body));
+    XrLirStatus status = inside && stack && out->entry_first && out->entry_view && out->entry_body ?
+        XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
+    uint32_t used = 0;
+    for (uint32_t h = 1; status == XR_LIR_OK && h <= n; ++h) {
+        out->entry_first[h] = used;
+        if (!c->g.idom[h] || !held_loop(c, h, inside, stack)) continue;
+        /* The header's branch is the only way out, so entering the body
+         * means the loop runs at least one iteration. */
+        bool single = true;
+        for (uint32_t b = 1; b <= n && single; ++b) {
+            if (!inside[b] || b == h) continue;
+            for (uint32_t s = c->g.succ_first[b]; s < c->g.succ_first[b + 1] && single; ++s)
+                single = inside[c->g.succ[s]];
+        }
+        XrLirInstructionView term = held_terminator(c, h);
+        if (!single || term.op != XR_LIR_CONDBR || term.edge_count != 2 ||
+            inside[term.edges[0].target] == inside[term.edges[1].target]) continue;
+        XrLirBlockView header = held_block(c, h);
+        bool pure = true;
+        for (uint32_t i = 0; i + 1 < header.instruction_count && pure; ++i) {
+            XrLirInstructionView v = held_view(c, h, i);
+            pure = held_header_instruction(&v);
+        }
+        if (!pure) continue;
+        for (uint32_t p = 0; p < header.parameter_count; ++p) {
+            uint32_t view = header.parameters[p];
+            if (!held_array(c, view)) continue;
+            uint32_t chain = held_find(c->same, view);
+            bool every = false, leaves = false;
+            for (uint32_t b = 1; b <= n && !leaves; ++b) {
+                if (!inside[b]) continue;
+                XrLirBlockView block = held_block(c, b);
+                for (uint32_t k = 0; k < block.instruction_count; ++k) {
+                    XrLirInstructionView v = held_view(c, b, k);
+                    if (!v.operand_count || held_find(c->same, v.operands[0]) != chain) continue;
+                    if (v.op == XR_LIR_ARRAY_UNHOLD) leaves = true;
+                    if (v.op == XR_LIR_ARRAY_HELD_SET && !every) every = held_every_iteration(c, h, b);
+                }
+            }
+            if (!every || leaves) continue;
+            out->entry_view[used++] = view;
+            out->entry_body[h] = inside[term.edges[0].target] ? 0 : 1;
+            for (uint32_t b = 1; b <= n; ++b) {
+                if (!inside[b]) continue;
+                XrLirBlockView block = held_block(c, b);
+                for (uint32_t k = 0; k < block.instruction_count; ++k) {
+                    XrLirInstructionView v = held_view(c, b, k);
+                    if ((v.op == XR_LIR_ARRAY_HELD_SET || v.op == XR_LIR_ARRAY_HELD_PUSH) && v.operand_count &&
+                        held_find(c->same, v.operands[0]) == chain)
+                        out->facts[out->first[b] + k] |= XR_LIR_HELD_UNSHARED;
+                }
+            }
+        }
+    }
+    if (status == XR_LIR_OK) out->entry_first[n + 1] = used;
+    xr_free(inside); xr_free(stack);
+    return status;
+}
+
 static void held_free(Held *c) {
     xr_lir_cfg_free(&c->g);
     xr_free(c->def_block); xr_free(c->def_ordinal); xr_free(c->same); xr_free(c->nonnegative);
 }
 
 XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction function, XrLirHeldFacts *out) {
-    if (!module || !out || out->first || out->in_bounds) return XR_LIR_INVALID_ARGUMENT;
+    if (!module || !out || out->first || out->facts) return XR_LIR_INVALID_ARGUMENT;
     Held c = {.m = module, .f = function};
     xr_lir_function_view(module, function, &c.view);
     if (!c.view.block_count || !c.view.entry) return XR_LIR_OK;
@@ -227,8 +348,8 @@ XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction f
         }
         total += block.instruction_count;
     }
-    out->in_bounds = held_storage(total + 1, sizeof(*out->in_bounds));
-    if (!out->in_bounds) { held_free(&c); return XR_LIR_OUT_OF_MEMORY; }
+    out->facts = held_storage(total + 1, sizeof(*out->facts));
+    if (!out->facts) { held_free(&c); return XR_LIR_OUT_OF_MEMORY; }
     out->block_count = c.view.block_count;
     held_same(&c);
     held_nonnegative(&c);
@@ -239,14 +360,19 @@ XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction f
             XrLirInstructionView v = held_view(&c, b, k);
             if ((v.op != XR_LIR_ARRAY_HELD_GET && v.op != XR_LIR_ARRAY_HELD_SET) || v.operand_count < 2) continue;
             if (c.nonnegative[v.operands[1]] && held_below(&c, b, v.operands[1], v.operands[0]))
-                out->in_bounds[out->first[b] + k] = 1;
+                out->facts[out->first[b] + k] |= XR_LIR_HELD_IN_BOUNDS;
         }
     }
+    status = held_entries(&c, out);
+    /* The dominator tree answers which edges enter a loop. */
+    out->cfg = c.g;
+    c.g = (XrLirCfg){0};
     held_free(&c);
-    return XR_LIR_OK;
+    return status;
 }
 XR_FUNC void xr_lir_held_facts_free(XrLirHeldFacts *facts) {
     if (!facts) return;
-    xr_free(facts->first); xr_free(facts->in_bounds);
+    xr_free(facts->first); xr_free(facts->facts); xr_free(facts->entry_first); xr_free(facts->entry_view);
+    xr_free(facts->entry_body); xr_lir_cfg_free(&facts->cfg);
     *facts = (XrLirHeldFacts){0};
 }

@@ -50,6 +50,13 @@ static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
         *length = array->length;
         return XRT_MANAGED_OK;
     }
+    if (update->operation == XRT_ARRAY_UPDATE_UNSHARE) {
+        if (update->index != 0 || !xrt_backing_array_matches(&array->managed, update->item.kind) ||
+            array->length > array->capacity)
+            return XRT_MANAGED_ARGUMENT;
+        *length = array->length;
+        return XRT_MANAGED_OK;
+    }
     if (array->length > array->capacity || !array_item_valid(&update->item))
         return XRT_MANAGED_ARGUMENT;
     if (update->operation == XRT_ARRAY_UPDATE_SET) {
@@ -90,6 +97,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
     size_t length = 0;
     XrtManagedStatus status = array_update_check(array, update, &length);
     if (status != XRT_MANAGED_OK) return status;
+    if (update->operation == XRT_ARRAY_UPDATE_UNSHARE) {
+        *applied = xr_signed_rc_unique(&array->managed.references);
+        return XRT_MANAGED_OK;
+    }
     if (update->operation == XRT_ARRAY_UPDATE_RANDOM_BYTES) {
         if (!length) {
             *applied = true;
@@ -133,7 +144,9 @@ static XrtManagedStatus array_update_create(XrtManagedFrame *frame, size_t slot,
     else status = xrt_managed_slot_reserved_prepare(reservation, ops, bytes, &payload);
     if (status != XRT_MANAGED_OK) return status;
     XrtArrayBacking *array = (XrtArrayBacking *)payload;
-    size_t changed = update->operation == XRT_ARRAY_UPDATE_PUSH ? source->length : (size_t)update->index;
+    /* An unshare copies every element and changes none. */
+    size_t changed = update->operation == XRT_ARRAY_UPDATE_PUSH ? source->length :
+        update->operation == XRT_ARRAY_UPDATE_UNSHARE ? SIZE_MAX : (size_t)update->index;
     if (!scalar) {
         for (size_t i = 0; i < length; ++i) {
             XrtManagedHeader *child = i == changed ? &update->item.value.string->managed : array_owned_child(source, i);
@@ -147,7 +160,7 @@ static XrtManagedStatus array_update_create(XrtManagedFrame *frame, size_t slot,
         /* Both extents were bounded above. Only initialized scalar elements
          * cross to the still-private replacement. */
         memcpy(array->elements, source->elements, source->length * stride);
-        array_store_scalar(array->elements + changed * stride, &update->item);
+        if (changed != SIZE_MAX) array_store_scalar(array->elements + changed * stride, &update->item);
     }
     if (status == XRT_MANAGED_OK) array->length = length;
     if (!reservation) return array_finish(frame,slot,status);

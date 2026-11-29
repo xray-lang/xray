@@ -459,6 +459,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
 }
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"
+static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_array_held.inc.c"
 #include "xlir_c_map.inc.c"
 #include "xlir_c_set.inc.c"

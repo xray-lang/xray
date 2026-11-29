@@ -69,6 +69,7 @@ static void c_held_declarations(LirC *c) {
     }
     xr_compile_resources_free(firsts);
 }
+static void c_held_entry(LirC *c, uint32_t header);
 /* Views in different homes travel as a parallel copy: every source is read
  * before any target is written, so two held Arrays may exchange their
  * parameters. */
@@ -92,6 +93,7 @@ static void c_held_edge(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView
                     to, a, to, a);
             }
         }
+    c_held_entry(c, edge->target);
 }
 /* Hold and unhold move the owner only between distinct homes; along a
  * stationary chain both values name one slot. */
@@ -118,21 +120,25 @@ static void c_held_flush(LirC *c, uint32_t value) {
     c_text(c, "    ((XrtArrayBacking *)"); c_value(c, value);
     c_format(c, ")->length = xrl_hn%" PRIu32 ";\n", c_held_slot(c, value));
 }
-/* A write that cannot complete in place goes through the owner's home with
- * the ordinary copy-on-write update, then reloads the view. The update leaves
- * the owner unshared. */
-static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType element, uint32_t source) {
-    uint32_t held = v->operands[0];
+/* The ordinary copy-on-write update through the owner's home; the caller
+ * completes the update and reloads the view, since the backing may move. */
+static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char *operation) {
     const XrLirValueHome *home = &c->homes->values[held];
-    bool set = v->op == XR_LIR_ARRAY_HELD_SET;
     c_held_flush(c, held);
     if (home->landing)
         c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
             ".nulls=XRT_PLACE_NONNULL}, %s, xrl_result.frame, xrl_result.temporary_first_owner, &(XrtArrayUpdate){%s, ",
-            c_array_kind(element), set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+            c_array_kind(element), operation);
     else c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
         "%s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element),
-        home->temporary_first_owner, set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+        home->temporary_first_owner, operation);
+}
+/* A write that cannot complete in place goes through the runtime update,
+ * which leaves the owner unshared. */
+static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType element, uint32_t source) {
+    uint32_t held = v->operands[0];
+    bool set = v->op == XR_LIR_ARRAY_HELD_SET;
+    c_held_runtime(c, held, element, set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
     if (set) c_value(c, v->operands[1]); else c_text(c, "0");
     c_text(c, ", "); c_array_item(c, element, v->operands[v->operand_count - 1]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
@@ -143,6 +149,63 @@ static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType elem
  * the runtime path, so it can drop the test and the bounds checks there. */
 static void c_held_unshared(LirC *c, uint32_t held) {
     c_format(c, "    xrl_hu%" PRIu32 " = true;\n", c_held_slot(c, held));
+}
+/* An instruction of a loop header computed again on an edge entering the
+ * loop; the analysis admits only these, none of which reports a fault or
+ * consumes an owner event. */
+static void c_held_header_instruction(LirC *c, const XrLirInstructionView *v) {
+    static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
+    switch (v->op) {
+    case XR_LIR_ICMP:
+        c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, v->operands[0]);
+        c_format(c, " %s ", predicates[v->predicate]); c_value(c, v->operands[1]); c_text(c, ";\n");
+        return;
+    case XR_LIR_ARRAY_HELD_LEN:
+        c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, c_held_slot(c, v->operands[0]));
+        return;
+    case XR_LIR_STRING_HELD_LEN: {
+        uint32_t s = c_held_slot(c, v->operands[0]);
+        c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, s, s);
+        return;
+    }
+    default:
+        c_integer(c, v);
+        return;
+    }
+}
+/* On an edge entering a loop that writes these views on every iteration,
+ * evaluate the loop's branch with the entry values; when it enters the body,
+ * make each owner unshared before the first write. A loop that runs no
+ * iteration copies nothing, as its first write would not have either. */
+static void c_held_entry(LirC *c, uint32_t header) {
+    const XrLirHeldFacts *facts = &c->held_facts;
+    uint32_t count = xr_lir_held_entry_count(facts, c->block, header);
+    if (!count) return;
+    const uint32_t *views = facts->entry_view + facts->entry_first[header];
+    c_text(c, "    if (");
+    for (uint32_t i = 0; i < count; ++i) c_format(c, "%s!xrl_hu%" PRIu32, i ? " || " : "", c_held_slot(c, views[i]));
+    c_text(c, ") {\n");
+    XrLirBlock block = {c->request->module, c->function.id, header};
+    XrLirBlockView view;
+    xr_lir_block_view(c->request->module, block, &view);
+    for (uint32_t i = 0; i + 1 < view.instruction_count && c_request_poll(c); ++i) {
+        XrLirInstructionView v;
+        xr_lir_instruction_view(c->request->module, block, i, &v);
+        c_held_header_instruction(c, &v);
+    }
+    XrLirInstructionView branch;
+    xr_lir_instruction_view(c->request->module, block, view.instruction_count - 1, &branch);
+    c_text(c, facts->entry_body[header] ? "    if (!" : "    if ("); c_value(c, branch.operands[0]); c_text(c, ") {\n");
+    for (uint32_t i = 0; i < count && c_request_poll(c); ++i) {
+        uint32_t held = views[i], s = c_held_slot(c, held);
+        XrLirType element = c_held_element(c, held);
+        c_format(c, "    if (!xrl_hu%" PRIu32 ") {\n", s);
+        c_held_runtime(c, held, element, "XRT_ARRAY_UPDATE_UNSHARE");
+        c_format(c, "0, {%s, {0}}}, UINT32_C(0));\n", c_array_kind(element));
+        c_held_load(c, held);
+        c_format(c, "    xrl_hu%" PRIu32 " = true;\n    }\n", s);
+    }
+    c_text(c, "    }\n    }\n");
 }
 static void c_held_text_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
@@ -275,7 +338,9 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
-    const char *bounds = xr_lir_held_in_bounds(&c->held_facts, c->block, c->instruction - 1) ? NULL : "    if ((uint64_t)";
+    const char *bounds = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS) ? NULL :
+        "    if ((uint64_t)";
+    bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
@@ -313,7 +378,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
                 hs, source);
         }
-        c_format(c, "    if (xrl_hu%" PRIu32 ") {\n", hs);
+        if (!unshared) c_format(c, "    if (xrl_hu%" PRIu32 ") {\n", hs);
         if (element == XR_LIR_U8) {
             c_format(c, "    xrl_he%" PRIu32 "[(size_t)", hs); c_value(c, v->operands[1]);
             c_text(c, "] = "); c_value(c, v->operands[2]); c_text(c, ";\n");
@@ -322,13 +387,16 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             c_text(c, " * sizeof("); c_value(c, v->operands[2]); c_text(c, "), &"); c_value(c, v->operands[2]);
             c_text(c, ", sizeof("); c_value(c, v->operands[2]); c_text(c, "));\n");
         }
+        /* A loop entry already made the owner unshared. */
+        if (unshared) return;
         c_text(c, "    } else {\n");
         c_held_update(c, v, element, source);
         c_text(c, "    }\n");
         c_held_unshared(c, held);
         return;
     case XR_LIR_ARRAY_HELD_PUSH:
-        c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_hn%" PRIu32 " < xrl_hc%" PRIu32 ") {\n", hs, hs, hs);
+        if (unshared) c_format(c, "    if (xrl_hn%" PRIu32 " < xrl_hc%" PRIu32 ") {\n", hs, hs);
+        else c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_hn%" PRIu32 " < xrl_hc%" PRIu32 ") {\n", hs, hs, hs);
         if (element == XR_LIR_U8) {
             c_format(c, "    xrl_he%" PRIu32 "[xrl_hn%" PRIu32 "] = ", hs, hs);
             c_value(c, v->operands[1]); c_text(c, ";\n");
