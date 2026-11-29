@@ -189,7 +189,31 @@ TEST_NAME_RE = re.compile(r"^\s*Test\s*#[0-9]+:\s*(\S+)")
 # Top-level executables are real linker outputs; subdirectory targets often
 # have phony aliases. Both are buildable names in Ninja's target inventory.
 NINJA_TARGET_RE = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]*): \S+$")
-BACKEND_TOUCHED = re.compile(r"^src/(aot|ir|coro|vm|runtime)/|^CMakeLists\.txt$|^xisa/")
+
+
+def anchored_path_regex(clauses: Sequence[str]) -> "re.Pattern[str]":
+    """Compile repository-relative routing clauses into one anchored pattern.
+
+    Every clause must name paths that exist. A clause whose directory was
+    removed keeps compiling but silently stops routing anything, so the
+    runner's self-test requires each one to match at least one tracked file.
+    """
+    return re.compile("^(" + "|".join(clauses) + ")")
+
+
+# The IR both executors consume (xir, lowered to lir, which also emits the
+# generated C), the executors themselves (register VM and native runtime), the
+# instruction-set registry and the build graph. A change here can make the two
+# executors diverge, which only t2 checks.
+BACKEND_PATH_CLAUSES = (
+    r"src/lir/",
+    r"src/xir/",
+    r"src/vm/",
+    r"src/runtime/",
+    r"xisa/",
+    r"CMakeLists\.txt$",
+)
+BACKEND_TOUCHED = anchored_path_regex(BACKEND_PATH_CLAUSES)
 FOCUSED_CTEST_OPTIONS = {
     "-R", "--tests-regex", "-L", "--label-regex", "-I", "--tests-information",
     "--rerun-failed", "--tests-from-file",
@@ -283,25 +307,33 @@ EXACT_PROFILES = {
 INFRA_EDIT_PATH = re.compile(
     r"^(scripts/t\.py|tests/lib/xraytest/buildlock\.py|"
     r"tests/lib/tests/test_(t_runner|buildlock)\.py)$")
-H2_EDIT_PATH = re.compile(
-    r"^(src/program/|src/aot/program/|src/vm/xr_program_vm\.(c|h)$|"
-    r"tests/unit/core/test_core_spec\.c$|"
-    r"tests/unit/program/(test_xr_program(_source_build|_verify)?\.c|"
-    r"xr_program_[^/]+_fixture\.h|xr_program_h2_backend_differential\.json)$|"
-    r"tests/unit/vm/(test_xr_program_vm(_runtime)?\.c|"
-    r"xr_program_vm_embedded_fixture\.h)$|"
-    r"tests/unit/aot/test_xr_program_aot(_class\.inc)?\.c$|"
-    r"scripts/check_xr_program_h2_backend_differential\.py$|"
-    r"tests/lib/tests/test_h2_backend_differential\.py$)")
-CANONICAL_EDIT_PATH = re.compile(
-    r"^(src/program/|src/aot/program/|src/vm/xr_(program_vm|typed_)|"
-    r"src/execution/xr_|tests/unit/program/|tests/unit/vm/.*xr_program|"
-    r"tests/unit/aot/.*xr_program|tests/unit/ir/test_xr_program|"
-    r"scripts/(canonical_program_test_profile|program_source_fixtures|"
-    r"run_canonical_program_gate|"
-    r"check_xr_program)[^/]*\.py$|"
-    r"tests/lib/(program_source_fixtures\.py|tests/test_(canonical_program|"
-    r"xr_program)[^/]*\.py)$)")
+# The canonical Program sources and their private VM/AOT owners were retired
+# with the move to LIR; what the exact profiles still own is their tests,
+# fixtures and gate scripts.
+H2_PATH_CLAUSES = (
+    r"tests/unit/core/test_core_spec\.c$",
+    r"tests/unit/program/test_xr_program(_source_build|_verify)?\.c$",
+    r"tests/unit/program/xr_program_[^/]+_fixture\.h$",
+    r"tests/unit/program/xr_program_h2_backend_differential\.json$",
+    r"tests/unit/vm/test_xr_program_vm(_runtime)?\.c$",
+    r"tests/unit/vm/xr_program_vm_embedded_fixture\.h$",
+    r"tests/unit/aot/test_xr_program_aot(_class\.inc)?\.c$",
+    r"scripts/check_xr_program_h2_backend_differential\.py$",
+    r"tests/lib/tests/test_h2_backend_differential\.py$",
+)
+H2_EDIT_PATH = anchored_path_regex(H2_PATH_CLAUSES)
+CANONICAL_PATH_CLAUSES = (
+    r"tests/unit/program/",
+    r"tests/unit/vm/.*xr_program",
+    r"tests/unit/aot/.*xr_program",
+    r"scripts/canonical_program_test_profile[^/]*\.py$",
+    r"scripts/program_source_fixtures[^/]*\.py$",
+    r"scripts/run_canonical_program_gate[^/]*\.py$",
+    r"scripts/check_xr_program[^/]*\.py$",
+    r"tests/lib/tests/test_canonical_program[^/]*\.py$",
+    r"tests/lib/tests/test_xr_program[^/]*\.py$",
+)
+CANONICAL_EDIT_PATH = anchored_path_regex(CANONICAL_PATH_CLAUSES)
 DOCUMENTATION_PATH = re.compile(r"(^|/)(README[^/]*|[^/]+\.md)$")
 
 

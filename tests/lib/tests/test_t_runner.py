@@ -1,6 +1,7 @@
 """Tests for focused selection in the tiered test runner."""
 
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -325,60 +326,122 @@ class AutoRoutingTest(unittest.TestCase):
         self.assert_route("infra", "scripts/t.py",
                           "tests/lib/tests/test_t_runner.py")
 
-    def test_pure_h2_program_vm_aot_verifier_and_source_paths_use_aggregate(self):
-        paths = (
-            "src/program/xr_program_encode.c",
-            "src/vm/xr_program_vm.c",
-            "src/aot/program/xr_backend_ir_verify.c",
-            "src/program/xr_program_verify.c",
-            "src/program/xr_program_source_build.c",
-        )
+    def assert_each_and_all_route(self, expected, paths):
         for path in paths:
             with self.subTest(path=path):
-                self.assert_route("h2", path)
-        self.assert_route("h2", *paths)
+                self.assert_route(expected, path)
+        self.assert_route(expected, *paths)
 
-    def test_h2_owned_tests_and_contract_checkers_use_aggregate(self):
-        self.assert_route(
-            "h2",
-            "tests/unit/core/test_core_spec.c",
-            "tests/unit/program/test_xr_program_source_build.c",
-            "tests/unit/program/xr_program_panic_fixture.h",
-            "tests/unit/vm/test_xr_program_vm_runtime.c",
-            "tests/unit/aot/test_xr_program_aot_class.inc.c",
-            "scripts/check_xr_program_h2_backend_differential.py",
-            "tests/lib/tests/test_h2_backend_differential.py",
+    def test_every_routing_clause_matches_a_tracked_path(self):
+        # A clause naming a removed directory still compiles but routes
+        # nothing, which is how retired source trees once disabled t2.
+        tracked = runner.git_lines(["ls-files"])
+        self.assertTrue(tracked, "git ls-files listed no tracked paths")
+        routes = (
+            ("backend", runner.BACKEND_PATH_CLAUSES, runner.BACKEND_TOUCHED),
+            ("h2", runner.H2_PATH_CLAUSES, runner.H2_EDIT_PATH),
+            ("canonical", runner.CANONICAL_PATH_CLAUSES, runner.CANONICAL_EDIT_PATH),
         )
+        for name, clauses, compiled in routes:
+            self.assertEqual(compiled.pattern,
+                             runner.anchored_path_regex(clauses).pattern)
+            for clause in clauses:
+                pattern = re.compile(f"^({clause})")
+                with self.subTest(route=name, clause=clause):
+                    self.assertTrue(
+                        any(pattern.search(path) for path in tracked),
+                        f"{name} routing clause {clause!r} matches no tracked path")
+
+    def test_owned_routing_cases_name_files_in_the_tree(self):
+        # Routing cases for owned paths must describe the current tree, so a
+        # retired file fails here instead of keeping a stale case green.
+        for path in (*self.H2_PATHS, *self.CANONICAL_ONLY_PATHS,
+                     *self.BACKEND_PATHS, *self.GENERAL_SOURCE_PATHS):
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file(), f"{path} is not in the tree")
+
+    H2_PATHS = (
+        "tests/unit/core/test_core_spec.c",
+        "tests/unit/program/test_xr_program.c",
+        "tests/unit/program/test_xr_program_source_build.c",
+        "tests/unit/program/test_xr_program_verify.c",
+        "tests/unit/program/xr_program_panic_fixture.h",
+        "tests/unit/program/xr_program_h2_backend_differential.json",
+        "tests/unit/vm/test_xr_program_vm.c",
+        "tests/unit/vm/test_xr_program_vm_runtime.c",
+        "tests/unit/vm/xr_program_vm_embedded_fixture.h",
+        "tests/unit/aot/test_xr_program_aot.c",
+        "tests/unit/aot/test_xr_program_aot_class.inc.c",
+        "scripts/check_xr_program_h2_backend_differential.py",
+        "tests/lib/tests/test_h2_backend_differential.py",
+    )
+    CANONICAL_ONLY_PATHS = (
+        "scripts/canonical_program_test_profile.py",
+        "scripts/program_source_fixtures.py",
+        "scripts/run_canonical_program_gate.py",
+        "scripts/check_xr_program_aot_native.py",
+        "tests/unit/program/xr_program_source_cases.json",
+        "tests/unit/vm/test_xr_program_vm_allocations.c",
+        "tests/unit/aot/test_xr_program_aot_module_state.c",
+        "tests/lib/tests/test_canonical_program_test_profile.py",
+        "tests/lib/tests/test_xr_program_aot_native_gate.py",
+    )
+    BACKEND_PATHS = (
+        "src/lir/xlir_c.c",
+        "src/lir/xlir_lower.c",
+        "src/xir/xxir.c",
+        "src/vm/register/xrbc.c",
+        "src/runtime/native/xnative_execution.c",
+        "xisa/core/registry.json",
+        "CMakeLists.txt",
+    )
+    GENERAL_SOURCE_PATHS = (
+        "src/frontend/parser/xparse.c",
+        "src/hir/xhir_body.c",
+        "src/toolchain/xcompiler_session.c",
+        "src/app/toolchain/xtc_host_toolchain.c",
+    )
+
+    def test_h2_owned_tests_fixtures_and_contract_checkers_use_aggregate(self):
+        self.assert_each_and_all_route("h2", self.H2_PATHS)
 
     def test_canonical_only_program_governance_keeps_exact_profile(self):
-        self.assert_route("canonical", "scripts/program_source_fixtures.py",
-                          "tests/unit/program/xr_program_source_cases.json")
+        self.assert_each_and_all_route("canonical", self.CANONICAL_ONLY_PATHS)
 
     def test_documentation_does_not_widen_an_owned_change(self):
-        self.assert_route("h2", "src/program/xr_program_verify.c",
+        self.assert_route("h2", "tests/unit/program/test_xr_program_verify.c",
                           "docs/canonical-program-vm.md")
 
     def test_backend_and_general_source_changes_keep_broad_floors(self):
-        self.assert_route("t2", "src/aot/xi_cgen.c")
-        self.assert_route("t2", "CMakeLists.txt")
-        self.assert_route("t1", "src/frontend/parser/xparse.c")
+        for path in self.BACKEND_PATHS:
+            with self.subTest(path=path):
+                self.assert_route("t2", path)
+        for path in self.GENERAL_SOURCE_PATHS:
+            with self.subTest(path=path):
+                self.assert_route("t1", path)
 
     def test_h2_mixed_with_canonical_only_paths_returns_to_canonical(self):
-        self.assert_route("canonical", "src/program/xr_program_verify.c",
+        self.assert_route("canonical", "tests/unit/program/test_xr_program_verify.c",
                           "scripts/program_source_fixtures.py")
 
     def test_h2_mixed_with_cross_domain_or_unknown_paths_escalates_to_t2(self):
-        self.assert_route("t2", "src/program/xr_program_verify.c",
+        self.assert_route("t2", "tests/unit/program/test_xr_program_verify.c",
                           "src/frontend/parser/xparse.c")
-        self.assert_route("t2", "src/vm/xr_program_vm.c", "new-root-tool.py")
-        self.assert_route("t2", "src/aot/program/xr_backend_ir.c",
-                          "src/aot/xi_cgen.c")
-        self.assert_route("t2", "src/program/xr_program_source_build.c",
+        self.assert_route("t2", "tests/unit/vm/test_xr_program_vm.c", "new-root-tool.py")
+        self.assert_route("t2", "tests/unit/aot/test_xr_program_aot.c",
+                          "src/lir/xlir_c.c")
+        self.assert_route("t2", "tests/unit/program/test_xr_program_source_build.c",
                           "xisa/core/registry.json")
+
+    def test_canonical_only_mixed_with_backend_source_escalates_to_t2(self):
+        self.assert_route("t2", "scripts/program_source_fixtures.py", "src/xir/xxir.c")
+        self.assert_route("t1", "scripts/program_source_fixtures.py",
+                          "src/frontend/parser/xparse.c")
 
     def test_unknown_or_non_h2_mixed_paths_keep_existing_conservative_floor(self):
         self.assert_route("t1", "new-root-tool.py")
         self.assert_route("t1", "scripts/t.py", "src/frontend/parser/xparse.c")
+        self.assert_route("t2", "scripts/t.py", "src/vm/register/xrbc.c")
 
     def test_clean_and_documentation_only_changes_use_bounded_t0(self):
         self.assert_route("t0")
