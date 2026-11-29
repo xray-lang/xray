@@ -59,8 +59,13 @@ stored under <build>/affected-tests/baselines/. A candidate run reports new
 failures and new passes by name against the entry and runs the baseline
 side only for selected tests the entry does not cover yet. The baseline runs
 in place when the working tree is clean at the merge base; otherwise it runs
-in a detached worktree of the merge-base commit with its own build tree,
-both under <build>/affected-tests/, configured with the candidate's options.
+in a detached worktree of the merge-base commit, configured with the
+candidate's options. That worktree is a sibling of the source tree, named
+<source>.affected-baseline-<digest of the build path>, and its build tree
+sits where the candidate's sits (inside it at the same relative path, or
+under <build>/affected-tests/ for an out-of-tree build). A test therefore
+sees the same ancestor directories and neighbouring checkouts on both
+sides; source scanners depend on both.
 A new failure is rerun once serially before it is reported, so a lane that
 fails only under parallel load is named as such rather than as a regression.
 
@@ -94,7 +99,9 @@ from xraytest import buildlock, platform, proc  # noqa: E402
 SANITIZER_LABEL = "sanitizer"
 PRODUCT_ARTIFACTS = frozenset({"xray", "xray.exe"})
 CACHE_DIR = "affected-tests"
-BASELINE_SCHEMA = 1
+# Part of the cache key: results recorded under another checkout layout or
+# entry format are never reused. Bump it when either changes.
+BASELINE_SCHEMA = 2
 OBJECT_SUFFIXES = (".o", ".obj")
 TEXT_LIMIT_BYTES = 4 * 1024 * 1024
 
@@ -1037,7 +1044,8 @@ def toolchain_identity(cache: Dict[str, Tuple[str, str]]) -> Dict[str, object]:
 
 
 def baseline_key(commit: str, identity: Dict[str, object]) -> str:
-    digest = hashlib.sha256(json.dumps({"commit": commit, "identity": identity},
+    digest = hashlib.sha256(json.dumps({"commit": commit, "identity": identity,
+                                        "schema": BASELINE_SCHEMA},
                                        sort_keys=True).encode("utf-8")).hexdigest()
     return f"{commit[:12]}-{digest[:16]}"
 
@@ -1094,32 +1102,66 @@ def in_place_baseline(root: Path, commit: str) -> bool:
 
 
 def baseline_paths(candidate: Tree) -> Tuple[Path, Path]:
-    work = candidate.build / CACHE_DIR
-    return work / "baseline-source", work / "baseline-build"
+    """Return the merge-base checkout of a candidate build tree and its build tree.
+
+    The checkout is a sibling of the candidate source tree, so a test sees the
+    same surroundings on both sides: the same ancestor directories and the
+    same neighbouring checkouts. Source scanners skip every path with a
+    component named like a build tree and read sibling repositories through
+    `..`, so a checkout nested in the candidate build tree scanned nothing and
+    passed where a normal checkout of the same commit fails. Each candidate
+    build tree owns one checkout, named by a digest of the build path. The
+    baseline build tree sits where the candidate's does: at the same relative
+    path inside the checkout, or under <build>/affected-tests/ when the
+    candidate builds outside its source tree.
+    """
+    source = Path(candidate.roots.source).resolve()
+    build = candidate.build.resolve()
+    tag = hashlib.sha256(_key(str(build)).encode("utf-8")).hexdigest()[:8]
+    checkout = source.parent / f"{source.name}.affected-baseline-{tag}"
+    if _under(_key(str(build)), _key(str(source))):
+        return checkout, checkout / build.relative_to(source)
+    return checkout, build / CACHE_DIR / "merge-base-build"
 
 
-def baseline_tree(candidate: Tree, commit: str) -> Tree:
-    """Check out `commit` beside the candidate and configure it the same way.
+def baseline_checkout(candidate: Tree, commit: str) -> bool:
+    """Put the baseline checkout at `commit`; true when it already was there, clean.
 
-    The caller holds the baseline build-tree lock.
+    The caller holds the candidate's build-tree lock, which owns the checkout.
+    This runs before the baseline build-tree lock is taken because an in-tree
+    baseline build keeps that lock inside the checkout.
+    """
+    source = baseline_paths(candidate)[0]
+    root = Path(candidate.roots.source)
+    if not source.exists():
+        git(root, "worktree", "prune")
+        git(root, "worktree", "add", "--quiet", "--detach", str(source), commit)
+        return False
+    # A directory that is not itself a worktree top level resolves to an
+    # enclosing repository, which a forced checkout would overwrite.
+    top = Path(git(source, "rev-parse", "--show-toplevel").strip())
+    common = Path(git(source, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    mine = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    if top.resolve() != source.resolve() or common.resolve() != mine.resolve():
+        raise Failure(f"{source} is not a worktree of {root}; remove it")
+    if (git(source, "rev-parse", "HEAD").strip() == commit and
+            not git(source, "status", "--porcelain").strip()):
+        return True
+    git(source, "checkout", "--quiet", "--detach", "--force", commit)
+    return False
+
+
+def baseline_tree(candidate: Tree, commit: str, current: bool) -> Tree:
+    """Configure the baseline checkout the way the candidate is configured.
+
+    `current` says the checkout already was at `commit`. The caller holds the
+    candidate's and the baseline's build-tree locks.
     """
     source, build_dir = baseline_paths(candidate)
-    root = Path(candidate.roots.source)
-    if (source.exists() and (build_dir / "CMakeCache.txt").is_file() and
-            git(source, "rev-parse", "HEAD").strip() == commit and
-            not git(source, "status", "--porcelain").strip()):
+    if current and (build_dir / "CMakeCache.txt").is_file():
         existing = Tree.open(build_dir)
         if toolchain_identity(existing.cache) == toolchain_identity(candidate.cache):
             return existing.refresh()
-    if source.exists():
-        common = Path(git(source, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-        mine = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-        if common.resolve() != mine.resolve():
-            raise Failure(f"{source} is not a worktree of {root}; remove it")
-        git(source, "checkout", "--quiet", "--detach", "--force", commit)
-    else:
-        git(root, "worktree", "prune")
-        git(root, "worktree", "add", "--quiet", "--detach", str(source), commit)
     argv = [candidate.cmake, "-S", str(source), "-B", str(build_dir), "-G", "Ninja"]
     for name in ("CMAKE_BUILD_TYPE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER"):
         value = cache_value(candidate.cache, name)
@@ -1139,13 +1181,14 @@ def run_baseline(candidate: Tree, store: BaselineStore, names: Sequence[str],
     """Run the missing baseline tests at the merge base and merge them into the store."""
     results = store.load()
     lock = None
+    current = False
     if not in_place:
-        build_dir = baseline_paths(candidate)[1]
-        build_dir.parent.mkdir(parents=True, exist_ok=True)
-        lock = buildlock.BuildTreeLock(build_dir)
+        current = baseline_checkout(candidate, store.commit)
+        lock = buildlock.BuildTreeLock(baseline_paths(candidate)[1])
         lock.__enter__()
     try:
-        tree = (candidate if in_place else baseline_tree(candidate, store.commit)).resolve_all()
+        tree = candidate if in_place else baseline_tree(candidate, store.commit, current)
+        tree = tree.resolve_all()
         wanted = [n for n in tree.inventory if not tree.inventory[n].sanitizer] if complete else list(names)
         missing = [n for n in wanted if n not in results]
         present = [n for n in missing if n in tree.inventory]
