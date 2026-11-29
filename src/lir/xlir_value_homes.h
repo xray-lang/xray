@@ -47,6 +47,10 @@ typedef struct XrLirValueHome {
     /* Verified single-owner MOVE chain. Every member uses the physical
      * owner of this one-based producer. The selected edges do not move it. */
     uint32_t stationary_owner;
+    /* A member of the landing formal's chain. Its owner and staging are the
+     * caller's result landing, so it has no slot or temporary in this Frame;
+     * parameter names the landing formal and stationary_owner the chain. */
+    bool landing;
     /* Cell's actual payload plan is in this same receiving layout image.
      * Borrowed Cell formals have no owner slot, offset or temporary. */
     uint32_t cell_payload_type;
@@ -86,6 +90,10 @@ typedef struct XrLirHomeCall {
      * source_argument is the actual borrowed-origin SSA, not an argument
      * index. result_parameter is the exact callee physical formal ordinal. */
     uint32_t view_result_workspace, view_result_source_argument, view_result_parameter;
+    /* One-based operand ordinal of the callee's landing formal, zero for
+     * none. The caller places that argument in the result's own slot and the
+     * callee runs on it there; no owner moves across the call. */
+    uint32_t landing_argument;
 } XrLirHomeCall;
 
 typedef enum XrLirHomeBindingKind {
@@ -193,6 +201,9 @@ typedef struct XrLirValueHomes {
     size_t workspace_count;
     /* Unique same-typed input origin of a Slice result, UINT32_MAX absent. */
     uint32_t view_result_parameter;
+    /* One-based formal ordinal that lives in the caller's result landing for
+     * the whole call, zero for none. See xr_lir_landing_formal. */
+    uint32_t landing_parameter;
 } XrLirValueHomes;
 
 /* Only for consumers of common homes and the exact LIR edge. Raw execution
@@ -203,6 +214,17 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
     uint32_t producer = homes->values[source].stationary_owner;
     return producer && producer == homes->values[target].stationary_owner;
 }
+
+/* A consumed Array formal whose owner the body only moves along one chain of
+ * holds, unholds and block edges, reads and updates while held, and returns
+ * on every exit. Such a formal never needs a home of its own: the caller
+ * places the argument in its result landing and the body works there, so the
+ * call neither moves the owner in nor moves the result back. Returns the
+ * one-based formal ordinal, zero for none. When members is given it has
+ * value_count + 1 entries and receives every SSA member of that chain, the
+ * formal itself excluded. Both the callee's homes and every caller use this
+ * one predicate. */
+XR_FUNC uint32_t xr_lir_landing_formal(const XrLirModule *, uint32_t function, bool *members);
 
 typedef struct XrLirValueHomesRequest {
     const XrLirModule *module;

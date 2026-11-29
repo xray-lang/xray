@@ -218,6 +218,20 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64;
 }
+/* A member of the landing chain: one Array Header that stays in the caller's
+ * result landing for the whole call. Owner words reach it through the landing
+ * formal's caller owner field, exactly like a borrowed formal. */
+static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    const XrLirValueHomes *homes = code->homes;
+    if (!image || !image->types || !homes || !homes->values || !homes->landing_parameter || !code->locations ||
+        !value || value > code->value_count || value > homes->value_count) return false;
+    const XrLirValueHome *home = &homes->values[value];
+    return home->landing && home->parameter == homes->landing_parameter && home->type &&
+        home->type <= image->type_count && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) &&
+        !home->byte_count && home->offset == SIZE_MAX && home->first_owner == SIZE_MAX &&
+        home->temporary_first_owner == SIZE_MAX && code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
+        (!homes->bindings || !homes->bindings[value].type) && xrt_value_kind_is_array(image->types[home->type - 1].kind);
+}
 /* A borrowed formal that an owner call fills from a plain local owner of its
  * caller: owner reads use the caller's owner field while this activation
  * runs, and an activation entered any other way takes the generic step. */
@@ -285,9 +299,11 @@ static inline bool rbc_value_staged_string(const XrtValueImage *image, const XrR
  * starts or ends the view register; the owner stays where it is. */
 static inline bool rbc_value_held_word(const XrtValueImage *image, const XrRbcValueCode *code,
     XrRbcValueAccess access) {
-    return (access.operation == XR_RBC_VALUE_ARRAY_HOLD || access.operation == XR_RBC_VALUE_ARRAY_UNHOLD) &&
-        !access.other && !access.first && !access.count && rbc_value_header_owner(image, code, access.source) &&
-        rbc_value_header_owner(image, code, access.result) &&
+    if ((access.operation != XR_RBC_VALUE_ARRAY_HOLD && access.operation != XR_RBC_VALUE_ARRAY_UNHOLD) ||
+        access.other || access.first || access.count) return false;
+    if (rbc_value_landing_owner(image, code, access.source) && rbc_value_landing_owner(image, code, access.result))
+        return true;
+    return rbc_value_header_owner(image, code, access.source) && rbc_value_header_owner(image, code, access.result) &&
         code->homes->values[access.source].first_owner == code->homes->values[access.result].first_owner;
 }
 /* A held String append onto a local owner whose suffix is a read operand or a
@@ -454,7 +470,8 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
     if (access.operation == XR_RBC_VALUE_RETURN && !access.index && !access.other && !access.result &&
         !access.first && !access.count && !access.window &&
         (!access.source || rbc_value_plain_scalar(code, access.source) ||
-            rbc_value_header_owner(image, code, access.source))) return XR_RBC_OWNER_RETURN;
+            rbc_value_header_owner(image, code, access.source) || rbc_value_landing_owner(image, code, access.source)))
+        return XR_RBC_OWNER_RETURN;
     return XR_RBC_VALUE_ACCESS;
 }
 

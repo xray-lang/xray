@@ -1,0 +1,129 @@
+// An Array passed in, updated in place and returned is the same value the
+// caller assigns back, whether the result replaces the argument's own
+// variable or a different one. A caller that still shares the Array keeps
+// its copy, a full Array grows, every return path hands the Array back, and
+// a body that also uses the Array elsewhere behaves the same. A caller that
+// passes its own borrowed String along with the Array gets the same result.
+
+fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
+    var f = flags
+    var m = p * p
+    while (m <= n) {
+        f[m] = 0
+        m = m + p
+    }
+    return f
+}
+
+fn bump(a: Array<i64>, i: i64) -> Array<i64> {
+    var b = a
+    b[i] = b[i] + 1
+    b.push(i)
+    return b
+}
+
+fn pick(a: Array<i64>, grow: bool) -> Array<i64> {
+    var b = a
+    if (grow) {
+        b.push(len(b))
+        return b
+    }
+    b[0] = b[0] * 2
+    return b
+}
+
+fn label(a: Array<i64>, name: string) -> Array<i64> {
+    var b = a
+    const text = name + "!"
+    b[0] = b[0] + len(text)
+    return b
+}
+
+fn relabel(g: Array<i64>, name: string) -> Array<i64> {
+    var h = g
+    h = label(h, name)
+    return h
+}
+
+fn total(a: Array<i64>) -> i64 {
+    var t = 0
+    var i = 0
+    while (i < len(a)) {
+        t = t + a[i]
+        i = i + 1
+    }
+    return t
+}
+
+fn spread(a: Array<i64>) -> Array<i64> {
+    var b = a
+    b[0] = total(b)
+    return b
+}
+
+fn main() {
+    const n = 100
+    var flags: Array<i64> = []
+    var i = 0
+    while (i <= n) {
+        flags.push(1)
+        i = i + 1
+    }
+    var count = 0
+    var p = 2
+    while (p <= n) {
+        if (flags[p] == 1) {
+            count = count + 1
+            flags = mark(flags, p, n)
+        }
+        p = p + 1
+    }
+    print(count)
+
+    var a: Array<i64> = [1, 2, 3, 4]
+    var r = 0
+    while (r < 10) {
+        a = bump(a, r % 4)
+        r = r + 1
+    }
+    print(len(a))
+    print(total(a))
+
+    const keep = a
+    const c = bump(a, 0)
+    const d = bump(c, 1)
+    print(keep[0])
+    print(len(keep))
+    print(c[0])
+    print(d[1])
+    print(len(d))
+
+    var e: Array<i64> = [5]
+    e = pick(e, true)
+    e = pick(e, false)
+    e = pick(e, true)
+    print(len(e))
+    print(e[0])
+    print(e[2])
+
+    var g: Array<i64> = [1, 2]
+    g = label(g, "abc")
+    print(g[0])
+    g = spread(g)
+    print(g[0])
+    g = relabel(g, "xy")
+    print(g[0])
+    const h = relabel(g, "abcd")
+    print(h[0])
+    print(g[0])
+
+    var big: Array<i64> = []
+    var k = 0
+    while (k < 3000) {
+        big = bump([k], 0)
+        k = k + 1
+    }
+    print(big[0])
+    print(len(big))
+}
+main()

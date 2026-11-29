@@ -602,8 +602,9 @@ static bool rbc_directory_frame_entry(const XrRbcFunction *function, size_t pc) 
  * the bytecode flow decides which view it holds at each word. */
 static bool rbc_value_held_owner(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     XrtValueKind kind = rbc_value_kind(module, code, value);
-    return rbc_value_array(module, code, value, true) && kind != XRT_VALUE_ARRAY_STRING &&
-        xrt_value_kind_is_scalar_array(kind);
+    return (rbc_value_array(module, code, value, true) ||
+            rbc_value_landing_owner(xr_rbc_module_value_image(module), code, value)) &&
+        kind != XRT_VALUE_ARRAY_STRING && xrt_value_kind_is_scalar_array(kind);
 }
 static bool rbc_value_held_access_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess a) {
@@ -968,6 +969,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 XrRbcRegisterKind kind=location.kind==XR_RBC_VALUE_REGISTER ? rbc_register_kind(target,location.index) : XR_RBC_BITS;
                 if (!rbc_value_scalar(code,function,source,kind)) return false;
             }
+        }
+        /* A landing callee runs in the result's own slot, which the argument
+         * reaches from another local slot of this Frame. */
+        uint32_t landing=callee && callee->homes ? callee->homes->landing_parameter : 0;
+        if (landing) {
+            const XrLirValueHome *argument=landing<=a.count ? rbc_value_home(code,code->arguments[a.first+landing-1]) : NULL;
+            const XrLirValueHome *result=rbc_value_home(code,a.result);
+            if (invoke || !argument || !result || !code->homes || argument->parameter || result->parameter ||
+                argument->owner_count!=1 || result->owner_count!=1 || argument->type!=result->type ||
+                argument->first_owner>=code->homes->frame.slot_count || result->first_owner>=code->homes->frame.slot_count)
+                return false;
         }
         if (invoke)
             return a.result!=a.other && rbc_register_kind(function,a.window)==XR_RBC_CALL_WINDOW &&

@@ -375,6 +375,14 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
                 "    return frame ? xrt_managed_frame_leave(root, frame) : XRT_MANAGED_OK;\n}\n");
             continue;
         }
+        if (source->landing) {
+            /* The landing chain returns where it already is; no helper. */
+            if (source->type != homes->result_type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "landing return lost its exact result home"); return;
+            }
+            if (!declared) { c_value_landing(c, homes); declared = true; }
+            continue;
+        }
         bool borrowed = event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY &&
             source->type == homes->result_type && !source->owner_count &&
             source->transport == XR_LIR_CALLABLE_TRANSPORT_BORROW;

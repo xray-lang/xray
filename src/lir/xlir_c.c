@@ -88,11 +88,14 @@ typedef struct LirC {
     size_t array_stage_event_cursor, array_stage_workspace_cursor;
     size_t map_stage_event_cursor, map_stage_workspace_cursor;
     size_t set_stage_event_cursor, set_stage_workspace_cursor, set_event_cursor;
-    size_t view_call_cursor, view_event_cursor;
+    size_t view_call_cursor, view_event_cursor, landing_call_cursor;
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
     size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
+    /* One-based operand of the call being emitted that its callee runs in
+     * this call's result landing, zero otherwise. */
+    uint32_t landing_argument;
 } LirC;
 static void c_values_emit_types(LirC *);
 static void c_values_function(LirC *);
@@ -231,8 +234,20 @@ static void c_function_name(LirC *c, uint32_t id) {
     else
         c_format(c, "xrl_f%" PRIu32, id);
 }
+/* A member of this function's landing chain: its owner is the caller's
+ * result landing, never a slot of this function's own Frame. */
+static bool c_landing(const LirC *c, uint32_t id) {
+    return c->homes && id && id <= c->homes->value_count && c->homes->values[id].landing;
+}
+static bool c_landing_formal(const LirC *c, uint32_t parameter) {
+    return c->homes && c->homes->landing_parameter == parameter + 1;
+}
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
+    if (c_landing(c, id)) {
+        c_format(c, "(*(XrlValue_%" PRIu32 " *)(void *)xrl_result.destination)", c->homes->values[id].type);
+        return;
+    }
     for (uint32_t p = 0; p < c->view.parameter_count; ++p) {
         if (c->view.parameters[p] == id) {
             c_format(c, "p%" PRIu32, p);
@@ -281,6 +296,7 @@ static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee,
     c_text(c, "    {\n");
     for (uint32_t k = 0; k < callee->consumed_parameter_count && c->status == XR_LIR_C_OK; ++k) {
         uint32_t a = callee->consumed_parameters[k];
+        if (a + 1 == c->landing_argument) continue;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->operands[a]] : NULL;
         if (!home || home->owner_count != 1 || home->parameter) {
             c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no single owner home");
@@ -990,7 +1006,7 @@ static void c_declarations(LirC *c) {
     c_format(c, "    uint64_t v%" PRIu32 ";\n", c->scratch);
     c_format(c, "    (void)&v%" PRIu32 ";\n", c->scratch);
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
-        c_format(c, "    (void)p%" PRIu32 ";\n", p);
+        if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
     if (c->view.error) {
         if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result))
             c_text(c,"    (void)xrl_success;\n");

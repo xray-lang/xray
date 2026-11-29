@@ -10,6 +10,7 @@
 #include "lir/xlir_builder.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_print.h"
+#include "lir/xlir_value_homes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,7 +155,62 @@ static void string_elements_unheld(void) {
     free(printed.bytes);
 }
 
+/* The one-based landing formal of the named consuming body, zero for none. */
+static uint32_t landing_of(const char *text, const char *name) {
+    SourceFixture source = source_fixture(text);
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false};
+    XrLirLowered lowered = {0};
+    XrLirLowerFailure failure = {0};
+    CHECK(xr_lir_lower_program_checked(&request, &lowered, &failure) == XR_LIR_OK);
+    uint32_t landing = UINT32_MAX;
+    for (uint32_t f = 1; f <= xr_lir_function_count(lowered.module); ++f) {
+        XrLirFunctionView view;
+        CHECK(xr_lir_function_view(lowered.module, (XrLirFunction){lowered.module, f}, &view) == XR_LIR_OK);
+        if (view.name_length != strlen(name) || memcmp(view.name, name, view.name_length)) continue;
+        bool *members = calloc((size_t)view.value_count + 1, sizeof(*members));
+        CHECK(members);
+        landing = xr_lir_landing_formal(lowered.module, f, members);
+        CHECK(landing == xr_lir_landing_formal(lowered.module, f, NULL));
+        size_t count = 0;
+        for (uint32_t v = 1; v <= view.value_count; ++v) count += members[v];
+        CHECK(landing ? count >= 1 : count == 0);
+        for (uint32_t p = 0; p < view.parameter_count; ++p) CHECK(!members[view.parameters[p]]);
+        free(members);
+    }
+    CHECK(landing != UINT32_MAX);
+    xr_lir_lowered_free(&lowered);
+    xr_lir_lower_failure_free(&failure);
+    source_fixture_free(&source);
+    return landing;
+}
+/* A consumed Array that the body only holds, reads, updates and returns on
+ * every path lives in its caller's result landing. Any other use of it, a
+ * path that returns another Array, or a dropped formal keeps it adopted. */
+static void landing_formals(void) {
+    const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(a, 1)\n    print(a[0])\n}\nmain()\n";
+    char text[2048];
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+        "    b[i] = b[i] + 1\n    b.push(i)\n    return b\n}\n%s", call);
+    CHECK(landing_of(text, "f1_f$consume") == 1);
+    snprintf(text, sizeof(text), "fn f(n: i64, a: Array<i64>) -> Array<i64> {\n    var b = a\n"
+        "    var i = 0\n    while (i < len(b)) { b[i] = b[i] * n; i = i + 1 }\n"
+        "    if (n > 2) { return b }\n    b.push(n)\n    return b\n}\n"
+        "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(3, a)\n    print(a[0])\n}\nmain()\n");
+    CHECK(landing_of(text, "f1_f$consume") == 2);
+    snprintf(text, sizeof(text), "fn g(a: Array<i64>) -> i64 { return len(a) }\n"
+        "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+        "    b[i] = g(b)\n    return b\n}\n%s", call);
+    CHECK(landing_of(text, "f2_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+        "    if (i > 0) { return [i] }\n    return b\n}\n%s", call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+        "    b = [i]\n    return b\n}\n%s", call);
+    CHECK(landing_of(text, "f1_f$consume") == 0);
+}
+
 int main(void) {
+    landing_formals();
     whole_function_chain();
     call_alias_in_loop();
     string_elements_unheld();

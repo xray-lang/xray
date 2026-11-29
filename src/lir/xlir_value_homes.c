@@ -704,6 +704,130 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     return true;
 }
 
+/* The only operations a landing chain member may appear in, always as the
+ * Array operand: a hold or unhold continues the chain, held reads and
+ * updates keep it, and a return ends it. */
+static bool lir_landing_use(XrLirOp op, uint32_t operand) {
+    switch (op) {
+    case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_RET:
+    case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
+        return operand == 0;
+    default:
+        return false;
+    }
+}
+static const XrLirBlockData *lir_landing_target(const XrLirFunctionData *f, const XrLirEdgeView *edge) {
+    return edge->target && edge->target <= f->block_count ? &f->blocks[edge->target - 1] : NULL;
+}
+/* Grows the chain from the adopted owner through holds, unholds and edges,
+ * then proves every use stays on it, every edge into a member carries a
+ * member and every exit returns one. */
+static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, bool *members) {
+    uint32_t adopted = 0, formal_uses = 0;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+            for (uint32_t a = 0; a < i->operand_count; ++a)
+                if (i->operands[a] == formal) {
+                    ++formal_uses;
+                    if (i->op == XR_LIR_PARAMETER_ADOPT && i->type == XR_LIR_ARRAY && i->result) adopted = i->result;
+                }
+            for (uint32_t e = 0; e < i->edge_count; ++e)
+                for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
+                    formal_uses += i->edges[e].arguments[a] == formal;
+        }
+    if (formal_uses != 1 || !adopted) return false;
+    memset(members, 0, ((size_t)f->value_count + 1) * sizeof(*members));
+    members[adopted] = true;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+                const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+                if ((i->op == XR_LIR_ARRAY_HOLD || i->op == XR_LIR_ARRAY_UNHOLD) && i->operand_count == 1 &&
+                    members[i->operands[0]] && i->result && !members[i->result])
+                    changed = members[i->result] = true;
+                for (uint32_t e = 0; e < i->edge_count; ++e) {
+                    const XrLirBlockData *target = lir_landing_target(f, &i->edges[e]);
+                    uint32_t offset = xr_lir_edge_parameter_offset(i, e);
+                    for (uint32_t a = 0; target && a < i->edges[e].argument_count; ++a) {
+                        if (!members[i->edges[e].arguments[a]] || a + offset >= target->parameter_count) continue;
+                        uint32_t parameter = target->parameters[a + offset];
+                        if (!members[parameter]) changed = members[parameter] = true;
+                    }
+                }
+            }
+    }
+    bool returns = false;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+            if (xr_lir_function_exit(i->op)) {
+                if (i->op != XR_LIR_RET || i->operand_count != 1 || !members[i->operands[0]]) return false;
+                returns = true;
+            }
+            for (uint32_t a = 0; a < i->operand_count; ++a)
+                if (members[i->operands[a]] && !lir_landing_use(i->op, a)) return false;
+            /* Only plain branches carry the chain; their arguments map one to
+             * one onto the target's parameters. */
+            bool branch = i->op == XR_LIR_BR || i->op == XR_LIR_CONDBR;
+            for (uint32_t e = 0; e < i->edge_count; ++e) {
+                const XrLirBlockData *target = lir_landing_target(f, &i->edges[e]);
+                if (!target) return false;
+                for (uint32_t a = 0; a < target->parameter_count; ++a) {
+                    if (!members[target->parameters[a]]) continue;
+                    if (!branch || a >= i->edges[e].argument_count || !members[i->edges[e].arguments[a]])
+                        return false;
+                }
+                for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
+                    if (members[i->edges[e].arguments[a]] && (!branch || a >= target->parameter_count ||
+                        !members[target->parameters[a]])) return false;
+            }
+        }
+    return returns;
+}
+XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t function, bool *members) {
+    if (!module || !function || function > module->function_count) return 0;
+    const XrLirFunctionData *f = &module->functions[function - 1];
+    if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_ARRAY ||
+        !f->consumed_parameter_count || f->has_cleanups || f->closure.callable || f->test_error_boundary ||
+        f->value_count == UINT32_MAX) return 0;
+    bool *scratch = members ? members : xr_calloc((size_t)f->value_count + 1, sizeof(*scratch));
+    if (!scratch) return 0;
+    uint32_t landing = 0;
+    for (uint32_t k = 0; k < f->consumed_parameter_count && !landing; ++k) {
+        uint32_t p = f->consumed_parameters[k];
+        if (p < f->parameter_count && f->parameter_types[p] == XR_LIR_ARRAY &&
+            lir_landing_chain(f, f->parameters[p], scratch)) landing = p + 1;
+    }
+    if (!landing && members) memset(members, 0, ((size_t)f->value_count + 1) * sizeof(*members));
+    if (!members) xr_free(scratch);
+    return landing;
+}
+
+/* Every member of the landing chain names the landing formal and the adopted
+ * owner, replacing any per-segment stationary chain it had. */
+static bool lir_home_landing(LirHomeBuilder *b, XrLirValueHome *values, size_t count) {
+    LirHomeCompiler *c = &b->compiler;
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    if (!f->consumed_parameter_count || f->result != XR_LIR_ARRAY) return true;
+    bool *members = xr_calloc(count, sizeof(*members));
+    if (!members) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify the landing chain");
+    uint32_t landing = xr_lir_landing_formal(c->input, c->function.id, members), adopted = 0;
+    for (uint32_t v = 1; landing && v < count; ++v) {
+        const XrLirInstructionView *definition = members[v] ? xr_lir_internal_value_definition(f, v) : NULL;
+        if (definition && definition->op == XR_LIR_PARAMETER_ADOPT) adopted = v;
+    }
+    for (uint32_t v = 1; adopted && v < count; ++v)
+        if (members[v]) {
+            values[v].landing = true;
+            values[v].stationary_owner = adopted;
+        }
+    xr_free(members);
+    if (landing && !adopted) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its adopted owner");
+    b->homes->landing_parameter = landing;
+    return true;
+}
 static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership) {
     LirHomeCompiler *c = &b->compiler;
     size_t count = (size_t)c->view.value_count + 1;
@@ -715,6 +839,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         .offset=SIZE_MAX, .first_owner=SIZE_MAX, .temporary_offset=SIZE_MAX, .temporary_first_owner=SIZE_MAX,
         .literal_cache_offset=SIZE_MAX, .literal_cache_owner=SIZE_MAX,.view_parameter=UINT32_MAX};
     if (!lir_home_callable_rows(b,ownership,values) || !lir_home_stationary_owners(b, ownership, values, count)) return false;
+    if (!lir_home_landing(b, values, count)) return false;
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
         XrLirType type; XrLirValueLayoutKey key;
@@ -741,14 +866,22 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         for (uint32_t p = 0; p < c->view.parameter_count; ++p)
             if (c->view.parameters[p] == v) home->parameter = p + 1;
         bool slice = spec.kind == XRT_VALUE_SLICE_I64 || spec.kind == XRT_VALUE_SLICE_U8;
+        if (home->landing && (slice || spec.owned_count != 1 || spec.size != sizeof(XrtManagedHeader *) ||
+            !xrt_value_kind_is_array(spec.kind)))
+            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single Array Header");
         if (slice) { if (!lir_home_slice(b, home, v)) return false; }
-        else if (!home->parameter && (!home->stationary_owner || home->stationary_owner == v) &&
+        else if (!home->parameter && !home->landing && (!home->stationary_owner || home->stationary_owner == v) &&
             !lir_home_reserve(b, &spec, &home->offset, &home->first_owner)) return false;
         if (borrowed) home->first_owner = SIZE_MAX;
         if (!lir_home_byte_spans(b, home, &spec)) return false;
     }
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         XrLirValueHome *home = &values[v];
+        if (home->landing) {
+            if (home->type != values[home->stationary_owner].type || home->owner_count != 1)
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its one Array type");
+            continue;
+        }
         if (!home->stationary_owner || home->stationary_owner == v) continue;
         const XrLirValueHome *owner = &values[home->stationary_owner];
         if (home->type != owner->type || owner->owner_count != 1 || owner->first_owner == SIZE_MAX)
@@ -783,6 +916,8 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         }
     }
     if (has_literal_cache && !lir_home_literal_borrows(c, values, count)) return false;
+    for (uint32_t v = 1; b->homes->landing_parameter && v <= c->view.value_count; ++v)
+        if (values[v].landing) values[v].parameter = b->homes->landing_parameter;
     XrLirValueLayoutKey key; XrtValuePlanSpec result;
     if (lir_home_key(c->input, c->function, 0, c->view.result, &key)) {
         uint32_t ordinal;
@@ -879,7 +1014,12 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
             if (instruction.op == XR_LIR_CALL) {
                 XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,
                     .result=instruction.result,.first=b->arguments.count,.count=instruction.operand_count,
-                    .view_result_parameter=UINT32_MAX};
+                    .view_result_parameter=UINT32_MAX,
+                    .landing_argument=xr_lir_landing_formal(c->input, instruction.callee, NULL)};
+                if (call.landing_argument && (!instruction.result || !values[instruction.result].owner_count ||
+                    values[instruction.result].first_owner == SIZE_MAX ||
+                    values[instruction.operands[call.landing_argument - 1]].first_owner == SIZE_MAX))
+                    return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"landing call lost its caller owner slots");
                 if (instruction.result && values[instruction.result].view_storage) {
                     XrLirSliceFunctionFact callee;
                     if (xr_lir_slice_function_fact(c->input,instruction.callee,&callee) != XR_LIR_OK ||
@@ -921,7 +1061,8 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                     }
                     if (values[target.parameters[p + offset]].type == 0) continue;
                     if (values[edge.arguments[p]].type != values[target.parameters[p + offset]].type ||
-                        values[target.parameters[p + offset]].temporary_offset == SIZE_MAX)
+                        (values[target.parameters[p + offset]].temporary_offset == SIZE_MAX &&
+                         !values[target.parameters[p + offset]].landing))
                         return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "selected edge lost its exact receiving homes");
                     if (values[target.parameters[p + offset]].owner_count && !matched)
                         return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "owned edge has no verified transfer event");
@@ -1025,17 +1166,18 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             if (!fact.value || fact.value > b->homes->value_count)
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "owner event has no receiving value");
             XrLirValueHome *home = &((XrLirValueHome *)b->homes->values)[fact.value];
-            if (home->owner_count && home->parameter)
+            if (home->owner_count && home->parameter && !home->landing)
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "borrowed parameter cannot become an implicit owner");
             /* Members of one stationary chain share its slot and never live
-             * at once, so they also share the producer's staging temporary. */
+             * at once, so they also share the producer's staging temporary.
+             * A landing member stages in the caller's landing instead. */
             XrLirValueHome *producer = home->stationary_owner && home->stationary_owner != fact.value ?
                 &((XrLirValueHome *)b->homes->values)[home->stationary_owner] : NULL;
-            if (home->owner_count && producer) {
+            if (home->owner_count && !home->landing && producer) {
                 if (producer->type != home->type || !lir_home_temporary(b, producer)) return false;
                 home->temporary_offset = producer->temporary_offset;
                 home->temporary_first_owner = producer->temporary_first_owner;
-            } else if (home->owner_count && !lir_home_temporary(b, home)) return false;
+            } else if (home->owner_count && !home->landing && !lir_home_temporary(b, home)) return false;
         }
         XrLirHomeEvent row = {.kind=(uint32_t)fact.kind,.block=fact.block,.instruction=fact.instruction,.source=fact.value,
             .argument=fact.argument,.edge=fact.edge,.target_block=fact.target_block,.target=fact.target_value,

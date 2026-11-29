@@ -65,6 +65,9 @@ static void c_held_edge(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView
  * stationary chain both values name one slot. */
 static void c_held_move(LirC *c, uint32_t from, uint32_t to, uint32_t source) {
     const XrLirValueHome *origin = &c->homes->values[from], *destination = &c->homes->values[to];
+    /* The landing chain never leaves the caller's landing. */
+    XR_CHECK(origin->landing == destination->landing, "a hold stays on or off the landing chain");
+    if (origin->landing) return;
     XR_CHECK(origin->owner_count == 1 && destination->owner_count == 1 && !origin->parameter &&
         !destination->parameter, "held Array transfers stay between local owner homes");
     if (origin->first_owner == destination->first_owner) return;
@@ -90,7 +93,11 @@ static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType elem
     const XrLirValueHome *home = &c->homes->values[held];
     bool set = v->op == XR_LIR_ARRAY_HELD_SET;
     c_held_flush(c, held);
-    c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
+    if (home->landing)
+        c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
+            ".nulls=XRT_PLACE_NONNULL}, %s, xrl_result.frame, xrl_result.temporary_first_owner, &(XrtArrayUpdate){%s, ",
+            c_array_kind(element), set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+    else c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
         "%s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element),
         home->temporary_first_owner, set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
     if (set) c_value(c, v->operands[1]); else c_text(c, "0");
@@ -232,14 +239,14 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     const char *bounds = "    if ((uint64_t)";
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD:
-        c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result, source);
         c_held_load(c, v->result);
         c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", v->result);
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
         return;
     case XR_LIR_ARRAY_UNHOLD:
-        c_values_ensure(c, source);
+        if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_flush(c, held);
         c_held_move(c, held, v->result, source);
         return;

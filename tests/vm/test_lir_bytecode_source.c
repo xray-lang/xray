@@ -317,12 +317,13 @@ static void owner_calls(void) {
  * held Array whose owner stays in one slot only loads its view, an owner
  * result moves into the caller's slot, and borrowed formals read the caller's
  * owner field. A callee entered by the generic call, here through a
- * forwarded formal, takes the generic step for the same reads. */
+ * forwarded formal, takes the generic step for the same reads. touch also
+ * passes its Array to another call, so its formal is not a landing formal. */
 static void owner_transfers(void) {
     XrRbcProgram *program = callable(
         "fn touch(a:Array<i64>,i:i64)->Array<i64> {\n"
         "    var b=a\n"
-        "    b[i]=b[i]+1\n"
+        "    b[i]=b[i]+1+total(b,\"\")-total(b,\"\")\n"
         "    return b\n"
         "}\n"
         "fn total(a:Array<i64>,s:string)->i64 {\n"
@@ -366,6 +367,46 @@ static void owner_transfers(void) {
         counts[XR_RBC_OWNER_ARRAY_GET] >= 1 && counts[XR_RBC_OWNER_ARRAY_LEN] >= 1 &&
         counts[XR_RBC_OWNER_STRING_LENGTH] >= 1 && counts[XR_RBC_OWNER_RETURN] >= 3);
     CHECK(run(program, 3) == 19019 && run(program, 10) == 40040);
+    xr_rbc_program_destroy(program);
+}
+
+/* A consumed formal that is only held, updated and returned lives in its
+ * caller's result landing: the body has no adopt word and returns nothing.
+ * The caller either shares the slot or first moves the argument there; a
+ * shared Array still copies on write and a full one still grows. */
+static void landing_formals(void) {
+    XrRbcProgram *program = callable(
+        "fn bump(a:Array<i64>,i:i64)->Array<i64> {\n"
+        "    var b=a\n"
+        "    b[i]=b[i]+1\n"
+        "    b.push(i)\n"
+        "    return b\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2,3,4]\n"
+        "    var r=0\n"
+        "    while (r<n) {\n"
+        "        a=bump(a,r%4)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    const keep=a\n"
+        "    const c=bump(a,0)\n"
+        "    const d=bump(c,1)\n"
+        "    return len(d)*10000+d[0]*1000+d[1]*100+keep[0]*10+len(keep)-n\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t adopts = 0, holds = 0, returns = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
+            uint32_t op = module->functions[f].code[pc] & 255u;
+            adopts += op == XR_RBC_OWNER_ADOPT;
+            holds += op == XR_RBC_OWNER_ARRAY_HOLD;
+            returns += op == XR_RBC_OWNER_RETURN;
+        }
+    CHECK(adopts == 0 && holds >= 1 && returns >= 2);
+    /* n=3: a=[2,3,4,4,0,1,2], keep shares it; c and d copy on their write. */
+    CHECK(run(program, 3) == 9 * 10000 + 3 * 1000 + 4 * 100 + 2 * 10 + 7 - 3);
+    CHECK(run(program, 8) == 14 * 10000 + 4 * 1000 + 5 * 100 + 3 * 10 + 12 - 8);
     xr_rbc_program_destroy(program);
 }
 
@@ -1243,6 +1284,7 @@ int main(int argc, char **argv) {
     local_string_words();
     owner_calls();
     owner_transfers();
+    landing_formals();
     numbered_values();
     kept_map_reads();
     local_array_updates();

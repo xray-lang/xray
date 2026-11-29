@@ -235,7 +235,7 @@ static void c_values_function(LirC *c) {
     c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
     c->map_stage_event_cursor = c->map_stage_workspace_cursor = 0;
     c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
-    c->view_call_cursor = c->view_event_cursor = 0;
+    c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->array_frame_block = 0;
     c->binding_forward_cursor = 0;
     c->binding_forward_pending = NULL;
@@ -495,6 +495,7 @@ static bool c_values_signature(LirC *c, bool definition) {
     c_function_name(c, c->function.id);
     c_format(c, "(XrlLanding_%" PRIu32 " xrl_result", c->function.id);
     for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
+        if (c_landing_formal(c, p)) continue;
         c_text(c, ", ");
         c_parameter(c, p);
     }
@@ -505,6 +506,42 @@ static bool c_values_signature(LirC *c, bool definition) {
     return true;
 }
 
+/* The call's verified home row says which argument, if any, the callee runs
+ * in this call's landing. That argument moves into the result's own slot
+ * first unless the two already share it. */
+static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    /* Home calls are in block and instruction order, like emission. */
+    const XrLirHomeCall *call = NULL;
+    while (c->landing_call_cursor < c->homes->call_count) {
+        const XrLirHomeCall *candidate = &c->homes->calls[c->landing_call_cursor];
+        if (candidate->block > c->block || (candidate->block == c->block && candidate->instruction > c->instruction)) break;
+        ++c->landing_call_cursor;
+        if (candidate->block == c->block && candidate->instruction == c->instruction) { call = candidate; break; }
+    }
+    const XrLirValueHomes *callee = c->value_homes ? c->value_homes[v->callee - 1] : NULL;
+    uint32_t landing = call ? call->landing_argument : 0;
+    if (!call || call->callee != v->callee || call->result != v->result ||
+        landing != (callee ? callee->landing_parameter : 0) || landing > v->operand_count) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "owned call lost its verified landing row");
+        return 0;
+    }
+    if (!landing) return 0;
+    const XrLirValueHome *argument = &c->homes->values[v->operands[landing - 1]];
+    const XrLirValueHome *result = &c->homes->values[v->result];
+    if (argument->owner_count != 1 || result->owner_count != 1 || argument->parameter || result->parameter ||
+        argument->type != result->type || argument->first_owner == SIZE_MAX || result->first_owner == SIZE_MAX) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "landing call lost its caller owner slots");
+        return 0;
+    }
+    if (argument->first_owner != result->first_owner) {
+        c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
+            result->first_owner, argument->first_owner);
+        c_text(c, "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+        c_owned_source(c, source);
+        c_text(c, "); }\n");
+    }
+    return landing;
+}
 static void c_values_call_landing(LirC *c, uint32_t callee, uint32_t destination) {
     const XrLirValueHome *home = &c->homes->values[destination];
     c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, %zu, %zu, (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
@@ -608,15 +645,30 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         XrLirFunctionView callee;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
         c_values_ensure(c, source);
+        c->landing_argument = c_values_landing_argument(c, v, source);
+        if (c->status != XR_LIR_C_OK) return true;
         c_consumed_arguments_begin(c, &callee, v);
         c_text(c, "    "); c_function_name(c, v->callee);
         c_text(c, "(");
         c_values_call_landing(c, v->callee, v->result);
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
+            if (a + 1 == c->landing_argument) continue;
             c_text(c, ", "); c_consumed_argument(c, &callee, v, a);
         }
         c_text(c, ");\n");
         c_consumed_arguments_end(c, &callee);
+        c->landing_argument = 0;
+        return true;
+    }
+    if (v->op == XR_LIR_RET && v->operand_count == 1 && c_landing(c, v->operands[0])) {
+        /* The result already sits in the caller's landing. */
+        if (c->homes->owned_frame_needed) {
+            c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
+            c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+            c_owned_source(c, source);
+            c_text(c, "); }\n");
+        }
+        c_text(c, "    return;\n");
         return true;
     }
     if (v->op == XR_LIR_RET && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) {

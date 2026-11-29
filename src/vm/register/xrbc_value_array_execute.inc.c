@@ -266,8 +266,13 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
     if ((unsigned)kind>=XRT_BACKING_ARRAY_COUNT || kind==XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
     uint32_t owner=write ? access.source : access.result;
     const XrLirValueHome *home=rbc_value_home(activation->code,owner);
+    /* A landing owner lives in its caller's home, staging included. */
+    RbcValueOrigin origin_owner=rbc_value_origin(activation,owner);
+    if (!origin_owner.activation) return XRT_MANAGED_ARGUMENT;
+    const XrLirValueHome *staged=rbc_value_home(origin_owner.activation->code,origin_owner.value);
+    XrtManagedFrame *staging=origin_owner.activation->frame;
     XrtPlace place;
-    XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,owner),false,0,&place);
+    XrtManagedStatus status=rbc_value_place(origin_owner,false,0,&place);
     if (status!=XRT_MANAGED_OK) return status;
     if (!write && rbc_value_home(activation->code,access.source)->first_owner!=home->first_owner) {
         XrtPlace origin;
@@ -294,7 +299,7 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
         else if (kind==XRT_BACKING_ARRAY_F64) memcpy(&update.item.value.f64,&bits,sizeof(bits));
         else if (kind==XRT_BACKING_ARRAY_U64) update.item.value.u64=bits;
         else memcpy(&update.item.value.i64,&bits,sizeof(bits));
-        status=xrt_array_held_update_place(place,kind,activation->frame,home->temporary_first_owner,types,&update);
+        status=xrt_array_held_update_place(place,kind,staging,staged->temporary_first_owner,types,&update);
         if (status!=XRT_MANAGED_OK) return status;
     }
     const XrtManagedHeader *header=NULL;

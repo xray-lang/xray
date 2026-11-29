@@ -385,6 +385,8 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_collection_binding_stage_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;
     }
+    /* The landing formal is already where its chain lives. */
+    if (v->op==XR_LIR_PARAMETER_ADOPT && c_landing(c,v->result)) return;
     bool forwarded_drop=(v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) && c_binding_forward_drop(c,v);
     if (!forwarded_drop && v->op!=XR_LIR_ARRAY_BORROW) c_values_ensure(c,source);
     if (v->op==XR_LIR_ARRAY_BORROW) {
