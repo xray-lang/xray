@@ -352,7 +352,7 @@ tests/diff/cases/semantics/stdlib/encoding_module.xr  # error: E0330: throwing c
 tests/diff/cases/semantics/stdlib/encoding_property_direct.xr  # error: constructed XIR failed checking during view lifetime normalization at function 9 block 2 instruction 5 
 tests/diff/cases/semantics/stdlib/exact_scalar_parse_contract.xr  # F64_TRY_PARSE is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr  # error: this fixed array element is not yet supported by the compiler
-tests/diff/cases/semantics/stdlib/http2_surface_direct.xr  # error: E0330: throwing call requires try or a try body
+tests/diff/cases/semantics/stdlib/http2_surface_direct.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/http_chunked_body_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_cookie_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_error_nested_enum_payload_direct.xr  # error: class field carrier is not implemented

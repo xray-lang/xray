@@ -217,7 +217,7 @@ fn _headerForbidden(lowerName: string, value: string) -> bool {
 // violation. Both the header count and the parallel-array length live here:
 // callers hand over two arrays and the pairing is only meaningful when they
 // are the same length.
-fn _validateRequest(method: string, names: Array<string>, values: Array<string>) {
+fn _validateRequest(method: string, names: Array<string>, values: Array<string>) throws(Http2Error) {
     if (!_methodValid(method)) {
         throw Http2Error.ProtocolError { reason: "method is not a token: " + method }
     }
@@ -836,7 +836,7 @@ fn _readU32(src: Array<u8>, pos: i64) -> i64 {
 // Append a nine-byte frame header. A length above the 24-bit ceiling would
 // silently truncate, so it is refused instead; the C writer truncated.
 export fn writeFrameHeader(out: ref Array<u8>, length: i64, kind: i64, flags: i64,
-                           streamId: i64) {
+                           streamId: i64) throws(Http2Error) {
     if (length < 0 || length > MAX_ALLOWED_FRAME_SIZE) {
         throw Http2Error.FramingError { reason: "frame length out of range: " + string(length) }
     }
@@ -984,27 +984,27 @@ export fn encodeClientSettings(settings: Settings) -> Array<u8> {
     _writeSetting(ref payload, SETTINGS_ENABLE_PUSH, 0)
 
     var out = Array<u8>()
-    writeFrameHeader(ref out, len(payload), FRAME_SETTINGS, 0, 0)
+    try! writeFrameHeader(ref out, len(payload), FRAME_SETTINGS, 0, 0)
     out.appendFrom(payload[:])
     return out
 }
 
 export fn encodeSettingsAck() -> Array<u8> {
     var out = Array<u8>()
-    writeFrameHeader(ref out, 0, FRAME_SETTINGS, FLAG_ACK, 0)
+    try! writeFrameHeader(ref out, 0, FRAME_SETTINGS, FLAG_ACK, 0)
     return out
 }
 
 export fn encodeWindowUpdate(streamId: i64, increment: i64) -> Array<u8> {
     var out = Array<u8>()
-    writeFrameHeader(ref out, 4, FRAME_WINDOW_UPDATE, 0, streamId)
+    try! writeFrameHeader(ref out, 4, FRAME_WINDOW_UPDATE, 0, streamId)
     _writeU32(ref out, increment & MAX_WINDOW)
     return out
 }
 
 export fn encodeRstStream(streamId: i64, errorCode: i64) -> Array<u8> {
     var out = Array<u8>()
-    writeFrameHeader(ref out, 4, FRAME_RST_STREAM, 0, streamId)
+    try! writeFrameHeader(ref out, 4, FRAME_RST_STREAM, 0, streamId)
     _writeU32(ref out, errorCode)
     return out
 }
@@ -1013,7 +1013,7 @@ export fn encodeRstStream(streamId: i64, errorCode: i64) -> Array<u8> {
 // tells the peer what it may safely retry. The C sender hardcoded zero.
 export fn encodeGoaway(lastStreamId: i64, errorCode: i64) -> Array<u8> {
     var out = Array<u8>()
-    writeFrameHeader(ref out, 8, FRAME_GOAWAY, 0, 0)
+    try! writeFrameHeader(ref out, 8, FRAME_GOAWAY, 0, 0)
     _writeU32(ref out, lastStreamId & MAX_WINDOW)
     _writeU32(ref out, errorCode)
     return out
@@ -1021,7 +1021,7 @@ export fn encodeGoaway(lastStreamId: i64, errorCode: i64) -> Array<u8> {
 
 export fn encodePingAck(payload: Array<u8>, start: i64) -> Array<u8> {
     var out = Array<u8>()
-    writeFrameHeader(ref out, 8, FRAME_PING, FLAG_ACK, 0)
+    try! writeFrameHeader(ref out, 8, FRAME_PING, FLAG_ACK, 0)
     for (var i = 0; i < 8; i++) { out.push(payload[start + i]) }
     return out
 }
@@ -1085,7 +1085,7 @@ fn _sliceString(b: Slice<u8>, start: i64, end: i64) -> string {
     return string.fromUtf8Lossy(out[:])
 }
 
-fn _parsePort(text: string) -> i64 {
+fn _parsePort(text: string) throws(Http2Error) -> i64 {
     var b: Slice<u8> = text.bytes()
     if (len(b) == 0 || len(b) > 5) {
         throw Http2Error.ProtocolError { reason: "invalid port: " + text }
@@ -1108,7 +1108,7 @@ fn _parsePort(text: string) -> i64 {
 // Section 3.4's prior-knowledge cleartext mode and Section 3.2's Upgrade
 // dance are both out of scope, so anything but https is refused rather than
 // silently downgraded.
-fn _parseTarget(url: string) -> Target {
+fn _parseTarget(url: string) throws(Http2Error) -> Target {
     var b: Slice<u8> = url.bytes()
     var schemeEnd = -1
     for (var i = 0; i + 2 < len(b); i++) {
@@ -1154,13 +1154,13 @@ fn _parseTarget(url: string) -> Target {
             if ((ab[closeAt + 1] as i64) != 58) {
                 throw Http2Error.ProtocolError { reason: "bad authority: " + authority }
             }
-            port = _parsePort(_sliceString(ab, closeAt + 2, len(ab)))
+            port = try _parsePort(_sliceString(ab, closeAt + 2, len(ab)))
         }
     } else {
         var colon = _indexOfByte(ab, 58, 0)
         if (colon >= 0) {
             host = _sliceString(ab, 0, colon)
-            port = _parsePort(_sliceString(ab, colon + 1, len(ab)))
+            port = try _parsePort(_sliceString(ab, colon + 1, len(ab)))
         }
     }
     if (len(host.bytes()) == 0) {
@@ -1282,7 +1282,7 @@ final class Exchange {
     // Build and send the HEADERS frame. The four pseudo-headers come first
     // and in this order, as RFC 7540 Section 8.1.2.1 requires.
     sendHeaders(requestTarget: Target, method: string, names: Array<string>,
-                values: Array<string>, endStream: bool) {
+                values: Array<string>, endStream: bool) throws(Http2Error) {
         var block = Array<u8>()
         this.encoder.encodeHeader(ref block, ":method", method)
         this.encoder.encodeHeader(ref block, ":path", requestTarget.path)
@@ -1299,7 +1299,7 @@ final class Exchange {
         }
         var flags = FLAG_END_HEADERS | (endStream ? FLAG_END_STREAM : 0)
         var out = Array<u8>()
-        writeFrameHeader(ref out, len(block), FRAME_HEADERS, flags, this.streamId)
+        try writeFrameHeader(ref out, len(block), FRAME_HEADERS, flags, this.streamId)
         out.appendFrom(block[:])
         this.queue(out)
         this.state = endStream ? StreamState.HalfClosedLocal : StreamState.Open
@@ -1321,7 +1321,7 @@ final class Exchange {
             // DATA frame is how. The C sender skipped the frame but marked
             // the stream half-closed anyway, so the peer waited forever.
             var frame = Array<u8>()
-            writeFrameHeader(ref frame, 0, FRAME_DATA, FLAG_END_STREAM, this.streamId)
+            try! writeFrameHeader(ref frame, 0, FRAME_DATA, FLAG_END_STREAM, this.streamId)
             this.queue(frame)
             this.bodySent = true
             this.state = StreamState.HalfClosedLocal
@@ -1336,8 +1336,8 @@ final class Exchange {
             if (chunk > room) { chunk = room }
             var last = this.bodyPos + chunk >= total
             var frame = Array<u8>()
-            writeFrameHeader(ref frame, chunk, FRAME_DATA, last ? FLAG_END_STREAM : 0,
-                             this.streamId)
+            try! writeFrameHeader(ref frame, chunk, FRAME_DATA, last ? FLAG_END_STREAM : 0,
+                                  this.streamId)
             frame.appendFrom(payload[this.bodyPos:this.bodyPos + chunk])
             this.queue(frame)
             this.sendWindow = this.sendWindow - chunk
@@ -1349,7 +1349,7 @@ final class Exchange {
     }
 
     // Act on exactly one buffered frame. Pure: the bytes are already here.
-    consumeOneFrame() {
+    consumeOneFrame() throws(Http2Error) {
         var header = readFrameHeader(this.buf, this.pos)
         if (header == null) {
             throw Http2Error.FramingError { reason: "truncated frame header" }
@@ -1370,11 +1370,11 @@ final class Exchange {
             this.queue(encodeGoaway(this.streamId, shapeError))
             throw Http2Error.FramingError { reason: "peer sent a malformed frame" }
         }
-        this.handleFrame(h, payloadStart)
+        try this.handleFrame(h, payloadStart)
     }
 
     // Answer the payload's bounds with any padding removed.
-    stripPadding(h: FrameHeader, payloadStart: i64) -> (i64, i64) {
+    stripPadding(h: FrameHeader, payloadStart: i64) throws(Http2Error) -> (i64, i64) {
         var start = payloadStart
         var end = payloadStart + h.length
         if (!h.hasFlag(FLAG_PADDED)) { return (start, end) }
@@ -1389,7 +1389,7 @@ final class Exchange {
         return (start, end - pad)
     }
 
-    handleFrame(h: FrameHeader, payloadStart: i64) {
+    handleFrame(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
         if (h.kind == FRAME_SETTINGS) {
             if (h.hasFlag(FLAG_ACK)) { return }
             var err = applySettingsPayload(ref this.peerSettings, this.buf, payloadStart,
@@ -1402,7 +1402,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_HEADERS) {
-            var bounds = this.stripPadding(h, payloadStart)
+            var bounds = try this.stripPadding(h, payloadStart)
             var blockStart = bounds.0
             var blockEnd = bounds.1
             if (h.hasFlag(FLAG_PRIORITY)) {
@@ -1417,7 +1417,7 @@ final class Exchange {
                     this.queue(encodeGoaway(this.streamId, COMPRESSION_ERROR))
                     throw Http2Error.CompressionError { reason: "could not decode the peer's header block" }
                 }
-                this.acceptHeaders(block!)
+                try this.acceptHeaders(block!)
             }
             if (h.hasFlag(FLAG_END_STREAM) && h.streamId == this.streamId) {
                 this.state = StreamState.HalfClosedRemote
@@ -1425,7 +1425,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_DATA) {
-            var bounds = this.stripPadding(h, payloadStart)
+            var bounds = try this.stripPadding(h, payloadStart)
             if (h.streamId == this.streamId && bounds.1 > bounds.0) {
                 if (len(this.responseBody) + (bounds.1 - bounds.0) > MAX_RESPONSE_BODY_BYTES) {
                     this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
@@ -1468,7 +1468,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_WINDOW_UPDATE) {
-            this.applyWindowUpdate(h, payloadStart)
+            try this.applyWindowUpdate(h, payloadStart)
             return
         }
         // PRIORITY and anything unrecognised are ignored, as RFC 7540
@@ -1492,7 +1492,7 @@ final class Exchange {
         }
     }
 
-    applyWindowUpdate(h: FrameHeader, payloadStart: i64) {
+    applyWindowUpdate(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
         var inc = _readU32(this.buf, payloadStart) & MAX_WINDOW
         if (inc == 0) {
             if (h.streamId == 0) {
@@ -1524,7 +1524,7 @@ final class Exchange {
     // status; the remaining pseudo-headers are not part of the header list a
     // caller sees. The ceilings bound what one response may cost regardless
     // of what the peer sends.
-    acceptHeaders(block: HeaderList) {
+    acceptHeaders(block: HeaderList) throws(Http2Error) {
         for (var i = 0; i < block.count(); i++) {
             var name = block.names[i]
             var value = block.values[i]
@@ -1565,12 +1565,12 @@ export fn supported() -> bool { return net.hasTLS() }
 // bytes cross the boundary. `ex` is a local, so its fields stay writable
 // here; a borrowed parameter would not be.
 fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<string>,
-             values: Array<string>, body: Array<u8>) ->
+             values: Array<string>, body: Array<u8>) throws(Http2Error) ->
              (i64, Array<string>, Array<string>, Array<u8>) {
     var ex = Exchange()
     ex.start()
     var hasBody = len(body) > 0
-    ex.sendHeaders(requestTarget, method, names, values, !hasBody)
+    try ex.sendHeaders(requestTarget, method, names, values, !hasBody)
     ex.bodySent = !hasBody
 
     var frames = 0
@@ -1599,7 +1599,7 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
             }
             ex.buf.appendFrom(chunk[:received])
         }
-        ex.consumeOneFrame()
+        try ex.consumeOneFrame()
         frames = frames + 1
         if (frames > MAX_FRAMES_PER_REQUEST) {
             throw Http2Error.ConnectionFailed { target: "peer never ended the response stream" }
@@ -1618,7 +1618,7 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
     return (ex.status, ex.headers.names, ex.headers.values, ex.responseBody)
 }
 
-fn _connect(targetText: string, host: string, port: i64, deadline: i64) -> NetConn {
+fn _connect(targetText: string, host: string, port: i64, deadline: i64) throws(Http2Error) -> NetConn {
     if (!net.hasTLS()) { throw Http2Error.TlsUnavailable }
     var conn: NetConn? = null
     try {
@@ -1654,22 +1654,22 @@ fn _connect(targetText: string, host: string, port: i64, deadline: i64) -> NetCo
 //
 export fn request(url: string, method: string, headerNames: Array<string>,
                   headerValues: Array<string>, body: Array<u8>,
-                  timeoutMs: i64) -> (i64, Array<string>, Array<string>, Array<u8>) {
-    _validateRequest(method, headerNames, headerValues)
+                  timeoutMs: i64) throws(Http2Error) -> (i64, Array<string>, Array<string>, Array<u8>) {
+    try _validateRequest(method, headerNames, headerValues)
     if (timeoutMs <= 0 || timeoutMs > MAX_TRANSPORT_TIMEOUT_MS) {
         throw Http2Error.ProtocolError { reason: "timeout is outside the transport range" }
     }
-    var requestTarget = _parseTarget(url)
+    var requestTarget = try _parseTarget(url)
     var deadline = time.monotonic() + timeoutMs
 
     var host = requestTarget.host
     var port = requestTarget.port
-    var conn = _connect(url, host, port, deadline)
+    var conn = try _connect(url, host, port, deadline)
     try {
         var answer = _exchange(conn, requestTarget, method, headerNames, headerValues, body)
         net.close(conn)
         return answer
-    } catch (e) {
+    } catch (e: Http2Error) {
         net.close(conn)
         throw e
     }
