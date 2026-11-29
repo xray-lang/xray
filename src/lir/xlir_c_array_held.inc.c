@@ -10,9 +10,11 @@
  *   A held value keeps its owner in its common home and borrows the backing
  *   through four locals: elements, length, capacity and whether the owner is
  *   known unshared. Element reads and writes touch only these locals, so the C
- *   compiler sees an ordinary loop. The backing length is written back only
- *   before a runtime write and at unhold; while held, nothing else reads it,
- *   and failure cleanup releases scalar elements without consulting it.
+ *   compiler sees an ordinary loop; an access whose index a branch proved
+ *   below the view's length is not checked again, which leaves that loop free
+ *   to vectorize. The backing length is written back only before a runtime
+ *   write and at unhold; while held, nothing else reads it, and failure
+ *   cleanup releases scalar elements without consulting it.
  *   A held String uses the same locals for its bytes plus a fifth for its
  *   character count and a sixth that records unwritten appends. An append
  *   only advances the locals; the length, count, terminator and cleared hash
@@ -239,7 +241,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0];
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
-    const char *bounds = "    if ((uint64_t)";
+    const char *bounds = xr_lir_held_in_bounds(&c->held_facts, c->block, c->instruction - 1) ? NULL : "    if ((uint64_t)";
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
@@ -257,9 +259,11 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, held);
         return;
     case XR_LIR_ARRAY_HELD_GET:
-        c_text(c, bounds); c_value(c, v->operands[1]);
-        c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-            held, source);
+        if (bounds) {
+            c_text(c, bounds); c_value(c, v->operands[1]);
+            c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
+                held, source);
+        }
         if (element == XR_LIR_U8) {
             c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, held);
             c_value(c, v->operands[1]); c_text(c, "];\n");
@@ -270,9 +274,11 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         }
         return;
     case XR_LIR_ARRAY_HELD_SET:
-        c_text(c, bounds); c_value(c, v->operands[1]);
-        c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-            held, source);
+        if (bounds) {
+            c_text(c, bounds); c_value(c, v->operands[1]);
+            c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
+                held, source);
+        }
         c_format(c, "    if (xrl_hu%" PRIu32 ") {\n", held);
         if (element == XR_LIR_U8) {
             c_format(c, "    xrl_he%" PRIu32 "[(size_t)", held); c_value(c, v->operands[1]);

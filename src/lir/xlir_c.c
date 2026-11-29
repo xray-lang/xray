@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "xlir_loop_reads.h"
+#include "xlir_held_facts.h"
 
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
@@ -63,6 +64,7 @@ typedef struct LirC {
     XrLirFunctionView view;
     uint32_t block, instruction, scratch;
     XrLirLoopReads loop_reads; /* the function being emitted */
+    XrLirHeldFacts held_facts; /* the function being emitted */
     /* Value -> a cached String literal used only as the constant suffix of
      * held appends, created only where a runtime append needs its String. */
     uint8_t *deferred_literals;
@@ -1641,6 +1643,11 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse loop-invariant Map reads");
             return;
         }
+        xr_lir_held_facts_free(&c->held_facts);
+        if (xr_lir_held_facts(c->request->module, c->function, &c->held_facts) != XR_LIR_OK) {
+            c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse held Array operations");
+            return;
+        }
         if (!c_deferred_literals(c)) return;
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
@@ -1672,6 +1679,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
         xr_lir_loop_reads_free(&c->loop_reads);
+        xr_lir_held_facts_free(&c->held_facts);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
@@ -1904,6 +1912,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.callable_events);
     xr_compile_resources_free(c.cell_events);
     xr_lir_loop_reads_free(&c.loop_reads);
+    xr_lir_held_facts_free(&c.held_facts);
     xr_compile_resources_free(c.deferred_literals);
     c_values_destroy(&c);
     return c.status;

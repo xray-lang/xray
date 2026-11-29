@@ -39,7 +39,7 @@ def main() -> None:
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
-             "element_update", "element_update_carried",
+             "element_update", "element_update_carried", "held_bounds",
              "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
@@ -197,6 +197,13 @@ def main() -> None:
                             "xrt_native_array_push_local_i64(", "xrt_array_i64_region_repeat_affine(",
                             "XRT_ARRAY_I64_REGION_RECONSTRUCT(", "xrt_array_i64_pair_store("):
                 assert retired not in generated_text, (name, retired)
+        if name == "held_bounds":
+            # forward and shared check no index; growing checks only the read
+            # after its loop; unproven checks its six other accesses.
+            checks = [body.count("XRT_MANAGED_BOUNDS") for body in re.findall(
+                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
+                if "xrl_he" in body]
+            assert sorted(checks) == [0, 0, 1, 6], checks
         # Every owned append runs on a held String: an inline copy with the
         # ordinary in-place append as its only runtime path.
         if name.startswith("string_append_"):
