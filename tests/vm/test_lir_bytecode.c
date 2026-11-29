@@ -2452,7 +2452,7 @@ static void test_mixed_edge_scalar_copies(void) {
 static size_t owner_words(const XrRbcModule *module, uint32_t function, uint32_t op) {
     size_t count=0;
     for (size_t pc=0;pc<module->functions[function].code_count;++pc)
-        count+=xr_rbc_word_op(module->functions[function].code[pc])==op;
+        count+=(uint32_t)xr_rbc_word_op(module->functions[function].code[pc])==op;
     return count;
 }
 static void owner_word_reject(XrRbcProgram *program, uint32_t function, size_t pc, uint32_t op) {

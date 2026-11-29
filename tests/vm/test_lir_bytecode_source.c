@@ -608,7 +608,7 @@ static void replica_words(const XrRbcModule *module) {
 
 /* The smallest jump-closed range holding a word with `marker`, as function
  * and range; that is the innermost loop around the marker. */
-static bool replica_innermost(const XrRbcModule *module, uint32_t marker, size_t *function, ReplicaLoop *loop) {
+static bool replica_innermost(const XrRbcModule *module, XrRbcOp marker, size_t *function, ReplicaLoop *loop) {
     size_t best = SIZE_MAX;
     for (size_t f = 0; f < module->function_count; ++f) {
         ReplicaLoop loops[64];
@@ -628,7 +628,7 @@ static bool replica_innermost(const XrRbcModule *module, uint32_t marker, size_t
 
 /* Occurrences of op that dispatch on their own inside the innermost loop
  * around marker, and how many distinct copies they use. */
-static void replica_spread(const XrRbcModule *module, uint32_t marker, uint32_t op,
+static void replica_spread(const XrRbcModule *module, XrRbcOp marker, XrRbcOp op,
     uint32_t *occurrences, uint32_t *distinct) {
     size_t f = 0;
     ReplicaLoop loop = {0};
@@ -646,7 +646,7 @@ static void replica_spread(const XrRbcModule *module, uint32_t marker, uint32_t 
 }
 
 /* The copy of the backward jump closing the innermost loop around marker. */
-static uint32_t replica_back_edge(const XrRbcModule *module, uint32_t marker) {
+static uint32_t replica_back_edge(const XrRbcModule *module, XrRbcOp marker) {
     size_t f = 0;
     ReplicaLoop loop = {0};
     CHECK(replica_innermost(module, marker, &f, &loop));
