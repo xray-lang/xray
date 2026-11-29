@@ -28,12 +28,10 @@ NUMBER_PARSE_REGISTRY = Path("src/base/xnumber_parse_error.h")
 NUMBER_PARSE_PRELUDE = Path("stdlib/prelude/builtin_symbols.def")
 BUILTIN_ENUM_REGISTRY = Path("src/base/xbuiltin_enum.h")
 NUMBER_PARSE_SOURCE = Path("stdlib/types/i64.xr")
-NUMBER_PARSE_GENERATED = Path("src/frontend/analyzer/xnative_type_defs.inc.c")
-NUMBER_PARSE_RUNTIME_CONSUMERS = (
-    Path("src/api/xisolate_runtime.c"),
-    Path("src/coro/xaot_coro.c"),
-)
-NUMBER_PARSE_CGEN_PROJECTION = Path("src/aot/xi_cgen_value_helpers.inc.c")
+# The compiler admits prelude enums through this generated source projection;
+# the VM and generated C carry members by ordinal and keep no per-enum member
+# table of their own.
+NUMBER_PARSE_GENERATED = Path("src/shared/xprelude_source.inc.c")
 
 REMOVED_PATHS = (
     Path("src/shared/xr_scalar_type.h"),
@@ -68,19 +66,27 @@ SEMANTIC_ROOTS = ("src", "scripts", "tools", "xisa")
 SEMANTIC_SUFFIXES = (".c", ".h", ".inc.c", ".py", ".def")
 
 PUBLIC_BINDING_FILES = (
-    Path("src/frontend/analyzer/xanalyzer.c"),
-    Path("src/analysis/xglobal_producer.c"),
-    Path("src/ir/xi_lower_expr.c"),
     Path("src/app/cli/xcmd_repl.c"),
     Path("scripts/gen_api_inventory.py"),
 )
 PUBLIC_BINDING_RE = re.compile(
-    r"(?:register_builtin_func|strcmp)\s*\([^\n;]*[\"'](?:int|byte|float)[\"']"
+    r"(?:register_builtin_func|source_text_same|strcmp)\s*\([^\n;]*[\"'](?:int|byte|float)[\"']"
     r"|[\"'](?:int|byte|float)[\"']\s*:"
 )
+# The core intrinsic registry is the only table that binds a source name to a
+# compiler-owned call, so any quoted retired spelling in it is a revived builtin.
+CORE_INTRINSIC_REGISTRY = Path("src/shared/xr_core_intrinsic.def")
+CORE_INTRINSIC_NAME_RE = re.compile(r"[\"'](?:int|byte|float)[\"']")
+# Source lowering resolves unbound call names by spelling in many files of its
+# owner, so every C file below these roots is scanned. The anchor must exist:
+# if the owner moves, the gate fails instead of scanning an empty tree.
+SOURCE_DISPATCH_ANCHOR = Path("src/xir/xxir_source.c")
+SOURCE_DISPATCH_ROOTS = ("src/hir", "src/xir")
+# A retired spelling in type position. `<<`, `??`, `?.` and a call such as
+# `byte(7)` are expressions, so a user function or variable named byte stays legal.
 SOURCE_SIGNATURE_RE = re.compile(
-    r"(?:->|:|<|\bas\b|\bis\b)\s*(?:int|byte|float)\b"
-    r"|\b(?:int|byte|float)\s*(?:\?|>(?![>=])(?=\s*(?:$|[>,;)\]}?])))"
+    r"(?:->|:|(?<!<)<(?!<)|\bas\b|\bis\b)\s*(?:int|byte|float)\b(?!\s*\()"
+    r"|\b(?:int|byte|float)\s*(?:\?(?![?.])|>(?![>=])(?=\s*(?:$|[>,;)\]}?])))"
 )
 SOURCE_EXACT_BARE_IDENTIFIER_RE = re.compile(
     r"^\s*(?P<name>" + "|".join(EXACT_NAMES) + r")\s*,?\s*$"
@@ -93,7 +99,7 @@ PUBLIC_TEXT_FILES = (
     Path("LANGUAGE_SPEC.md"), Path("LANGUAGE_SPEC_CN.md"),
     Path("src/app/mcp/xmcp_knowledge_generated.c"),
     Path("src/app/lsp/xlsp_stdlib_generated.inc"),
-    Path("src/frontend/analyzer/xanalyzer_builtins_generated.h"),
+    Path("src/shared/xnative_declarations.inc.c"),
     Path("stdlib/defs/core.def"),
 )
 SCRIPT_SOURCE_OWNERS = (
@@ -115,10 +121,12 @@ HOST_C_FIXTURE_EXACT_TYPE_RE = re.compile(
     r'write_fixture_file\(\s*"[^"]+\.c"\s*,\s*"[^"]*\b'
     r'(?P<name>i64|u8|f64)\s+[A-Za-z_][A-Za-z0-9_]*\s*\('
 )
-HOST_ENTRY_ABI_EXPECTATION = Path("tests/unit/ir/test_xi_cgen.c")
+# The emitted C entry point is pinned by the CLI test that reads generated C.
+# The emitter no longer names host warnings; a scalar rename that reaches one is
+# still rejected here.
+HOST_ENTRY_ABI_EXPECTATION = Path("tests/cli/run_lir_commands.py")
 HOST_ENTRY_ABI_REQUIRED = 'int main(int argc, char **argv)'
 HOST_ENTRY_ABI_FORBIDDEN = re.compile(r"\b(?:i64|u8|f64)\s+main\s*\(")
-HOST_WARNING_REQUIRED = "-Wimplicit-int-conversion"
 HOST_WARNING_FORBIDDEN = "-Wimplicit-i64-conversion"
 LSP_CANONICAL_DOC_EXPECTATION = Path("tests/unit/lsp/test_lsp_document.c")
 LSP_CANONICAL_DOC_REQUIRED = (
@@ -134,9 +142,31 @@ LSP_CANONICAL_DOC_FORBIDDEN = (
 CHECKER = Path("scripts/check_exact_scalar_surface.py")
 SKIP_DIR_NAMES = frozenset({"build", ".git", "__pycache__"})
 
+# Scanned files that are deliberately not valid UTF-8, by path inside the
+# scanned tree. They are still scanned in full: each undecodable byte becomes a
+# lone surrogate, so every ASCII byte keeps its place and no surrogate can
+# match an ASCII residue pattern.
+# Any other scanned file that does not decode is reported, never skipped.
+INVALID_UTF8_FIXTURES = frozenset({
+    "tests/fixtures/xir_language/rune_contract_bad_utf8.xr",
+})
+
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="strict")
+
+
+def _read_scanned(path: Path, root: Path, errors: list[str]) -> str | None:
+    """Decode one file reached by a directory scan under the policy above."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        rel = _relative(path, root)
+        if rel in INVALID_UTF8_FIXTURES:
+            return data.decode("utf-8", errors="surrogateescape")
+        errors.append(f"{rel}: not valid UTF-8 at byte {exc.start}; scanned sources must decode")
+        return None
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -241,8 +271,6 @@ def _check_number_parse_error_projections(root: Path, errors: list[str]) -> None
         BUILTIN_ENUM_REGISTRY,
         NUMBER_PARSE_SOURCE,
         NUMBER_PARSE_GENERATED,
-        *NUMBER_PARSE_RUNTIME_CONSUMERS,
-        NUMBER_PARSE_CGEN_PROJECTION,
     )
     texts: dict[Path, str] = {}
     for rel in paths:
@@ -279,31 +307,18 @@ def _check_number_parse_error_projections(root: Path, errors: list[str]) -> None
         errors.append(f"{NUMBER_PARSE_PRELUDE.as_posix()}: NumberParseError projection drifted")
     for rel in (NUMBER_PARSE_SOURCE, NUMBER_PARSE_GENERATED):
         projection = texts[rel].replace(r"\n", "\n")
-        if len(source_enum.findall(projection)) != 1:
+        if not re.search(r"\benum\s+NumberParseError\b", projection):
+            errors.append(f"{rel.as_posix()}: NumberParseError source projection is missing")
+        elif len(source_enum.findall(projection)) != 1:
             errors.append(f"{rel.as_posix()}: NumberParseError source projection drifted")
 
-    for rel in NUMBER_PARSE_RUNTIME_CONSUMERS:
-        text = texts[rel]
-        if "xr_number_parse_error_registry_row" not in text:
-            errors.append(f"{rel.as_posix()}: runtime does not consume the typed registry row")
-        if "number_parse_error_members[]" in text:
-            errors.append(f"{rel.as_posix()}: duplicate NumberParseError member table remains")
     registry = texts[BUILTIN_ENUM_REGISTRY]
     for token in ('#include "../../stdlib/prelude/builtin_symbols.def"',
                   "XR_GLOBAL_VAR_##slot", "XR_ENUM_PAYLOAD_##payload"):
         if token not in registry:
             errors.append(f"{BUILTIN_ENUM_REGISTRY.as_posix()}: missing shared enum projection {token}")
-    # Runtime identity/layout and real C emission are checked by the existing
-    # CTest fixture; the residue gate retains the single declaration owner and
-    # the separate frozen NumberParseError ABI admission, not a handwritten table.
-    cgen = texts[NUMBER_PARSE_CGEN_PROJECTION]
-    for token in (
-        "xr_number_parse_error_registry_row",
-        "xr_builtin_enum_registry_row",
-        "XR_NUMBER_PARSE_ERROR_MEMBER_COUNT",
-    ):
-        if token not in cgen:
-            errors.append(f"{NUMBER_PARSE_CGEN_PROJECTION.as_posix()}: missing registry projection {token}")
+    # A second layout id or member table anywhere in the tree is rejected by
+    # the token scan, so the registry header stays the single declaration owner.
 
 def _check_fixtures(root: Path, errors: list[str]) -> None:
     expected = {
@@ -345,12 +360,20 @@ def _check_removed_paths_and_tokens(root: Path, errors: list[str]) -> None:
     for path in _iter_files(root, SEMANTIC_ROOTS, SEMANTIC_SUFFIXES):
         if path.resolve() in {checker, (root / REGISTRY_HEADER).resolve()}:
             continue
-        for line_no, line in enumerate(_read(path).splitlines(), 1):
+        text = _read_scanned(path, root, errors)
+        if text is None:
+            continue
+        for line_no, line in enumerate(text.splitlines(), 1):
             if ("3802613823" in line and
                     path.resolve() != (root / NUMBER_PARSE_REGISTRY).resolve()):
                 errors.append(
                     f"{_relative(path, root)}:{line_no}: "
                     "duplicate NumberParseError layout authority"
+                )
+            if "number_parse_error_members[]" in line:
+                errors.append(
+                    f"{_relative(path, root)}:{line_no}: "
+                    "duplicate NumberParseError member table"
                 )
             match = token_re.search(line)
             if match:
@@ -382,12 +405,29 @@ def _check_public_owners(root: Path, errors: list[str]) -> None:
         for line_no, line in enumerate(_read(path).splitlines(), 1):
             if PUBLIC_BINDING_RE.search(line):
                 errors.append(f"{rel.as_posix()}:{line_no}: legacy scalar public binding revived")
+    registry = root / CORE_INTRINSIC_REGISTRY
+    if not registry.is_file():
+        errors.append(f"missing public scalar owner {CORE_INTRINSIC_REGISTRY.as_posix()}")
+    else:
+        for line_no, line in enumerate(_read(registry).splitlines(), 1):
+            if CORE_INTRINSIC_NAME_RE.search(line):
+                errors.append(
+                    f"{CORE_INTRINSIC_REGISTRY.as_posix()}:{line_no}: legacy scalar public binding revived"
+                )
+    if not (root / SOURCE_DISPATCH_ANCHOR).is_file():
+        errors.append(f"missing public scalar owner {SOURCE_DISPATCH_ANCHOR.as_posix()}")
+    for path in _iter_files(root, SOURCE_DISPATCH_ROOTS, (".c", ".h")):
+        text = _read_scanned(path, root, errors)
+        if text is None:
+            continue
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if PUBLIC_BINDING_RE.search(line):
+                errors.append(f"{_relative(path, root)}:{line_no}: legacy scalar public binding revived")
+    # The C emitter keeps no generated ABI table, so the ABI identity is owned
+    # by its definition source alone.
     abi_source = root / "xisa/aot/abi.def"
     if not abi_source.is_file() or re.search(r"\(define-aot-abi\s+(?:int|float)\b", _read(abi_source)):
         errors.append("xisa/aot/abi.def: legacy scalar ABI identity remains")
-    abi_generated = root / "src/aot/xaot_abi_gen.h"
-    if not abi_generated.is_file() or re.search(r'X\((?:INT|FLOAT),\s*"(?:int|float)"', _read(abi_generated)):
-        errors.append("src/aot/xaot_abi_gen.h: generated legacy scalar ABI identity remains")
     for rel in PUBLIC_TEXT_FILES:
         path = root / rel
         if not path.is_file():
@@ -421,7 +461,9 @@ def _check_source_corpus(root: Path, errors: list[str]) -> int:
             if rel in excluded:
                 continue
             count += 1
-            source = _read(path)
+            source = _read_scanned(path, root, errors)
+            if source is None:
+                continue
             code = _strip_non_code(source)
             for line_no, line in enumerate(code.splitlines(), 1):
                 match = SOURCE_SIGNATURE_RE.search(line)
@@ -441,7 +483,9 @@ def _check_source_corpus(root: Path, errors: list[str]) -> int:
 
 def _check_host_source_types(root: Path, errors: list[str]) -> None:
     for path in _iter_files(root, HOST_SOURCE_ROOTS, HOST_SOURCE_SUFFIXES):
-        source = _read(path)
+        source = _read_scanned(path, root, errors)
+        if source is None:
+            continue
         code = _strip_non_code(source)
         for line_no, line in enumerate(code.splitlines(), 1):
             match = HOST_EXACT_TYPE_RE.search(line)
@@ -478,11 +522,6 @@ def _check_host_source_types(root: Path, errors: list[str]) -> None:
             f"{HOST_ENTRY_ABI_EXPECTATION.as_posix()}: "
             "generated-C entry ABI expectation is missing"
         )
-    if HOST_WARNING_REQUIRED not in entry_text:
-        errors.append(
-            f"{HOST_ENTRY_ABI_EXPECTATION.as_posix()}: "
-            "host compiler warning expectation is missing"
-        )
     lsp_expectation = root / LSP_CANONICAL_DOC_EXPECTATION
     if not lsp_expectation.is_file():
         errors.append(
@@ -516,7 +555,8 @@ def _check_strconv(root: Path, errors: list[str]) -> None:
     ):
         if path.resolve() == checker or path.resolve() in allowed:
             continue
-        if re.search(r"\bstrconv\b", _read(path)):
+        text = _read_scanned(path, root, errors)
+        if text is not None and re.search(r"\bstrconv\b", text):
             errors.append(f"{_relative(path, root)}: removed strconv owner/reference remains")
 
 
@@ -530,7 +570,8 @@ def verify(root: Path) -> tuple[list[str], int]:
     source_count = _check_source_corpus(root, errors)
     _check_host_source_types(root, errors)
     _check_strconv(root, errors)
-    return errors, source_count
+    # Several scans can reach the same undecodable file; report it once.
+    return list(dict.fromkeys(errors)), source_count
 
 
 def _write(path: Path, text: str) -> None:
@@ -566,15 +607,12 @@ def self_test() -> int:
                                  'XR_GLOBAL_VAR_##slot XR_ENUM_PAYLOAD_##payload\n')
         _write(root / BUILTIN_ENUM_REGISTRY, builtin_enum_registry)
         _write(root / NUMBER_PARSE_SOURCE, number_parse_enum)
-        _write(root / NUMBER_PARSE_GENERATED, number_parse_enum)
-        for rel in NUMBER_PARSE_RUNTIME_CONSUMERS:
-            _write(root / rel, "xr_number_parse_error_registry_row(global_index);\n")
-        _write(
-            root / NUMBER_PARSE_CGEN_PROJECTION,
-            "xr_number_parse_error_registry_row\n"
-            "xr_builtin_enum_registry_row\n"
-            "XR_NUMBER_PARSE_ERROR_MEMBER_COUNT\n",
+        # The generated projection stores the prelude source as one C string.
+        prelude_projection = (
+            '    "export enum Utf8Error { InvalidUtf8 }\\n'
+            'export enum NumberParseError { InvalidSyntax, OutOfRange }\\n",\n'
         )
+        _write(root / NUMBER_PARSE_GENERATED, prelude_projection)
         _write(root / POSITIVE_FIXTURE,
                "fn int(value: i64) -> i64 { return value }\n"
                "fn byte(value: u8) -> u8 { return value }\n"
@@ -594,9 +632,8 @@ def self_test() -> int:
         for rel in PUBLIC_BINDING_FILES + PUBLIC_TEXT_FILES + SCRIPT_SOURCE_OWNERS:
             _write(root / rel, "exact surface\n")
         _write(root / "src/frontend/parser/xparse_type.c", "exact scalar parser\n")
-        _write(root / HOST_ENTRY_ABI_EXPECTATION,
-               'assert(contains(code, "int main(int argc, char **argv)"));\n'
-               'assert(contains(code, "-Wimplicit-int-conversion"));\n')
+        entry_expectation = 'assert "int main(int argc, char **argv)" in generated_text\n'
+        _write(root / HOST_ENTRY_ABI_EXPECTATION, entry_expectation)
         _write(root / "tests/unit/module/host_fixture.c",
                'write_fixture_file("oracle.c", "int x(void) { return 1; }\\n");\n')
         _write(root / LSP_CANONICAL_DOC_EXPECTATION,
@@ -604,10 +641,28 @@ def self_test() -> int:
                'ASSERT(strstr(doc_text, "Array<byte>") == NULL);\n'
                'ASSERT(strstr(doc_text, "Slice<byte>") == NULL);\n')
         _write(root / "xisa/aot/abi.def", "(define-aot-abi i64)\n(define-aot-abi f64)\n")
-        _write(root / "src/aot/xaot_abi_gen.h", 'X(I64, "i64") X(F64, "f64")\n')
         # The tree's copy of this checker names every removed token; it is
         # exempt by its place in the tree even when another copy is running.
         _write(root / CHECKER, Path(__file__).read_text(encoding="utf-8"))
+        intrinsic_rows = 'XR_CORE_INTRINSIC(PRINT, 5, "print", OUTPUT, DIRECT_ONLY)\n'
+        _write(root / CORE_INTRINSIC_REGISTRY, intrinsic_rows)
+        dispatch = root / SOURCE_DISPATCH_ANCHOR
+        dispatch_text = 'if (source_text_same(ctx, NULL, name, "i64")) return rune_call(ctx);\n'
+        _write(dispatch, dispatch_text)
+        # Operators and calls on a user name spelled like a retired scalar are
+        # expressions, not type spellings.
+        _write(root / "tests/ordinary_operators.xr",
+               "fn byte(value: u8) -> u8 { return value }\n"
+               "fn mix(byte: u8?) -> u8 { return byte ?? (9 as u8) }\n"
+               "fn text(byte: u8?) -> string? { return byte?.toString() }\n"
+               "fn shift(byte: i64) -> i64 { return 1 << byte }\n"
+               "print(byte(3) << byte(7))\n"
+               "print(byte(200) < byte(50))\n"
+               "var record = { size: byte(4) }\n")
+        bad_utf8 = root / next(iter(INVALID_UTF8_FIXTURES))
+        bad_utf8_bytes = b"fn main() { print('\xc0\xaf') }\n"
+        bad_utf8.parent.mkdir(parents=True, exist_ok=True)
+        bad_utf8.write_bytes(bad_utf8_bytes)
 
         errors, _ = verify(root)
         if errors:
@@ -615,8 +670,73 @@ def self_test() -> int:
             for error in errors:
                 print(f"  {error}", file=sys.stderr)
             return 1
+
+        def rejects(label: str, needle: str) -> bool:
+            found, _ = verify(root)
+            if any(needle in error for error in found):
+                return True
+            print(f"exact scalar {label} mutation did not fail closed", file=sys.stderr)
+            return False
+
+        _write(root / CORE_INTRINSIC_REGISTRY,
+               intrinsic_rows + 'XR_CORE_INTRINSIC(INT, 7, "int", CONVERSION, DIRECT_ONLY)\n')
+        if not rejects("intrinsic registry",
+                       "xr_core_intrinsic.def:2: legacy scalar public binding revived"):
+            return 1
+        _write(root / CORE_INTRINSIC_REGISTRY, intrinsic_rows)
+        _write(root / "src/xir/xxir_source_scalar.inc.c",
+               'if (source_text_same(ctx, NULL, name, "float")) return convert(ctx);\n')
+        if not rejects("source dispatch",
+                       "xxir_source_scalar.inc.c:1: legacy scalar public binding revived"):
+            return 1
+        _write(root / "src/xir/xxir_source_scalar.inc.c", "")
+        _write(root / "src/hir/xhir_scalar.c", 'if (strcmp(name, "byte") == 0) {}\n')
+        if not rejects("HIR dispatch", "xhir_scalar.c:1: legacy scalar public binding revived"):
+            return 1
+        _write(root / "src/hir/xhir_scalar.c", "")
+        dispatch.unlink()
+        if not rejects("moved dispatch owner",
+                       f"missing public scalar owner {SOURCE_DISPATCH_ANCHOR.as_posix()}"):
+            return 1
+        _write(dispatch, dispatch_text)
+        _write(root / NUMBER_PARSE_GENERATED, '    "export enum Utf8Error { InvalidUtf8 }\\n",\n')
+        if not rejects("absent NumberParseError projection",
+                       f"{NUMBER_PARSE_GENERATED.as_posix()}: NumberParseError source projection is missing"):
+            return 1
+        _write(root / NUMBER_PARSE_GENERATED,
+               prelude_projection.replace("InvalidSyntax, OutOfRange", "OutOfRange, InvalidSyntax"))
+        if not rejects("reordered NumberParseError projection",
+                       f"{NUMBER_PARSE_GENERATED.as_posix()}: NumberParseError source projection drifted"):
+            return 1
+        _write(root / NUMBER_PARSE_GENERATED, prelude_projection)
+        _write(root / "src/runtime/enum_tables.c",
+               'static const char *number_parse_error_members[] = {"InvalidSyntax", "OutOfRange"};\n')
+        if not rejects("NumberParseError member table",
+                       "enum_tables.c:1: duplicate NumberParseError member table"):
+            return 1
+        (root / "src/runtime/enum_tables.c").unlink()
+        _write(root / "src/shared/xnative_declarations.inc.c",
+               '    {1, "parse", "(text: string) -> int", "int"},\n')
+        if not rejects("generated declaration",
+                       "xnative_declarations.inc.c:1: legacy scalar signature residue"):
+            return 1
+        _write(root / "src/shared/xnative_declarations.inc.c", "exact surface\n")
+        # A listed invalid fixture is scanned byte-preservingly, not skipped.
+        bad_utf8.write_bytes(bad_utf8_bytes + b"var value: int // \xff\n")
+        if not rejects("invalid UTF-8 fixture",
+                       "rune_contract_bad_utf8.xr:2: unmigrated bound scalar spelling"):
+            return 1
+        bad_utf8.write_bytes(bad_utf8_bytes)
+        # Any other undecodable scanned file is a reported failure, not a crash.
+        stray = root / "src/stray_latin1.c"
+        stray.write_bytes(b"// caf\xe9\n")
+        if not rejects("undecodable source", "src/stray_latin1.c: not valid UTF-8 at byte 6"):
+            return 1
+        stray.unlink()
         for spelling in ("var value: int", "var items: Array<byte>",
-                         "var pairs: Map<i64, float>", "value as byte", "value is int"):
+                         "var pairs: Map<i64, float>", "value as byte", "value is int",
+                         "var cached: Map<i64, byte?>", "fn widen() -> float? { return null }",
+                         "var index: Map<byte, i64>"):
             probe = root / "tests/scalar_surface_probe.xr"
             _write(probe, spelling + "\n")
             errors, _ = verify(root)
@@ -678,8 +798,7 @@ def self_test() -> int:
             return 1
         _write(root / "src/frontend/parser/host_type_residue.c", "static int parse_count(void);\n")
         _write(root / HOST_ENTRY_ABI_EXPECTATION,
-               'assert(contains(code, "i64 main(i64 argc, char **argv)"));\n'
-               'assert(contains(code, "-Wimplicit-int-conversion"));\n')
+               'assert "i64 main(i64 argc, char **argv)" in generated_text\n')
         _write(root / "tests/unit/module/host_fixture.c",
                'write_fixture_file("oracle.c", "i64 x(void) { return 1; }\\n");\n')
         errors, _ = verify(root)
@@ -693,17 +812,17 @@ def self_test() -> int:
                    for error in errors):
             print("exact scalar generated-C entry ABI mutation did not fail closed", file=sys.stderr)
             return 1
+        _write(root / HOST_ENTRY_ABI_EXPECTATION, "assert generated_text\n")
+        if not rejects("entry ABI expectation removal", "generated-C entry ABI expectation is missing"):
+            return 1
         _write(root / HOST_ENTRY_ABI_EXPECTATION,
-               'assert(contains(code, "int main(int argc, char **argv)"));\n'
-               'assert(contains(code, "-Wimplicit-i64-conversion"));\n')
+               entry_expectation + 'assert "-Wimplicit-i64-conversion" in flags\n')
         errors, _ = verify(root)
         if not any("source scalar leaked into a host compiler warning name" in error
                    for error in errors):
             print("exact scalar host warning mutation did not fail closed", file=sys.stderr)
             return 1
-        _write(root / HOST_ENTRY_ABI_EXPECTATION,
-               'assert(contains(code, "int main(int argc, char **argv)"));\n'
-               'assert(contains(code, "-Wimplicit-int-conversion"));\n')
+        _write(root / HOST_ENTRY_ABI_EXPECTATION, entry_expectation)
         _write(root / LSP_CANONICAL_DOC_EXPECTATION,
                'ASSERT(strstr(doc_text, "Array<u8> byte bulk methods") != NULL);\n'
                'ASSERT(strstr(doc_text, "Array<u8>") == NULL);\n'
