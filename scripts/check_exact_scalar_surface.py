@@ -131,6 +131,10 @@ LSP_CANONICAL_DOC_FORBIDDEN = (
     'strstr(doc_text, "Slice<u8>") == NULL',
 )
 
+CHECKER = Path("scripts/check_exact_scalar_surface.py")
+SKIP_DIR_NAMES = frozenset({"build", ".git", "__pycache__"})
+
+
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="strict")
 
@@ -147,7 +151,9 @@ def _iter_files(root: Path, rel_roots: tuple[str, ...], suffixes: tuple[str, ...
         for path in sorted(base.rglob("*")):
             if not path.is_file() or not str(path).endswith(suffixes):
                 continue
-            if any(part in {"build", ".git", "__pycache__"} for part in path.parts):
+            # Match skipped directory names below the root only: a checkout
+            # under a CI workspace such as /x/build/xray must still be scanned.
+            if any(part in SKIP_DIR_NAMES for part in path.relative_to(root).parts):
                 continue
             yield path
 
@@ -333,7 +339,8 @@ def _check_removed_paths_and_tokens(root: Path, errors: list[str]) -> None:
             exists = path.exists()
         if exists:
             errors.append(f"{rel.as_posix()}: removed owner still exists")
-    checker = Path(__file__).resolve()
+    # Exempt the scanned tree's own copy of this checker, not the running one.
+    checker = (root / CHECKER).resolve()
     token_re = re.compile(r"\b(?:" + "|".join(map(re.escape, REMOVED_SEMANTIC_TOKENS)) + r")\b")
     for path in _iter_files(root, SEMANTIC_ROOTS, SEMANTIC_SUFFIXES):
         if path.resolve() in {checker, (root / REGISTRY_HEADER).resolve()}:
@@ -498,7 +505,7 @@ def _check_host_source_types(root: Path, errors: list[str]) -> None:
 
 
 def _check_strconv(root: Path, errors: list[str]) -> None:
-    checker = Path(__file__).resolve()
+    checker = (root / CHECKER).resolve()
     allowed = {
         (root / MODULE_NEGATIVE).resolve(),
         (root / MODULE_EXPECTED).resolve(),
@@ -598,6 +605,9 @@ def self_test() -> int:
                'ASSERT(strstr(doc_text, "Slice<byte>") == NULL);\n')
         _write(root / "xisa/aot/abi.def", "(define-aot-abi i64)\n(define-aot-abi f64)\n")
         _write(root / "src/aot/xaot_abi_gen.h", 'X(I64, "i64") X(F64, "f64")\n')
+        # The tree's copy of this checker names every removed token; it is
+        # exempt by its place in the tree even when another copy is running.
+        _write(root / CHECKER, Path(__file__).read_text(encoding="utf-8"))
 
         errors, _ = verify(root)
         if errors:

@@ -57,6 +57,9 @@ INTERNAL_HEADERS = (
 )
 INTERNAL_MACROS = ("XR_LIKELY", "XR_UNLIKELY")
 
+CHECKER = Path("scripts/check_branch_hint_surface_residue.py")
+SKIP_DIR_NAMES = frozenset({"build", ".git", "__pycache__"})
+
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="strict")
@@ -74,7 +77,9 @@ def _iter_files(root: Path, roots: tuple[str, ...], suffixes: tuple[str, ...]):
         for path in sorted(base.rglob("*")):
             if not path.is_file() or not str(path).endswith(suffixes):
                 continue
-            if any(part in {"build", ".git", "__pycache__"} for part in path.parts):
+            # Match skipped directory names below the root only: a checkout
+            # under a CI workspace such as /x/build/xray must still be scanned.
+            if any(part in SKIP_DIR_NAMES for part in path.relative_to(root).parts):
                 continue
             yield path
 
@@ -91,7 +96,9 @@ def _check_negative_fixture(root: Path, errors: list[str]) -> None:
 
 
 def _check_semantic_residue(root: Path, errors: list[str]) -> None:
-    checker = Path(__file__).resolve()
+    # The scanned tree's own copy of this checker names every token; exempt it
+    # by its place in that tree, not by the copy that happens to be running.
+    checker = (root / CHECKER).resolve()
     for path in _iter_files(root, SEMANTIC_SCAN_ROOTS, SEMANTIC_SUFFIXES):
         if path.resolve() == checker:
             continue
@@ -164,6 +171,9 @@ def self_test() -> int:
                "fn likely(x: bool) -> bool { return x }\n"
                "fn unlikely(x: bool) -> bool { return x }\n"
                "print(likely(true), unlikely(false))\n")
+        # The tree's copy of this checker names every residue token; it is
+        # exempt by its place in the tree even when another copy is running.
+        _write(root / CHECKER, Path(__file__).read_text(encoding="utf-8"))
 
         errors, _ = verify(root)
         if errors:
