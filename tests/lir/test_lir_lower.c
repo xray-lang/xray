@@ -713,10 +713,21 @@ static uint32_t call_count(const XrLirModule *module, XrLirFunction function) {
     return calls;
 }
 
+static uint32_t module_call_count(const XrLirModule *module) {
+    uint32_t calls = 0;
+    for (uint32_t f = 0; f < xr_lir_function_count(module); ++f) {
+        XrLirFunction function;
+        OK(xr_lir_function_at(module, f, &function));
+        calls += call_count(module, function);
+    }
+    return calls;
+}
+
 /* A catch that lets Missing escape gives the program a startup entry. It ends
  * every block in invoke, uncaught_error or ret, so a call there never
- * expands; calls in the module initializer still do, so the result is a new,
- * verified module whose startup entry keeps its calls. */
+ * expands; the call in the initializer's loop still does, so the result is a
+ * new, verified module with exactly one call fewer whose startup entry keeps
+ * its own. */
 static void inlining_keeps_startup_shape(void) {
     SourceFixture fixture = source_fixture(
         "enum Refusal { Denied { code: i64 }, Missing { code: i64 } }\n"
@@ -725,8 +736,14 @@ static void inlining_keeps_startup_shape(void) {
         "    if (missing) { throw Refusal.Denied { code: 11 } }\n"
         "    return 4\n"
         "}\n"
+        "var total = 0\n"
+        "var i = 0\n"
+        "while (i < 3) {\n"
+        "    total = add(total, i)\n"
+        "    i = i + 1\n"
+        "}\n"
         "try {\n"
-        "    print(add(read(false), 1))\n"
+        "    print(add(read(false), total))\n"
         "} catch (Refusal.Denied { code }) {\n"
         "    print(code)\n"
         "}\n");
@@ -743,6 +760,8 @@ static void inlining_keeps_startup_shape(void) {
     OK(xr_lir_startup_entry(inlined, &kept, &modules));
     CHECK(startup.id && kept.id == startup.id && call_count(output.module, startup) &&
         call_count(inlined, kept) == call_count(output.module, startup));
+    // Only the call in the loop expands; straight-line calls stay calls.
+    CHECK(module_call_count(inlined) + 1 == module_call_count(output.module));
     xr_lir_module_destroy(inlined);
     xr_lir_lowered_free(&output);
     /* The product request expands calls during lowering and must verify. */
@@ -755,8 +774,9 @@ static void inlining_keeps_startup_shape(void) {
 
 /* A scalar `ref` formal receives a frame Cell from one caller and module
  * state from another; neither caller may expand the callee's Cell operations
- * onto its own binding. Other calls still expand: the result is a new,
- * verified module. */
+ * onto its own binding. The leaf call in the initializer's loop still
+ * expands and no other does: the result is a new, verified module with
+ * exactly one call fewer. */
 static void inlining_keeps_scalar_ref_callees(void) {
     SourceFixture fixture = source_fixture(
         "fn bump(slot: ref i64) { slot = slot + 1 }\n"
@@ -766,10 +786,15 @@ static void inlining_keeps_scalar_ref_callees(void) {
         "    bump(ref value)\n"
         "    return twice(value)\n"
         "}\n"
-        "fn outer(x: i64) -> i64 { return twice(x) + 1 }\n"
         "var shared = 5\n"
         "bump(ref shared)\n"
-        "print(local() + shared + outer(2))\n");
+        "var sum = 0\n"
+        "var k = 0\n"
+        "while (k < 3) {\n"
+        "    sum = sum + twice(k)\n"
+        "    k = k + 1\n"
+        "}\n"
+        "print(local() + shared + sum)\n");
     XrLirLowered output = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
@@ -777,6 +802,8 @@ static void inlining_keeps_scalar_ref_callees(void) {
     OK(xr_lir_inline_managed(output.module, &inlined));
     CHECK(inlined);
     OK(xr_lir_verify(inlined, NULL));
+    // Only the call in the loop expands; straight-line calls stay calls.
+    CHECK(module_call_count(inlined) + 1 == module_call_count(output.module));
     xr_lir_module_destroy(inlined);
     xr_lir_lowered_free(&output);
     request.inline_calls = true;

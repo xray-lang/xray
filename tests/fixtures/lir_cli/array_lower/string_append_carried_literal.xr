@@ -1,7 +1,7 @@
 // A suffix that is the same literal on every path, also one passed to a
-// small function expanded into its caller, appends its constant bytes; a
-// suffix chosen between two literals, passed in at run time or computed
-// reads its String once per entry into the loop.
+// small function expanded into the loop that calls it, appends its constant
+// bytes; a suffix chosen between two literals, passed in at run time or
+// computed reads its String once per entry into the loop.
 fn grow(piece: string, n: i64) -> string {
     var text = ""
     var i = 0
@@ -38,9 +38,14 @@ fn joined(head: string, n: i64) -> string {
 }
 
 fn main() {
-    print(grow("ab", 3))
-    print(grow("π", 4))
-    print(len(grow("ab", 5000)))
+    // Calls expand only inside a loop of their caller.
+    var round = 0
+    while (round < 1) {
+        print(grow("ab", 3))
+        print(grow("π", 4))
+        print(len(grow("ab", 5000)))
+        round = round + 1
+    }
     print(grow("", 7) + "|")
     print(either(true, 3))
     print(either(false, 3))

@@ -193,8 +193,9 @@ static uint32_t calls_after_inlining(const char *text, const char *name) {
 }
 /* Calls carrying managed values expand: a consumed Array that comes back, a
  * borrowed Array and String the caller keeps using, a String kept across the
- * call, two borrowed Arrays at once and a new Array handed back. Recursion
- * and Cell storage keep their calls. */
+ * call, two borrowed Arrays at once and a new Array handed back, each called
+ * inside a loop. Recursion, Cell storage and calls outside every loop keep
+ * their calls. */
 static void inlined_managed_calls(void) {
     CHECK(calls_after_inlining(
         "fn mark(f: Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = f\n    var m = p * p\n"
@@ -212,8 +213,14 @@ static void inlined_managed_calls(void) {
     CHECK(calls_after_inlining(
         "fn squares(n: i64) -> Array<i64> {\n    var a: Array<i64> = []\n    var i = 0\n"
         "    while (i < n) { a.push(i * i); i = i + 1 }\n    return a\n}\n"
-        "fn main() {\n    const label = \"q\"\n    const sq = squares(4)\n    print(sq[3])\n    print(label)\n}\nmain()\n",
-        "f2_main") == 0);
+        "fn main() {\n    var t = 0\n    var k = 0\n"
+        "    while (k < 2) { const label = \"q\"; const sq = squares(4); t = t + sq[3] + len(label); k = k + 1 }\n"
+        "    print(t)\n}\nmain()\n", "f2_main") == 0);
+    /* Outside every loop a call runs once per entry and stays a call. */
+    CHECK(calls_after_inlining(
+        "fn squares(n: i64) -> Array<i64> {\n    var a: Array<i64> = []\n    var i = 0\n"
+        "    while (i < n) { a.push(i * i); i = i + 1 }\n    return a\n}\n"
+        "fn main() {\n    const sq = squares(4)\n    print(sq[3])\n}\nmain()\n", "f2_main") == 1);
     CHECK(calls_after_inlining(
         "fn fib(n: i64) -> i64 {\n    if (n < 2) { return n }\n    return fib(n - 1) + fib(n - 2)\n}\n"
         "fn main() {\n    print(fib(10))\n}\nmain()\n", "f2_main") == 1);

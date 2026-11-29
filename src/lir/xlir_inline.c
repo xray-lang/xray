@@ -11,6 +11,7 @@
  *   maps; a local continuation cursor never replaces a caller's entry mapping.
  */
 #include "xlir_inline.h"
+#include "xlir_loop_reads.h"
 #include "xlir_builder.h"
 #include "xlir_internal.h"
 #include "xlir_verify.h"
@@ -339,24 +340,48 @@ static uint32_t inline_threads(const Inliner *c, uint32_t function, uint32_t blo
     }
     return count;
 }
+static bool inline_block_in_loop(const XrLirLoopReads *loops, uint32_t block) {
+    for (uint32_t l = 0; l < loops->loop_count; ++l)
+        if (loops->inside[(size_t)l * (loops->block_count + 1) + block]) return true;
+    return false;
+}
+/* Managed inlining expands only calls inside a natural loop of the caller.
+ * That is where removing a call pays; elsewhere a call runs once per entry,
+ * while each expansion copies the callee and threads every surviving owner
+ * through its blocks, which made straight-line library functions several
+ * times larger and their C slow to compile. */
 static XrLirStatus inline_plan(InlineBody *b) {
     uint64_t added_blocks = 0, added_values = 0, added_instructions = 0;
     size_t offset = 0;
+    XrLirLoopReads loops = {0};
+    if (b->owner->managed) {
+        XrLirStatus status = xr_lir_loop_reads(b->owner->input, (XrLirFunction){b->owner->input, b->source}, &loops);
+        if (status == XR_LIR_OUT_OF_MEMORY) {
+            xr_lir_loop_reads_free(&loops);
+            return status;
+        }
+        // An unanalysable caller keeps its calls.
+        if (status != XR_LIR_OK) loops.loop_count = 0;
+    }
     for (uint32_t block = 0; block < b->view.block_count; ++block) {
         b->blocks[block + 1].first = offset;
         XrLirBlockView view = inline_block_view(b->owner, b->source, block + 1);
+        bool looped = !b->owner->managed || inline_block_in_loop(&loops, block + 1);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView v = inline_view(b->owner, b->source, block + 1, n);
-            if (v.op != XR_LIR_CALL) continue;
+            if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
-            if (callee->view.value_count < callee->view.parameter_count) return XR_LIR_VERIFY_ERROR;
+            if (callee->view.value_count < callee->view.parameter_count) {
+                xr_lir_loop_reads_free(&loops);
+                return XR_LIR_VERIFY_ERROR;
+            }
             uint64_t blocks = (uint64_t)callee->view.block_count + 1;
             uint64_t threads = b->owner->managed ? inline_threads(b->owner, b->source, block + 1, n, NULL) : 0;
             uint64_t values = callee->view.value_count - callee->view.parameter_count +
                 blocks * threads + (b->owner->managed ? callee->view.parameter_count : 0);
-            if (blocks > 64 - added_blocks || values > 512 - added_values ||
-                callee->instructions > 1024 - added_instructions ||
+            if (blocks > 32 - added_blocks || values > 256 - added_values ||
+                callee->instructions > 512 - added_instructions ||
                 (uint64_t)b->view.block_count + added_blocks + blocks > UINT32_MAX ||
                 (uint64_t)b->view.value_count + added_values + values > UINT32_MAX) continue;
             b->sites[offset + n] = true;
@@ -365,6 +390,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
         }
         offset += view.instruction_count;
     }
+    xr_lir_loop_reads_free(&loops);
     return XR_LIR_OK;
 }
 static XrLirStatus inline_body_storage(InlineBody *b, bool plan) {

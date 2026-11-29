@@ -213,15 +213,16 @@ def main() -> None:
             assert generated_text.count("xrt_native_string_append_owned(") == 0
             assert generated_text.count("xrt_native_string_append_place(") == 12
         if name == "string_append_carried_literal":
-            # The two-byte literals passed to the expanded calls append their
-            # constant bytes; the suffixes chosen between literals, passed in
-            # at run time or computed, and the parameter of the function
-            # itself, read their String once per entry into the loop.
+            # The two-byte literals passed to the calls expanded into main's
+            # loop append their constant bytes. A suffix that is a parameter,
+            # chosen between literals or computed is read once per entry into
+            # the loop of grow, either and joined; main's calls outside its
+            # loop stay calls.
             literals = dict(re.findall(r"static const unsigned char xrl_literal(\d+)\[\] = \{([^}]*)\};",
                                        generated_text))
             constant = re.findall(r"memcpy\(xrl_he\d+ \+ xrl_hn\d+, xrl_literal(\d+), 2\);", generated_text)
             assert sorted(literals[ordinal] for ordinal in constant) == ["0x61,0x62,0", "0x61,0x62,0", "0xcf,0x80,0"]
-            assert generated_text.count("xrt_string_bytes_put(") == 4
+            assert generated_text.count("xrt_string_bytes_put(") == 3
         if name in ("map_local_forwarding", "panic_map_stationary_cleanup", "map_edit_lifetime"):
             assert "xrt_managed_frame_try_forward(" not in generated_text
             assert "xrt_place_copy_replace(" in generated_text
