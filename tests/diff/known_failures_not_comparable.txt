@@ -370,9 +370,7 @@ tests/diff/cases/semantics/stdlib/http_typed_request_surface.xr  # error: class 
 tests/diff/cases/semantics/stdlib/io_binary_file_boundary_direct.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/stdlib/io_chmod_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/io_path_result_shared_core.xr  # Nullable class requires a receiving optional owner layout is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/io_read_dir_shared_core.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/io_read_stdin_shared_core.xr  # CALL_INTRINSIC is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/io_remove_all_shared_core.xr  # Nullable class requires a receiving optional owner layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/io_system_direct.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/stdlib/io_touch_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/io_write_shared_core.xr  # error: len receiver family is not admitted
