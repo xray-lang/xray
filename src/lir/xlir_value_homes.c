@@ -562,8 +562,8 @@ static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionVi
  * of them can occupy the one slot in turn. A second member live at once,
  * including two block parameters of one chain, keeps the chain moving. */
 static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData *f, LirHomeChain *chains) {
-    uint32_t *live = xr_calloc((size_t)f->value_count + 1, sizeof(*live));
-    if (!live) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot check disjoint owner chains");
+    uint32_t *live_in_block = xr_calloc((size_t)f->value_count + 1, sizeof(*live_in_block));
+    if (!live_in_block) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot check disjoint owner chains");
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         uint32_t stamp = b + 1;
@@ -571,23 +571,23 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
             uint32_t value = block->parameters[p];
             if (!chains[value].parent) continue;
             uint32_t root = lir_home_chain_root(chains, value);
-            chains[root].rejected |= live[root] == stamp;
-            live[root] = stamp;
+            chains[root].rejected |= live_in_block[root] == stamp;
+            live_in_block[root] = stamp;
         }
         for (uint32_t n = 0; n < block->instruction_count; ++n) {
             const XrLirInstructionView *v = &block->instructions[n].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t value = v->operands[a];
                 if (chains[value].parent && lir_home_retires(c->input, v, a))
-                    live[lir_home_chain_root(chains, value)] = 0;
+                    live_in_block[lir_home_chain_root(chains, value)] = 0;
             }
             if (!v->result || !chains[v->result].parent) continue;
             uint32_t root = lir_home_chain_root(chains, v->result);
-            chains[root].rejected |= live[root] == stamp;
-            live[root] = stamp;
+            chains[root].rejected |= live_in_block[root] == stamp;
+            live_in_block[root] = stamp;
         }
     }
-    xr_free(live);
+    xr_free(live_in_block);
     return true;
 }
 

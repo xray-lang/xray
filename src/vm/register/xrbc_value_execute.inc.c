@@ -1224,7 +1224,7 @@ static XrtManagedStatus rbc_value_landing_argument(RbcValueActivation *caller, X
         result->owner_count != 1 || argument->first_owner == SIZE_MAX || result->first_owner == SIZE_MAX)
         return XRT_MANAGED_ARGUMENT;
     if (argument->first_owner == result->first_owner) return XRT_MANAGED_OK;
-    XrtPlace to, origin;
+    XrtPlace to = {0}, origin = {0};
     XrtManagedStatus status = rbc_value_place((RbcValueOrigin){caller, access.result}, false, 0, &to);
     if (status == XRT_MANAGED_OK) status = rbc_value_place((RbcValueOrigin){caller, from}, false, 0, &origin);
     return status == XRT_MANAGED_OK ? xrt_place_move_replace(to, origin, NULL) : status;
@@ -1949,7 +1949,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_PARAMETER_ADOPT: {
         /* One Header moves from the caller's actual home into this one. */
-        XrtPlace to,from;
+        XrtPlace to={0},from={0};
         status=rbc_value_place((RbcValueOrigin){activation,access.result},false,0,&to);
         if (status==XRT_MANAGED_OK) status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&from);
         if (status==XRT_MANAGED_OK) status=xrt_place_move_replace(to,from,NULL);

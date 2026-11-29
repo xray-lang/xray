@@ -813,6 +813,9 @@ XRAY_API void xrt_native_string_create(XrtManagedFrame *frame, size_t slot,
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
+/* A table has at most UINT32_MAX entries, and the runtime only targets hosts
+ * whose size_t holds that many pointers' worth of bytes. */
+_Static_assert(SIZE_MAX / sizeof(XrtManagedHeader *) >= UINT32_MAX, "literal table sizes fit size_t");
 static XrtManagedStatus native_literal_table(struct XrtNativeValues *values, const void *key, uint32_t count,
     NativeLiteralTable **output) {
     for (NativeLiteralTable *table = values->literals; table; table = table->next)
@@ -820,7 +823,6 @@ static XrtManagedStatus native_literal_table(struct XrtNativeValues *values, con
             if (table->count != count) return XRT_MANAGED_ARGUMENT;
             *output = table; return XRT_MANAGED_OK;
         }
-    if ((size_t)count > SIZE_MAX / sizeof(XrtManagedHeader *)) return XRT_MANAGED_OVERFLOW;
     void *table = NULL, *strings = NULL;
     size_t bytes = (size_t)count * sizeof(XrtManagedHeader *);
     XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing, sizeof(NativeLiteralTable), &table);

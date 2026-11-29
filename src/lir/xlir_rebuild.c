@@ -281,7 +281,7 @@ static XrLirStatus rebuild_body(Rebuild *c) {
         XrLirBlock block = {c->input, c->source.id, frame->block};
         XrLirBlockView view;
         xr_lir_block_view(c->input, block, &view);
-        XrLirInstructionView instruction;
+        XrLirInstructionView instruction = {0};
         if (!c->blocks[block.id].emitted) {
             c->blocks[block.id].emitted = true;
             XrLirCopyEmitter emitter = {c, c->blocks[block.id].handle};
