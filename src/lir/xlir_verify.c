@@ -883,7 +883,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a];
                 const XrLirValueData *actual = &f->values[id - 1];
-                if (actual->type != XR_LIR_STRING || (actual->parameter && !actual->block)) continue;
+                if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
                 bool forwarded = false;
                 for (uint32_t p = 0; p < forwarded_count; ++p)
                     forwarded |= v->edges[0].arguments[p] == id;
