@@ -16,6 +16,7 @@
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
 #include "xlir_value_number.h"
+#include "xlir_inline.h"
 #include "xlir_array.h"
 #include "xlir_cell.h"
 #include "xlir_pod.h"
@@ -4313,6 +4314,26 @@ static bool lower_hold(Lower *c, XrLirFunction *entry) {
     return true;
 }
 
+/* Small direct calls expand into their callers, including calls that pass or
+ * return managed values. An expansion that does not verify keeps the module
+ * as it was: inlining only removes calls, it never decides admission. */
+static bool lower_inline(Lower *c, XrLirFunction *entry) {
+    XrLirModule *inlined = NULL;
+    XrLirStatus status = xr_lir_inline_managed(c->module, &inlined);
+    if (status == XR_LIR_OUT_OF_MEMORY) {
+        c->instruction = UINT32_MAX;
+        lower_error(c, status, "call inlining failed");
+        return false;
+    }
+    XR_DCHECK(status == XR_LIR_OK, "managed inlining produces a verified module");
+    if (status != XR_LIR_OK || !inlined) return true;
+    XR_DCHECK(entry->module == c->module, "the entry belongs to the inlined module");
+    xr_lir_module_destroy(c->module);
+    c->module = inlined;
+    entry->module = inlined;
+    return true;
+}
+
 /* Repeated pure integer work and held reads inside a block share one result,
  * so both backends execute every equivalent spelling of an expression once. */
 static bool lower_number(Lower *c, XrLirFunction *entry) {
@@ -4665,6 +4686,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_elide(&c, &entry);
     if (good)
         good = lower_hold(&c, &entry);
+    if (good && request->inline_calls)
+        good = lower_inline(&c, &entry);
     if (good)
         good = lower_number(&c, &entry);
     if (good) {

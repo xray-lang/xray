@@ -1,0 +1,102 @@
+// Small functions that take, keep or return managed values behave the same
+// whether or not their calls are expanded into the caller: a borrowed Array
+// or String stays the caller's, a consumed Array comes back updated, values
+// the caller holds across the call keep their contents, and a function that
+// builds a new value hands it over intact.
+
+fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
+    var f = flags
+    var m = p * p
+    while (m <= n) {
+        f[m] = 0
+        m = m + p
+    }
+    return f
+}
+
+fn total(a: Array<i64>) -> i64 {
+    var t = 0
+    var i = 0
+    while (i < len(a)) {
+        t = t + a[i]
+        i = i + 1
+    }
+    return t
+}
+
+fn shout(s: string) -> i64 {
+    return len(s) * 2
+}
+
+fn tagged(s: string, n: i64) -> string {
+    var out = s
+    var i = 0
+    while (i < n) {
+        out += "!"
+        i = i + 1
+    }
+    return out
+}
+
+fn squares(n: i64) -> Array<i64> {
+    var a: Array<i64> = []
+    var i = 0
+    while (i < n) {
+        a.push(i * i)
+        i = i + 1
+    }
+    return a
+}
+
+fn pick(a: Array<i64>, b: Array<i64>, first: bool) -> i64 {
+    if (first) {
+        return a[0]
+    }
+    return b[0]
+}
+
+fn main() {
+    const n = 50
+    var flags: Array<i64> = []
+    var i = 0
+    while (i <= n) {
+        flags.push(1)
+        i = i + 1
+    }
+    var count = 0
+    var p = 2
+    while (p <= n) {
+        if (flags[p] == 1) {
+            count = count + 1
+            flags = mark(flags, p, n)
+        }
+        p = p + 1
+    }
+    print(count)
+
+    const keep: Array<i64> = [3, 4, 5]
+    const name = "xray"
+    var sum = 0
+    var r = 0
+    while (r < 4) {
+        sum = sum + total(keep) + shout(name)
+        r = r + 1
+    }
+    print(sum)
+    print(len(keep))
+    print(name)
+
+    var label = "go"
+    label = tagged(label, 3)
+    print(label)
+    print(tagged(name, 2) + label)
+
+    const sq = squares(6)
+    print(total(sq))
+    print(sq[5])
+
+    const other: Array<i64> = [9, 8]
+    print(pick(keep, other, true) + pick(keep, other, false))
+    print(keep[1] + other[1])
+}
+main()

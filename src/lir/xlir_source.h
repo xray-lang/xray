@@ -36,6 +36,8 @@ typedef struct XrLirSourceRequest {
     const XrModuleIdentityAuthority *authority;
     struct XrLockfile *lockfile;
     XrXirTarget target;
+    /* Passed to lowering; see XrLirLowerRequest.inline_calls. */
+    bool inline_calls;
 } XrLirSourceRequest;
 
 typedef struct XrXirBuiltinStdlibModule XrXirBuiltinStdlibModule;

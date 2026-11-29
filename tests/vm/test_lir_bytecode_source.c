@@ -69,7 +69,7 @@ static uint32_t source_callee(const XrXirModule *module) {
 
 static XrLirLowered lower(const char *text, bool local) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered result = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = local

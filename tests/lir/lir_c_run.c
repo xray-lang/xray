@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
         fputs("cannot prepare source compilation\n", stderr);
         return 1;
     }
-    XrLirSourceRequest input = {resources, argv[1], stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET};
+    XrLirSourceRequest input = {resources, argv[1], stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
     XrLirSourceStatus status;
     if (test_plan || session_name)
         status = xr_lir_compile_test_plan(&input, &plan, &failure);

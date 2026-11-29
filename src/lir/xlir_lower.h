@@ -21,6 +21,9 @@ typedef struct XrLirLowerRequest {
     const XrXirArtifact *closed;
     const XrXirSourceSnapshot *snapshot;
     bool overflow_checks;
+    /* Expand small direct calls after holding, including managed ones. The
+     * products set it; a request that inspects call shapes leaves it off. */
+    bool inline_calls;
 } XrLirLowerRequest;
 typedef struct XrLirLowered {
     XrLirModule *module;

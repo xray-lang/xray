@@ -32,7 +32,7 @@ static bool text_write(void *context, const char *bytes, size_t length) {
  * hold transformation verifies its output before lowering publishes it. */
 static Text held_program(const char *text) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -155,10 +155,74 @@ static void string_elements_unheld(void) {
     free(printed.bytes);
 }
 
+/* Direct calls from the named function to defined functions once lowering
+ * expands small calls, and whether the lowered module verified. */
+static uint32_t calls_after_inlining(const char *text, const char *name) {
+    SourceFixture source = source_fixture(text);
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true};
+    XrLirLowered lowered = {0};
+    XrLirLowerFailure failure = {0};
+    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
+    CHECK(status == XR_LIR_OK);
+    uint32_t calls = UINT32_MAX;
+    for (uint32_t f = 1; f <= xr_lir_function_count(lowered.module); ++f) {
+        XrLirFunctionView view;
+        CHECK(xr_lir_function_view(lowered.module, (XrLirFunction){lowered.module, f}, &view) == XR_LIR_OK);
+        if (view.name_length != strlen(name) || memcmp(view.name, name, view.name_length)) continue;
+        calls = 0;
+        for (uint32_t b = 0; b < view.block_count; ++b) {
+            XrLirBlock block; XrLirBlockView shape;
+            CHECK(xr_lir_block_at(lowered.module, (XrLirFunction){lowered.module, f}, b, &block) == XR_LIR_OK);
+            CHECK(xr_lir_block_view(lowered.module, block, &shape) == XR_LIR_OK);
+            for (uint32_t n = 0; n < shape.instruction_count; ++n) {
+                XrLirInstructionView v;
+                CHECK(xr_lir_instruction_view(lowered.module, block, n, &v) == XR_LIR_OK);
+                XrLirFunctionView callee;
+                if (v.op == XR_LIR_CALL && xr_lir_function_view(lowered.module,
+                        (XrLirFunction){lowered.module, v.callee}, &callee) == XR_LIR_OK &&
+                    callee.kind == XR_LIR_FUNCTION_DEFINITION) ++calls;
+            }
+        }
+    }
+    CHECK(calls != UINT32_MAX);
+    xr_lir_lowered_free(&lowered);
+    xr_lir_lower_failure_free(&failure);
+    source_fixture_free(&source);
+    return calls;
+}
+/* Calls carrying managed values expand: a consumed Array that comes back, a
+ * borrowed Array and String the caller keeps using, a String kept across the
+ * call, two borrowed Arrays at once and a new Array handed back. Recursion
+ * and Cell storage keep their calls. */
+static void inlined_managed_calls(void) {
+    CHECK(calls_after_inlining(
+        "fn mark(f: Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = f\n    var m = p * p\n"
+        "    while (m <= n) { g[m] = 0; m = m + p }\n    return g\n}\n"
+        "fn main() {\n    var a: Array<i64> = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\n    var p = 2\n"
+        "    while (p < 4) { a = mark(a, p, 9); p = p + 1 }\n    print(a[4])\n}\nmain()\n", "f2_main") == 0);
+    CHECK(calls_after_inlining(
+        "fn total(a: Array<i64>) -> i64 {\n    var t = 0\n    var i = 0\n"
+        "    while (i < len(a)) { t = t + a[i]; i = i + 1 }\n    return t\n}\n"
+        "fn shout(s: string) -> i64 { return len(s) * 2 }\n"
+        "fn pick(a: Array<i64>, b: Array<i64>, first: bool) -> i64 {\n    if (first) { return a[0] }\n    return b[0]\n}\n"
+        "fn main() {\n    const keep: Array<i64> = [3, 4]\n    const other: Array<i64> = [9]\n    const name = \"xr\"\n"
+        "    var s = 0\n    var r = 0\n    while (r < 3) { s = s + total(keep) + shout(name) + pick(keep, other, r > 0); r = r + 1 }\n"
+        "    print(s + len(keep) + len(name) + other[0])\n}\nmain()\n", "f4_main") == 0);
+    CHECK(calls_after_inlining(
+        "fn squares(n: i64) -> Array<i64> {\n    var a: Array<i64> = []\n    var i = 0\n"
+        "    while (i < n) { a.push(i * i); i = i + 1 }\n    return a\n}\n"
+        "fn main() {\n    const label = \"q\"\n    const sq = squares(4)\n    print(sq[3])\n    print(label)\n}\nmain()\n",
+        "f2_main") == 0);
+    CHECK(calls_after_inlining(
+        "fn fib(n: i64) -> i64 {\n    if (n < 2) { return n }\n    return fib(n - 1) + fib(n - 2)\n}\n"
+        "fn main() {\n    print(fib(10))\n}\nmain()\n", "f2_main") == 1);
+}
+
 /* The one-based landing formal of the named consuming body, zero for none. */
 static uint32_t landing_of(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     CHECK(xr_lir_lower_program_checked(&request, &lowered, &failure) == XR_LIR_OK);
@@ -211,6 +275,7 @@ static void landing_formals(void) {
 
 int main(void) {
     landing_formals();
+    inlined_managed_calls();
     whole_function_chain();
     call_alias_in_loop();
     string_elements_unheld();

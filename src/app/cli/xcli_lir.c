@@ -116,7 +116,7 @@ static int cli_lir_compile(const char *input, XrCompileResources **output_resour
         goto cleanup;
     }
     XrLirSourceRequest request = {resources, paths.entry, paths.stdlib, false,
-        xr_source_authority_entry(authority), xr_source_authority_lockfile(authority), xr_xir_target_host()};
+        xr_source_authority_entry(authority), xr_source_authority_lockfile(authority), xr_xir_target_host(), true};
     const XrXirBuiltinStdlibModule *archive = NULL;
 #if defined(XR_LIR_CLI_HAS_MATH_ARCHIVE)
     archive = &xray_stdlib_math_interface;

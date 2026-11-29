@@ -364,7 +364,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     if (failure->specialization_status != XR_XIR_OK) goto cleanup;
 
     status = XR_LIR_SOURCE_LOWER_FAILED;
-    XrLirLowerRequest lower_request = {closed, source.snapshot, false};
+    XrLirLowerRequest lower_request = {closed, source.snapshot, false, request->inline_calls};
     XrLirStatus lower_status;
     if (active)
         lower_status = source_lower_selected(&lower_request, plan, active, active_count, &lowered, &failure->lower);
