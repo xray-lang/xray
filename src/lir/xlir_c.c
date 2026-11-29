@@ -1051,15 +1051,19 @@ static void c_declarations(LirC *c) {
         c_text(c,"    (void)xrl_error;\n");
     }
 }
+/* The scratch holds the result's bits masked to its width. A signed result
+ * takes those bits unchanged: copying them through an unsigned value of the
+ * same width is defined for every value and reads as a plain move, so the C
+ * compiler can still vectorize the arithmetic around it. */
 static void c_reconstruct(LirC *c, XrLirType type, uint32_t result) {
-    c_format(c, "    v%" PRIu32 " = ", result);
-    if (type >= XR_LIR_I8 && type <= XR_LIR_I64) {
-        uint64_t maximum = c_mask(type) >> 1;
-        c_format(c, "v%" PRIu32 " <= UINT64_C(%" PRIu64 ") ? (%s)v%" PRIu32
-            " : (%s)(-INT64_C(1) - (int64_t)((~v%" PRIu32 ") & UINT64_C(%" PRIu64 ")));\n",
-            c->scratch, maximum, c_type(c, type), c->scratch, c_type(c, type), c->scratch, c_mask(type));
+    if (type == XR_LIR_I64) {
+        c_format(c, "    memcpy(&v%" PRIu32 ", &v%" PRIu32 ", sizeof(v%" PRIu32 "));\n", result, c->scratch, result);
+    } else if (type >= XR_LIR_I8 && type <= XR_LIR_I32) {
+        unsigned width = type == XR_LIR_I8 ? 8u : type == XR_LIR_I16 ? 16u : 32u;
+        c_format(c, "    { uint%u_t xrl_narrow = (uint%u_t)v%" PRIu32 "; memcpy(&v%" PRIu32 ", &xrl_narrow, sizeof(v%"
+            PRIu32 ")); }\n", width, width, c->scratch, result, result);
     } else {
-        c_format(c, "(%s)v%" PRIu32 ";\n", c_type(c, type), c->scratch);
+        c_format(c, "    v%" PRIu32 " = (%s)v%" PRIu32 ";\n", result, c_type(c, type), c->scratch);
     }
 }
 static const char *c_integer_binary_operator(XrLirOp op) {
