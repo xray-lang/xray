@@ -55,6 +55,7 @@ typedef struct LirC {
     uint32_t *closure;
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
+    bool literal_set; /* some String literal is kept through the execution's literal table */
     LirCConstructedType *constructed_types;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
@@ -666,6 +667,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         case XR_LIR_LITERAL_ADDR: case XR_LIR_STRING_LITERAL:
             c->used_literals[v->bits - 1] = 1;
+            c->literal_set |= v->op == XR_LIR_STRING_LITERAL;
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
@@ -982,11 +984,29 @@ static void c_loop_reads_edge(LirC *c, uint32_t target) {
         if (xr_lir_loop_read_entry(&c->loop_reads, r, c->block, target))
             c_format(c, "    xrl_mm%" PRIu32 " = false;\n", r);
 }
+/* A function that makes String literals names the literal set once, so the
+ * set stays used even where every literal is deferred to a path not taken. */
+static void c_literal_set_declaration(LirC *c) {
+    if (!c->literal_set) return;
+    for (uint32_t b = 0; b < c->view.block_count && c_request_poll(c); ++b) {
+        XrLirBlock block; XrLirBlockView view;
+        xr_lir_block_at(c->request->module, c->function, b, &block);
+        xr_lir_block_view(c->request->module, block, &view);
+        for (uint32_t i = 0; i < view.instruction_count; ++i) {
+            XrLirInstructionView v;
+            xr_lir_instruction_view(c->request->module, block, i, &v);
+            if (v.op != XR_LIR_STRING_LITERAL) continue;
+            c_text(c, "    (void)&xrl_literal_set;\n");
+            return;
+        }
+    }
+}
 static void c_declarations(LirC *c) {
     c_values_declarations(c);
     c_callable_declarations(c);
     c_held_declarations(c);
     c_loop_reads_declarations(c);
+    c_literal_set_declaration(c);
     for (uint32_t id = 1; id <= c->view.value_count && c->status == XR_LIR_C_OK; ++id) {
         if (!c_request_poll(c))
             return;
@@ -1536,6 +1556,10 @@ static void c_literals(LirC *c) {
         for (size_t b = 0; b < length && c_request_poll(c); ++b) c_format(c, "0x%02x,", (unsigned)bytes[b]);
         c_text(c, "0};\n");
     }
+    /* The execution keeps one String per literal; this set names them. */
+    if (c->literal_set)
+        c_format(c, "static const XrtLiteralSet xrl_literal_set = {UINT32_C(%" PRIu32 ")};\n",
+            xr_lir_literal_count(c->request->module));
 }
 static void c_emit(LirC *c, XrLirType root_result) {
     XR_DCHECK(c->closure_count && c->closure[0] == c->request->entry.id,

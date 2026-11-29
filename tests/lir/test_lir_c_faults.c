@@ -350,7 +350,7 @@ static void managed_string_boundaries(const char *path) {
     XrLirCRequest request = {module, entry, resources, "managed-string-publication", NULL};
     control_boundaries(&request);
     XrLirCOutput output = memory_boundaries(&request);
-    CHECK(strstr(output.bytes, "xrt_native_string_create(") && strstr(output.bytes, "xrt_managed_slot_replace(") &&
+    CHECK(strstr(output.bytes, "xrt_native_literal_keep(") && strstr(output.bytes, "xrt_managed_slot_replace(") &&
         strstr(output.bytes, "xrt_native_string_concat_create(") && !strstr(output.bytes, "xrt_string_retain("));
     xr_lir_module_destroy(module); xr_compile_resources_release(resources);
     memset(&request, 0xa5, sizeof(request));

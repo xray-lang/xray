@@ -628,8 +628,8 @@ static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, u
     if (!now && c->deferred_literals && c->deferred_literals[v->result]) return;
     c_values_ensure(c, source);
     c_format(c, "    if (!*(XrtManagedHeader **)((unsigned char *)xrl_payload + %zu))\n", offset);
-    c_format(c, "        xrt_native_string_create(xrl_frame, %zu, (const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n",
-        slot, v->bits, length, source);
+    c_format(c, "        xrt_native_literal_keep(xrl_frame, %zu, &xrl_literal_set, UINT32_C(%" PRIu64 "), "
+        "(const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n", slot, v->bits, v->bits, length, source);
     if (home->literal_cache_borrow) return;
     /* The keeper survives logical SSA consumption. Each executed definition
      * acquires its own reference, so ordinary MOVE and DROP remain exact. */

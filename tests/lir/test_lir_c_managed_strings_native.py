@@ -219,7 +219,8 @@ def main():
         generated = root / (name + '-generated.c')
         run([args.driver.resolve(), programs / (name + '.xr'), generated], root)
         emitted = generated.read_text(encoding='ascii')
-        assert 'xrt_native_string_create(' in emitted and 'XrtString *' not in emitted
+        # Literals come from the execution's literal table, made once per execution.
+        assert 'xrt_native_literal_keep(' in emitted and 'XrtString *' not in emitted
         assert 'xrt_string_retain(' not in emitted and 'xrt_string_root_take(' not in emitted
         if not panic:
             publications = re.findall(

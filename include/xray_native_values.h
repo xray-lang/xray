@@ -190,6 +190,17 @@ _Noreturn XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStat
  * the original status and source id. Bytes are borrowed until return only. */
 XRAY_API void xrt_native_string_create(XrtManagedFrame *, size_t slot,
     const char *bytes, size_t length, uint32_t source_id);
+/* One program's or module's String literals. The set's address names it in
+ * an execution; count bounds the one-based literal ordinals. */
+typedef struct XrtLiteralSet { uint32_t count; } XrtLiteralSet;
+/* An execution keeps one String per literal of a set, made from the given
+ * bytes the first time the execution uses that literal and released when it
+ * drains; strings are immutable and carry no identity, so every use may
+ * share it. The frame is an active stable frame of this execution and its
+ * slot is true-empty: the slot receives one more reference. Failure ends
+ * this execution with the original status and source id. */
+XRAY_API void xrt_native_literal_keep(XrtManagedFrame *, size_t slot, const XrtLiteralSet *set,
+    uint32_t ordinal, const char *bytes, size_t length, uint32_t source_id);
 /* Format the admitted scalar with the shared integer text kernel and publish
  * one complete String in the true-empty stable destination slot. */
 XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *, size_t slot,

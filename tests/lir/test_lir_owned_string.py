@@ -210,6 +210,8 @@ static void observe(void *data) {
         xrt_native_values_prepare(&o->values, &billing) != XRT_MANAGED_OK) abort();
     (void)xrt_native_managed_root(0);
     XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    /* String literals stay in the execution's literal table until it drains. */
+    XrtBillingStats literals = xrt_native_values_literal_stats(&o->values);
     unsigned before = left; (void)before;
 '''
     invoke = 'xrl_invoke(&result,o->state)' if stateful else 'xrl_invoke(&result)'
@@ -223,7 +225,9 @@ static void observe(void *data) {
     if stateful:
         text += '    xrt_module_state_drop(&o->state);\n'
     text += ('    XrtBillingStats after = xrt_billing_owner_stats(billing);\n'
-             '    if (active_frames || entered != left || after.bytes != baseline.bytes || after.blocks != baseline.blocks) abort();\n')
+             '    XrtBillingStats kept = xrt_native_values_literal_stats(&o->values);\n'
+             '    if (active_frames || entered != left || after.bytes - kept.bytes != baseline.bytes - literals.bytes ||\n'
+             '        after.blocks - kept.blocks != baseline.blocks - literals.blocks) abort();\n')
     if minimum_frames:
         text += f'    if (left - before < {minimum_frames}u) abort();\n'
     if watch_f64:
@@ -550,10 +554,11 @@ def main():
                 observer.write_text('#include "xray_native_values.h"\n#include <string.h>\n#include <stdlib.h>\n'
                     'unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\n'
                     'static size_t suffix_slot;\n'
-                    'static void observe_literal(XrtManagedFrame *frame,size_t slot,const char *bytes,size_t length,uint32_t source){\n'
+                    'static void observe_literal(XrtManagedFrame *frame,size_t slot,const XrtLiteralSet *set,uint32_t ordinal,\n'
+                    '    const char *bytes,size_t length,uint32_t source){\n'
                     ' ++observed_literals;\n if(!length)++observed_empty;\n'
                     ' else if(length==3 && !memcmp(bytes,"\\303\\251\\0",3)){++observed_suffix;suffix_slot=slot;}else abort();\n'
-                    ' xrt_native_string_create(frame,slot,bytes,length,source);}\n'
+                    ' xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source);}\n'
                     # A held append copies the literal inline; only its first append to
                     # the shared empty literal reaches the runtime, borrowing the keeper.
                     'static void observe_append(XrtPlace binding,XrtManagedFrame *frame,size_t workspace,\n'
@@ -562,10 +567,11 @@ def main():
                     ' if(xrt_managed_slot_borrow(frame,suffix_slot,&keeper)!=XRT_MANAGED_OK || !keeper ||\n'
                     '    suffix!=(const XrtStringBacking *)keeper)abort();\n'
                     ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
-                    '#define xrt_native_string_create(frame,slot,bytes,length,source) observe_literal((frame),(slot),(bytes),(length),(source))\n'
+                    '#define xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source) \\\n'
+                    '    observe_literal((frame),(slot),(set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_string_append_place observe_append\n'
                     f'#include "{generated.name}"\n'
-                    '#undef xrt_native_string_append_place\n#undef xrt_native_string_create\n', encoding='ascii')
+                    '#undef xrt_native_string_append_place\n#undef xrt_native_literal_keep\n', encoding='ascii')
                 observed_main = folder / 'literal-cache-main.c'
                 observed_main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
                     'extern unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\nint main(void){\n'

@@ -990,12 +990,13 @@ static XrtManagedStatus rbc_value_literal_factory(const XrRbcModule *module, Rbc
     XrtManagedStatus status = home->literal_cache_borrow ?
         rbc_value_read_literal_cache(activation, home, &cached) : xrt_place_borrow(cache, &cached);
     if (status != XRT_MANAGED_OK) return status;
+    /* The execution keeps one String per module literal; the keeper takes
+     * one more reference to it instead of making its own copy. */
     if (!cached) {
-        const XrtBackingTypes *types=NULL;
-        status=xrt_native_values_backings(xrt_value_root_current(source),&types);
-        if (status!=XRT_MANAGED_OK) return status;
+        if (access.index>=module->literal_count) return XRT_MANAGED_ARGUMENT;
         XrRbcLiteral literal=module->literals[access.index];
-        status=xrt_string_backing_create(activation->frame,home->literal_cache_owner,types,literal.bytes,literal.length,0);
+        status=xrt_native_literal_place(xrt_value_root_current(source),activation->frame,home->literal_cache_owner,
+            module->literals,(uint32_t)module->literal_count,access.index+1,literal.bytes,literal.length);
     }
     if (status!=XRT_MANAGED_OK || home->literal_cache_borrow) return status;
     XrtPlace destination;

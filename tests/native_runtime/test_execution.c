@@ -1154,6 +1154,85 @@ static void managed_scopes(void) {
 #endif
     xrt_locations_release(map);
 }
+/* One execution makes each literal once: every keeper in every later frame
+ * shares that String, the table holds one reference until the execution
+ * drains, and a literal that cannot be made fails the execution and leaves
+ * nothing behind. */
+static const XrtLiteralSet literal_set = {2};
+typedef struct LiteralCall {
+    XrtValueRoot *owner;
+    const XrtManagedHeader *first;
+    unsigned after, mode;
+} LiteralCall;
+static void literal_root(void *context) {
+    LiteralCall *call = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtBillingStats held = {0};
+    for (unsigned round = 0; round < 2; ++round) {
+        XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
+        if (call->mode == 1) xrt_native_literal_keep(frame,0,&literal_set,2,"\xff",1,1);
+        xrt_native_literal_keep(frame,0,&literal_set,1,"key\xc3\xa9",5,1);
+        xrt_native_literal_keep(frame,1,&literal_set,1,"key\xc3\xa9",5,1);
+        xrt_native_literal_keep(frame,2,&literal_set,2,"",0,1);
+        XrtManagedHeader *first = NULL, *second = NULL, *empty = NULL;
+        managed_require(xrt_managed_slot_borrow(frame,0,&first));
+        managed_require(xrt_managed_slot_borrow(frame,1,&second));
+        managed_require(xrt_managed_slot_borrow(frame,2,&empty));
+        const XrtStringBacking *text = (const XrtStringBacking *)first;
+        CHECK(first == second && first != empty && text->length == 5 && text->runes == 4 &&
+            !memcmp(text->bytes,"key\xc3\xa9",5) && !((const XrtStringBacking *)empty)->length);
+        CHECK(atomic_load(&first->references) == 3 && atomic_load(&empty->references) == 2);
+        if (!round) {
+            call->first = first;
+            held = xrt_native_values_literal_stats(call->owner);
+            CHECK(held.bytes && held.blocks >= 2);
+        } else {
+            XrtBillingStats again = xrt_native_values_literal_stats(call->owner);
+            CHECK(first == call->first && again.bytes == held.bytes && again.blocks == held.blocks);
+        }
+        managed_require(xrt_managed_frame_leave(root,frame));
+        CHECK(atomic_load(&first->references) == 1);
+    }
+    ++call->after;
+}
+static void managed_literals(void) {
+    XrtLocationOwner *map = locations("literal-execution.xr");
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
+        LiteralCall call = {.owner=&owner,.mode=mode};
+        XrtExecutionStatus status = xrt_run_embedded_owned(map,&failure,literal_root,&call,&owner);
+        CHECK(xrt_value_root_empty(&owner) && !xrt_native_values_literal_stats(&owner).bytes);
+        if (mode) CHECK(status == XRT_EXECUTION_FAILURE && !call.after && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_BAD_UTF8);
+        else CHECK(status == XRT_EXECUTION_COMPLETED && call.after == 1);
+    }
+    for (uint64_t limit = 1; limit <= 16384; limit *= 4) {
+        XrtValueRoot owner = {.byte_limit=limit}; XrtExecutionFailure failure = {0};
+        LiteralCall call = {.owner=&owner};
+        XrtExecutionStatus status = xrt_run_embedded_owned(map,&failure,literal_root,&call,&owner);
+        CHECK(xrt_value_root_empty(&owner));
+        if (status == XRT_EXECUTION_FAILURE) CHECK(!call.after && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
+        else CHECK(status == XRT_EXECUTION_COMPLETED && call.after == 1);
+    }
+#if defined(XR_NATIVE_VALUE_ALLOCATIONS)
+    size_t allowance = 0;
+    for (; allowance < 64; ++allowance) {
+        XrtValueRoot owner = {0}; XrtBillingOwner *billing = NULL; XrtExecutionFailure failure = {0};
+        CHECK(xrt_native_values_prepare(&owner,&billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+        xrt_billing_owner_fail_after(billing,allowance);
+        LiteralCall call = {.owner=&owner};
+        XrtExecutionStatus status = xrt_run_embedded_owned(map,&failure,literal_root,&call,&owner);
+        CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
+        xrt_billing_owner_drop(billing);
+        if (status == XRT_EXECUTION_COMPLETED) { CHECK(call.after == 1); break; }
+        CHECK(status == XRT_EXECUTION_FAILURE && !call.after && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_OOM);
+    }
+    CHECK(allowance && allowance < 64);
+#endif
+    xrt_locations_release(map);
+}
 typedef struct MessageCall {
     XrtManagedHeader *taken;
 } MessageCall;
@@ -1514,6 +1593,7 @@ static void managed_directory_allocation_cleanup(void) {
 
 int main(void) {
     managed_scopes();
+    managed_literals();
     managed_checked_empty_arrays();
     managed_directory_allocation_cleanup();
     managed_host_path_scratch();
