@@ -32,15 +32,9 @@ suite builds all targets because CTest names can differ from their executables
 or name scripts that consume targets with other names.
 
 USAGE                                          measured, warm tree, 18 cores
-    scripts/t.py t0      after an edit         exact bounded smoke inventory
+    scripts/t.py t0      after an edit         exact LIR/VM/native kernel smoke
     scripts/t.py infra   test-runner-only edit exact Python self-tests
     scripts/t.py t0 -R <re>  one test          ~3s   (builds only that test)
-    scripts/t.py canonical  canonical Program edit preflight; exact inventory
-    scripts/t.py h2        shared H2 semantics; exact deduplicated aggregate
-    scripts/t.py h2-reference  CoreSpec + Reference/verifier inner loop
-    scripts/t.py h2-source  Program/Reference/source-owner exact gate
-    scripts/t.py h2-vm      VM-private exact gate
-    scripts/t.py h2-aot     AOT-private exact gate
     scripts/t.py t1      before a commit       ~1min
     scripts/t.py t2      before a push         ~4min
     scripts/t.py t3      periodic / release    everything, ~8min
@@ -142,20 +136,77 @@ SLOW_QEMU = ("aot_freestanding_qemu_smoke|aot_freestanding_riscv_qemu_smoke|"
              "aot_freestanding_thumb_qemu_smoke|aot_cross_smoke|"
              "aot_bundled_zig_smoke")
 
+# check_runtime.py links each numbered client against the runtime library.
+NATIVE_RUNTIME_CLIENTS = ("xray_native_runtime",) + tuple(
+    f"test_native_runtime_{index}" for index in range(10))
+
 # T0 is an edit-feedback contract, not "every test whose current name happens
-# to start with test_".  The old open-ended regex grew from 255 to 458 CTests
-# and forced 344 executable links.  Keep this inventory explicit and compose
-# it with the canonical Program edit-feedback projection. Complete source
-# matrices and independent native links remain in canonical and broad tiers.
-T0_EXTRA_CTEST_NAMES = (
-    "expected_format_self_test",
-    "stdlib_analyzer_builtins_sync",
-    "test_build_tree_lock",
-    "test_canonical_program_test_profile",
-    "test_tiered_test_runner",
-)
-T0_CTEST_NAMES = tuple(dict.fromkeys(
-    canonical_profile.T0_CTEST_NAMES + T0_EXTRA_CTEST_NAMES))
+# to start with test_".  An open-ended regex once grew from 255 to 458 CTests
+# and forced 344 executable links.  Keep this inventory explicit: the
+# in-process LIR, register-VM and native-runtime kernels, the small VM/native
+# differential, CoreSpec, and this runner's own self-tests.  Every entry maps
+# to the Ninja targets it executes, because script-driven tests run helper
+# executables whose names differ from the CTest name.  The CLI-driven
+# generated-C suites stay in t1/t2 and the current L1 gate.
+T0_TESTS: Dict[str, Tuple[str, ...]] = {
+    # Contracts and runner self-tests.
+    "test_core_spec": ("test_core_spec",),
+    "core_spec_registry": (),
+    "core_spec_registry_self_test": (),
+    "meta_ownership_inventory": (),
+    "test_text_kernel": ("test_text_kernel",),
+    "expected_format_self_test": (),
+    "test_build_tree_lock": (),
+    "test_tiered_test_runner": (),
+    "test_canonical_program_test_profile": (),
+    # LIR construction, verification, passes and the generated-C emitter.
+    "test_lir_core": ("test_lir_core",),
+    "test_lir_carriers": ("test_lir_carriers",),
+    "test_lir_inline": ("test_lir_inline",),
+    "test_lir_inline_faults": ("test_lir_inline_faults",),
+    "test_lir_rebuild": ("test_lir_rebuild",),
+    "test_lir_rebuild_faults": ("test_lir_rebuild_faults",),
+    "test_lir_owner_elide": ("test_lir_owner_elide",),
+    "test_lir_sccp": ("test_lir_sccp",),
+    "test_lir_sccp_faults": ("test_lir_sccp_faults",),
+    "test_lir_c": ("test_lir_c",),
+    "test_lir_c_faults": ("test_lir_c_faults",),
+    "test_lir_allocations": ("test_lir_allocations",),
+    "test_lir_source_input": ("test_lir_source_input",),
+    "test_lir_lower": ("test_lir_lower",),
+    "test_lir_lower_allocations": ("test_lir_lower_allocations",),
+    "test_lir_print": ("test_lir_print",),
+    "test_lir_print_allocations": ("test_lir_print_allocations",),
+    "test_lir_ownership_inventory_scope": (),
+    # Register bytecode and the VM that executes it.
+    "register_vm": ("test_register_vm",),
+    "register_vm_native_print": ("test_register_vm",),
+    "register_vm_alloc": ("test_register_vm_alloc",),
+    "lir_bytecode": ("test_lir_bytecode",),
+    "lir_bytecode_alloc": ("test_lir_bytecode_alloc",),
+    "lir_bytecode_source": ("test_lir_bytecode_source",),
+    "lir_vm_source": ("lir_vm_run",),
+    "lir_vm_output": ("test_lir_vm_output",),
+    # Native runtime linked into generated programs.
+    "native_module_state_owner": ("test_native_module_state",),
+    "native_location_owner": ("test_native_locations",),
+    "native_execution_scope": ("test_native_execution",),
+    "native_runtime_output": NATIVE_RUNTIME_CLIENTS,
+    "native_runtime_failures": NATIVE_RUNTIME_CLIENTS,
+    "native_runtime_link_contract": NATIVE_RUNTIME_CLIENTS,
+    "native_clock_scope": ("test_native_clock",),
+    "native_clock_standalone": ("test_native_clock", "xray_native_runtime"),
+    "native_offset_scope": ("test_native_clock",),
+    # The same programs through the VM and through generated C.
+    "skeleton_diff": ("lir_vm_run", "lir_c_run", "xray_native_runtime"),
+    "f64_negate_native": ("test_lir_bytecode_source",),
+    "i64_equality_native": ("test_lir_bytecode_source", "xray_native_runtime"),
+    "f64_family_native": ("test_lir_bytecode_source", "xray_native_runtime"),
+    "smoke_runner": (),
+}
+T0_CTEST_NAMES = tuple(T0_TESTS)
+T0_BUILD_TARGETS = tuple(dict.fromkeys(
+    target for targets in T0_TESTS.values() for target in targets))
 
 
 def exact_ctest_regex(names: Sequence[str]) -> str:
@@ -167,10 +218,10 @@ T0_INCLUDE = exact_ctest_regex(T0_CTEST_NAMES)
 TIERS: Dict[str, Tuple[str, str, str]] = {
     # tier: (include, exclude, not_covered)
     "t0": (T0_INCLUDE, f"{SLOW_EXTERNAL}|{SLOW_QEMU}|{SLOW_EXHAUSTIVE}",
-           "complete canonical source/backend matrices and allocation sweeps, "
-           "unselected unit/meta tests, full compile-error corpus, exhaustive Xi "
-           "generator mutations, VM/AOT differential, regression corpus, broad "
-           "AOT suites and sanitizers"),
+           "CLI-driven generated-C and native suites, the rest of the current L1 "
+           "gate, unselected unit/meta tests, full compile-error corpus, exhaustive "
+           "Xi generator mutations, full backend differential, regression corpus, "
+           "broad AOT suites and sanitizers"),
     # + the VM-executed corpora: regression, syntax, bytecode, stdlib.
     "t1": ("", f"{SLOW_EXTERNAL}|{SLOW_QEMU}|{SLOW_EXHAUSTIVE}|^backend_diff|^task190_|^aot_|"
            "^ffi_|^install_|^native_output|^binary_|^dap_|^raw_scalar|"
@@ -240,59 +291,6 @@ class ExactProfile:
 
 
 EXACT_PROFILES = {
-    "canonical": ExactProfile(
-        tests=canonical_profile.CTEST_NAMES,
-        targets=canonical_profile.BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("known-red terminal readiness/residue gates, broad language/runtime "
-                     "suites, full backend differential, full ASan/LSan, QEMU and release "
-                     "qualification"),
-    ),
-    "generic-identity": ExactProfile(
-        tests=canonical_profile.GENERIC_IDENTITY_CTEST_NAMES,
-        targets=canonical_profile.GENERIC_IDENTITY_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("remaining canonical Program proofs, broad language/runtime suites, "
-                     "VM/AOT differential, full sanitizers and release qualification"),
-    ),
-    "h2": ExactProfile(
-        tests=canonical_profile.H2_CTEST_NAMES,
-        targets=canonical_profile.H2_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("H2.3/H2.4 exit, graph-copy and cycle cases, the remaining canonical "
-                     "product/native-fixture inventory, broad language/runtime suites, the "
-                     "full t2 backend differential, full ASan/LSan, QEMU and release "
-                     "qualification"),
-    ),
-    "h2-reference": ExactProfile(
-        tests=canonical_profile.H2_REFERENCE_CTEST_NAMES,
-        targets=canonical_profile.H2_REFERENCE_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("source-to-Xi projection, source fixture matrix, VM fixed/decoded paths, "
-                     "AOT/native parity, product routes, broad contracts, full sanitizers and "
-                     "release qualification"),
-    ),
-    "h2-source": ExactProfile(
-        tests=canonical_profile.H2_SOURCE_CTEST_NAMES,
-        targets=canonical_profile.H2_SOURCE_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("VM/AOT execution of pending class-reference fixtures, product routes, "
-                     "broad language/runtime suites, full sanitizers and release qualification"),
-    ),
-    "h2-vm": ExactProfile(
-        tests=canonical_profile.H2_VM_CTEST_NAMES,
-        targets=canonical_profile.H2_VM_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("source fixture matrix, AOT/native parity, product routes, broad contracts, "
-                     "full sanitizers and release qualification"),
-    ),
-    "h2-aot": ExactProfile(
-        tests=canonical_profile.H2_AOT_CTEST_NAMES,
-        targets=canonical_profile.H2_AOT_BUILD_TARGETS,
-        include_xray=False,
-        not_covered=("source fixture matrix, VM parity, native class-reference fixtures, product "
-                     "routes, full sanitizers and release qualification"),
-    ),
     "infra": ExactProfile(
         tests=("test_build_tree_lock", "test_tiered_test_runner",
                "test_canonical_program_test_profile"),
@@ -307,33 +305,6 @@ EXACT_PROFILES = {
 INFRA_EDIT_PATH = re.compile(
     r"^(scripts/t\.py|tests/lib/xraytest/buildlock\.py|"
     r"tests/lib/tests/test_(t_runner|buildlock)\.py)$")
-# The canonical Program sources and their private VM/AOT owners were retired
-# with the move to LIR; what the exact profiles still own is their tests,
-# fixtures and gate scripts.
-H2_PATH_CLAUSES = (
-    r"tests/unit/core/test_core_spec\.c$",
-    r"tests/unit/program/test_xr_program(_source_build|_verify)?\.c$",
-    r"tests/unit/program/xr_program_[^/]+_fixture\.h$",
-    r"tests/unit/program/xr_program_h2_backend_differential\.json$",
-    r"tests/unit/vm/test_xr_program_vm(_runtime)?\.c$",
-    r"tests/unit/vm/xr_program_vm_embedded_fixture\.h$",
-    r"tests/unit/aot/test_xr_program_aot(_class\.inc)?\.c$",
-    r"scripts/check_xr_program_h2_backend_differential\.py$",
-    r"tests/lib/tests/test_h2_backend_differential\.py$",
-)
-H2_EDIT_PATH = anchored_path_regex(H2_PATH_CLAUSES)
-CANONICAL_PATH_CLAUSES = (
-    r"tests/unit/program/",
-    r"tests/unit/vm/.*xr_program",
-    r"tests/unit/aot/.*xr_program",
-    r"scripts/canonical_program_test_profile[^/]*\.py$",
-    r"scripts/program_source_fixtures[^/]*\.py$",
-    r"scripts/run_canonical_program_gate[^/]*\.py$",
-    r"scripts/check_xr_program[^/]*\.py$",
-    r"tests/lib/tests/test_canonical_program[^/]*\.py$",
-    r"tests/lib/tests/test_xr_program[^/]*\.py$",
-)
-CANONICAL_EDIT_PATH = anchored_path_regex(CANONICAL_PATH_CLAUSES)
 DOCUMENTATION_PATH = re.compile(r"(^|/)(README[^/]*|[^/]+\.md)$")
 
 
@@ -378,16 +349,6 @@ def choose_run_for_paths(changed: Sequence[str]) -> Tuple[str, str]:
 
     if all(INFRA_EDIT_PATH.search(path) for path in substantive):
         return "infra", "test-runner infrastructure is fully owned by the infra profile"
-
-    h2_owned = [bool(H2_EDIT_PATH.search(path)) for path in substantive]
-    if all(h2_owned):
-        return "h2", "H2 Program and private-backend paths have an exact aggregate profile"
-
-    if all(CANONICAL_EDIT_PATH.search(path) for path in substantive):
-        return "canonical", "canonical Program private paths have an exact profile"
-
-    if any(h2_owned):
-        return "t2", "H2 paths are mixed with an unowned or cross-domain change"
 
     if any(BACKEND_TOUCHED.search(path) for path in substantive):
         return "t2", "backend, runtime, ISA or build-graph change"
@@ -503,7 +464,7 @@ def run_ctest(build_dir: Path, args: Sequence[str], env: dict[str, str],
                                cwd=str(build_dir), env=env)
         try:
             executed = canonical_profile.executed_ctest_names(report)
-        except canonical_profile.source_fixtures.FixtureError as error:
+        except canonical_profile.InventoryError as error:
             print(f"{RED}CTest execution inventory invalid{NC}: {error}")
             return code or 1
         if not validate_exact_inventory("executed CTest", executed, expected):
@@ -722,10 +683,10 @@ def _run_main(argv: List[str]) -> int:
     # XR_FAST removes the embedded-bytecode generation edge from the edit
     # cycle. Source loading preserves the language/compiler checks while
     # avoiding a bytecode rebuild during compiler bootstrap work.
-    # canonical/t2/t3 explicitly gate production configuration edges and reject
-    # the flag. Narrow exact profiles identify themselves as partial preflights.
+    # t2/t3 explicitly gate production configuration edges and reject the
+    # flag. Narrow exact profiles identify themselves as partial preflights.
     if platform.env_flag("XR_FAST"):
-        if tier in ("canonical", "t2", "t3"):
+        if tier in ("t2", "t3"):
             print(f"{RED}Error{NC}: XR_FAST=1 is not accepted by {tier}.")
             print(f"       {tier} gates production stdlib bootstrap edges; a tree built")
             print("       without them would report a pass that tier never established.")
@@ -822,7 +783,7 @@ def _run_main(argv: List[str]) -> int:
         allow_no_targets = exact_profile.allow_no_build_targets
     elif tier == "t0" and not focused_selection:
         exact_expected = T0_CTEST_NAMES
-        required_targets = canonical_profile.T0_BUILD_TARGETS
+        required_targets = T0_BUILD_TARGETS
 
     if exact_expected:
         if not validate_exact_inventory(f"{tier} exact profile", selected,
