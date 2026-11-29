@@ -9,7 +9,9 @@
  * KEY CONCEPT:
  *   A held value keeps its owner in its common home and borrows the backing
  *   through four locals: elements, length, capacity and whether the owner is
- *   known unshared. Element reads and writes touch only these locals, so the C
+ *   known unshared. Held values whose owners share one home never live at
+ *   the same time, so they share these locals too, and an edge between them
+ *   copies nothing; the C compiler then sees one view through a loop. Element reads and writes touch only these locals, so the C
  *   compiler sees an ordinary loop; an access whose index a branch proved
  *   below the view's length is not checked again, which leaves that loop free
  *   to vectorize. The backing length is written back only before a runtime
@@ -33,23 +35,50 @@ static XrLirType c_held_element(LirC *c, uint32_t value) {
     XR_CHECK(status == XR_LIR_OK && xr_lir_array_holdable(shape.element), "a held Array has fixed scalar elements");
     return shape.element;
 }
+/* The held value whose view locals a held value uses: the first held value
+ * with the same owner home, all landing values sharing the caller's. */
+static uint32_t c_held_slot(LirC *c, uint32_t value) {
+    return c->held_slots && value <= c->view.value_count && c->held_slots[value] ? c->held_slots[value] : value;
+}
 static void c_held_declarations(LirC *c) {
+    xr_compile_resources_free(c->held_slots); c->held_slots = NULL;
+    if (!c->homes || !c->homes->values) return;
+    size_t owners = c->homes->frame.slot_count;
+    void *slots = NULL, *firsts = NULL;
+    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)c->view.value_count + 1,
+            sizeof(uint32_t), &slots)) ||
+        !c_resource(c, xr_compile_resources_calloc(c->request->resources, owners + 2, sizeof(uint32_t), &firsts))) {
+        xr_compile_resources_free(slots); xr_compile_resources_free(firsts);
+        return;
+    }
+    c->held_slots = slots;
+    uint32_t *first = firsts;
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         if (!c_held(c, id)) continue;
+        const XrLirValueHome *home = &c->homes->values[id];
+        size_t key = home->landing ? owners + 1 : home->first_owner;
+        XR_CHECK(key <= owners + 1, "a held owner has a frame home or the landing");
+        if (!first[key]) first[key] = id;
+        c->held_slots[id] = first[key];
+        if (first[key] != id) continue;
         c_format(c, "    unsigned char *xrl_he%" PRIu32 " = NULL; size_t xrl_hn%" PRIu32 " = 0, xrl_hc%" PRIu32
             " = 0, xrl_hr%" PRIu32 " = 0; bool xrl_hu%" PRIu32 " = false, xrl_hd%" PRIu32 " = false;\n",
             id, id, id, id, id, id);
         c_format(c, "    (void)xrl_he%" PRIu32 "; (void)xrl_hn%" PRIu32 "; (void)xrl_hc%" PRIu32 "; (void)xrl_hr%" PRIu32
             "; (void)xrl_hu%" PRIu32 "; (void)xrl_hd%" PRIu32 ";\n", id, id, id, id, id, id);
     }
+    xr_compile_resources_free(firsts);
 }
-/* Views travel as a parallel copy: every source is read before any target
- * is written, so two held Arrays may exchange their parameters. */
+/* Views in different homes travel as a parallel copy: every source is read
+ * before any target is written, so two held Arrays may exchange their
+ * parameters. */
 static void c_held_edge(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView *target, uint32_t offset) {
     for (uint32_t pass = 0; pass < 2; ++pass)
         for (uint32_t a = 0; a < edge->argument_count && c_request_poll(c); ++a) {
-            uint32_t from = edge->arguments[a], to = target->parameters[a + offset];
-            if (from == to || !c_held(c, to)) continue;
+            uint32_t param = target->parameters[a + offset];
+            if (!c_held(c, param)) continue;
+            uint32_t from = c_held_slot(c, edge->arguments[a]), to = c_held_slot(c, param);
+            if (from == to) continue;
             if (!pass) {
                 c_format(c, "    unsigned char *xrl_te%" PRIu32 " = xrl_he%" PRIu32 "; size_t xrl_tn%" PRIu32
                     " = xrl_hn%" PRIu32 ", xrl_tc%" PRIu32 " = xrl_hc%" PRIu32 ", xrl_tr%" PRIu32 " = xrl_hr%" PRIu32
@@ -80,13 +109,14 @@ static void c_held_move(LirC *c, uint32_t from, uint32_t to, uint32_t source) {
     c_text(c, "    }\n");
 }
 static void c_held_load(LirC *c, uint32_t value) {
+    uint32_t s = c_held_slot(c, value);
     c_text(c, "    { XrtArrayBacking *array = (XrtArrayBacking *)"); c_value(c, value);
     c_format(c, ";\n      xrl_he%" PRIu32 " = array->elements; xrl_hn%" PRIu32 " = array->length; xrl_hc%" PRIu32
-        " = array->capacity; }\n", value, value, value);
+        " = array->capacity; }\n", s, s, s);
 }
 static void c_held_flush(LirC *c, uint32_t value) {
     c_text(c, "    ((XrtArrayBacking *)"); c_value(c, value);
-    c_format(c, ")->length = xrl_hn%" PRIu32 ";\n", value);
+    c_format(c, ")->length = xrl_hn%" PRIu32 ";\n", c_held_slot(c, value));
 }
 /* A write that cannot complete in place goes through the owner's home with
  * the ordinary copy-on-write update, then reloads the view. The update leaves
@@ -112,23 +142,25 @@ static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType elem
  * constant lets the C compiler see that a loop's later iterations never take
  * the runtime path, so it can drop the test and the bounds checks there. */
 static void c_held_unshared(LirC *c, uint32_t held) {
-    c_format(c, "    xrl_hu%" PRIu32 " = true;\n", held);
+    c_format(c, "    xrl_hu%" PRIu32 " = true;\n", c_held_slot(c, held));
 }
 static void c_held_text_load(LirC *c, uint32_t value) {
+    uint32_t s = c_held_slot(c, value);
     c_text(c, "    { XrtStringBacking *text = (XrtStringBacking *)"); c_value(c, value);
     c_format(c, ";\n      xrl_he%" PRIu32 " = (unsigned char *)text->bytes; xrl_hn%" PRIu32 " = text->length; xrl_hc%"
-        PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->length - text->runes; }\n", value, value, value, value);
+        PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->length - text->runes; }\n", s, s, s, s);
 }
 /* An in-place append leaves the backing fields to a later write-back. */
 static void c_held_text_store(LirC *c, uint32_t value) {
-    c_format(c, "    xrl_hd%" PRIu32 " = true;\n", value);
+    c_format(c, "    xrl_hd%" PRIu32 " = true;\n", c_held_slot(c, value));
 }
 /* Only an unshared owner can have been appended to; a shared one is unchanged. */
 static void c_held_text_flush(LirC *c, uint32_t value) {
-    c_format(c, "    if (xrl_hd%" PRIu32 ") { XrtStringBacking *text = (XrtStringBacking *)", value); c_value(c, value);
+    uint32_t s = c_held_slot(c, value);
+    c_format(c, "    if (xrl_hd%" PRIu32 ") { XrtStringBacking *text = (XrtStringBacking *)", s); c_value(c, value);
     c_format(c, ";\n      text->length = xrl_hn%" PRIu32 "; text->runes = xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 "; text->bytes[xrl_hn%"
         PRIu32 "] = 0;\n      atomic_store_explicit(&text->cached_hash, 0, memory_order_relaxed); xrl_hd%" PRIu32
-        " = false; }\n", value, value, value, value, value);
+        " = false; }\n", s, s, s, s, s);
 }
 static bool c_held_text(LirC *c, uint32_t value) {
     XrLirType type = XR_LIR_TYPE_INVALID;
@@ -149,14 +181,14 @@ static void c_held_text_reads(LirC *c, const XrLirInstructionView *v) {
  * copied the same way, or a String whose bytes and lengths are read once
  * per entry into the loop. */
 static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    uint32_t held = v->operands[0];
+    uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     switch (v->op) {
     case XR_LIR_STRING_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result, source);
         c_held_text_load(c, v->result);
-        c_format(c, "    xrl_hd%" PRIu32 " = false;\n", v->result);
-        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtStringBacking *)", v->result);
+        c_format(c, "    xrl_hd%" PRIu32 " = false;\n", c_held_slot(c, v->result));
+        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtStringBacking *)", c_held_slot(c, v->result));
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
         return;
     case XR_LIR_STRING_UNHOLD:
@@ -165,7 +197,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_held_move(c, held, v->result, source);
         return;
     case XR_LIR_STRING_HELD_LEN:
-        c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, held, held);
+        c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, hs, hs);
         return;
     case XR_LIR_STRING_HELD_APPEND: {
         const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
@@ -182,12 +214,12 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             length = bytes->length;
             for (size_t i = 0; i < length; ++i) continuing += ((unsigned char)bytes->bytes[i] & 0xC0u) == 0x80u;
             c_format(c, "    if (xrl_hu%" PRIu32 " && UINT64_C(%zu) < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
-                held, length, held, held);
+                hs, length, hs, hs);
             if (length) {
                 c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_literal%" PRIu64 ", %zu);\n",
-                    held, held, ordinal, length);
-                c_format(c, "    xrl_hn%" PRIu32 " += %zu;\n", held, length);
-                if (continuing) c_format(c, "    xrl_hr%" PRIu32 " += %zu;\n", held, continuing);
+                    hs, hs, ordinal, length);
+                c_format(c, "    xrl_hn%" PRIu32 " += %zu;\n", hs, length);
+                if (continuing) c_format(c, "    xrl_hr%" PRIu32 " += %zu;\n", hs, continuing);
                 c_held_text_store(c, held);
             }
         } else if (kept) {
@@ -199,11 +231,11 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_format(c, "      xrt_string_bytes_words(xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 "); xrl_mm%"
                 PRIu32 " = true; }\n", r, r, r, r);
             c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_sn%" PRIu32 " < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
-                held, r, held, held);
+                hs, r, hs, hs);
             c_format(c, "    xrt_string_bytes_put(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 ", xrl_hc%" PRIu32 " - xrl_hn%" PRIu32
-                ", xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 ");\n", held, held, held, held, r, r, r);
+                ", xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 ");\n", hs, hs, hs, hs, r, r, r);
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn%" PRIu32 "; xrl_hr%" PRIu32 " += xrl_sr%" PRIu32 ";\n",
-                held, r, held, r);
+                hs, r, hs, r);
             c_held_text_store(c, held);
         } else {
             /* The suffix fields are read once: the byte copy may alias any
@@ -211,10 +243,10 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_text(c, "    { const XrtStringBacking *xrl_suffix = (const XrtStringBacking *)"); c_value(c, v->operands[1]);
             c_text(c, ";\n    size_t xrl_sn = xrl_suffix->length, xrl_sr = xrl_sn - xrl_suffix->runes;\n");
             c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_sn < xrl_hc%" PRIu32 " - xrl_hn%" PRIu32 ") {\n",
-                held, held, held);
+                hs, hs, hs);
             c_format(c, "    xrt_string_bytes_copy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32
-                ", (const unsigned char *)xrl_suffix->bytes, xrl_sn);\n", held, held);
-            c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", held, held);
+                ", (const unsigned char *)xrl_suffix->bytes, xrl_sn);\n", hs, hs);
+            c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", hs, hs);
             c_held_text_store(c, held);
         }
         const XrLirValueHome *home = &c->homes->values[held];
@@ -241,7 +273,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
 }
 static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
-    uint32_t held = v->operands[0];
+    uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
     const char *bounds = xr_lir_held_in_bounds(&c->held_facts, c->block, c->instruction - 1) ? NULL : "    if ((uint64_t)";
     switch (v->op) {
@@ -249,7 +281,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result, source);
         c_held_load(c, v->result);
-        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", v->result);
+        c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", c_held_slot(c, v->result));
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
         return;
     case XR_LIR_ARRAY_UNHOLD:
@@ -258,19 +290,19 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_held_move(c, held, v->result, source);
         return;
     case XR_LIR_ARRAY_HELD_LEN:
-        c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, held);
+        c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, hs);
         return;
     case XR_LIR_ARRAY_HELD_GET:
         if (bounds) {
             c_text(c, bounds); c_value(c, v->operands[1]);
             c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-                held, source);
+                hs, source);
         }
         if (element == XR_LIR_U8) {
-            c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, held);
+            c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, hs);
             c_value(c, v->operands[1]); c_text(c, "];\n");
         } else {
-            c_format(c, "    memcpy(&v%" PRIu32 ", xrl_he%" PRIu32 " + (size_t)", v->result, held);
+            c_format(c, "    memcpy(&v%" PRIu32 ", xrl_he%" PRIu32 " + (size_t)", v->result, hs);
             c_value(c, v->operands[1]);
             c_format(c, " * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n", v->result, v->result);
         }
@@ -279,14 +311,14 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (bounds) {
             c_text(c, bounds); c_value(c, v->operands[1]);
             c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-                held, source);
+                hs, source);
         }
-        c_format(c, "    if (xrl_hu%" PRIu32 ") {\n", held);
+        c_format(c, "    if (xrl_hu%" PRIu32 ") {\n", hs);
         if (element == XR_LIR_U8) {
-            c_format(c, "    xrl_he%" PRIu32 "[(size_t)", held); c_value(c, v->operands[1]);
+            c_format(c, "    xrl_he%" PRIu32 "[(size_t)", hs); c_value(c, v->operands[1]);
             c_text(c, "] = "); c_value(c, v->operands[2]); c_text(c, ";\n");
         } else {
-            c_format(c, "    memcpy(xrl_he%" PRIu32 " + (size_t)", held); c_value(c, v->operands[1]);
+            c_format(c, "    memcpy(xrl_he%" PRIu32 " + (size_t)", hs); c_value(c, v->operands[1]);
             c_text(c, " * sizeof("); c_value(c, v->operands[2]); c_text(c, "), &"); c_value(c, v->operands[2]);
             c_text(c, ", sizeof("); c_value(c, v->operands[2]); c_text(c, "));\n");
         }
@@ -296,16 +328,16 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_held_unshared(c, held);
         return;
     case XR_LIR_ARRAY_HELD_PUSH:
-        c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_hn%" PRIu32 " < xrl_hc%" PRIu32 ") {\n", held, held, held);
+        c_format(c, "    if (xrl_hu%" PRIu32 " && xrl_hn%" PRIu32 " < xrl_hc%" PRIu32 ") {\n", hs, hs, hs);
         if (element == XR_LIR_U8) {
-            c_format(c, "    xrl_he%" PRIu32 "[xrl_hn%" PRIu32 "] = ", held, held);
+            c_format(c, "    xrl_he%" PRIu32 "[xrl_hn%" PRIu32 "] = ", hs, hs);
             c_value(c, v->operands[1]); c_text(c, ";\n");
         } else {
-            c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 " * sizeof(", held, held);
+            c_format(c, "    memcpy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32 " * sizeof(", hs, hs);
             c_value(c, v->operands[1]); c_text(c, "), &"); c_value(c, v->operands[1]);
             c_text(c, ", sizeof("); c_value(c, v->operands[1]); c_text(c, "));\n");
         }
-        c_format(c, "    ++xrl_hn%" PRIu32 ";\n    } else {\n", held);
+        c_format(c, "    ++xrl_hn%" PRIu32 ";\n    } else {\n", hs);
         c_held_update(c, v, element, source);
         c_text(c, "    }\n");
         c_held_unshared(c, held);

@@ -204,6 +204,9 @@ def main() -> None:
                 r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
                 if "xrl_he" in body]
             assert sorted(checks) == [0, 0, 1, 6], checks
+            # Every held chain here stays in one owner home, so its views share
+            # one set of locals and no edge copies a view.
+            assert "xrl_te" not in generated_text
         # Every owned append runs on a held String: an inline copy with the
         # ordinary in-place append as its only runtime path.
         if name.startswith("string_append_"):

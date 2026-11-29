@@ -68,6 +68,7 @@ typedef struct LirC {
     /* Value -> a cached String literal used only as the constant suffix of
      * held appends, created only where a runtime append needs its String. */
     uint8_t *deferred_literals;
+    uint32_t *held_slots;      /* held value -> the value whose view locals it uses */
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
@@ -1766,6 +1767,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         xr_lir_loop_reads_free(&c->loop_reads);
         xr_lir_held_facts_free(&c->held_facts);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
+        xr_compile_resources_free(c->held_slots); c->held_slots = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
@@ -1999,6 +2001,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_lir_loop_reads_free(&c.loop_reads);
     xr_lir_held_facts_free(&c.held_facts);
     xr_compile_resources_free(c.deferred_literals);
+    xr_compile_resources_free(c.held_slots);
     c_values_destroy(&c);
     return c.status;
 }
