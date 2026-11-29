@@ -263,14 +263,10 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
 #endif
 #else
     /* GCC vectorizes a loop of unknown trip count only above -O2; Clang
-     * already does at -O2, where -O3 changes little. -O3 also lets GCC swap
-     * a loop that repeats work over an Array with the loop over its
-     * elements, which turns a vectorized inner loop into a dependent chain;
-     * -O2 never does that, and Clang does not by default. */
+     * already does at -O2, where -O3 changes little. */
     bool okay = native_arg(command, "-std=c11") && native_arg(command, "-Wall") &&
         native_arg(command, "-Wextra") && native_arg(command, "-Werror") &&
         native_arg(command, "-pedantic") && native_arg(command, "-O3") &&
-        native_arg(command, "-fno-loop-interchange") &&
         native_arg(command, "-ffp-contract=off") && native_arg(command, "-c") &&
         native_join(command, "-I", inputs->include) && native_arg(command, source) &&
         native_arg(command, "-o") && native_arg(command, object);

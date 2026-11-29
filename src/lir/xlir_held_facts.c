@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_index_facts.c - Index accesses proven in bounds and additions that cannot wrap
+ * xlir_held_facts.c - Held Array accesses proven in bounds
  *
  * KEY CONCEPT:
  *   A block parameter that every edge into its block fills with one value,
@@ -16,7 +16,7 @@
  *   adding one to it cannot wrap; an index that starts at a non-negative
  *   constant and only grows that way stays non-negative.
  */
-#include "xlir_index_facts.h"
+#include "xlir_held_facts.h"
 #include "xlir_cfg.h"
 #include "base/xmalloc.h"
 #include <string.h>
@@ -136,24 +136,17 @@ static bool held_below(Held *c, uint32_t block, uint32_t value, uint32_t view) {
     return false;
 }
 
-/* An i64 addition of zero, or of one to a value a branch found below
- * another i64, cannot wrap; with an output, the other operand must also be
- * proven non-negative. */
-static bool held_add_bounded(Held *c, uint32_t block, const XrLirInstructionView *v, const uint8_t *nonnegative) {
+/* Parameters start proven and lose it when an edge passes something that
+ * is not; an addition keeps it only for zero, or for one under a guard. */
+static bool held_add_nonnegative(Held *c, uint32_t block, const XrLirInstructionView *v) {
     if (v->type != XR_LIR_I64 || v->operand_count != 2) return false;
     for (uint32_t side = 0; side < 2; ++side) {
         int64_t step = 0;
         uint32_t other = v->operands[1 - side];
-        if (!held_constant(c, v->operands[side], &step) || (nonnegative && !nonnegative[other])) continue;
+        if (!held_constant(c, v->operands[side], &step) || !c->nonnegative[other]) continue;
         if (step == 0 || (step == 1 && held_below(c, block, other, 0))) return true;
     }
     return false;
-}
-/* Parameters start proven and lose it when an edge passes something that
- * is not; an addition keeps it only when it cannot wrap and adds to a value
- * already proven. */
-static bool held_add_nonnegative(Held *c, uint32_t block, const XrLirInstructionView *v) {
-    return held_add_bounded(c, block, v, c->nonnegative);
 }
 static void held_nonnegative(Held *c) {
     for (uint32_t i = 0; i < c->g.reachable; ++i) {
@@ -206,8 +199,8 @@ static void held_free(Held *c) {
     xr_free(c->def_block); xr_free(c->def_ordinal); xr_free(c->same); xr_free(c->nonnegative);
 }
 
-XR_FUNC XrLirStatus xr_lir_index_facts(const XrLirModule *module, XrLirFunction function, XrLirIndexFacts *out) {
-    if (!module || !out || out->first || out->facts) return XR_LIR_INVALID_ARGUMENT;
+XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction function, XrLirHeldFacts *out) {
+    if (!module || !out || out->first || out->in_bounds) return XR_LIR_INVALID_ARGUMENT;
     Held c = {.m = module, .f = function};
     xr_lir_function_view(module, function, &c.view);
     if (!c.view.block_count || !c.view.entry) return XR_LIR_OK;
@@ -234,8 +227,8 @@ XR_FUNC XrLirStatus xr_lir_index_facts(const XrLirModule *module, XrLirFunction 
         }
         total += block.instruction_count;
     }
-    out->facts = held_storage(total + 1, sizeof(*out->facts));
-    if (!out->facts) { held_free(&c); return XR_LIR_OUT_OF_MEMORY; }
+    out->in_bounds = held_storage(total + 1, sizeof(*out->in_bounds));
+    if (!out->in_bounds) { held_free(&c); return XR_LIR_OUT_OF_MEMORY; }
     out->block_count = c.view.block_count;
     held_same(&c);
     held_nonnegative(&c);
@@ -244,18 +237,16 @@ XR_FUNC XrLirStatus xr_lir_index_facts(const XrLirModule *module, XrLirFunction 
         XrLirBlockView block = held_block(&c, b);
         for (uint32_t k = 0; k < block.instruction_count; ++k) {
             XrLirInstructionView v = held_view(&c, b, k);
-            if (v.op == XR_LIR_ADD && held_add_bounded(&c, b, &v, NULL))
-                out->facts[out->first[b] + k] |= XR_LIR_INDEX_NO_WRAP;
             if ((v.op != XR_LIR_ARRAY_HELD_GET && v.op != XR_LIR_ARRAY_HELD_SET) || v.operand_count < 2) continue;
             if (c.nonnegative[v.operands[1]] && held_below(&c, b, v.operands[1], v.operands[0]))
-                out->facts[out->first[b] + k] |= XR_LIR_INDEX_IN_BOUNDS;
+                out->in_bounds[out->first[b] + k] = 1;
         }
     }
     held_free(&c);
     return XR_LIR_OK;
 }
-XR_FUNC void xr_lir_index_facts_free(XrLirIndexFacts *facts) {
+XR_FUNC void xr_lir_held_facts_free(XrLirHeldFacts *facts) {
     if (!facts) return;
-    xr_free(facts->first); xr_free(facts->facts);
-    *facts = (XrLirIndexFacts){0};
+    xr_free(facts->first); xr_free(facts->in_bounds);
+    *facts = (XrLirHeldFacts){0};
 }

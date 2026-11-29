@@ -243,8 +243,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0];
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
-    bool checked = !xr_lir_index_fact(&c->index_facts, c->block, c->instruction - 1, XR_LIR_INDEX_IN_BOUNDS);
-    const char *bounds = checked ? "    if ((uint64_t)" : NULL;
+    const char *bounds = xr_lir_held_in_bounds(&c->held_facts, c->block, c->instruction - 1) ? NULL : "    if ((uint64_t)";
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
