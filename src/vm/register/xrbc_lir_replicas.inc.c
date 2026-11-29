@@ -142,8 +142,12 @@ static void rbc_lir_loop_replicas(const RbcLirCompiler *c, const size_t *members
 }
 
 /* Runs after every pass that moves or rewrites words, so copies never change
- * a jump target or a position. Analyses read base opcodes and are unaffected. */
+ * a jump target or a position. Analyses read base opcodes and are unaffected.
+ * A function with invoke edges keeps its base handlers: its error successors
+ * live in access metadata the successor graph does not model, which is also
+ * why jump compaction leaves such a function alone. */
 static bool rbc_lir_assign_replicas(RbcLirCompiler *c) {
+    if (c->invoke_edges) return true;
     size_t count = c->code_count;
     bool backward = false;
     // Fallthrough only moves forward, so a cycle needs a backward jump.
