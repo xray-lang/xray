@@ -187,7 +187,8 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
         for (uint32_t a = 0; a < term->operand_count; ++a) {
             XrLirValue id = term->operands[a];
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
-            if (value->type == XR_LIR_STRING && (!value->parameter || value->block) && !positions[id.id - 1]) {
+            if (xr_lir_invoke_edge_owner_type(c->module, value->type) && (!value->parameter || value->block) &&
+                !positions[id.id - 1]) {
                 owners[count] = id;
                 positions[id.id - 1] = ++count;
             }

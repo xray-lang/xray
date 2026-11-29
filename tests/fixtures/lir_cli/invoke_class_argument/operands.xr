@@ -1,0 +1,75 @@
+enum ReadError { Invalid { count: i64 } }
+class Counter {
+    hits: i64 = 0
+    label: string = "c"
+}
+class Options { strict: bool = true }
+
+fn bump(c: Counter, ok: bool) throws(ReadError) -> i64 {
+    c.hits += 1
+    if (!ok) { throw ReadError.Invalid { count: c.hits } }
+    return c.hits
+}
+fn tagged(c: Counter, tag: string, ok: bool = true) throws(ReadError) -> string {
+    if (!ok) { throw ReadError.Invalid { count: len(tag) } }
+    return c.label + tag
+}
+fn pick(s: string, o: Options = Options()) throws(ReadError) -> i64 {
+    if (o.strict && len(s) == 0) { throw ReadError.Invalid { count: 0 } }
+    return len(s)
+}
+
+fn local(ok: bool) -> i64 {
+    const c = Counter()
+    const first = (try? bump(c, ok)) ?? -1
+    return first * 10 + c.hits
+}
+fn caught(ok: bool) -> i64 {
+    const c = Counter()
+    try {
+        return try bump(c, ok)
+    } catch (error: ReadError) {
+        return 100 + c.hits + match (error) { ReadError.Invalid { count } => count }
+    }
+}
+fn propagated(ok: bool) throws(ReadError) -> string {
+    const c = Counter()
+    c.label = "p"
+    const n = try bump(c, ok)
+    return string(n) + c.label
+}
+fn formal(c: Counter) -> i64 {
+    return (try? bump(c, true)) ?? -1
+}
+fn defaulted(text: string) -> i64 {
+    return (try? pick(text)) ?? -5
+}
+fn relaxed() -> i64 {
+    const o = Options()
+    o.strict = false
+    return (try? pick("", o)) ?? -6
+}
+fn repeated(limit: i64) -> i64 {
+    var total = 0
+    for (var i = 0; i < limit; i++) {
+        const c = Counter()
+        total += (try? bump(c, i % 2 == 0)) ?? 7
+    }
+    return total
+}
+
+print(local(true))
+print(local(false))
+print(caught(true))
+print(caught(false))
+print(try! propagated(true))
+print((try? propagated(false)) ?? "none")
+const shared = Counter()
+print(formal(shared))
+print(formal(shared))
+print(shared.hits)
+print(defaulted("abcd"))
+print(defaulted(""))
+print(relaxed())
+print(repeated(6))
+print(try! tagged(shared, "x"))

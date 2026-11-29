@@ -93,6 +93,81 @@ static void invoke_rejects_forged_error(void) {
     }
 }
 
+/* A checked call borrows each caller-owned String or class operand, so that
+ * owner must move through both selected edges. Without it the caller could
+ * retire the operand before the callee returns. */
+static void invoke_forwards_local_owner_operands(void) {
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        bool klass = mode >= 2, forwarded = (mode & 1u) == 0;
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType error = try_error_type(m, "Failure"), owner = XR_LIR_STRING;
+        if (klass) {
+            XrLirType row = 0;
+            XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+            XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Box", .name_length=3};
+            OK(xr_lir_record_type(m, &identity, &field, 1, &row));
+            OK(xr_lir_internal_class_type(m, row, 0, &owner));
+        }
+        XrLirFunction leaf = {0}, caller = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="leaf", .name_length=4,
+            .parameters=&owner, .parameter_count=1, .result=XR_LIR_UNIT, .error=error}, &leaf));
+        OK(xr_lir_define_function(m, leaf));
+        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        OK(xr_lir_set_entry(m, leaf, body));
+        test_return(m, body, (XrLirValue){0});
+
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="caller", .name_length=6,
+            .result=XR_LIR_UNIT, .error=error}, &caller));
+        OK(xr_lir_define_function(m, caller));
+        XrLirBlock entry = test_block(m, caller, NULL, 0);
+        OK(xr_lir_set_entry(m, caller, entry));
+        XrLirValue value = {0};
+        if (klass) {
+            XrLirValue payload = test_constant(m, entry, XR_LIR_I64, 7);
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CLASS_NEW, .type=owner,
+                .operands=&payload, .operand_count=1}, &value));
+        } else {
+            XrLirLiteral literal = {0};
+            OK(xr_lir_add_literal(m, "owned", 5, &literal));
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL,
+                .type=XR_LIR_STRING, .bits=literal.id}, &value));
+        }
+        XrLirType landed[] = {error, owner};
+        uint32_t moved = forwarded ? 1u : 0u;
+        XrLirBlock success = test_block(m, caller, &owner, moved);
+        XrLirBlock failure = test_block(m, caller, landed, 1u + moved);
+        XrLirBlock propagate = test_block(m, caller, &error, 1);
+        XrLirInstruction invoke = {.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT, .callee=leaf,
+            .operands=&value, .operand_count=1,
+            .edges={{success, forwarded ? &value : NULL, moved}, {failure, forwarded ? &value : NULL, moved}},
+            .edge_count=2};
+        if (!forwarded) {
+            CHECK(xr_lir_set_terminator(m, entry, &invoke) == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        OK(xr_lir_set_terminator(m, entry, &invoke));
+        XrLirOp drop = klass ? XR_LIR_VALUE_DROP : XR_LIR_STRING_DROP;
+        XrLirValue kept = {0}, failed = {0}, retired = {0}, raised = {0};
+        OK(xr_lir_block_parameter(m, success, 0, &kept));
+        OK(xr_lir_emit_effect(m, success, &(XrLirInstruction){.op=drop, .type=XR_LIR_UNIT,
+            .operands=&kept, .operand_count=1}));
+        test_return(m, success, (XrLirValue){0});
+        OK(xr_lir_block_parameter(m, failure, 0, &failed));
+        OK(xr_lir_block_parameter(m, failure, 1, &retired));
+        OK(xr_lir_emit_effect(m, failure, &(XrLirInstruction){.op=drop, .type=XR_LIR_UNIT,
+            .operands=&retired, .operand_count=1}));
+        test_branch(m, failure, propagate, &failed, 1);
+        OK(xr_lir_block_parameter(m, propagate, 0, &raised));
+        OK(xr_lir_set_terminator(m, propagate, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
+            .type=XR_LIR_UNIT, .operands=&raised, .operand_count=1}));
+        OK(xr_lir_verify(m, NULL));
+        OK(xr_lir_module_finish(m, NULL));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void invoke_must_forward_its_received_error(void) {
     enum { PROPAGATE, FORGED_PROPAGATION, CATCH, FORGED_CATCH, CASE_COUNT };
     for (unsigned mode=PROPAGATE;mode<CASE_COUNT;++mode) {
@@ -1945,6 +2020,7 @@ int main(void) {
     typed_error_cannot_be_erased();
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
+    invoke_forwards_local_owner_operands();
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();
