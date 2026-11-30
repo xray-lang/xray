@@ -164,6 +164,11 @@ def main() -> None:
             failures.append((label, "Source acceptance", checked))
         for name, case in variants:
             expected, vm = expected_results[name], vm_results[name]
+            if "vm_refusal" in case:
+                # The register VM refuses this program; only native output is pinned.
+                if vm[0] != 1 or vm[1] or case["vm_refusal"].encode("utf-8") not in vm[2]:
+                    failures.append((name, "VM refusal", vm, case["vm_refusal"]))
+                continue
             if vm != expected:
                 failures.append((name, "VM result", vm, expected))
             if "trace" in case:
@@ -193,7 +198,7 @@ def main() -> None:
         for name, case in variants:
             native = run(name + "-native", [executable], set_env=case.get("set_env"))
             vm, expected = vm_results[name], expected_results[name]
-            if native != expected or native != vm:
+            if native != expected or ("vm_refusal" not in case and native != vm):
                 failures.append((name, "native result and VM parity", native, vm, expected))
 
     if failures:

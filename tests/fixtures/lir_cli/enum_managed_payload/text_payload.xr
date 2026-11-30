@@ -1,0 +1,17 @@
+enum Note { Empty, Text { body: string }, Count { n: i64 } }
+
+fn describe(note: Note) -> string {
+    match (note) {
+        Note.Empty => { return "empty" },
+        Note.Text { body } => { return "text:" + body },
+        Note.Count { n } => { return "count" },
+    }
+}
+
+fn main() {
+    var a = Note.Text { body: "hello" }
+    print(describe(a))
+    print(describe(Note.Empty))
+    print(describe(Note.Count { n: 3 }))
+}
+main()

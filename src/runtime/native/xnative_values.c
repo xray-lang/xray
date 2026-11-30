@@ -32,6 +32,7 @@
 #include "xnative_status.h"
 #include "xnative_capture_backing.h"
 #include "xnative_module_state.h"
+#include "base/xmalloc.h"
 #include "base/xchecks.h"
 #include <string.h>
 
@@ -653,6 +654,78 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *owner, const XrtValueI
         current = current <= image->type_count ? image->types[current - 1].class_parent : 0;
     }
     return false;
+}
+/* A value home's type resolves through the active root's own plans: the
+ * module State's plans for its own image, otherwise the per-image cache. */
+static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
+    struct XrtNativeValues *values = NULL;
+    XrtValueRoot *owner = xrt_value_root_active();
+    XrtManagedStatus status = owner ? native_values_prepare_root(owner, &values) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) return status;
+    if (!image || !type || type > image->type_count || !image->types[type - 1].dynamic_owners)
+        return XRT_MANAGED_ARGUMENT;
+    if (values->state && values->state_image == image) return xrt_module_state_plan(values->state, type, plan);
+    const XrtValueImagePlans *plans = NULL;
+    status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
+    return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+enum { NATIVE_VALUE_HOMES_INLINE = 16 };
+static XrtManagedStatus native_value_homes(const XrtManagedFrameSpec *spec, const XrtValueImage *image,
+    const XrtNativeValueHome *rows, size_t count, XrtManagedValueHome *inline_homes,
+    XrtManagedFrameSpec *output, XrtManagedValueHome **allocated) {
+    if (!spec || !rows || !count || spec->value_home_count || spec->value_homes || spec->value_drop)
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedValueHome *homes = inline_homes;
+    if (count > NATIVE_VALUE_HOMES_INLINE) {
+        if (count > SIZE_MAX / sizeof(*homes)) return XRT_MANAGED_OVERFLOW;
+        homes = xr_malloc(count * sizeof(*homes));
+        if (!homes) return XRT_MANAGED_OOM;
+        *allocated = homes;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const XrtValuePlan *plan = NULL;
+        XrtManagedStatus status = native_value_plan(image, rows[i].type, &plan);
+        if (status != XRT_MANAGED_OK) return status;
+        homes[i] = (XrtManagedValueHome){rows[i].offset, rows[i].size, plan};
+    }
+    *output = *spec;
+    output->value_homes = homes;
+    output->value_home_count = count;
+    output->value_drop = xrt_value_home_drop;
+    return XRT_MANAGED_OK;
+}
+XRAY_API XrtManagedStatus xrt_native_frame_enter_values(XrtManagedRoot *root, const XrtManagedFrameSpec *spec,
+    const XrtValueImage *image, const XrtNativeValueHome *rows, size_t count, XrtManagedFrame **frame,
+    void **payload) {
+    XrtManagedValueHome inline_homes[NATIVE_VALUE_HOMES_INLINE], *allocated = NULL;
+    XrtManagedFrameSpec full = {0};
+    XrtManagedStatus status = native_value_homes(spec, image, rows, count, inline_homes, &full, &allocated);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_enter_payload(root, &full, frame, payload);
+    xr_free(allocated);
+    return status;
+}
+XRAY_API XrtManagedStatus xrt_native_frame_enter_values_locations(XrtManagedRoot *root,
+    const XrtManagedFrameSpec *spec, const XrtValueImage *image, const XrtNativeValueHome *rows, size_t count,
+    XrtManagedFrameLocations *output) {
+    XrtManagedValueHome inline_homes[NATIVE_VALUE_HOMES_INLINE], *allocated = NULL;
+    XrtManagedFrameSpec full = {0};
+    XrtManagedStatus status = native_value_homes(spec, image, rows, count, inline_homes, &full, &allocated);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_enter_locations(root, &full, output);
+    xr_free(allocated);
+    return status;
+}
+XRAY_API void xrt_native_value_drop(const XrtValueImage *image, uint32_t type, void *home, uint32_t source_id) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(image, type, &plan);
+    if (status != XRT_MANAGED_OK || !home) xrt_native_managed_failure(status ? status : XRT_MANAGED_ARGUMENT, source_id);
+    xrt_value_drop(plan, home);
+}
+XRAY_API void xrt_native_value_copy(const XrtValueImage *image, uint32_t type, const void *value, void *empty,
+    uint32_t source_id) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(image, type, &plan);
+    if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(plan, value, empty);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, uint32_t source) {
     if (!field) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);

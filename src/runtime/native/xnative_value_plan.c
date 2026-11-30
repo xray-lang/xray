@@ -1085,6 +1085,9 @@ XR_FUNCDEF XrtManagedStatus xrt_value_move_empty(const XrtValuePlan *plan, void 
     if (plan->view.size) memcpy(empty, source, plan->view.size);
     return xrt_value_zero(plan, source);
 }
+XR_FUNCDEF void xrt_value_home_drop(const void *plan, void *home) {
+    xrt_value_drop(plan, home);
+}
 XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
     XR_CHECK(payload_valid(plan, payload), "inline retirement borrows a live plan and matching payload");
     if (plan->view.dynamic_owners) {

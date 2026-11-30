@@ -279,7 +279,8 @@ static void c_value(LirC *c, uint32_t id) {
             xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], id);
         XR_CHECK(literal && literal->op == XR_LIR_STRING_LITERAL, "a borrowed literal names its definition");
         c_format(c, "xrl_lit%" PRIu64, literal->bits);
-    } else if (c->homes && (c->homes->values[id].owner_count || c->homes->values[id].view_workspace)) {
+    } else if (c->homes && (c->homes->values[id].owner_count || c->homes->values[id].view_workspace ||
+        c->homes->values[id].value_home)) {
         const XrLirValueHome *home = &c->homes->values[id];
         /* Project only the consumed home; rebuilding every address at each
          * acquisition point makes generated code quadratic in owned values. */
@@ -1708,13 +1709,14 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_constructed_types(c);
     c_values_landing_types(c);
     c_callable_types(c);
+    /* Edge and return helpers name value-home types in this image. */
+    if (c->state) c_state_layout(c);
+    else if (c->value_image) c_value_image(c,xr_lir_value_image_view(c->value_image));
     c_values_helpers(c);
     c_callable_publication(c);
     c_locations(c);
     c_literals(c);
     c_map_literals(c);
-    if (c->state) c_state_layout(c);
-    else if (c->value_image) c_value_image(c,xr_lir_value_image_view(c->value_image));
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
         c->function = (XrLirFunction) {c->request->module, c->closure[n]};
         xr_lir_function_view(c->request->module, c->function, &c->view);

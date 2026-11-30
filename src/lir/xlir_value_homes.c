@@ -24,7 +24,7 @@ typedef struct LirHomeBuilder {
     LirHomeCompiler compiler;
     const XrLirValueLayouts *layouts;
     XrLirValueHomes *homes;
-    LirHomeVector owners, bytes, events, edges, transfers, calls, arguments, workspaces;
+    LirHomeVector owners, bytes, events, edges, transfers, calls, arguments, workspaces, value_rows, value_types;
     uint32_t landing_cell, landing_owner; /* a landing Map's Cell and adopted owner, zero for none */
 } LirHomeBuilder;
 
@@ -35,6 +35,7 @@ XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
     xr_free((void *)homes->edges); xr_free((void *)homes->calls);
     xr_free((void *)homes->arguments); xr_free((void *)homes->frame.owned_offsets);
     xr_free((void *)homes->bindings); xr_free((void *)homes->workspaces);
+    xr_free((void *)homes->frame.value_homes); xr_free((void *)homes->value_home_types);
     xr_free(homes);
 }
 
@@ -109,6 +110,22 @@ static bool lir_home_reserve(LirHomeBuilder *b, const XrtValuePlanSpec *spec, si
     if (spec->alignment > b->homes->frame.payload_alignment) b->homes->frame.payload_alignment = spec->alignment;
     return true;
 }
+/* Overlapping sum payloads have no fixed owner slots. The value takes plain
+ * payload bytes and a frame value-home row, which leave and drain retire
+ * through the row's plan. Rows are reserved in increasing payload order. */
+static bool lir_home_reserve_value(LirHomeBuilder *b, uint32_t type, size_t *offset, uint32_t *row) {
+    const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
+    if (!type || xr_lir_value_layouts_at(b->layouts, type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !spec.dynamic_owners)
+        return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "value home lost its dynamic receiving plan");
+    size_t first = 0;
+    if (!lir_home_reserve(b, &spec, offset, &first)) return false;
+    XrtManagedValueHome home = {*offset, spec.size, plan};
+    if (b->value_rows.count >= UINT32_MAX || !lir_home_append(b, &b->value_rows, &home) ||
+        !lir_home_append(b, &b->value_types, &type)) return false;
+    *row = (uint32_t)b->value_rows.count;
+    return true;
+}
 static bool lir_home_byte_spans(LirHomeBuilder *b, XrLirValueHome *home, const XrtValuePlanSpec *spec) {
     size_t start = 0;
     home->first_bytes = b->bytes.count;
@@ -122,6 +139,8 @@ static bool lir_home_byte_spans(LirHomeBuilder *b, XrLirValueHome *home, const X
 }
 static bool lir_home_temporary(LirHomeBuilder *b, XrLirValueHome *home) {
     if (home->temporary_offset != SIZE_MAX) return true;
+    if (home->value_home)
+        return lir_home_reserve_value(b, home->type, &home->temporary_offset, &home->temporary_value_home);
     const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts, home->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK)
@@ -973,6 +992,26 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             spec.kind != XRT_VALUE_SLICE_I64 && spec.kind != XRT_VALUE_SLICE_U8) continue;
         XrLirValueHome *home = &values[v];
         home->type = ordinal + 1; home->size = spec.size; home->owner_count = spec.owned_count;
+        /* A SUM_GET of an owner field borrows it from the sum for one block:
+         * no slot, row or span of its own, like a borrowed formal. */
+        const XrLirInstructionView *definition =
+            xr_lir_internal_value_definition(&c->input->functions[c->function.id - 1], v);
+        if (definition && definition->op == XR_LIR_SUM_GET && xr_lir_block_owner_type(c->input, type)) {
+            home->owner_count = 0;
+            home->borrow_source = definition->operands[0];
+            continue;
+        }
+        if (spec.dynamic_owners) {
+            for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+                if (c->view.parameters[p] == v) home->parameter = p + 1;
+            if (home->parameter || home->landing || home->stationary_owner || home->literal_borrow) {
+                if (!home->parameter)
+                    return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_UNSUPPORTED, "a value whose owners a sum tag selects cannot share another home");
+                continue;
+            }
+            if (!lir_home_reserve_value(b, home->type, &home->offset, &home->value_home)) return false;
+            continue;
+        }
         bool callable = spec.kind == XRT_VALUE_FUNCTION;
         bool cell = spec.kind == XRT_VALUE_CELL;
         bool borrowed = callable && (home->transport == XR_LIR_CALLABLE_TRANSPORT_FRAME ||
@@ -1280,7 +1319,8 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
                 if (producer->type != home->type || !lir_home_temporary(b, producer)) return false;
                 home->temporary_offset = producer->temporary_offset;
                 home->temporary_first_owner = producer->temporary_first_owner;
-            } else if (home->owner_count && !home->landing && !home->literal_borrow && !lir_home_temporary(b, home))
+            } else if ((home->owner_count || home->value_home) && !home->landing && !home->literal_borrow &&
+                !lir_home_temporary(b, home))
                 return false;
         }
         XrLirHomeEvent row = {.kind=(uint32_t)fact.kind,.block=fact.block,.instruction=fact.instruction,.source=fact.value,
@@ -1356,7 +1396,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
         .owners={.stride=sizeof(size_t)}, .bytes={.stride=sizeof(XrLirHomeBytes)},
         .events={.stride=sizeof(XrLirHomeEvent)}, .edges={.stride=sizeof(XrLirHomeEdge)},
         .transfers={.stride=sizeof(XrLirHomeTransfer)}, .calls={.stride=sizeof(XrLirHomeCall)},
-        .arguments={.stride=sizeof(uint32_t)}, .workspaces={.stride=sizeof(XrLirHomeWorkspace)}};
+        .arguments={.stride=sizeof(uint32_t)}, .workspaces={.stride=sizeof(XrLirHomeWorkspace)},
+        .value_rows={.stride=sizeof(XrtManagedValueHome)}, .value_types={.stride=sizeof(uint32_t)}};
     if (xr_lir_function_view(request->module, request->function, &b.compiler.view) != XR_LIR_OK)
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     b.homes = xr_calloc(1, sizeof(*b.homes));
@@ -1367,7 +1408,10 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     b.homes->value_count = b.compiler.view.value_count;
     bool success = lir_home_function(&b, request->ownership);
     b.homes->frame.slot_count = b.owners.count; b.homes->frame.owned_offsets = b.owners.data;
-    b.homes->owned_frame_needed = b.owners.count != 0;
+    b.homes->frame.value_homes = b.value_rows.data; b.homes->frame.value_home_count = b.value_rows.count;
+    b.homes->frame.value_drop = b.value_rows.count ? xrt_value_home_drop : NULL;
+    b.homes->value_home_types = b.value_types.data;
+    b.homes->owned_frame_needed = b.owners.count != 0 || b.value_rows.count != 0;
     b.homes->bytes = b.bytes.data; b.homes->byte_count = b.bytes.count;
     b.homes->events = b.events.data; b.homes->event_count = b.events.count;
     b.homes->edges = b.edges.data; b.homes->edge_count = b.edges.count;

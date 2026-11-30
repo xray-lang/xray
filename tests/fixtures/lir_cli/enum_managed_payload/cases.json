@@ -1,0 +1,20 @@
+{
+ "text_payload": {
+  "exit": 0,
+  "stdout": "text:hello\nempty\ncount\n",
+  "stderr": "",
+  "vm_refusal": "register program does not satisfy runtime admission"
+ },
+ "payload_shapes": {
+  "exit": 0,
+  "stdout": "nothing\nleft+right\nnumbers:2\nbox:boxed\nnested:deep:4\nnested:deep:4\nleft+right\nbox:boxed\nnested:deep:4\n",
+  "stderr": "",
+  "vm_refusal": "register program does not satisfy runtime admission"
+ },
+ "moves": {
+  "exit": 0,
+  "stdout": "xy\nxy\nxyxy\nxy3\nxy\n",
+  "stderr": "",
+  "vm_refusal": "register program does not satisfy runtime admission"
+ }
+}

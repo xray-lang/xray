@@ -1,0 +1,27 @@
+enum Note { Empty, Text { body: string }, Both { a: string, b: string } }
+
+fn body(n: Note) -> string {
+    match (n) {
+        Note.Empty => { return "" },
+        Note.Text { body } => { return body },
+        Note.Both { a, b } => { return a + b },
+    }
+}
+
+fn main() {
+    var s = "x" + "y"
+    var e = Note.Text { body: s }
+    print(s)
+    print(body(e))
+    var both = Note.Both { a: s, b: s }
+    print(body(both))
+    var last = Note.Empty
+    var i = 0
+    while (i < 4) {
+        last = Note.Text { body: s + string(i) }
+        i = i + 1
+    }
+    print(body(last))
+    print(body(e))
+}
+main()

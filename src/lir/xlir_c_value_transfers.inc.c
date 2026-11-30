@@ -60,15 +60,29 @@ static bool c_edge_event(const LirCEdgeEvents *events, const XrLirHomeEdge *edge
 static void c_value_frame(LirC *c, const XrLirValueHomes *homes) {
     if (!homes->owned_frame_needed) return;
     uint32_t function = homes->source_function;
-    c_format(c, "static const size_t xrl_owners_%" PRIu32 "[] = {\n", function);
-    for (size_t i = 0; i < homes->frame.slot_count && c_request_poll(c); ++i) {
-        if (homes->frame.owned_offsets[i] == SIZE_MAX) c_text(c, "    SIZE_MAX,\n");
-        else c_format(c, "    UINT64_C(%" PRIu64 "),\n", (uint64_t)homes->frame.owned_offsets[i]);
+    if (homes->frame.slot_count) {
+        c_format(c, "static const size_t xrl_owners_%" PRIu32 "[] = {\n", function);
+        for (size_t i = 0; i < homes->frame.slot_count && c_request_poll(c); ++i) {
+            if (homes->frame.owned_offsets[i] == SIZE_MAX) c_text(c, "    SIZE_MAX,\n");
+            else c_format(c, "    UINT64_C(%" PRIu64 "),\n", (uint64_t)homes->frame.owned_offsets[i]);
+        }
+        c_text(c, "};\n");
     }
-    c_text(c, "};\n");
+    /* Value homes name image types; the runtime resolves their plans when
+     * the frame is entered, since a static spec cannot hold runtime plans. */
+    if (homes->frame.value_home_count) {
+        c_format(c, "static const XrtNativeValueHome xrl_value_homes_%" PRIu32 "[] = {\n", function);
+        for (size_t i = 0; i < homes->frame.value_home_count && c_request_poll(c); ++i)
+            c_format(c, "    {UINT64_C(%" PRIu64 "), UINT64_C(%" PRIu64 "), UINT32_C(%" PRIu32 ")},\n",
+                (uint64_t)homes->frame.value_homes[i].offset, (uint64_t)homes->frame.value_homes[i].size,
+                homes->value_home_types[i]);
+        c_text(c, "};\n");
+    }
     c_format(c, "static const XrtManagedFrameSpec xrl_frame_%" PRIu32 " = {.slot_count=%zu, .payload_size=%zu, "
-        ".payload_alignment=%zu, .owned_offsets=xrl_owners_%" PRIu32 "};\n",
-        function, homes->frame.slot_count, homes->frame.payload_size, homes->frame.payload_alignment, function);
+        ".payload_alignment=%zu", function, homes->frame.slot_count, homes->frame.payload_size,
+        homes->frame.payload_alignment);
+    if (homes->frame.slot_count) c_format(c, ", .owned_offsets=xrl_owners_%" PRIu32, function);
+    c_text(c, "};\n");
 
 }
 static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueHomes *homes,
@@ -141,6 +155,50 @@ static void c_value_header_move(LirC *c, const XrLirValueHomes *homes, const XrL
     c_format(c, "        *(XrtManagedHeader **)((unsigned char *)payload + %zu) = incoming;\n", offsets[1]);
     c_text(c, "        return XRT_MANAGED_OK;\n    }\n");
 }
+/* A transfer into a frame value home: its owners follow the sum tag. Both
+ * moves and borrowed-formal copies stage through the target's temporary row,
+ * so a swap or a self loop on one edge never reads a row it already wrote. */
+static bool c_value_edge_dynamic(const XrLirValueHomes *homes, XrLirHomeTransfer transfer) {
+    return homes->values[transfer.target].value_home != 0;
+}
+static size_t c_value_edge_dynamic_count(const XrLirValueHomes *homes, const XrLirHomeEdge *edge) {
+    size_t count = 0;
+    for (size_t i = 0; i < edge->count; ++i) count += c_value_edge_dynamic(homes, homes->transfers[edge->first + i]);
+    return count;
+}
+static bool c_value_edge_dynamic_copy(const XrLirValueHomes *homes, XrLirHomeTransfer transfer) {
+    return c_value_edge_dynamic(homes, transfer) && transfer.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY;
+}
+static void c_value_edge_dynamic_stage(LirC *c, const XrLirValueHomes *homes, const XrLirHomeEdge *edge) {
+    for (size_t i = 0; i < edge->count && c_request_poll(c); ++i) {
+        XrLirHomeTransfer transfer = homes->transfers[edge->first + i];
+        if (!c_value_edge_dynamic(homes, transfer)) continue;
+        const XrLirValueHome *source = &homes->values[transfer.source], *target = &homes->values[transfer.target];
+        if (!target->temporary_value_home || source->type != target->type ||
+            (transfer.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE ? !source->value_home :
+                transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY)) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "value home edge lost its staging row or transfer mode"); return;
+        }
+        if (transfer.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY)
+            c_format(c, "    xrt_native_value_copy(&xrl_value_image, UINT32_C(%" PRIu32 "), borrowed_%zu, (unsigned char *)payload + %zu, 0);\n",
+                target->type, i, target->temporary_offset);
+        else c_format(c, "    memcpy((unsigned char *)payload + %zu, (unsigned char *)payload + %zu, %zu);\n"
+            "    memset((unsigned char *)payload + %zu, 0, %zu);\n",
+            target->temporary_offset, source->offset, target->size, source->offset, target->size);
+    }
+}
+static void c_value_edge_dynamic_publish(LirC *c, const XrLirValueHomes *homes, const XrLirHomeEdge *edge,
+    const char *payload) {
+    for (size_t i = 0; i < edge->count && c_request_poll(c); ++i) {
+        XrLirHomeTransfer transfer = homes->transfers[edge->first + i];
+        if (!c_value_edge_dynamic(homes, transfer)) continue;
+        const XrLirValueHome *target = &homes->values[transfer.target];
+        c_format(c, "    memcpy((unsigned char *)%s + %zu, (unsigned char *)%s + %zu, %zu);\n"
+            "    memset((unsigned char *)%s + %zu, 0, %zu);\n",
+            payload, target->offset, payload, target->temporary_offset, target->size,
+            payload, target->temporary_offset, target->size);
+    }
+}
 static size_t c_value_edge_owners(LirC *c, const XrLirValueHomes *homes,
     const LirCEdgeEvents *events, const XrLirHomeEdge *edge) {
     size_t count = 0;
@@ -196,6 +254,11 @@ static void c_value_edge_parameters(LirC *c, const XrLirValueHomes *homes,
     for (size_t i = 0; i < edge->count && c_request_poll(c); ++i) {
         XrLirHomeTransfer transfer = homes->transfers[edge->first + i];
         const XrLirValueHome *target = &homes->values[transfer.target];
+        if (c_value_edge_dynamic(homes, transfer)) {
+            if (c_value_edge_dynamic_copy(homes, transfer))
+                c_format(c, ", const XrlValue_%" PRIu32 " *borrowed_%zu", target->type, i);
+            continue;
+        }
         if (transfer.borrowed_owner_workspace != SIZE_MAX && !target->view_workspace) {
             c_format(c,", const XrlValue_%" PRIu32 " *borrowed_%zu",target->type,i); continue;
         }
@@ -210,7 +273,7 @@ static void c_value_edge_hook(LirC *c, const XrLirValueHomes *homes, const XrLir
     c_format(c, "typedef struct XrlEdge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 " { unsigned char *payload; const XrtPlacePublication *scalars;\n", f, b, e);
     for (size_t i = 0; i < edge->count && c_request_poll(c); ++i) {
         const XrLirValueHome *target = &homes->values[homes->transfers[edge->first + i].target];
-        if (!target->owner_count)
+        if (!target->owner_count && !target->value_home)
             c_format(c, "    void *destination_%zu; const void *source_%zu;\n", i, i);
     }
     c_format(c, "} XrlEdge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 ";\n", f, b, e);
@@ -246,14 +309,16 @@ static void c_value_edge_hook(LirC *c, const XrLirValueHomes *homes, const XrLir
             }
         }
     }
+    c_value_edge_dynamic_publish(c, homes, edge, "edge->payload");
     c_text(c, "    if (edge->scalars) edge->scalars->publish(edge->scalars->context);\n}\n");
 }
 static void c_value_edge(LirC *c, const XrLirValueHomes *homes,
     const LirCEdgeEvents *events, const XrLirHomeEdge *edge) {
     size_t owners = c_value_edge_owners(c, homes, events, edge);
-    bool managed = owners != 0;
+    size_t dynamic = c_value_edge_dynamic_count(homes, edge);
+    bool managed = owners != 0 || dynamic != 0;
     uint32_t f = homes->source_function, b = edge->block, e = edge->edge;
-    if (managed) c_value_edge_hook(c, homes, edge);
+    if (owners) c_value_edge_hook(c, homes, edge);
     c_format(c, "static %s xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(", managed ? "XrtManagedStatus" : "void", f, b, e);
     c_value_edge_parameters(c, homes, edge, managed);
     c_text(c, ") {\n");
@@ -268,6 +333,13 @@ static void c_value_edge(LirC *c, const XrLirValueHomes *homes,
         return;
     }
     c_text(c, "    if (!frame || !payload || (scalars && !scalars->publish)) return XRT_MANAGED_ARGUMENT;\n");
+    c_value_edge_dynamic_stage(c, homes, edge);
+    if (!owners) {
+        /* Only value homes move: no owner slot takes part in a transaction. */
+        c_value_edge_dynamic_publish(c, homes, edge, "payload");
+        c_text(c, "    if (scalars) scalars->publish(scalars->context);\n    return XRT_MANAGED_OK;\n}\n");
+        return;
+    }
     if (edge->direct_header_move) c_value_header_move(c, homes, edge);
     size_t borrowed = 0;
     for (size_t i = 0; i < edge->count; ++i) borrowed += homes->transfers[edge->first + i].borrowed_owner_workspace != SIZE_MAX;
@@ -297,7 +369,8 @@ static void c_value_edge(LirC *c, const XrLirValueHomes *homes,
     c_text(c, "    };\n");
     c_format(c, "    XrlEdge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 " context = {payload, scalars", f, b, e);
     for (size_t i = 0; i < edge->count && c_request_poll(c); ++i)
-        if (!homes->values[homes->transfers[edge->first + i].target].owner_count)
+        if (!homes->values[homes->transfers[edge->first + i].target].owner_count &&
+            !homes->values[homes->transfers[edge->first + i].target].value_home)
             c_format(c, ", destination_%zu, source_%zu", i, i);
     c_text(c, "};\n");
     c_format(c, "    XrtPlacePublication publication = {xrl_publish_%" PRIu32 "_%" PRIu32 "_%" PRIu32 ", &context};\n", f, b, e);
@@ -400,6 +473,23 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.temporary, landing.first_owner, landing.temporary_first_owner},\n");
             c_format(c,"        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){%zu}, 1}, source);\n",spec->size,spec->alignment,spec->owned_offsets[0]);
             c_text(c,"    if (status != XRT_MANAGED_OK) return status;\n    return frame ? xrt_managed_frame_leave(root,frame) : XRT_MANAGED_OK;\n}\n");
+            continue;
+        }
+        if (source->value_home) {
+            /* The result moves its bytes into the caller's empty value home
+             * before this frame leaves, so leaving releases nothing of it. */
+            if (source->type != homes->result_type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "C return lost its exact value home"); return;
+            }
+            if (!declared) { c_value_landing(c, homes); declared = true; }
+            c_format(c, "static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32,
+                homes->source_function, event->block, event->instruction);
+            c_format(c, "(XrtManagedRoot *root, XrtManagedFrame *frame, void *payload, XrlLanding_%" PRIu32 " landing) {\n",
+                homes->source_function);
+            c_text(c, "    if (!payload || !landing.destination || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
+            c_format(c, "    unsigned char *value = (unsigned char *)payload + %zu;\n", source->offset);
+            c_format(c, "    memcpy(landing.destination, value, %zu);\n    memset(value, 0, %zu);\n", source->size, source->size);
+            c_text(c, "    return frame ? xrt_managed_frame_leave(root, frame) : XRT_MANAGED_OK;\n}\n");
             continue;
         }
         if (source->type != homes->result_type || !source->owner_count || source->parameter ||

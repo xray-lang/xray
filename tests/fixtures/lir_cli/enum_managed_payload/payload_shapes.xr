@@ -1,0 +1,70 @@
+class Box { label: string = "" }
+
+enum Inner { Plain, Named { name: string } }
+enum Shape {
+    Nothing,
+    Pair { left: string, right: string },
+    Numbers { items: Array<i64> },
+    Boxed { box: Box },
+    Nested { inner: Inner, tag: i64 },
+}
+
+fn make(n: i64) -> Shape {
+    if (n == 0) { return Shape.Nothing }
+    if (n == 1) { return Shape.Pair { left: "l" + "eft", right: "right" } }
+    if (n == 2) {
+        var xs: Array<i64> = []
+        xs.push(4)
+        xs.push(5)
+        return Shape.Numbers { items: xs }
+    }
+    if (n == 3) {
+        var b = Box()
+        b.label = "boxed"
+        return Shape.Boxed { box: b }
+    }
+    return Shape.Nested { inner: Inner.Named { name: "deep" }, tag: n }
+}
+
+fn innerText(inner: Inner, tag: i64) -> string {
+    match (inner) {
+        Inner.Plain => { return "plain" },
+        Inner.Named { name } => { return "nested:" + name + ":" + string(tag) },
+    }
+}
+
+fn show(s: Shape) -> string {
+    match (s) {
+        Shape.Nothing => { return "nothing" },
+        Shape.Pair { left, right } => { return left + "+" + right },
+        Shape.Numbers { items } => { return "numbers:" + string(len(items)) },
+        Shape.Boxed { box } => { return "box:" + box.label },
+        Shape.Nested { inner, tag } => { return innerText(inner, tag) },
+    }
+}
+
+fn main() {
+    var i = 0
+    while (i < 5) {
+        print(show(make(i)))
+        i = i + 1
+    }
+    // loop-carried value and a swap on one edge
+    var a = make(1)
+    var b = make(4)
+    var k = 0
+    while (k < 3) {
+        var t = a
+        a = b
+        b = t
+        k = k + 1
+    }
+    print(show(a))
+    print(show(b))
+    // copy then reassign
+    var c = a
+    c = make(3)
+    print(show(c))
+    print(show(a))
+}
+main()

@@ -27,13 +27,16 @@
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 
+/* An incoming parameter stays valid until its call returns; a sum field read
+ * only while its sum is owned, so a copy of one never shares its reference. */
+enum { ELIDE_PARAMETER = 1, ELIDE_FIELD = 2 };
 typedef struct {
     const XrLirModule *input;
     XrLirFunction function;
     XrLirFunctionView view;
     size_t *first;     // flat offset of each one-based block's instructions
     uint8_t *omit;     // flat instructions the projection removes
-    uint8_t *borrowed; // incoming parameters, valid until the call returns
+    uint8_t *borrowed; // ELIDE_PARAMETER or ELIDE_FIELD borrows, never their own owners
     uint32_t *root;    // the value whose reference an elided copy shares
     uint32_t *end;     // one-based ordinal of an owner's consuming instruction
 } Elide;
@@ -67,12 +70,18 @@ static XrLirStatus elide_allocate(Elide *c) {
         // A truncated offset is never read: the storage below fails first.
         c->first[b] = (size_t)total;
         total += view.instruction_count;
+        for (uint32_t n = 0; n < view.instruction_count; ++n) {
+            XrLirInstructionView v;
+            xr_lir_instruction_view(c->input, (XrLirBlock){c->input, c->function.id, b}, n, &v);
+            if (v.op == XR_LIR_SUM_GET && v.result && xr_lir_block_owner_type(c->input, v.type))
+                c->borrowed[v.result] = ELIDE_FIELD;
+        }
     }
     XR_DCHECK(total >= c->view.block_count, "every verified block ends in a terminator");
     c->omit = elide_storage(total, sizeof(*c->omit));
     if (!c->omit) return XR_LIR_OUT_OF_MEMORY;
     for (uint32_t v = 1; v <= c->view.value_count; ++v) c->root[v] = v;
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->borrowed[c->view.parameters[p]] = 1;
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->borrowed[c->view.parameters[p]] = ELIDE_PARAMETER;
     return XR_LIR_OK;
 }
 
@@ -87,8 +96,14 @@ static XrLirOp elide_release(const Elide *c, const XrLirInstructionView *v) {
             (XrLirValue){c->input, c->function.id, v->result}, &shape) != XR_LIR_OK) return XR_LIR_OP_INVALID;
     return xr_lir_identity_free_owner(v->type, shape.element) ? release : XR_LIR_OP_INVALID;
 }
-/* A direct CALL whose callee formal at ordinal a takes the operand's reference. */
-static bool elide_consumes(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
+/* A direct CALL whose callee formal at ordinal a takes the operand's reference,
+ * or a SUM_NEW that moves the owner operand into its payload. */
+static bool elide_consumes(const XrLirModule *m, XrLirFunction function, const XrLirInstructionView *v, uint32_t a) {
+    if (v->op == XR_LIR_SUM_NEW) {
+        XrLirType type = XR_LIR_TYPE_INVALID;
+        return xr_lir_value_type(m, (XrLirValue){m, function.id, v->operands[a]}, &type) == XR_LIR_OK &&
+            xr_lir_block_owner_type(m, type);
+    }
     if (v->op != XR_LIR_CALL) return false;
     XrLirFunctionView callee;
     if (xr_lir_function_view(m, (XrLirFunction){m, v->callee}, &callee) != XR_LIR_OK) return false;
@@ -128,7 +143,7 @@ static void elide_block(Elide *c, uint32_t id) {
             (v.op == XR_LIR_RET && v.operand_count))
             c->end[v.operands[0]] = n + 1;
         for (uint32_t a = 0; a < v.operand_count; ++a)
-            if (elide_consumes(c->input, &v, a)) c->end[v.operands[a]] = n + 1;
+            if (elide_consumes(c->input, c->function, &v, a)) c->end[v.operands[a]] = n + 1;
         for (uint32_t e = 0; e < v.edge_count; ++e)
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
                 c->end[v.edges[e].arguments[a]] = n + 1;
@@ -139,6 +154,7 @@ static void elide_block(Elide *c, uint32_t id) {
         XrLirOp release = elide_release(c, &v);
         if (release == XR_LIR_OP_INVALID) continue;
         uint32_t copy = v.result, source = c->root[v.operands[0]];
+        if (c->borrowed[source] == ELIDE_FIELD) continue;
         uint32_t copy_end = c->end[copy];
         uint32_t source_end = c->borrowed[source] ? UINT32_MAX : c->end[source];
         XR_DCHECK(copy_end > n + 1 && copy_end <= last && source_end > n + 1,

@@ -316,6 +316,23 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;
+    if (c->homes && c->homes->values[destination].value_home) {
+        /* Owners its sum tag selects: the runtime walks the value's plan. */
+        const XrLirValueHome *home = &c->homes->values[destination];
+        if (v->op == XR_LIR_VALUE_DROP) {
+            c_format(c, "    xrt_native_value_drop(&xrl_value_image, UINT32_C(%" PRIu32 "), (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n",
+                home->type, home->offset, source);
+            return;
+        }
+        if (v->op != XR_LIR_VALUE_RETAIN) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "a value home is only copied or released here"); return;
+        }
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_value_copy(&xrl_value_image, UINT32_C(%" PRIu32 "), &", home->type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n", home->offset, source);
+        return;
+    }
     bool owned = c->homes && c->homes->values[destination].owner_count;
     if (v->op == XR_LIR_VALUE_DROP) {
         if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "NULL"); c_values_replace_end(c, source); }

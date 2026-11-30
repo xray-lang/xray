@@ -56,6 +56,12 @@ typedef struct XrLirValueHome {
     XrLirSliceStorage view_storage;
     /* Exact zero-based physical formal ordinal, UINT32_MAX for local keepers. */
     uint32_t view_parameter;
+    /* One-based rows of frame.value_homes for an owned value whose owners its
+     * sum tag selects: it has no owner slots or static byte spans, offset and
+     * size are its row's, and leave and drain retire it through the row's plan.
+     * Zero for every other value, including a borrowed formal or a SUM_GET
+     * result that borrows such a value; those name their source instead. */
+    uint32_t value_home, temporary_value_home;
 } XrLirValueHome;
 typedef struct XrLirHomeBytes { size_t offset, size; } XrLirHomeBytes;
 typedef struct XrLirHomeTransfer {
@@ -189,6 +195,9 @@ typedef struct XrLirValueHomes {
     const uint32_t *arguments;
     size_t call_count, argument_count;
     XrtManagedFrameSpec frame;
+    /* One receiving image type id per frame.value_homes row, for consumers
+     * that name plans by image id instead of by pointer. */
+    const uint32_t *value_home_types;
     bool owned_frame_needed;
     /* SSA indexed, including zero. type names the exact payload image row,
      * not a heap Cell. Only LOCAL owns a real Header slot. Other rows borrow

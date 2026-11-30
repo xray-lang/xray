@@ -39,6 +39,26 @@ XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty
 #else
 _Noreturn XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
 #endif
+/* A value whose owners its sum tag selects lives in a frame value home: a
+ * payload span with its exact type in the caller's own receiving image. */
+typedef struct XrtNativeValueHome {
+    size_t offset, size;
+    uint32_t type;
+} XrtNativeValueHome;
+/* Enter a frame whose spec has no value homes of its own, adding these rows
+ * with the plans their types resolve to. Rows are the spec's value homes, in
+ * order; the outputs follow xrt_managed_frame_enter_payload and
+ * xrt_managed_frame_enter_locations. */
+XRAY_API XrtManagedStatus xrt_native_frame_enter_values(XrtManagedRoot *, const XrtManagedFrameSpec *,
+    const XrtValueImage *, const XrtNativeValueHome *, size_t count, XrtManagedFrame **empty_frame,
+    void **empty_payload);
+XRAY_API XrtManagedStatus xrt_native_frame_enter_values_locations(XrtManagedRoot *, const XrtManagedFrameSpec *,
+    const XrtValueImage *, const XrtNativeValueHome *, size_t count, XrtManagedFrameLocations *empty);
+/* Retire the owners of a live value home and leave it zero, or copy a live
+ * value into an empty home, retaining each owner. Failure does not return. */
+XRAY_API void xrt_native_value_drop(const XrtValueImage *, uint32_t type, void *home, uint32_t source_id);
+XRAY_API void xrt_native_value_copy(const XrtValueImage *, uint32_t type, const void *value, void *empty,
+    uint32_t source_id);
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
