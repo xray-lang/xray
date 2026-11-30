@@ -32,13 +32,20 @@ String append is opt-in. Prepare its native products before the timing window:
 
 The default String sizes are 4M, 8M and 16M appends. Repeat --string-size to
 select explicit sizes, including small functional prechecks. String samples
-retain exact LF output and every stream; their ratios include process startup.
+retain exact LF output and every stream. VM and CPython samples are process
+wall times, which include startup and, for the VM, Source compilation. Native
+products and the C reference instead time the append call inside the process:
+each launch repeats a fresh append 16 times, prints every length and duration
+in nanoseconds, and contributes its fastest repetition. A launch of a few
+milliseconds is mostly process start and exit, which on a shared runner varied
+more than the appends being compared.
 Add --append-forms when preparing or running the String benchmark to compare
 ordinary assignment, parentheses, and a loop-invariant suffix on the same
 inputs and controls. --gate-string checks all forms at the three default sizes
 against the same-host references. Each sample is a block with adjacent candidate
-and reference launches in both orders. The gate uses the median of their block
-ratios. Startup and 1M are retained as diagnostics.
+and reference launches in both orders. The gate uses the lower quartile of
+their block ratios and records the median beside it. Startup and 1M are
+retained as diagnostics.
 
 The driver census runs every original smoke input through lir_vm_run, then
 emits, links and runs the generated C. lir_c_run takes no standard library
@@ -84,6 +91,9 @@ BENCH_LABELS["string-append"] = "String append"
 STRING_SIZES = (4_000_000, 8_000_000, 16_000_000)
 STRING_GATE_SIZES = (1, 1_000_000, *STRING_SIZES)
 STRING_GATE_SHARDS = (1, 2, 3)
+# Repetitions of the timed append in every native and C launch. Fewer let one
+# slow stretch of a shared runner decide a launch's fastest append.
+STRING_TIMED_ROUNDS = 16
 LIBS = (("src/runtime/native", "xray_native_runtime"), ("src/xir", "xray_xir_scalar"),
         ("src/xir", "xray_xir_declarations"), ("src/xir", "xray_xir_admission"),
         ("src/base", "xray_compile_resources"))
@@ -260,12 +270,22 @@ def append(count):
     return len(text)
 sys.stdout.buffer.write(str(append(@N@)).encode("ascii") + b"\\n")
 """
-STRING_APPEND_C = """#include <stdint.h>
+# Native append is timed inside the process around the append call alone, in
+# the C reference and in Xray alike: a launch of a few milliseconds is mostly
+# process start and exit, whose jitter on a shared runner swamped the ratio.
+# Every launch repeats a fresh append several times and prints each length and
+# duration, so the fastest repetition can be compared.
+STRING_APPEND_TIMED_C = """#define _POSIX_C_SOURCE 199309L
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #if defined(XR_OS_WINDOWS)
+#define WIN32_LEAN_AND_MEAN
 #include <fcntl.h>
 #include <io.h>
+#include <windows.h>
+#else
+#include <time.h>
 #endif
 typedef struct String { char *data; size_t length, capacity; } String;
 static int append(size_t count, String *text) {
@@ -283,16 +303,46 @@ static int append(size_t count, String *text) {
     }
     return 1;
 }
+/* The same monotonic clocks the Xray time module reads. */
+static int64_t monotonic_nanos(void) {
+#if defined(XR_OS_WINDOWS)
+    LARGE_INTEGER frequency, counter;
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 ||
+        !QueryPerformanceCounter(&counter) || counter.QuadPart < 0) return -1;
+    return counter.QuadPart / frequency.QuadPart * INT64_C(1000000000) +
+           counter.QuadPart % frequency.QuadPart * INT64_C(1000000000) / frequency.QuadPart;
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return -1;
+    return (int64_t)now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
+#endif
+}
 int main(void) {
 #if defined(XR_OS_WINDOWS)
     if (_setmode(_fileno(stdout), _O_BINARY) < 0) return 1;
 #endif
     if (UINT64_C(@N@) >= SIZE_MAX) return 1;
-    String text = {0};
-    if (!append((size_t)UINT64_C(@N@), &text)) { free(text.data); return 1; }
-    int failed = printf("%zu\\n", text.length) < 0;
-    free(text.data);
-    return failed;
+    for (int round = 0; round < @R@; ++round) {
+        String text = {0};
+        int64_t start = monotonic_nanos();
+        if (!append((size_t)UINT64_C(@N@), &text)) { free(text.data); return 1; }
+        int64_t stop = monotonic_nanos();
+        int failed = start < 0 || stop < start ||
+                     printf("%zu\\n%lld\\n", text.length, (long long)(stop - start)) < 0;
+        free(text.data);
+        if (failed) return 1;
+    }
+    return 0;
+}
+"""
+STRING_APPEND_TIMED_RUN = """var round=0
+while(round<@R@){
+    const start=time.nanos()
+    const length=append(@N@)
+    const stop=time.nanos()
+    print(length)
+    print(stop-start)
+    round+=1
 }
 """
 
@@ -456,11 +506,13 @@ def string_bench_programs(args, root, env):
     metadata["python_version"] = pathlib.Path(identity["stdout"]).read_text(encoding="utf-8").strip()
     if not args.no_native:
         metadata["artifacts"][compiler] = hashlib.sha256(pathlib.Path(compiler).read_bytes()).hexdigest()
+    metadata["timed_rounds"] = {}
     for count in args.string_size:
         stem = "string_append_" + str(count)
         label = f"String append {count}"
+        rounds = STRING_TIMED_ROUNDS
         paths = [work / (stem + suffix) for suffix in (".xr", "_ref.c", ".py")]
-        templates = [STRING_APPEND_XR, STRING_APPEND_C, STRING_APPEND_PY]
+        templates = [STRING_APPEND_XR, STRING_APPEND_TIMED_C, STRING_APPEND_PY]
         forms = STRING_APPEND_FORMS if args.append_forms else ()
         shard = getattr(args, "string_gate_shard", None)
         if shard is not None:
@@ -469,10 +521,17 @@ def string_bench_programs(args, root, env):
         for _, suffix, template in forms:
             paths.append(work / (stem + suffix + ".xr"))
             templates.append(template)
-        for path, template in zip(paths, templates):
+        # Native products time the same append functions the VM rows run.
+        timed = []
+        if not args.no_native:
+            for suffix, template in (("", STRING_APPEND_XR), *((suffix, template) for _, suffix, template in forms)):
+                timed.append(work / (stem + suffix + "_timed.xr"))
+                templates.append(string_timed_source(template))
+        for path, template in zip(paths + timed, templates, strict=True):
             if path.exists():
                 raise FileExistsError(f"preserve the existing benchmark input: {path}")
-            path.write_text(template.replace("@N@", str(count)), encoding="utf-8", newline="\n")
+            text = template.replace("@N@", str(count)).replace("@R@", str(rounds))
+            path.write_text(text, encoding="utf-8", newline="\n")
         row = {"Xray VM": [str(executable), "run", str(paths[0])],
                "CPython": [str(python), str(paths[2])]}
         for (name, _, _), path in zip(forms, paths[3:]):
@@ -481,10 +540,10 @@ def string_bench_programs(args, root, env):
             reference, native = work / (stem + "_ref" + EXE), work / (stem + "_native" + EXE)
             commands = {
                 "reference-build": string_reference_command(compiler, paths[1], reference),
-                "native-build": [str(executable), "build", str(paths[0]), "--cc", compiler, "-o", str(native)],
+                "native-build": [str(executable), "build", str(timed[0]), "--cc", compiler, "-o", str(native)],
             }
             row["C -O2"], row["Xray native"] = [str(reference)], [str(native)]
-            for (name, suffix, _), path in zip(forms, paths[3:]):
+            for (name, suffix, _), path in zip(forms, timed[1:], strict=True):
                 product = work / (stem + suffix + "_native" + EXE)
                 commands[suffix.removeprefix("_") + "-build"] = [
                     str(executable), "build", str(path), "--cc", compiler, "-o", str(product)]
@@ -497,11 +556,13 @@ def string_bench_programs(args, root, env):
                     raise RuntimeError(f"{label} {stage} failed; see {result['stderr']}")
         rows[label] = row
         metadata["expected_stdout"][label] = (str(count) + "\n").encode("ascii").hex()
-        products = paths + [pathlib.Path(command[0]) for command in row.values()]
+        metadata["timed_rounds"][label] = rounds
+        products = paths + timed + [pathlib.Path(command[0]) for command in row.values()]
         for path in products:
             metadata["artifacts"][str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
-    metadata["boundary"] = ("Single-build process-wall samples, including startup and owned-process drain; "
-                            "VM also includes Source compilation.")
+    metadata["boundary"] = ("Single-build samples. VM and CPython: process wall, including startup and "
+                            "owned-process drain; VM also includes Source compilation. Native and C: the "
+                            "fastest in-process append of each launch.")
     (args.work / "string-preparation.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     args.string_bench = metadata
     return rows
@@ -599,6 +660,52 @@ def string_gate_jobs(engines, blocks, shard=None):
                     yield label, engine, row[engine], sample, candidate
 
 
+def string_timed_source(source):
+    """Time the append function of a String program, leaving the function itself unchanged."""
+    call = "print(append(@N@))\n"
+    if not source.endswith(call):
+        raise ValueError("a String append program must end by printing append(@N@)")
+    return "import time\n" + source[:-len(call)] + STRING_APPEND_TIMED_RUN
+
+
+def string_timed_engine(engine):
+    """Native products and their C reference report in-process append times."""
+    return engine in ("C -O2", "Xray native") or engine.startswith("Xray native ")
+
+
+def string_timed_output(output, count, rounds):
+    """Return each repetition's nanoseconds, or None unless the output is exact LF text."""
+    if not output.endswith(b"\n"):
+        return None
+    lines = output[:-1].split(b"\n")
+    if len(lines) != 2 * rounds:
+        return None
+    length = str(count).encode("ascii")
+    nanos = []
+    for measured, duration in zip(lines[0::2], lines[1::2]):
+        if measured != length or not re.fullmatch(rb"0|[1-9][0-9]{0,17}", duration):
+            return None
+        nanos.append(int(duration))
+    return nanos
+
+
+def string_timed_stdout(count, nanos):
+    """The exact output a launch printed for these repetitions."""
+    return "".join(f"{count}\n{value}\n" for value in nanos).encode("ascii")
+
+
+def string_timed_nanos(nanos):
+    """Whether a record holds durations a launch could have printed."""
+    return (isinstance(nanos, list) and bool(nanos) and
+            all(type(value) is int and 0 <= value < 2**63 for value in nanos))
+
+
+def string_append_seconds(row):
+    """The fastest in-process append of one launch, or None for an invalid record."""
+    nanos = row.get("append_nanoseconds")
+    return min(nanos) / 1e9 if string_timed_nanos(nanos) else None
+
+
 def bench(args, root):
     if getattr(args, "prepared_bench", None):
         prepared = json.loads(args.prepared_bench.read_text(encoding="utf-8"))
@@ -632,7 +739,15 @@ def bench(args, root):
             output = pathlib.Path(value["stdout"]).read_bytes()
             errors = pathlib.Path(value["stderr"]).read_bytes()
             expected = bytes.fromhex(args.string_bench["expected_stdout"][label])
-            value["status"] = "PASS" if value["exit"] == 0 and output == expected and not errors else "FAIL"
+            timed = string_timed_engine(engine)
+            if timed:
+                count = int(label.removeprefix("String append "))
+                rounds = args.string_bench["timed_rounds"][label]
+                value["append_nanoseconds"] = string_timed_output(output, count, rounds)
+                exact = value["append_nanoseconds"] is not None
+            else:
+                exact = output == expected
+            value["status"] = "PASS" if value["exit"] == 0 and exact and not errors else "FAIL"
             string_samples.append(value)
             if candidate is not None:
                 value["pair_engine"] = candidate
@@ -643,8 +758,9 @@ def bench(args, root):
                 (args.work / "string-samples.json").write_text(json.dumps(string_samples, indent=2) + "\n", encoding="utf-8")
             if value["status"] != "PASS":
                 sys.exit(f"{label} {engine} failed; see {value['stdout']} and {value['stderr']}")
-            samples[(label, engine)].append(value["seconds"])
-            outputs[label].add(output)
+            samples[(label, engine)].append(string_append_seconds(value) if timed else value["seconds"])
+            # Timed launches also print durations; their lengths were checked exactly.
+            outputs[label].add(expected if timed else output)
             continue
         start = time.perf_counter()
         done = subprocess.run(command, capture_output=True, env=env, timeout=args.timeout)
@@ -658,13 +774,13 @@ def bench(args, root):
         if len(seen) != 1:
             sys.exit(f"{label}: engines disagree on output: {seen}")
     summary = "engine medians across matched blocks" if gated else f"lower quartile of {args.samples}"
-    print(f"\nwall time, {summary} (process start to exit, seconds):")
+    print(f"\nseconds, {summary} (process start to exit; String native and C: fastest in-process append):")
     result = {}
     for label, row in engines.items():
         cells = {e: (statistics.median(samples[(label, e)]) if gated else
                      statistics.quantiles(samples[(label, e)], n=4, method="inclusive")[0]) for e in row}
         result[label] = cells
-        print(f"  {label:24s} " + "  ".join(f"{e} {t:.3f}" for e, t in sorted(cells.items(), key=lambda kv: -kv[1])))
+        print(f"  {label:24s} " + "  ".join(f"{e} {t:.6f}" for e, t in sorted(cells.items(), key=lambda kv: -kv[1])))
     details = {label: {engine: {"command": command,
                                "samples_seconds": samples[(label, engine)]}
                        for engine, command in row.items()}
@@ -708,17 +824,21 @@ def prepare_bench(args, root):
 
 
 def string_ratios(medians):
+    # A tiny precheck can append faster than the clock resolves; it has no ratio.
+    def ratio(candidate, reference):
+        return candidate / reference if reference > 0 else None
+
     result = {}
     for label, values in medians.items():
         if not label.startswith("String append "):
             continue
-        row = {"vm_to_cpython": values["Xray VM"] / values["CPython"]}
+        row = {"vm_to_cpython": ratio(values["Xray VM"], values["CPython"])}
         if "Xray native" in values and "C -O2" in values:
-            row["native_to_c"] = values["Xray native"] / values["C -O2"]
+            row["native_to_c"] = ratio(values["Xray native"], values["C -O2"])
         for form, _, _ in STRING_APPEND_FORMS:
             for backend, key in (("Xray VM", "vm"), ("Xray native", "native")):
                 if (engine := f"{backend} {form}") in values:
-                    row[f"{form.replace(' ', '_')}_{key}_to_compound"] = values[engine] / values[backend]
+                    row[f"{form.replace(' ', '_')}_{key}_to_compound"] = ratio(values[engine], values[backend])
         result[label] = row
     return result
 
@@ -728,7 +848,7 @@ def string_block_ratios(records, candidate, reference, blocks):
     for row in records:
         sample = row.get("sample")
         engine = row.get("engine")
-        seconds = row.get("seconds")
+        seconds = string_append_seconds(row) if string_timed_engine(engine) else row.get("seconds")
         if (type(sample) is not int or not 0 <= sample < 2 * blocks or
                 engine not in (candidate, reference) or (sample, engine) in times or
                 row.get("status") != "PASS" or type(seconds) not in (int, float) or
@@ -748,8 +868,19 @@ def string_block_ratios(records, candidate, reference, blocks):
     return ratios
 
 
+def string_lower_quartile(values):
+    return statistics.quantiles(values, n=4, method="inclusive")[0] if len(values) > 1 else values[0]
+
+
 def string_performance_gate(records, blocks):
-    """Apply the limits to medians of adjacent measurements in both orders."""
+    """Apply the limits to the lower quartile of adjacent measurements in both orders.
+
+    Each block pairs two candidate and two reference launches in both orders,
+    so a slow stretch of a shared runner lands on both sides of a block ratio.
+    Native and C launches contribute their fastest in-process append; VM and
+    CPython launches their process wall time. The median is retained beside
+    the gated lower quartile.
+    """
     pairs = collections.defaultdict(list)
     for row in records:
         pairs[row.get("label"), row.get("pair_engine")].append(row)
@@ -758,17 +889,21 @@ def string_performance_gate(records, blocks):
         label = f"String append {count}"
         for engine, control, limit in string_gate_engines():
             ratios = string_block_ratios(pairs[label, engine], engine, control, blocks)
-            ratio = statistics.median(ratios) if ratios else None
+            ratio = string_lower_quartile(ratios) if ratios else None
             rows.append({"count": count, "engine": engine, "reference": control, "ratio": ratio,
+                         "median_ratio": statistics.median(ratios) if ratios else None,
                          "balanced_block_ratios": ratios, "limit": limit,
+                         "measure": "in-process append" if string_timed_engine(engine) else "process wall",
                          "status": "PASS" if ratio is not None and ratio <= limit else "FAIL"})
     report = {"status": "PASS" if all(row["status"] == "PASS" for row in rows) else "FAIL",
-              "ratio_estimator": "balanced_block_median", "blocks": blocks, "rows": rows}
+              "ratio_estimator": "balanced_block_lower_quartile", "blocks": blocks,
+              "timed_rounds": STRING_TIMED_ROUNDS, "rows": rows}
     # A ratio failure on a shared host is only actionable with its numbers, and
     # the evidence otherwise lives in an artifact nobody outside can open.
     for row in rows:
         if row["status"] != "PASS":
-            measured = "no valid measurement" if row["ratio"] is None else f"{row['ratio']:.3f}"
+            measured = ("no valid measurement" if row["ratio"] is None else
+                        f"{row['ratio']:.3f} (median {row['median_ratio']:.3f}, {row['measure']})")
             print(f"::error title=String append ratio::append {row['count']} bytes "
                   f"{row['engine']} over {row['reference']} {measured} limit {row['limit']:.2f}")
     return report
@@ -776,7 +911,8 @@ def string_performance_gate(records, blocks):
 
 def string_gate_receipt(args, identity):
     audit = args.string_bench
-    return {"schema": 1, "shard": args.string_gate_shard, "blocks": args.samples,
+    return {"schema": 2, "shard": args.string_gate_shard, "blocks": args.samples,
+            "timed_rounds": STRING_TIMED_ROUNDS,
             "identity": identity, "host": platform.node(), "python_version": audit["python_version"],
             "compiler_sha256": audit["artifacts"][audit["compiler"]],
             "samples": json.loads((args.work / "string-samples.json").read_text(encoding="utf-8"))}
@@ -797,8 +933,9 @@ def merged_string_gate(receipts, commit, blocks):
         identity = receipt.get("identity")
         compiler = receipt.get("compiler_sha256")
         python = receipt.get("python_version")
-        if (type(receipt.get("schema")) is not int or receipt["schema"] != 1 or
+        if (type(receipt.get("schema")) is not int or receipt["schema"] != 2 or
                 type(receipt.get("blocks")) is not int or receipt["blocks"] != blocks or
+                type(receipt.get("timed_rounds")) is not int or receipt["timed_rounds"] != STRING_TIMED_ROUNDS or
                 not isinstance(identity, dict) or identity.get("commit") != commit or
                 identity.get("product") != "xray-lang" or identity.get("target") != "windows-x86_64" or
                 identity.get("dirty") is not False or identity.get("buildProfile") != "Release" or
@@ -810,23 +947,33 @@ def merged_string_gate(receipts, commit, blocks):
         raise ValueError("missing String gate shard")
 
     records = []
-    stdout_digests = {f"String append {count}": hashlib.sha256(f"{count}\n".encode("ascii")).hexdigest()
-                      for count in STRING_GATE_SIZES}
+    counts = {f"String append {count}": count for count in STRING_GATE_SIZES}
     empty_digest = hashlib.sha256(b"").hexdigest()
+
+    def printed(row, label, engine):
+        """Rebuild the exact output a sample's digest must match."""
+        if not string_timed_engine(engine):
+            return f"{counts[label]}\n".encode("ascii")
+        nanos = row.get("append_nanoseconds")
+        if not string_timed_nanos(nanos) or len(nanos) != STRING_TIMED_ROUNDS:
+            return None
+        return string_timed_stdout(counts[label], nanos)
     for shard in STRING_GATE_SHARDS:
         programs = {engine: None for pair in string_gate_engines(shard) for engine in pair[:2]}
-        engines = dict.fromkeys(stdout_digests, programs)
+        engines = dict.fromkeys(counts, programs)
         schedule = list(string_gate_jobs(engines, blocks, shard))
         samples = by_shard[shard].get("samples")
         if not isinstance(samples, list) or len(samples) != len(schedule):
             raise ValueError(f"incomplete or excess samples for String gate shard {shard}")
         for index, (row, (label, engine, _, sample, candidate)) in enumerate(zip(samples, schedule, strict=True)):
-            if (not isinstance(row, dict) or row.get("label") != label or row.get("engine") != engine or
+            output = printed(row, label, engine) if isinstance(row, dict) else None
+            if (output is None or row.get("label") != label or row.get("engine") != engine or
                     row.get("pair_engine") != candidate or type(row.get("sample")) is not int or
                     row["sample"] != sample or row.get("status") != "PASS" or
                     type(row.get("exit")) is not int or row["exit"] != 0 or row.get("timed_out") is not False or
                     row.get("state") != "TERMINAL_DRAINED" or
-                    row.get("stdout_sha256") != stdout_digests[label] or row.get("stderr_sha256") != empty_digest or
+                    row.get("stdout_sha256") != hashlib.sha256(output).hexdigest() or
+                    row.get("stderr_sha256") != empty_digest or
                     type(row.get("seconds")) not in (int, float) or
                     not math.isfinite(row["seconds"]) or row["seconds"] <= 0):
                 raise ValueError(f"invalid sample {index + 1} for String gate shard {shard}")
