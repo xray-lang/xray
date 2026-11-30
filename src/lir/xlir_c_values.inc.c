@@ -468,6 +468,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     XrLirBlockView target;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, edge->target}, &target);
     c_text(c, "    {\n");
+    bool scoped = c_held_entry_scope(c, edge->target);
     c_values_ensure(c,source);
     uint32_t scalars = c_values_scalar_count(c, edge);
     bool private_scalars = c_values_private_scalars(c, edge);
@@ -517,8 +518,9 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
             }
     }
     c_held_edge(c, edge, &target, offset);
+    if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
-    c_held_entry(c, edge->target);
+    c_held_entry(c, edge, &target, offset);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }

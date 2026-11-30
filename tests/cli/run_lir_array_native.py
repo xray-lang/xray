@@ -219,11 +219,29 @@ def main() -> None:
             def entry_branches(body):
                 checks = [path for path in re.findall(r"^xrl_cold\d+: ;\n(.*?)^    goto ", body, re.MULTILINE | re.DOTALL)
                           if "XRT_ARRAY_UPDATE_UNSHARE" in path]
-                return max((len(re.findall(r"^    if \(!?v\d+\) \{$", path, re.MULTILINE)) for path in checks), default=0)
+                return max((len(re.findall(r"^    if \((?!!xrl_hu)[^\n]*\) \{$", path, re.MULTILINE)) for path in checks),
+                           default=0)
+            held_bodies = [body for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                                      re.MULTILINE | re.DOTALL) if "xrl_he" in body]
             shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("XRT_ARRAY_UPDATE_SET"), entry_branches(body))
-                            for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
-                                                   re.MULTILINE | re.DOTALL) if "xrl_he" in body)
+                            for body in held_bodies)
             assert shapes == [(0, 1, 0), (0, 1, 0), (1, 0, 1), (1, 0, 1), (1, 0, 1), (1, 0, 2), (1, 0, 3)], shapes
+            # The shapes C compilers need to interchange a nest: each check
+            # rejoins its entering edge, which then starts the counter of the
+            # entered loop from the literal itself; that loop's latch adds to
+            # the counter directly, as no edge copies it on the way; and every
+            # branch tests its comparison rather than a stored bool.
+            for body in held_bodies:
+                assert not re.search(r"^    if \(!?v\d+\) \{$", body, re.MULTILINE), body
+                if "XRT_ARRAY_UPDATE_UNSHARE" not in body:
+                    continue
+                rejoin = re.search(r"^xrl_warm(\d+): ;\n    v(\d+) = \(int64_t\)UINT64_C\(0\);\n        goto bb\d+;$",
+                                   body, re.MULTILINE)
+                assert rejoin, body
+                check = re.search(r"^xrl_cold" + rejoin.group(1) + r": ;\n(.*?)^    goto xrl_warm" + rejoin.group(1) + ";$",
+                                  body, re.MULTILINE | re.DOTALL)
+                assert check and "XRT_ARRAY_UPDATE_UNSHARE" in check.group(1), body
+                assert "(uint64_t)v" + rejoin.group(2) + " + " in body, body
             # No runtime path sits inside a loop's hot path: each is reached
             # by a jump to the code after the function's blocks.
             for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,

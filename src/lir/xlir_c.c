@@ -72,6 +72,10 @@ typedef struct LirC {
     char *cold;                /* out-of-line paths, placed after the function's blocks */
     size_t cold_length, cold_capacity;
     uint32_t cold_count;       /* labels of out-of-line paths in the function */
+    /* Block parameter -> the value its uses name instead, zero for one with
+     * its own local; comparisons written as their branch's test. */
+    uint32_t *aliases;
+    uint8_t *fused;
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
@@ -254,6 +258,7 @@ static bool c_landing_formal(const LirC *c, uint32_t parameter) {
 }
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
+    if (c->aliases && c->aliases[id]) id = c->aliases[id];
     if (c_landing(c, id)) {
         c_format(c, "(*(XrlValue_%" PRIu32 " *)(void *)xrl_result.destination)", c->homes->values[id].type);
         return;
@@ -351,6 +356,7 @@ static bool c_cell_point(LirC *c, const XrLirInstructionView *v) {
         c_cell_type(c,c_value_type(c,v->operands[0]),NULL);
 }
 #include "xlir_c_fixed.inc.c"
+#include "xlir_c_scalar_forms.inc.c"
 static void c_parameter(LirC *c, uint32_t p) {
     XrLirType type = c->view.parameter_types[p];
     if (c_indirect_parameter(c, type))
@@ -1099,7 +1105,7 @@ static void c_declarations(LirC *c) {
         for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
             parameter |= c->view.parameters[p] == id;
         if (!parameter) {
-            if (c_values_declare(c, id)) continue;
+            if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
             c_format(c, "    %s v%" PRIu32 ";\n",
                 c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id);
             c_format(c, "    (void)&v%" PRIu32 ";\n", id);
@@ -1150,21 +1156,10 @@ static const char *c_integer_binary_operator(XrLirOp op) {
 }
 
 static void c_integer(LirC *c, const XrLirInstructionView *v) {
-    if (v->type == XR_LIR_I1) {
-        c_format(c, "    v%" PRIu32 " = %u;\n", v->result, (unsigned) v->bits);
-        return;
-    }
-    if (v->op == XR_LIR_CONST) {
-        uint64_t mask = c_mask(v->type);
-        uint64_t bits = v->bits & mask;
-        /* Reconstruct constants here so the host optimizer sees no shared scratch dependency. */
-        if (v->type <= XR_LIR_I64 && bits > (mask >> 1)) {
-            c_format(c, "    v%" PRIu32 " = (%s)(-INT64_C(1) - INT64_C(%" PRIu64 "));\n",
-                     v->result, c_type(c, v->type), (~bits) & mask);
-        } else {
-            c_format(c, "    v%" PRIu32 " = (%s)UINT64_C(%" PRIu64 ");\n",
-                     v->result, c_type(c, v->type), bits);
-        }
+    if (v->type == XR_LIR_I1 || v->op == XR_LIR_CONST) {
+        c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_integer_literal(c, v->type, v->bits);
+        c_text(c, ";\n");
         return;
     }
     c_format(c, "    v%" PRIu32 " = (", c->scratch);
@@ -1251,8 +1246,10 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
             return;
         }
     c_text(c, "    {\n");
+    bool scoped = c_held_entry_scope(c, edge->target);
     for (uint32_t a = 0; a < edge->argument_count && c->status == XR_LIR_C_OK; ++a) {
-        if (xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset])) continue;
+        if (xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset]) ||
+            c_aliased(c, block.parameters[a + offset])) continue;
         uint64_t temp = (uint64_t) c->scratch + 1 + a;
         if (temp >= UINT32_C(8388608)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "C edge temporary index exceeds the W4 limit");
@@ -1266,7 +1263,8 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
                 " = xrl_access%" PRIu32 ";\n", a, edge->arguments[a]);
     }
     for (uint32_t a = 0; a < edge->argument_count && c->status == XR_LIR_C_OK; ++a) {
-        if (xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset])) continue;
+        if (xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset]) ||
+            c_aliased(c, block.parameters[a + offset])) continue;
         c_format(c, "        v%" PRIu32 " = v%" PRIu32 ";\n", block.parameters[a + offset],
                  c->scratch + 1 + a);
         if (c_value_type(c, edge->arguments[a]) == XR_LIR_STATE_REF)
@@ -1274,8 +1272,9 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
                 block.parameters[a + offset], a);
     }
     c_held_edge(c, edge, &block, offset);
+    if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
-    c_held_entry(c, edge->target);
+    c_held_entry(c, edge, &block, offset);
     c_format(c, "        goto bb%" PRIu32 ";\n    }\n", edge->target);
 }
 static void c_conditional(LirC *c, const XrLirInstructionView *v) {
@@ -1287,12 +1286,12 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
         /* Preserve the guest branch when a host compiler can see a caller's
          * constant zero and the failure target's nonreturning reporter. */
         c_text(c, "    { volatile _Bool xrl_arithmetic_guard = ");
-        c_value(c, v->operands[0]);
+        c_condition(c, v->operands[0], false);
         c_text(c, ";\n");
     }
     c_text(c, "    if (");
     if (arithmetic) c_text(c, "xrl_arithmetic_guard");
-    else c_value(c, v->operands[0]);
+    else c_condition(c, v->operands[0], false);
     c_text(c, ") {\n");
     c_edge(c, &v->edges[0], 1, 0, 0);
     c_text(c, "    } else {\n");
@@ -1380,7 +1379,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
-    static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_cell_instruction(c,v,source); return;
@@ -1490,9 +1488,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_float_operation(c,v);
             break;
         case XR_LIR_ICMP:
+            if (c_fused(c, v->result)) break;
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
-            c_format(c, " %s ", predicates[v->predicate]);
+            c_format(c, " %s ", c_predicates[v->predicate]);
             c_value(c, v->operands[1]);
             c_text(c, ";\n");
             break;
@@ -1724,7 +1723,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse held Array operations");
             return;
         }
-        if (!c_deferred_literals(c)) return;
+        if (!c_deferred_literals(c) || !c_scalar_forms(c)) return;
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
             XrLirType type = c->view.parameter_types[p];
@@ -1778,6 +1777,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         xr_lir_held_facts_free(&c->held_facts);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
         xr_compile_resources_free(c->held_slots); c->held_slots = NULL;
+        xr_compile_resources_free(c->aliases); c->aliases = NULL;
+        xr_compile_resources_free(c->fused); c->fused = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
@@ -2013,6 +2014,8 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.deferred_literals);
     xr_compile_resources_free(c.held_slots);
     xr_compile_resources_free(c.cold);
+    xr_compile_resources_free(c.aliases);
+    xr_compile_resources_free(c.fused);
     c_values_destroy(&c);
     return c.status;
 }

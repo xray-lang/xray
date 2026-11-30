@@ -199,11 +199,11 @@ static void c_held_unshared(LirC *c, uint32_t held) {
  * blocks of the loop define it. A held length after the entered header
  * reads the view the check makes unshared, given as view. */
 static void c_held_header_instruction(LirC *c, const XrLirInstructionView *v, uint32_t view) {
-    static const char *const predicates[] = {NULL, "==", "!=", "<", "<=", ">", ">="};
     switch (v->op) {
     case XR_LIR_ICMP:
+        if (c_fused(c, v->result)) return;
         c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, v->operands[0]);
-        c_format(c, " %s ", predicates[v->predicate]); c_value(c, v->operands[1]); c_text(c, ";\n");
+        c_format(c, " %s ", c_predicates[v->predicate]); c_value(c, v->operands[1]); c_text(c, ";\n");
         return;
     case XR_LIR_ARRAY_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result,
@@ -234,12 +234,12 @@ static bool c_held_evaluate(LirC *c, uint32_t id, uint8_t edge, uint32_t view) {
     XrLirInstructionView branch;
     xr_lir_instruction_view(c->request->module, block, shape.instruction_count - 1, &branch);
     if (branch.op != XR_LIR_CONDBR) return false;
-    c_text(c, edge ? "    if (!" : "    if ("); c_value(c, branch.operands[0]); c_text(c, ") {\n");
+    c_text(c, "    if ("); c_condition(c, branch.operands[0], edge != 0); c_text(c, ") {\n");
     return true;
 }
 /* The integer parameters a block the check computes again receives along
  * the edge it is entered through; the others never reach a branch it
- * evaluates. */
+ * evaluates, and one that names another value has nothing to assign. */
 static void c_held_step_parameters(LirC *c, uint32_t from, uint8_t edge, uint32_t id) {
     XrLirBlock source = {c->request->module, c->function.id, from}, target = {c->request->module, c->function.id, id};
     XrLirBlockView shape, block;
@@ -251,7 +251,7 @@ static void c_held_step_parameters(LirC *c, uint32_t from, uint8_t edge, uint32_
     for (uint32_t a = 0; a < term.edges[edge].argument_count && c_request_poll(c); ++a) {
         uint32_t parameter = block.parameters[a + offset];
         XrLirType type = c_value_type(c, parameter);
-        if (type < XR_LIR_I1 || type > XR_LIR_U64) continue;
+        if (type < XR_LIR_I1 || type > XR_LIR_U64 || c_aliased(c, parameter)) continue;
         c_format(c, "    v%" PRIu32 " = ", parameter); c_value(c, term.edges[edge].arguments[a]); c_text(c, ";\n");
     }
 }
@@ -280,12 +280,36 @@ static void c_held_entry_check(LirC *c, uint32_t header, uint32_t entry) {
     c_format(c, "    xrl_hu%" PRIu32 " = true;\n", s);
     while (open--) c_text(c, "    }\n");
 }
+/* An edge whose loop entry check jumps back into it declares its copies in
+ * an inner scope, so that jump skips no initialization. */
+static bool c_held_entry_scope(LirC *c, uint32_t header) {
+    bool entry = xr_lir_held_entry_count(&c->held_facts, c->block, header) != 0;
+    if (entry) c_text(c, "    {\n");
+    return entry;
+}
+/* Where the check rejoins the entering edge, its integer header parameters
+ * are assigned again, constants written as themselves: the loop then starts
+ * from values set in the one block that enters it, after anything the check
+ * called, which C compilers need to transform the loop. The edge's sources
+ * are defined outside the loop, so the check leaves them unchanged and the
+ * assignments repeat the edge's copies. */
+static void c_held_entry_values(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView *target, uint32_t offset) {
+    for (uint32_t a = 0; a < edge->argument_count && c_request_poll(c); ++a) {
+        uint32_t parameter = target->parameters[a + offset];
+        if (!c_plain_integer(c, parameter) || c_aliased(c, parameter) ||
+            xr_lir_home_stationary_edge(c->homes, edge->arguments[a], parameter)) continue;
+        c_format(c, "    v%" PRIu32 " = ", parameter);
+        if (!c_integer_constant(c, edge->arguments[a])) c_value(c, edge->arguments[a]);
+        c_text(c, ";\n");
+    }
+}
 /* On an edge entering a loop whose writes skip the shared-owner test, run
- * its checks when some owner is not yet known unshared, out of line, and go
- * on into the loop. A loop that runs no iteration copies nothing, as its
- * first write would not have either. */
-static void c_held_entry(LirC *c, uint32_t header) {
+ * its checks when some owner is not yet known unshared, out of line, and
+ * rejoin the edge before it goes on into the loop. A loop that runs no
+ * iteration copies nothing, as its first write would not have either. */
+static void c_held_entry(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView *target, uint32_t offset) {
     const XrLirHeldFacts *facts = &c->held_facts;
+    uint32_t header = edge->target;
     uint32_t count = xr_lir_held_entry_count(facts, c->block, header);
     if (!count) return;
     uint32_t first = facts->entry_first[header], label = c_cold_label(c);
@@ -295,8 +319,8 @@ static void c_held_entry(LirC *c, uint32_t header) {
     c_format(c, ") goto xrl_cold%" PRIu32 ";\n", label);
     size_t start = c_cold_open(c, label);
     for (uint32_t e = first; e < first + count && c_request_poll(c); ++e) c_held_entry_check(c, header, e);
-    c_format(c, "    goto bb%" PRIu32 ";\n", header);
-    c_cold_cut(c, start);
+    c_cold_return(c, label, start);
+    c_held_entry_values(c, edge, target, offset);
 }
 static void c_held_text_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
