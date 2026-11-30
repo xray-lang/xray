@@ -169,7 +169,7 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             if (!xr_lir_sum_variants(module, type, &fields, &field_count, &variants, &variant_count) ||
                 (field_count && !fields) || !variant_count) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
             for (uint32_t f = 0; f < field_count; ++f) {
-                XrLirValueLayoutStatus status = need_type(set, fields[f].type, type);
+                XrLirValueLayoutStatus status = need_shaped_type(set, fields[f].type, fields[f].array_element, type);
                 if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
             }
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
@@ -340,14 +340,14 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
             (field_count && !fields) || !variant_count) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         uint32_t tag = xr_lir_sum_tag_size(variant_count);
         size_t alignment = tag ? tag : 1;
+        bool dynamic = false;
         for (uint32_t f = 0; f < field_count; ++f) {
             XrtValuePlanSpec child;
-            /* A field with owners makes the sum dynamic. Execution and code
-             * generation still read a zero owned_count as plain bytes in many
-             * places, so the layout refuses such a sum until each of them asks
-             * the owner-free predicate instead. */
-            if (xrt_value_plan_view(dependency(set, fields[f].type), &child) != XRT_MANAGED_OK || !child.size ||
-                !xrt_value_spec_owner_free(&child)) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            if (xrt_value_plan_view(shaped_dependency(set, fields[f].type, fields[f].array_element), &child) !=
+                XRT_MANAGED_OK || !child.size) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            /* Owners in overlapping variants have no fixed offsets: a field
+             * with owners makes the sum dynamic, found only by the owner walk. */
+            dynamic |= !xrt_value_spec_owner_free(&child);
             if (child.alignment > alignment) alignment = child.alignment;
         }
         size_t payload = (tag + alignment - 1) & ~(alignment - 1), maximum = 0;
@@ -355,7 +355,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
             size_t end = payload;
             for (uint32_t f = 0; f < variants[v].field_count; ++f) {
                 XrtValuePlanSpec child;
-                if (xrt_value_plan_view(dependency(set, fields[variants[v].field_begin + f].type), &child) != XRT_MANAGED_OK)
+                const XrLirRecordField *field = &fields[variants[v].field_begin + f];
+                if (xrt_value_plan_view(shaped_dependency(set, field->type, field->array_element), &child) != XRT_MANAGED_OK)
                     return XR_LIR_VALUE_LAYOUT_ARGUMENT;
                 if (end > SIZE_MAX - (child.alignment - 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
                 size_t offset = (end + child.alignment - 1) & ~(child.alignment - 1);
@@ -369,6 +370,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->size = xrt_value_sum_size(maximum, alignment);
         spec->alignment = alignment;
         spec->field_count = field_count;
+        spec->dynamic_owners = dynamic;
         spec->sum = (XrtValueSumSpec){0, tag, payload, NULL, variant_count};
         /* The sum's plan variant rows are the copied LIR rows; fill_composite
          * replaces them with module-owned copies. */
@@ -452,7 +454,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
             for (uint32_t f = 0; f < variants[v].field_count; ++f) {
                 uint32_t at = (uint32_t)(variants[v].field_begin + f);
                 const XrLirRecordField *field = &fields[at];
-                const XrtValuePlan *plan = dependency(set, field->type);
+                const XrtValuePlan *plan = shaped_dependency(set, field->type, field->array_element);
                 XrtValuePlanSpec child;
                 XR_CHECK(xrt_value_plan_view(plan, &child) == XRT_MANAGED_OK && child.alignment,
                     "sum field offsets were checked before scratch allocation");

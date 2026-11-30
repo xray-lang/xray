@@ -46,7 +46,14 @@ typedef enum XrLirOwnershipFactKind {
     XR_LIR_OWNERSHIP_HOLD_TRANSFER,
     /* A direct CALL moves value, the operand at ordinal argument, into the
      * callee's consumed formal. The caller's owner ends there. */
-    XR_LIR_OWNERSHIP_CALL_TRANSFER
+    XR_LIR_OWNERSHIP_CALL_TRANSFER,
+    /* SUM_NEW moves value, the owner operand at ordinal argument, into the
+     * field it fills in the result's payload. Its owner ends there. */
+    XR_LIR_OWNERSHIP_PAYLOAD_TRANSFER,
+    /* SUM_GET's owner-typed result, value, borrows its field from the sum
+     * target_value. It is used only in its block while that sum is still
+     * owned, owns nothing and is never released. */
+    XR_LIR_OWNERSHIP_RESULT_BORROW
 } XrLirOwnershipFactKind;
 
 /* Transfer semantics belong to the verified event, not to a type's possible

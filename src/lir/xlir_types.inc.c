@@ -194,11 +194,15 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     if (fields_seen > UINT32_MAX) return false;
     if (fields_seen && !fields) return false;
     uint32_t field_count = (uint32_t)fields_seen;
+    bool managed = false;
     for (uint32_t f = 0; f < field_count; ++f) {
         XrLirRecordField field = fields[f];
-        if (field.flags || field.array_element ||
-            (field.type < XR_LIR_TYPE_COUNT && field.type <= XR_LIR_UNIT)) return false;
+        if (field.flags || (field.type < XR_LIR_TYPE_COUNT && field.type <= XR_LIR_UNIT)) return false;
         if (field.type >= XR_LIR_TYPE_COUNT && field.type >= XR_LIR_TYPE_COUNT + ordinal) return false;
+        /* An Array field names its exact element, as a nullable Array does. */
+        if (field.type == XR_LIR_ARRAY ? !lir_type_element_valid(m,
+                (XrLirTypeView){XR_LIR_TYPE_NULLABLE, XR_LIR_ARRAY, 0}, field.array_element, ordinal) :
+            field.array_element != 0) return false;
         XrLirTypeLayout child = {0, 1, 0, false};
         if (field.type >= XR_LIR_TYPE_COUNT) {
             XrLirTypeKind kind = m->types[field.type - XR_LIR_TYPE_COUNT].shape.kind;
@@ -206,9 +210,11 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
             child = m->types[field.type - XR_LIR_TYPE_COUNT].layout;
         } else {
             XrLirStatus st = xr_lir_type_layout(m, field.type, &child);
-            if (st != XR_LIR_OK) return false;
+            /* Builtin managed fields are the block owners: no Ref, Cell or State. */
+            if (st != XR_LIR_OK || (child.managed && !xr_lir_block_owner_type(m, field.type))) return false;
         }
-        if (!child.size || child.managed || !child.alignment) return false;
+        if (!child.size || !child.alignment) return false;
+        managed |= child.managed;
         if (child.alignment > alignment) alignment = child.alignment;
     }
     size_t payload = (tag + alignment - 1) & ~(alignment - 1);
@@ -234,8 +240,9 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     size_t size = (maximum + alignment - 1) & ~(alignment - 1);
     if (!size) size = 1;
     if (size > UINT32_MAX) return false;
-    /* Owner-free by admission: no variant field owns a managed reference. */
-    *output = (XrLirTypeLayout){size, (uint32_t)alignment, 0, false};
+    /* A managed field makes the sum an owner. Its owners overlap across
+     * variants, so the receiving value plan finds them through the tag. */
+    *output = (XrLirTypeLayout){size, (uint32_t)alignment, 0, managed};
     return true;
 }
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
@@ -340,8 +347,8 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
             variant.name || variant.name_length) return false;
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
-            if (nominal ? field.type >= XR_LIR_TYPE_COUNT || lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT ||
-                    !lir_record_text_valid(field.name, field.name_length) :
+            /* Field types are the shape's concern; a nominal enum only adds names. */
+            if (nominal ? !lir_record_text_valid(field.name, field.name_length) :
                 field.name || field.name_length) return false;
         }
     }
@@ -707,7 +714,8 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     if (!data || data->class_payload_only) return false;
     return data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_CLASS ||
-        ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE) && data->layout.managed);
+        ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE ||
+            data->shape.kind == XR_LIR_TYPE_SUM) && data->layout.managed);
 }
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {

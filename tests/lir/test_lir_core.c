@@ -96,6 +96,78 @@ static void invoke_rejects_forged_error(void) {
 /* A checked call borrows each caller-owned String or class operand, so that
  * owner must move through both selected edges. Without it the caller could
  * retire the operand before the callee returns. */
+/* SUM_NEW moves its owner operands into the payload; SUM_GET lends a field
+ * that stays in its block while the sum is still owned. */
+static void sum_payload_ownership(void) {
+    enum { VALID, OPERAND_AFTER_MOVE, BORROW_AFTER_DROP, BORROW_RELEASED, BORROW_ON_EDGE, MOVE_TWICE, MODES };
+    static const char *const expected[MODES] = {NULL, "Managed use follows release or precedes ownership",
+        "borrowed sum field outlives its sum", "borrowed sum field cannot be released or transferred",
+        "borrowed sum field cannot cross an edge", "sum payload moves one owner twice"};
+    for (unsigned mode = 0; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordField fields[] = {{"text", 4, XR_LIR_STRING, 0, 0}, {"left", 4, XR_LIR_STRING, 0, 0},
+            {"right", 5, XR_LIR_STRING, 0, 0}};
+        XrLirSumVariant variants[] = {{.name="Text", .name_length=4, .field_begin=0, .field_count=1},
+            {.name="Pair", .name_length=4, .field_begin=1, .field_count=2}};
+        XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Message", .name_length=7};
+        XrLirType sum = 0;
+        OK(xr_lir_error_sum_type(m, &identity, fields, 3, variants, 2, &sum));
+        XrLirTypeLayout layout = {0};
+        OK(xr_lir_type_layout(m, sum, &layout));
+        CHECK(layout.managed && xr_lir_boxed_type(m, sum) && xr_lir_block_owner_type(m, sum));
+        XrLirFunction run = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="run", .name_length=3, .result=XR_LIR_UNIT}, &run));
+        OK(xr_lir_define_function(m, run));
+        XrLirBlock entry = test_block(m, run, NULL, 0);
+        OK(xr_lir_set_entry(m, run, entry));
+        XrLirLiteral literal = {0};
+        OK(xr_lir_add_literal(m, "text", 4, &literal));
+        XrLirValue text = {0}, value = {0}, field = {0}, copy = {0};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
+            .bits=literal.id}, &text));
+        XrLirValue pair[2] = {text, text};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=sum,
+            .bits=mode == MOVE_TWICE ? 1u : 0u, .operands=mode == MOVE_TWICE ? pair : &text,
+            .operand_count=mode == MOVE_TWICE ? 2u : 1u}, &value));
+        if (mode == OPERAND_AFTER_MOVE)
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&text, .operand_count=1}));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_GET, .type=XR_LIR_STRING, .bits=0,
+            .operands=&value, .operand_count=1}, &field));
+        XrLirInstruction drop_sum = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&value, .operand_count=1};
+        XrLirInstruction retain = {.op=XR_LIR_STRING_RETAIN, .type=XR_LIR_STRING, .operands=&field, .operand_count=1};
+        if (mode == BORROW_AFTER_DROP) OK(xr_lir_emit_effect(m, entry, &drop_sum));
+        if (mode == BORROW_RELEASED)
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&field, .operand_count=1}));
+        else if (mode == BORROW_ON_EDGE) {
+            XrLirType string = XR_LIR_STRING;
+            XrLirBlock next = test_block(m, run, &string, 1);
+            OK(xr_lir_emit_effect(m, entry, &drop_sum));
+            test_branch(m, entry, next, &field, 1);
+            XrLirValue landed = {0};
+            OK(xr_lir_block_parameter(m, next, 0, &landed));
+            OK(xr_lir_emit_effect(m, next, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&landed, .operand_count=1}));
+            test_return(m, next, (XrLirValue){0});
+        } else {
+            OK(xr_lir_emit_value(m, entry, &retain, &copy));
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&copy, .operand_count=1}));
+        }
+        if (mode != BORROW_ON_EDGE) {
+            if (mode != BORROW_AFTER_DROP) OK(xr_lir_emit_effect(m, entry, &drop_sum));
+            test_return(m, entry, (XrLirValue){0});
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (!expected[mode]) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[mode]));
+        xr_lir_module_destroy(m);
+    }
+    puts("sum payload moves and block-local field borrows passed");
+}
 static void invoke_forwards_local_owner_operands(void) {
     for (unsigned mode = 0; mode < 4; ++mode) {
         bool klass = mode >= 2, forwarded = (mode & 1u) == 0;
@@ -2021,6 +2093,7 @@ int main(void) {
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
+    sum_payload_ownership();
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();

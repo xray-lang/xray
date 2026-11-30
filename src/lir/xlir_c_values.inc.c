@@ -187,6 +187,13 @@ static void c_values_prepare(LirC *c) {
     memory = NULL;
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, 1, sizeof(*c->value_types), &memory))) return;
     c->value_types = memory; c_value_types_prepare(c, c->value_layouts, c->value_types);
+    /* Generated C has no frame value homes yet, so it cannot hold a value
+     * whose owners its sum tag selects. Refuse it instead of emitting C that
+     * would copy those owners as plain bytes. */
+    for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i)
+        if (c->value_types->rows[i].spec.dynamic_owners) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "generated C cannot hold a value whose owners a sum tag selects yet"); return;
+        }
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || class_values ||
         c->error_metadata) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));

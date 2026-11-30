@@ -463,28 +463,51 @@ static bool lower_receive_type(Lower *, XrXirType);
 
 /* Only owner-free scalar payload fields are admitted in this phase. The tag
  * selects a variant field range; no payload leaf owns a reference yet. The
- * admitted carriers are exactly the ones ordinary scalar instructions already
- * carry (bool, i64, u8, u64, f64) plus an owner-free nested sum, so a payload
- * can never be admitted here and then fail on its first constant or read. */
-static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *output) {
+ * admitted carriers are the scalars ordinary instructions carry and every
+ * value with a receiving plan: String, an Array with its exact element, Map,
+ * Set and the inline aggregates, including another sum. A field that owns
+ * anything makes the sum an owner; construction moves each such field in and
+ * a read borrows it, so a payload is never admitted here and then fails on
+ * its first constant or read. */
+static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *output, XrLirType *element) {
     if (!lower_receive_type(c, type)) return false;
     XrLirType carrier = lower_type(c, type);
     if (!carrier) return lower_unsupported(c, "enum payload field type");
+    *element = XR_LIR_TYPE_INVALID;
     if (carrier >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
-        XrLirTypeLayout layout;
-        if (xr_lir_type_view(c->module, carrier, &shape) != XR_LIR_OK || shape.kind != XR_LIR_TYPE_SUM ||
-            xr_lir_type_layout(c->module, carrier, &layout) != XR_LIR_OK || layout.managed)
-            return lower_unsupported(c, "enum payload field with a managed value");
+        if (xr_lir_type_view(c->module, carrier, &shape) != XR_LIR_OK || shape.kind == XR_LIR_TYPE_SLICE ||
+            shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CELL ||
+            shape.kind == XR_LIR_TYPE_FIXED_ARRAY)
+            return lower_unsupported(c, "enum payload field without an inline value plan");
+        /* An optional Array keeps its element owner apart from a plain value plan. */
+        if (shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY)
+            return lower_unsupported(c, "enum payload field of an optional Array");
         *output = carrier; return true;
     }
     switch (carrier) {
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
     case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
     case XR_LIR_F32: case XR_LIR_F64:
+    case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
+        *output = carrier; return true;
+    case XR_LIR_ARRAY:
+        *element = lower_array_element(c, type);
+        if (!*element) return lower_unsupported(c, "enum payload Array has no exact element");
         *output = carrier; return true;
     default: return lower_unsupported(c, "enum payload field of a non-scalar type");
     }
+}
+static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
+/* SUM_NEW moves each owner operand into its payload. The Checked operand keeps
+ * its own owner, so the sum receives a fresh one. */
+static bool lower_sum_operand(LowerFunction *f, uint32_t b, XrLirValue *operand) {
+    XrLirType type = f->owner->module->functions[f->function.id - 1].values[operand->id - 1].type;
+    if (!lower_managed_type(f->owner, type)) return true;
+    XrLirValue copy = {0};
+    if (!lower_managed_copy(f, b, *operand, &copy)) return false;
+    *operand = copy;
+    return true;
 }
 /* A data union is a compiler-synthesized enum: its canonical member ordinals are
  * the variant ordinals, and each variant carries exactly its member value. The
@@ -506,9 +529,9 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     if (!fields || !variants) { xr_free(fields); xr_free(variants); return false; }
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
-        XrLirType carrier = XR_LIR_TYPE_INVALID;
-        if (!lower_sum_payload_carrier(c, node->parameters[p].type, &carrier)) { good = false; break; }
-        fields[p] = (XrLirRecordField){.type = carrier};
+        XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
+        if (!lower_sum_payload_carrier(c, node->parameters[p].type, &carrier, &element)) { good = false; break; }
+        fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
     }
     if (good) good = lower_build(c, xr_lir_sum_type(c->module, fields, count, variants, count,
@@ -547,12 +570,12 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
         for (uint32_t f = 0; f < variant.field_count && good; ++f) {
             XrXirFieldDescription member = {0};
             if (!lower_record_member(c, &description, variant.field_begin + f, &member)) { good = false; break; }
-            XrLirType carrier = XR_LIR_TYPE_INVALID;
-            if (!lower_sum_payload_carrier(c, member.type, &carrier)) { good = false; break; }
+            XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
+            if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             if (error && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT) {
                 good = lower_unsupported(c,"non-scalar error enum field"); break;
             }
-            fields[variant.field_begin + f] = (XrLirRecordField){.type=carrier,
+            fields[variant.field_begin + f] = (XrLirRecordField){.type=carrier,.array_element=element,
                 .name=error ? member.name.bytes : NULL,.name_length=error ? member.name.length : 0};
         }
     }
@@ -2775,7 +2798,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (count && !arguments) return false;
         bool good = true;
         for (uint32_t n = 0; n < count && good; ++n)
-            good = lower_value(f, f->source->operands[op->args[0] + n], &arguments[n]);
+            good = lower_value(f, f->source->operands[op->args[0] + n], &arguments[n]) &&
+                lower_sum_operand(f, b, &arguments[n]);
         XrLirInstruction construct = {.op=XR_LIR_SUM_NEW, .type=sum,
             .bits=(uint64_t)op->immediate, .operands=arguments, .operand_count=count,
             .source=lower_source(c)};
@@ -2808,7 +2832,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!lower_value(f, op->args[0], &input)) return false;
         XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
             .operands=&input, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
+        if (!lower_managed_type(c, fields[at].type))
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
+        /* The read borrows the field for this block only. The Checked value it
+         * defines can outlive the block or the sum, so it takes its own owner. */
+        XrLirValue borrowed = {0};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
+            lower_managed_copy(f, b, borrowed, &f->values[result]);
     }
     if (op->op == XR_XIR_DATA_UNION_INJECT) {
         XrXirType union_type = op->type;
@@ -2827,6 +2857,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         uint32_t variant = 0;
         if (!xr_xir_data_union_member_index(c->source->types, union_type, actual, &variant))
             return lower_unsupported(c, "data-union injection lost its exact member");
+        if (!lower_sum_operand(f, b, &input)) return false;
         XrLirInstruction construct = {.op=XR_LIR_SUM_NEW, .type=carrier,
             .bits=(uint64_t)variant, .operands=&input, .operand_count=1, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &f->values[result]));
@@ -3627,8 +3658,10 @@ static bool lower_managed_release_block(LowerFunction *f, uint32_t block, const 
     }
     uint32_t count = function->blocks[block_id].instruction_count;
     for (uint32_t i = 0; i < count; ++i) {
-        uint32_t result = function->blocks[block_id].instructions[i].view.result;
-        if (result) {
+        const XrLirInstructionView *defining = &function->blocks[block_id].instructions[i].view;
+        uint32_t result = defining->result;
+        /* A sum field read borrows from the sum and owns nothing to release. */
+        if (result && defining->op != XR_LIR_SUM_GET) {
             XrLirValue value = {f->owner->module, f->function.id, result};
             if (!lower_managed_release(f, block, value, term)) return false;
         }
@@ -3656,6 +3689,7 @@ static bool lower_frame_cells(LowerFunction *f) {
         for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &function->blocks[b].instructions[i].view;
             consuming_calls |= v->op == XR_LIR_CALL && f->owner->module->functions[v->callee - 1].consumed_parameter_count;
+            consuming_calls |= v->op == XR_LIR_SUM_NEW && xr_lir_boxed_type(f->owner->module, v->type);
         }
     if (f->array_values || consuming_calls) {
         f->retired_value_count = function->value_count;
@@ -3674,6 +3708,11 @@ static bool lower_frame_cells(LowerFunction *f) {
                 for (uint32_t k = 0; k < callee->consumed_parameter_count; ++k)
                     f->retired_values[v->operands[callee->consumed_parameters[k]] - 1] = 1;
             }
+            /* SUM_NEW moved each owner operand into the payload it built. */
+            if (f->retired_values && v->op == XR_LIR_SUM_NEW)
+                for (uint32_t k = 0; k < v->operand_count; ++k)
+                    if (lower_managed_type(f->owner, function->values[v->operands[k] - 1].type))
+                        f->retired_values[v->operands[k] - 1] = 1;
         }
     f->frame_cells = lower_alloc(f->owner, entry->instruction_count, sizeof(*f->frame_cells));
     if (entry->instruction_count && !f->frame_cells) return false;

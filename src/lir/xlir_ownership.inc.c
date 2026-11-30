@@ -113,10 +113,12 @@ static bool lir_plan_value(XrLirOwnershipPlan *plan, const XrLirFunctionData *f,
     uint32_t instruction, uint32_t value, uint32_t argument) {
     if (!plan) return true;
     XrLirOwnershipTransferMode mode = XR_LIR_OWNERSHIP_TRANSFER_NONE;
-    if (kind == XR_LIR_OWNERSHIP_PARAMETER_BORROW || kind == XR_LIR_OWNERSHIP_OPERAND_BORROW)
+    if (kind == XR_LIR_OWNERSHIP_PARAMETER_BORROW || kind == XR_LIR_OWNERSHIP_OPERAND_BORROW ||
+        kind == XR_LIR_OWNERSHIP_RESULT_BORROW)
         mode = XR_LIR_OWNERSHIP_TRANSFER_BORROW;
     else if (kind == XR_LIR_OWNERSHIP_APPEND_TRANSFER || kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER ||
-        kind == XR_LIR_OWNERSHIP_HOLD_TRANSFER || kind == XR_LIR_OWNERSHIP_CALL_TRANSFER)
+        kind == XR_LIR_OWNERSHIP_HOLD_TRANSFER || kind == XR_LIR_OWNERSHIP_CALL_TRANSFER ||
+        kind == XR_LIR_OWNERSHIP_PAYLOAD_TRANSFER)
         mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
     return lir_plan_add(plan, (XrLirOwnershipFact){.kind=kind, .function=function,
         .block=block, .instruction=instruction, .value=value, .argument=argument,
@@ -137,6 +139,16 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
         v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_SET_DROP)
         return XR_LIR_OWNERSHIP_RELEASE;
     return 0;
+}
+/* A sum owns its payload: SUM_NEW moves every owner operand into it. */
+static bool lir_plan_payload_move(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t a) {
+    return v->op == XR_LIR_SUM_NEW && xr_lir_block_owner_type(m, f->values[v->operands[a] - 1].type);
+}
+/* Reading an owner field borrows it from the sum instead of copying it. The
+ * result is usable in its block while the sum stays owned, and never leaves. */
+static bool lir_plan_result_borrow(const XrLirModule *m, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(m, v->type);
 }
 static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t function, uint32_t block, uint32_t instruction) {
@@ -397,13 +409,19 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 for (uint32_t a = 0; a < v->operand_count; ++a) {
                     uint32_t id = v->operands[a];
                     if (!xr_lir_block_owner_type(m,f->values[id - 1].type) || (a == 0 && transfer)) continue;
-                    XrLirOwnershipFactKind use = lir_call_consumes(m, v, a) ?
-                        XR_LIR_OWNERSHIP_CALL_TRANSFER : XR_LIR_OWNERSHIP_OPERAND_BORROW;
+                    XrLirOwnershipFactKind use = lir_call_consumes(m, v, a) ? XR_LIR_OWNERSHIP_CALL_TRANSFER :
+                        lir_plan_payload_move(m, f, v, a) ? XR_LIR_OWNERSHIP_PAYLOAD_TRANSFER :
+                        XR_LIR_OWNERSHIP_OPERAND_BORROW;
                     if (!lir_plan_value(plan,f,use,function,b + 1,i + 1,id,a)) return XR_LIR_OUT_OF_MEMORY;
                 }
                 if (transfer && !lir_plan_value(plan,f,transfer,function,b + 1,i + 1,v->operands[0],0))
                     return XR_LIR_OUT_OF_MEMORY;
-                if (v->result && xr_lir_block_owner_type(m,v->type) && !lir_plan_value(plan,f,
+                if (lir_plan_result_borrow(m, v)) {
+                    if (plan && !lir_plan_add(plan, (XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_RESULT_BORROW,
+                        .function=function,.block=b + 1,.instruction=i + 1,.value=v->result,
+                        .target_value=v->operands[0],.type=v->type,.array_element=f->values[v->result - 1].array_element,
+                        .transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW})) return XR_LIR_OUT_OF_MEMORY;
+                } else if (v->result && xr_lir_block_owner_type(m,v->type) && !lir_plan_value(plan,f,
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
                 if (v->op == XR_LIR_CLASS_ARRAY_PUSH && !lir_plan_add(plan,(XrLirOwnershipFact){
                     .kind=XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH,.function=function,.block=b+1,.instruction=i+1,

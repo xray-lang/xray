@@ -1630,8 +1630,14 @@ static XrLirStatus lir_consumed_formals(const XrLirFunctionData *f, uint32_t fun
 /* Each block owns its managed parameters and instruction results. Boxed values
  * and direct references use the same selected-edge transfer rule. Physical Cell
  * handles retain their activation's lifetime. */
-static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
-    const LirGraph *g, uint8_t *owned, XrLirDiagnostic *d) {
+/* A borrowed sum field stays valid while its root sum is still owned in this
+ * block; a sum held by a function formal is borrowed for the whole call. */
+static bool lir_borrow_live(const XrLirFunctionData *f, const uint8_t *owned, uint32_t root) {
+    const XrLirValueData *source = &f->values[root - 1];
+    return owned[root - 1] || (source->parameter && !source->block);
+}
+static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
+    const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
     bool managed = false, cells = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
         managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(f->values[i].type);
@@ -1671,6 +1677,7 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
     }
     for (uint32_t b = 0; b < f->block_count; ++b) {
         memset(owned, 0, f->value_count);
+        memset(borrowed, 0, (size_t)f->value_count * sizeof(*borrowed));
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
             if (xr_lir_block_owner_type(m, f->values[block->parameters[p] - 1].type)) {
@@ -1682,14 +1689,30 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a];
                 const XrLirValueData *value = &f->values[id - 1];
-                if (xr_lir_block_owner_type(m, value->type) &&
+                if (borrowed[id - 1]) {
+                    if (!lir_borrow_live(f, owned, borrowed[id - 1]))
+                        return xr_lir_internal_error(d, "borrowed sum field outlives its sum", function, b + 1, i + 1, &v->source);
+                } else if (xr_lir_block_owner_type(m, value->type) &&
                     (!value->parameter || value->block) && !owned[id - 1])
                     return xr_lir_internal_error(d, "Managed use follows release or precedes ownership", function, b + 1, i + 1, &v->source);
             }
             if (transfer) {
                 uint32_t id = v->operands[0];
+                if (borrowed[id - 1])
+                    return xr_lir_internal_error(d, "borrowed sum field cannot be released or transferred", function, b + 1, i + 1, &v->source);
                 if (!owned[id - 1])
                     return xr_lir_internal_error(d, "Managed transfer requires an owned reference", function, b + 1, i + 1, &v->source);
+                owned[id - 1] = 0;
+            }
+            /* SUM_NEW moves each distinct owner operand into its payload. */
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                if (!lir_plan_payload_move(m, f, v, a)) continue;
+                uint32_t id = v->operands[a];
+                for (uint32_t o = 0; o < a; ++o)
+                    if (v->operands[o] == id)
+                        return xr_lir_internal_error(d, "sum payload moves one owner twice", function, b + 1, i + 1, &v->source);
+                if (!owned[id - 1])
+                    return xr_lir_internal_error(d, "sum payload requires an owned reference", function, b + 1, i + 1, &v->source);
                 owned[id - 1] = 0;
             }
             /* A consuming call takes one distinct block owner per consumed
@@ -1704,7 +1727,10 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
                     return xr_lir_internal_error(d, "consumed call operand requires an owned reference", function, b + 1, i + 1, &v->source);
                 owned[id - 1] = 0;
             }
-            if (v->result && xr_lir_block_owner_type(m, v->type)) {
+            if (lir_plan_result_borrow(m, v)) {
+                uint32_t source = v->operands[0];
+                borrowed[v->result - 1] = borrowed[source - 1] ? borrowed[source - 1] : source;
+            } else if (v->result && xr_lir_block_owner_type(m, v->type)) {
                 owned[v->result - 1] = 1;
             }
         }
@@ -1714,11 +1740,13 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t id = edge->arguments[a];
                 if (!xr_lir_block_owner_type(m, f->values[id - 1].type)) continue;
-                bool borrowed = lir_borrowed_set_formal(f, id);
-                if (!owned[id - 1] && !borrowed)
+                if (borrowed[id - 1])
+                    return xr_lir_internal_error(d, "borrowed sum field cannot cross an edge", function, b + 1, 0, &term->source);
+                bool set_formal = lir_borrowed_set_formal(f, id);
+                if (!owned[id - 1] && !set_formal)
                     return xr_lir_internal_error(d, "Managed edge requires a distinct owned reference", function, b + 1, 0, &term->source);
                 for (uint32_t p = 0; p < a; ++p)
-                    if (!borrowed && edge->arguments[p] == id)
+                    if (!set_formal && edge->arguments[p] == id)
                         return xr_lir_internal_error(d, "Managed edge duplicates one owned reference", function, b + 1, 0, &term->source);
             }
             for (uint32_t id = 1; id <= f->value_count; ++id) {
@@ -1736,6 +1764,14 @@ static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionD
                     return xr_lir_internal_error(d, "Managed owner requires release or result transfer", function, b + 1, 0, NULL);
     }
     return XR_LIR_OK;
+}
+static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
+    const LirGraph *g, uint8_t *owned, XrLirDiagnostic *d) {
+    uint32_t *borrowed = xr_calloc(f->value_count ? f->value_count : 1, sizeof(*borrowed));
+    if (!borrowed) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "managed owner verification allocation failed");
+    XrLirStatus status = lir_managed_owners_in(m, f, function, g, owned, borrowed, d);
+    xr_free(borrowed);
+    return status;
 }
 
 /* Only a hold that made its owner unique (bits 1) may reach an element write

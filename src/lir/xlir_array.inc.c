@@ -467,6 +467,13 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
             return XR_LIR_TYPE_INVALID;
         return fields[v->bits].array_element;
     }
+    if (input && v->op == XR_LIR_SUM_GET) {
+        const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
+        const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
+        if (!xr_lir_sum_variants(m, input->type, &fields, &field_count, &variants, &variant_count) ||
+            v->bits >= field_count) return XR_LIR_TYPE_INVALID;
+        return fields[v->bits].array_element;
+    }
     if ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && v->callee && v->callee <= m->function_count)
         return m->functions[v->callee - 1].array_result;
     if (v->op == XR_LIR_CALL_INDIRECT && input) {
