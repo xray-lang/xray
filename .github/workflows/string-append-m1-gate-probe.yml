@@ -1,0 +1,60 @@
+name: String append M1 gate probe
+
+on:
+  push:
+    branches: [probe/string-append-m1-gate]
+
+jobs:
+  probe:
+    name: Gate ${{ matrix.os }} ${{ matrix.index }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, index: 1}
+          - {os: macos-latest, index: 2}
+          - {os: macos-latest, index: 3}
+    env:
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - name: Build the compiler with the change
+        run: |
+          cmake --preset default -DXRAY_USE_COMPILER_CACHE=OFF
+          cmake --build build --parallel 4 --target xray
+      - name: Build the compiler without the change
+        run: |
+          git worktree add ../before HEAD~1
+          cmake -S ../before -B ../before/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXRAY_USE_COMPILER_CACHE=OFF
+          cmake --build ../before/build --parallel 4 --target xray
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15.2'
+      - name: Run the String gate twice per compiler, alternating
+        shell: python
+        run: |
+          import pathlib, re, subprocess, sys
+          cache = pathlib.Path('build/CMakeCache.txt').read_text(encoding='utf-8')
+          cc = re.search(r'^CMAKE_C_COMPILER:FILEPATH=(.+)$', cache, re.M)[1].strip()
+          builds = {'before': '../before/build', 'after': 'build'}
+          failed = []
+          for attempt in (1, 2):
+              for name, build in builds.items():
+                  work = f'gate-out/{name}-{attempt}'
+                  print(f'::group::{name} {attempt}', flush=True)
+                  done = subprocess.run([sys.executable, 'scripts/new_path_baseline.py', '--root', '.',
+                                         '--build', build, '--work', work, '--cc', cc,
+                                         '--samples', '6', '--gate-string'])
+                  print('::endgroup::', flush=True)
+                  print(f'{name} {attempt}: exit {done.returncode}', flush=True)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-${{ matrix.os }}-${{ matrix.index }}
+          path: |
+            gate-out/**/*.json
+            gate-out/**/*.jsonl
