@@ -219,8 +219,9 @@ static void c_values_prepare(LirC *c) {
         if (key.type < XR_LIR_TYPE_COUNT || key.environment_function) continue;
         LirCConstructedType *type = &c->constructed_types[key.type - XR_LIR_TYPE_COUNT];
         XrtValuePlanSpec spec; xrt_value_plan_view(plan, &spec);
-        type->layout = (XrLirTypeLayout){spec.size, (uint32_t)spec.alignment, 0, spec.owned_count != 0};
-        c->inline_values |= spec.owned_count != 0;
+        bool owners = !xrt_value_spec_owner_free(&spec);
+        type->layout = (XrLirTypeLayout){spec.size, (uint32_t)spec.alignment, 0, owners};
+        c->inline_values |= owners;
         snprintf(type->name, sizeof(type->name), "XrlValue_%zu", i + 1);
     }
 }
@@ -407,7 +408,7 @@ static void c_values_landing_types(LirC *c) {
     if (!c->value_types) return;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
         const XrLirValueHomes *homes = c->value_homes[c->closure[i] - 1];
-        if (homes && homes->result_type && (c->value_types->rows[homes->result_type - 1].spec.owned_count ||
+        if (homes && homes->result_type && (!xrt_value_spec_owner_free(&c->value_types->rows[homes->result_type - 1].spec) ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_I64 ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_U8))
             c_value_landing_type(c,c->value_types,homes->result_type);
@@ -417,7 +418,7 @@ static void c_values_landing_types(LirC *c) {
         if (spec->kind != XRT_VALUE_FUNCTION) continue;
         size_t result = c_value_type_row(c->value_types,spec->signature.result);
         XR_CHECK(result < c->value_types->count,"a callable landing has its receiving result plan");
-        if (c->value_types->rows[result].spec.owned_count)
+        if (!xrt_value_spec_owner_free(&c->value_types->rows[result].spec))
             c_value_landing_type(c,c->value_types,(uint32_t)result + 1);
     }
 }
