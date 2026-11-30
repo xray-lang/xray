@@ -15,7 +15,8 @@ typedef struct FrameForwardCall {
 
 static XrtManagedFrameLocations forwarding_frame(XrtManagedRoot *root) {
     size_t offsets[]={offsetof(InlineHomes,first),offsetof(InlineHomes,second),SIZE_MAX};
-    XrtManagedFrameSpec spec={3,sizeof(InlineHomes),alignof(InlineHomes),offsets};
+    XrtManagedFrameSpec spec={.slot_count=3,.payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(InlineHomes),.owned_offsets=offsets};
     XrtManagedFrameLocations view={0};
     OK(xrt_managed_frame_enter_locations(root,&spec,&view));
     return view;

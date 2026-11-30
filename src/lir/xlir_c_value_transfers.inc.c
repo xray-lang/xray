@@ -66,7 +66,8 @@ static void c_value_frame(LirC *c, const XrLirValueHomes *homes) {
         else c_format(c, "    UINT64_C(%" PRIu64 "),\n", (uint64_t)homes->frame.owned_offsets[i]);
     }
     c_text(c, "};\n");
-    c_format(c, "static const XrtManagedFrameSpec xrl_frame_%" PRIu32 " = {%zu, %zu, %zu, xrl_owners_%" PRIu32 "};\n",
+    c_format(c, "static const XrtManagedFrameSpec xrl_frame_%" PRIu32 " = {.slot_count=%zu, .payload_size=%zu, "
+        ".payload_alignment=%zu, .owned_offsets=xrl_owners_%" PRIu32 "};\n",
         function, homes->frame.slot_count, homes->frame.payload_size, homes->frame.payload_alignment, function);
 
 }

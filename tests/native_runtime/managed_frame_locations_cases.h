@@ -19,7 +19,7 @@ static void locations_busy_callback(Audit *audit) {
     CHECK(audit->locations_watch && audit->locations_root && audit->locations_watch->busy &&
         *audit->locations_watch->busy);
     XrtManagedFrameLocations denied={0};
-    XrtManagedFrameSpec spec={1,0,1,NULL};
+    XrtManagedFrameSpec spec={.slot_count=1,.payload_alignment=1};
     BAD(xrt_managed_frame_enter_locations(audit->locations_root,&spec,&denied));
     CHECK(locations_empty(denied) && *audit->locations_watch->busy);
     ++audit->locations_callbacks;
@@ -31,7 +31,8 @@ static void canonical_locations_live(void) {
     XrtManagedFrameLocations view={0};
     {
         size_t offsets[]={offsetof(InlineHomes,first),offsetof(InlineHomes,second),SIZE_MAX};
-        XrtManagedFrameSpec spec={3,sizeof(InlineHomes),alignof(XrMaxAlignment),offsets};
+        XrtManagedFrameSpec spec={.slot_count=3,.payload_size=sizeof(InlineHomes),
+            .payload_alignment=alignof(XrMaxAlignment),.owned_offsets=offsets};
         OK(xrt_managed_frame_enter_locations(root,&spec,&view));
         memset(offsets,0xff,sizeof(offsets)); spec=(XrtManagedFrameSpec){0};
     }
@@ -56,7 +57,7 @@ static void canonical_locations_live(void) {
     CHECK(!owned && homes->first==original && !view.slots[0].committed);
     fixture.audit.locations_watch=&view; fixture.audit.locations_root=root;
     XrtManagedFrameLocations saved=view,child={0};
-    XrtManagedFrameSpec child_spec={1,0,1,NULL};
+    XrtManagedFrameSpec child_spec={.slot_count=1,.payload_alignment=1};
     fixture.audit.locations_allocate=true;
     OK(xrt_managed_frame_enter_locations(root,&child_spec,&child));
     fixture.audit.locations_allocate=false;
@@ -111,7 +112,8 @@ static void canonical_locations_rejections(void) {
     Fixture fixture; fixture_init(&fixture); XrtManagedRoot *root=NULL;
     OK(xrt_managed_root_new(fixture.billing,&root));
     size_t offset=offsetof(InlineHomes,first);
-    XrtManagedFrameSpec spec={1,sizeof(InlineHomes),alignof(XrMaxAlignment),&offset};
+    XrtManagedFrameSpec spec={.slot_count=1,.payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(XrMaxAlignment),.owned_offsets=&offset};
     XrtManagedFrameLocations parent={0},output={0};
     OK(xrt_managed_frame_enter_locations(root,&spec,&parent));
     XrtBillingStats baseline=xrt_billing_owner_stats(fixture.billing);
@@ -131,9 +133,9 @@ static void canonical_locations_rejections(void) {
         BAD(xrt_managed_frame_enter_locations(root,&spec,&output)); CHECK(locations_same(output,before));
     }
     output=(XrtManagedFrameLocations){0};
-    XrtManagedFrameSpec invalid={1,1,1,&offset};
+    XrtManagedFrameSpec invalid={.slot_count=1,.payload_size=1,.payload_alignment=1,.owned_offsets=&offset};
     BAD(xrt_managed_frame_enter_locations(root,&invalid,&output)); CHECK(locations_empty(output));
-    invalid=(XrtManagedFrameSpec){SIZE_MAX,0,1,NULL};
+    invalid=(XrtManagedFrameSpec){.slot_count=SIZE_MAX,.payload_alignment=1};
     CHECK(xrt_managed_frame_enter_locations(root,&invalid,&output)==XRT_MANAGED_OVERFLOW && locations_empty(output));
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     CHECK(xrt_billing_owner_stats(fixture.billing).allocations==baseline.allocations);
@@ -142,11 +144,12 @@ static void canonical_locations_rejections(void) {
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     CHECK(!*parent.busy && parent.slots[0].owner_offset==offset);
     xrt_billing_owner_fail_after(fixture.billing,SIZE_MAX);
-    invalid=(XrtManagedFrameSpec){0,sizeof(InlineHomes),alignof(InlineHomes),NULL};
+    invalid=(XrtManagedFrameSpec){.slot_count=0,.payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(InlineHomes)};
     OK(xrt_managed_frame_enter_locations(root,&invalid,&output));
     CHECK(output.frame && output.payload && !output.slots && !output.slot_count && output.busy==parent.busy);
     OK(xrt_managed_frame_leave(root,output.frame)); output=(XrtManagedFrameLocations){0};
-    invalid=(XrtManagedFrameSpec){1,0,1,NULL};
+    invalid=(XrtManagedFrameSpec){.slot_count=1,.payload_alignment=1};
     OK(xrt_managed_frame_enter_locations(root,&invalid,&output));
     CHECK(output.frame && !output.payload && output.slots && output.slot_count==1 &&
         output.slots[0].owner_offset==SIZE_MAX && output.busy==parent.busy);

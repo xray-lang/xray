@@ -50,17 +50,37 @@ XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *);
 XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **);
 XRAY_API XrtManagedStatus xrt_managed_frame_enter(XrtManagedRoot *, size_t slots,
     XrtManagedFrame **);
+/* An inline value whose owners only its value plan can find, such as a sum
+ * whose variants own different things. A slot holds one pointer, so such a
+ * value cannot live in slots; the Frame keeps the plan beside the bytes. */
+typedef struct XrtManagedValueHome {
+    size_t offset, size;
+    /* Borrowed; it must outlive every activation entered with this row. */
+    const void *plan;
+} XrtManagedValueHome;
 /* A function may keep inline aggregate homes in its one stable frame allocation.
  * SIZE_MAX selects the slot's ordinary Header* field. Other offsets select real
  * XrtManagedHeader* fields inside payload; they are strictly increasing among
  * bound slots, aligned and nonoverlapping. Typed family pointers are borrowed
  * casts of these Header* homes, never aliased through Header** lvalues.
- * The constructor copies all offsets and initializes every owner as true NULL.
- * The spec and vector are only borrowed until this call returns. Scalar-only
- * calls need no frame; this interface does not allocate a box per aggregate. */
+ * Value homes are nonempty, pointer-aligned payload spans with strictly
+ * increasing offsets that overlap no owner slot. All-zero bytes are an empty
+ * value home. On leave and drain, after every slot owner is dropped, the Frame
+ * calls value_drop once per home, which retires its owners and leaves its
+ * bytes zero. value_drop is present exactly when a home is. Slot operations
+ * never touch a value home.
+ * The constructor copies all offsets and home rows, zeroes the payload and
+ * initializes every owner as true NULL. The spec and vectors are only borrowed
+ * until this call returns. Scalar-only calls need no frame; this interface
+ * does not allocate a box per aggregate. Initialize it with designated fields:
+ * unnamed trailing fields are zero, which means no value homes, and a
+ * positional initializer would trip missing-field warnings under -Wextra. */
 typedef struct XrtManagedFrameSpec {
     size_t slot_count, payload_size, payload_alignment;
     const size_t *owned_offsets;
+    const XrtManagedValueHome *value_homes;
+    size_t value_home_count;
+    void (*value_drop)(const void *plan, void *home);
 } XrtManagedFrameSpec;
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *,
     const XrtManagedFrameSpec *, XrtManagedFrame **);

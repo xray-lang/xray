@@ -314,8 +314,8 @@ static void string_field_transactions(void) {
     OK(xrt_string_backing_create(input, 1, &types, "second", 6, 0));
     XrtManagedHeader *first = read_owner(input, 0), *second = read_owner(input, 1);
     const size_t frame_owners[] = {SIZE_MAX, SIZE_MAX, optional_owner};
-    const XrtManagedFrameSpec layout = {STRING_SLOT_COUNT, sizeof(XrtHostNullableOwner),
-        alignof(XrtHostNullableOwner), frame_owners};
+    const XrtManagedFrameSpec layout = {.slot_count=STRING_SLOT_COUNT, .payload_size=sizeof(XrtHostNullableOwner),
+        .payload_alignment=alignof(XrtHostNullableOwner), .owned_offsets=frame_owners};
     void *bytes = NULL;
     OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &bytes));
     XrtHostNullableOwner *result = bytes;

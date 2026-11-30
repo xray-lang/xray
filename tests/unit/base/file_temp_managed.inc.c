@@ -42,8 +42,8 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     enum { RESULT, SCRATCH, PATH, SLOT_COUNT };
     const size_t owner = offsetof(XrtHostNullableOwner, owner);
     const size_t offsets[] = {owner, sizeof(XrtHostNullableOwner) + owner, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {SLOT_COUNT, 2 * sizeof(XrtHostNullableOwner),
-        _Alignof(XrtHostNullableOwner), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=2 * sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;

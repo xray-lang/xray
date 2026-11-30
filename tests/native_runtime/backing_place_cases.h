@@ -235,7 +235,8 @@ static void map_local_edits(void) {
     XrtStringBacking *keys[] = {map_key(&f, 0, "hit", 3), map_key(&f, 1, "miss", 4)};
     size_t width = sizeof(XrtManagedHeader *);
     size_t offsets[] = {0, width, 2 * width};
-    XrtManagedFrameSpec spec = {3, 3 * width, _Alignof(XrtManagedHeader *), offsets};
+    XrtManagedFrameSpec spec = {.slot_count=3, .payload_size=3 * width,
+        .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};
     XrtManagedFrameLocations locations = {0};
     OK(xrt_managed_frame_enter_locations(f.root, &spec, &locations));
     XrtManagedFrame *frame = locations.frame;

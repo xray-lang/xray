@@ -414,7 +414,8 @@ static void host_file_root(void *context) {
     const HostFileCall *call = context;
     const size_t owner_offset = offsetof(XrtHostFileOptional, owner);
     const size_t frame_offsets[] = {owner_offset, SIZE_MAX, SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {4,sizeof(XrtHostFileOptional),_Alignof(XrtHostFileOptional),frame_offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=4,.payload_size=sizeof(XrtHostFileOptional),
+        .payload_alignment=_Alignof(XrtHostFileOptional),.owned_offsets=frame_offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
@@ -526,7 +527,8 @@ static void host_file_read_publication(void *context) {
         3 * sizeof(XrtHostFileOptional)};
     const size_t offsets[] = {homes[0] + owner_offset, homes[1] + owner_offset, homes[2] + owner_offset,
         homes[3] + owner_offset, SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {SLOT_COUNT, 4 * sizeof(XrtHostFileOptional), _Alignof(XrtHostFileOptional), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=4 * sizeof(XrtHostFileOptional),
+        .payload_alignment=_Alignof(XrtHostFileOptional), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtValueRoot *execution = xrt_value_root_current(1);
     XrtBillingOwner *billing = NULL;
@@ -657,7 +659,8 @@ enum { FILE_ABI_RESULT, FILE_ABI_STAGE, FILE_ABI_PATH, FILE_ABI_SLOTS };
 static const size_t file_read_abi_offsets[] = {offsetof(XrtHostFileOptional, owner),
     sizeof(XrtHostFileOptional) + offsetof(XrtHostFileOptional, owner), SIZE_MAX};
 static const XrtManagedFrameSpec file_read_abi_frame = {
-    FILE_ABI_SLOTS, 2 * sizeof(XrtHostFileOptional), _Alignof(XrtHostFileOptional), file_read_abi_offsets};
+    .slot_count=FILE_ABI_SLOTS, .payload_size=2 * sizeof(XrtHostFileOptional),
+        .payload_alignment=_Alignof(XrtHostFileOptional), .owned_offsets=file_read_abi_offsets};
 
 typedef enum HostFileReadAbiFault {
     READ_ABI_OPEN_ID, READ_ABI_OPEN_PATH, READ_ABI_OPEN_RESULT,
@@ -921,8 +924,8 @@ static void host_environment_publication(void *context) {
     static const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=owned,.owned_count=2};
     const size_t owner = offsetof(XrtHostNullableOwner, owner);
     const size_t offsets[] = {owner, sizeof(XrtHostNullableOwner) + owner, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {SLOT_COUNT, 2 * sizeof(XrtHostNullableOwner),
-        _Alignof(XrtHostNullableOwner), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=2 * sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;

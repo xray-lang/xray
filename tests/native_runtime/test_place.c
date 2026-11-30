@@ -215,7 +215,8 @@ static void frame_move_inline_owner(void) {
     XrtManagedFrame *outer=fixture.frame;
     fixture.frame=NULL;
     size_t offsets[]={offsetof(Homes,source.owner),offsetof(Homes,destination.owner)};
-    XrtManagedFrameSpec spec={2,sizeof(Homes),alignof(Homes),offsets};
+    XrtManagedFrameSpec spec={.slot_count=2,.payload_size=sizeof(Homes),
+        .payload_alignment=alignof(Homes),.owned_offsets=offsets};
     OK(xrt_managed_frame_enter_layout(fixture.root,&spec,&fixture.frame));
     void *payload=NULL; size_t bytes=0;
     OK(xrt_managed_frame_payload(fixture.frame,&payload,&bytes));
@@ -755,7 +756,8 @@ static void inline_home_transfers(void) {
     XrtManagedFrame *outer = fixture.frame;
     fixture.frame = NULL;
     size_t offsets[] = {offsetof(Homes, left), offsetof(Homes, right), SIZE_MAX, SIZE_MAX};
-    XrtManagedFrameSpec spec = {4, sizeof(Homes), alignof(Homes), offsets};
+    XrtManagedFrameSpec spec = {.slot_count=4, .payload_size=sizeof(Homes),
+        .payload_alignment=alignof(Homes), .owned_offsets=offsets};
     OK(xrt_managed_frame_enter_layout(fixture.root, &spec, &fixture.frame));
     void *payload = NULL;
     size_t bytes = 0;
