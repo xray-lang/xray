@@ -37,7 +37,7 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
         XrtValuePlanSpec view;
         valid=xrt_value_plan_view(plans[current-1],&view)==XRT_MANAGED_OK && view.kind==row->kind &&
             view.size==row->size && view.alignment==row->alignment && view.count==row->count &&
-            view.owned_count==row->owned_count;
+            view.owned_count==row->owned_count && view.dynamic_owners==(row->dynamic_owners!=0);
         for (uint32_t n=0;valid && n<row->owned_count;++n)
             valid=view.owned_offsets[n]==image->owned_offsets[row->first_owned+n];
         if (!valid) break;

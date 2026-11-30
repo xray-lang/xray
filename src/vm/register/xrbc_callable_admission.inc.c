@@ -32,7 +32,7 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
 }
 
 static bool rbc_callable_payloadless_sum_signature(const XrtValueImageType *row) {
-    return row->kind == XRT_VALUE_SUM && !row->field_count && !row->owned_count &&
+    return row->kind == XRT_VALUE_SUM && !row->field_count && xrt_value_image_type_owner_free(row) &&
         !row->sum_tag && row->sum_payload == row->sum_tag_size &&
         xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
 }
@@ -192,7 +192,7 @@ static bool rbc_callable_home_parameter(const XrRbcModule *module, const XrRbcVa
     /* Inline rows can have zero or several owners. Array homes have one. */
     return home->type == type && home->parameter == parameter + 1 &&
         (!rbc_callable_home_type(image, type) || home->owner_count == 1) &&
-        row->owned_count == home->owner_count && home->size == row->size &&
+        !row->dynamic_owners && row->owned_count == home->owner_count && home->size == row->size &&
         code->locations[id].kind == XR_RBC_VALUE_NOWHERE;
 }
 static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
