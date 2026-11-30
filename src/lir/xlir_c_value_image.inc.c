@@ -19,6 +19,7 @@ static void c_value_image(LirC *c, const XrtValueImage *image) {
 #define C_IMAGE_U32(field) c_format(c, "     ." #field "=UINT32_C(%" PRIu32 "),\n", row->field)
         C_IMAGE_SIZE(size); C_IMAGE_SIZE(alignment); C_IMAGE_SIZE(count);
         C_IMAGE_U32(first_owned); C_IMAGE_U32(owned_count);
+        if (row->dynamic_owners) C_IMAGE_U32(dynamic_owners);
         C_IMAGE_U32(first_field); C_IMAGE_U32(field_count); C_IMAGE_U32(first_capture); C_IMAGE_U32(capture_count);
         C_IMAGE_U32(first_parameter); C_IMAGE_U32(parameter_count);
         C_IMAGE_U32(nullable_element); C_IMAGE_U32(result); C_IMAGE_U32(flags); C_IMAGE_U32(throws);

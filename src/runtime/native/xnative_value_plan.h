@@ -42,8 +42,9 @@ typedef struct XrtValueNullableSpec {
     size_t tag_offset, payload_offset;
     const XrtValuePlan *element;
 } XrtValueNullableSpec;
-/* One variant owns one contiguous range of the flattened sum field span.
- * P1 admits owner-free payload fields, so variants carry no owned leaves. */
+/* One variant owns one contiguous range of the flattened sum field span. All
+ * variants start at the one payload offset and overlap, so a field's owners
+ * exist only while the tag selects its variant. */
 typedef struct XrtValueSumVariantSpec {
     size_t field_begin, field_count;
 } XrtValueSumVariantSpec;
@@ -69,11 +70,17 @@ typedef struct XrtValueEntrySpec {
     uint32_t ordinal;
     const XrtValuePlan *signature;
 } XrtValueEntrySpec;
+/* owned_offsets is the precomputed result of the owner walk for a plan whose
+ * owners sit at fixed offsets. A plan whose owners depend on a sum tag sets
+ * dynamic_owners instead; its owned_count is zero and only the walk finds
+ * its owners. The producer supplies the flag and validation recomputes it.
+ * Only a sum is dynamic today; every other aggregate rejects a dynamic child. */
 typedef struct XrtValuePlanSpec {
     XrtValueKind kind;
     size_t size, alignment, count;
     const size_t *owned_offsets;
     size_t owned_count;
+    bool dynamic_owners;
     const XrtValueSlotSpec *fields;
     size_t field_count;
     XrtValueNullableSpec nullable;
@@ -139,10 +146,28 @@ XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldA
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable);
 
+/* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
+ * zero static owners. Every byte-copy or POD decision asks this instead. */
+static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
+    return !spec->owned_count && !spec->dynamic_owners;
+}
+/* The walk recurses once per nested dynamic sum; deeper plans are rejected. */
+enum { XRT_VALUE_OWNER_DEPTH_LIMIT = 64 };
+/* Visit one live, non-NULL owner slot. Returning false stops the walk. */
+typedef bool (*XrtValueOwnerVisit)(void *context, XrtManagedHeader **owner);
+/* The one owner walk. A static plan visits owned_offsets in order. A dynamic
+ * sum reads its tag (a zero-width tag is variant zero) and walks only the
+ * active variant's fields, each through its own plan. Every tag on the path
+ * is checked before the first visit, so an out-of-range tag returns ARGUMENT
+ * without visiting anything. All-zero bytes own nothing at any depth. */
+XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payload,
+    XrtValueOwnerVisit, void *context);
+
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned
  * pointer to true NULL. Retire live owners with drop rather than zero. Empty destinations have
- * NULL in all owned slots; other bytes may be scratch. Copy/move reject exact
+ * NULL in all owned slots; other bytes may be scratch. A dynamic destination
+ * is empty when the owner walk finds no owner. Copy/move reject exact
  * and partial overlap and allocate nothing. Argument rejection preserves both
  * inputs; a failed retain preserves source and leaves destination canonically
  * zero with true NULL owners.
@@ -156,7 +181,8 @@ XR_FUNC XrtManagedStatus xrt_value_move_empty(const XrtValuePlan *, void *, void
 /* Each owned slot is cleared before dropping its real reference. A cleanup
  * callback can observe NULL retired siblings and still-live unvisited siblings,
  * never a freed sibling still installed in a slot. It must not mutate this
- * payload or retire its borrowed plan. Payload bytes finish empty. No payload
- * callback interprets tags or recurses into records. */
+ * payload or retire its borrowed plan. Payload bytes finish empty. A dynamic
+ * plan keeps its tags until every owner is dropped; an out-of-range tag is a
+ * broken invariant and stops the process, since drop cannot report it. */
 XR_FUNC void xrt_value_drop(const XrtValuePlan *, void *);
 #endif // XNATIVE_VALUE_PLAN_H

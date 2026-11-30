@@ -118,6 +118,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     XrtValueImageType *row = &builder->types[id - 1];
     *row = (XrtValueImageType){.kind=spec->kind, .size=spec->size, .alignment=spec->alignment, .count=spec->count,
         .first_owned=spec->owned_count ? builder->used.owned : 0, .owned_count=(uint32_t)spec->owned_count,
+        .dynamic_owners=spec->dynamic_owners,
         .first_field=spec->field_count ? builder->used.slots : 0, .field_count=(uint32_t)spec->field_count,
         .flags=spec->signature.flags, .throws=spec->signature.throws,
         .nullable_tag=spec->nullable.tag_offset, .nullable_payload=spec->nullable.payload_offset,

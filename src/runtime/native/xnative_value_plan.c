@@ -29,6 +29,8 @@ struct XrtValuePlan {
     _Atomic(int32_t) references;
     bool nullable_array_owners;
     bool class_payload_only;
+    /* Nesting of dynamic sums below and including this plan; zero when static. */
+    uint32_t owner_depth;
     XrtBillingOwner *billing;
     size_t allocation_bytes, dependency_count;
     XrtValuePlan **dependencies;
@@ -160,7 +162,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     return false;
 }
 static bool record_field(const XrtValuePlan *plan, bool named) {
-    if (plan->class_payload_only) return false;
+    if (plan->class_payload_only || plan->view.dynamic_owners) return false;
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_has_fields(kind) ||
@@ -210,12 +212,14 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
 static bool signature_valid(const XrtValueSignatureSpec *signature) {
-    if (!signature->result || signature->result->class_payload_only || signature->throws ||
+    if (!signature->result || signature->result->class_payload_only || signature->result->view.dynamic_owners ||
+        signature->throws ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
-        if (!parameter.type || parameter.type->class_payload_only || !xr_param_mode_is_valid(parameter.mode) ||
+        if (!parameter.type || parameter.type->class_payload_only || parameter.type->view.dynamic_owners ||
+            !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             ((parameter.mode == XR_PARAM_REF) != (parameter.type->view.kind == XRT_VALUE_CELL))) return false;
     }
@@ -294,12 +298,25 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     }
     return true;
 }
+static bool zero_bytes_are_null(void) {
+    unsigned char zero[sizeof(XrtManagedHeader *)] = {0};
+    XrtManagedHeader *owner = (XrtManagedHeader *)(uintptr_t)1;
+    memcpy(&owner, zero, sizeof(owner));
+    return owner == NULL;
+}
+static uint32_t sum_owner_depth(const XrtValuePlanSpec *spec) {
+    uint32_t deepest = 0;
+    for (size_t f = 0; f < spec->field_count; ++f)
+        if (spec->fields[f].type->owner_depth > deepest) deepest = spec->fields[f].type->owner_depth;
+    return deepest + 1;
+}
 static bool sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
     if (!sum->variants || !sum->variant_count || sum->tag_offset) return false;
     if (sum->tag_size != 0 && sum->tag_size != 1 && sum->tag_size != 2 && sum->tag_size != 4) return false;
     size_t alignment = sum->tag_size ? sum->tag_size : 1;
     size_t payload = sum->payload_offset, fields = 0, extent = 0;
+    bool dynamic = false;
     for (size_t v = 0; v < sum->variant_count; ++v) {
         XrtValueSumVariantSpec variant = sum->variants[v];
         if (variant.field_begin != fields || variant.field_count > SIZE_MAX - fields ||
@@ -309,7 +326,8 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment || child->owned_count) return false;
+            if (!child->size || !child->alignment || slot->type->nullable_array_owners) return false;
+            if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
             if (end > SIZE_MAX - (child->alignment - 1)) return false;
             size_t offset = (end + child->alignment - 1) & ~(child->alignment - 1);
@@ -324,9 +342,13 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
     if (spec->alignment != alignment) return false;
     if (extent > SIZE_MAX - (alignment - 1)) return false;
     if (spec->size != xrt_value_sum_size(extent, alignment)) return false;
-    /* P1 admits only owner-free payloads: the tag selects a field range, and
-     * the common zero/copy/drop paths may treat the whole value as bytes. */
-    return spec->owned_count == 0;
+    /* Owners in overlapping variants have no fixed offsets, so a sum never
+     * lists static owners. Owned fields make it dynamic, and the owner walk
+     * recurses once per nested dynamic sum, so that depth is capped. Empty is
+     * all-zero bytes: tag zero selects variant zero, whose fields are empty
+     * when zero by the same rule, down to owner slots that read as NULL. */
+    if (spec->owned_count || spec->dynamic_owners != dynamic) return false;
+    return !dynamic || (zero_bytes_are_null() && sum_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT);
 }
 /* Fixed storage repeats one unsigned scalar element. Its extent and alignment
  * are the element's, so a wider element never restates a second layout rule. */
@@ -341,6 +363,7 @@ static bool fixed_int_valid(const XrtValuePlanSpec *spec) {
 static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
+        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -442,6 +465,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
+    plan->owner_depth = spec->dynamic_owners ? sum_owner_depth(spec) : 0;
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
@@ -928,8 +952,91 @@ static void payload_clear(void *payload, size_t offset) {
     XrtManagedHeader *empty = NULL;
     memcpy((unsigned char *)payload + offset, &empty, sizeof(empty));
 }
+static uint32_t sum_tag(const XrtValuePlanSpec *view, const unsigned char *payload) {
+    const unsigned char *bytes = payload + view->sum.tag_offset;
+    uint16_t wide = 0;
+    uint32_t widest = 0;
+    switch (view->sum.tag_size) {
+    case 1: return bytes[0];
+    case 2: memcpy(&wide, bytes, sizeof(wide)); return wide;
+    case 4: memcpy(&widest, bytes, sizeof(widest)); return widest;
+    default: return 0;
+    }
+}
+/* Plan validation caps dynamic nesting at XRT_VALUE_OWNER_DEPTH_LIMIT, which
+ * bounds both recursions below. */
+static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload) {
+    const XrtValuePlanSpec *view = &plan->view;
+    if (!view->dynamic_owners) return true;
+    uint32_t tag = sum_tag(view, payload);
+    if (tag >= view->sum.variant_count) return false;
+    XrtValueSumVariantSpec variant = view->sum.variants[tag];
+    for (size_t f = 0; f < variant.field_count; ++f) {
+        const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
+        if (!owner_tags_valid(field->type, payload + field->offset)) return false;
+    }
+    return true;
+}
+/* Every tag on the path was checked first. False means visit stopped. */
+static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValueOwnerVisit visit, void *context) {
+    const XrtValuePlanSpec *view = &plan->view;
+    if (!view->dynamic_owners) {
+        for (size_t i = 0; i < view->owned_count; ++i) {
+            size_t offset = view->owned_offsets[i];
+            if (payload_child(payload, offset) && !visit(context, (XrtManagedHeader **)(payload + offset)))
+                return false;
+        }
+        return true;
+    }
+    XrtValueSumVariantSpec variant = view->sum.variants[sum_tag(view, payload)];
+    for (size_t f = 0; f < variant.field_count; ++f) {
+        const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
+        if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;
+    }
+    return true;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, void *payload,
+    XrtValueOwnerVisit visit, void *context) {
+    if (!payload_valid(plan, payload) || !visit) return XRT_MANAGED_ARGUMENT;
+    if (!owner_tags_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    owner_walk(plan, payload, visit, context);
+    return XRT_MANAGED_OK;
+}
+static bool owner_found(void *context, XrtManagedHeader **owner) {
+    (void)context; (void)owner;
+    return false;
+}
+typedef struct OwnerCount {
+    size_t done, limit;
+} OwnerCount;
+static bool owner_retain(void *context, XrtManagedHeader **owner) {
+    OwnerCount *count = context;
+    if (!xrt_managed_retain(payload_child(owner, 0))) return false;
+    ++count->done;
+    return true;
+}
+static bool owner_release_retained(void *context, XrtManagedHeader **owner) {
+    OwnerCount *count = context;
+    if (count->done == count->limit) return false;
+    xrt_managed_drop(payload_child(owner, 0));
+    return ++count->done < count->limit;
+}
+static bool owner_retire(void *context, XrtManagedHeader **owner) {
+    (void)context;
+    XrtManagedHeader *child = payload_child(owner, 0);
+    payload_clear(owner, 0);
+    xrt_managed_drop(child);
+    return true;
+}
+/* A dynamic payload is empty when the walk finds no owner; an out-of-range
+ * tag makes it not empty. */
+static bool dynamic_empty(const XrtValuePlan *plan, void *payload) {
+    return owner_tags_valid(plan, payload) && owner_walk(plan, payload, owner_found, NULL);
+}
 XR_FUNCDEF XrtManagedStatus xrt_value_zero(const XrtValuePlan *plan, void *payload) {
     if (!payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    /* For a dynamic plan the zero bytes are the empty value; validation
+     * checked that they read as NULL owners. */
     if (plan->view.size) memset(payload, 0, plan->view.size);
     for (size_t i = 0; i < plan->view.owned_count; ++i) payload_clear(payload, plan->view.owned_offsets[i]);
     return XRT_MANAGED_OK;
@@ -938,12 +1045,28 @@ static bool transfer_valid(const XrtValuePlan *plan, const void *source, void *e
     if (!payload_valid(plan, source) || !payload_valid(plan, empty)) return false;
     uintptr_t left = (uintptr_t)source, right = (uintptr_t)empty;
     if (plan->view.size && (left < right ? right - left : left - right) < plan->view.size) return false;
+    if (plan->view.dynamic_owners) return owner_tags_valid(plan, source) && dynamic_empty(plan, empty);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
     return !plan->nullable_array_owners || aggregate_owners_match(plan, source, false);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_copy_empty(const XrtValuePlan *plan, const void *source, void *empty) {
     if (!transfer_valid(plan, source, empty)) return XRT_MANAGED_ARGUMENT;
+    if (plan->view.dynamic_owners) {
+        /* The walk only reads owner slots of source; retain changes counts,
+         * never the payload bytes. */
+        unsigned char *bytes = (unsigned char *)(uintptr_t)source;
+        OwnerCount retained = {0, SIZE_MAX};
+        if (!owner_walk(plan, bytes, owner_retain, &retained)) {
+            OwnerCount released = {0, retained.done};
+            if (retained.done) owner_walk(plan, bytes, owner_release_retained, &released);
+            XR_CHECK(released.done == retained.done, "a failed copy releases exactly what it retained");
+            XR_CHECK(xrt_value_zero(plan, empty) == XRT_MANAGED_OK, "a failed copy leaves a canonical empty receiving payload");
+            return XRT_MANAGED_REFCOUNT;
+        }
+        if (plan->view.size) memcpy(empty, source, plan->view.size);
+        return XRT_MANAGED_OK;
+    }
     size_t retained = 0;
     for (; retained < plan->view.owned_count; ++retained) {
         XrtManagedHeader *child = payload_child(source, plan->view.owned_offsets[retained]);
@@ -964,6 +1087,12 @@ XR_FUNCDEF XrtManagedStatus xrt_value_move_empty(const XrtValuePlan *plan, void 
 }
 XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
     XR_CHECK(payload_valid(plan, payload), "inline retirement borrows a live plan and matching payload");
+    if (plan->view.dynamic_owners) {
+        XR_CHECK(owner_tags_valid(plan, payload), "a live dynamic value selects real variants");
+        owner_walk(plan, payload, owner_retire, NULL);
+        XR_CHECK(xrt_value_zero(plan, payload) == XRT_MANAGED_OK, "retired inline values have no hidden owners");
+        return;
+    }
     for (size_t i = 0; i < plan->view.owned_count; ++i) {
         size_t offset = plan->view.owned_offsets[i];
         XrtManagedHeader *child = payload_child(payload, offset);
