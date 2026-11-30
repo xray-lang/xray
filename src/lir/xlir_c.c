@@ -44,6 +44,8 @@ typedef struct LirCConstructedType {
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u };
 
+/* What a literal is used as; one literal can be both. */
+enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
 typedef struct LirC {
     const XrLirCRequest *request;
     const XrLirFunction *test_actions;
@@ -57,6 +59,9 @@ typedef struct LirC {
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     bool literal_set; /* some String literal is kept through the execution's literal table */
+    /* Some error reporter names a value image type in its metadata, so the
+     * module emits its value image. */
+    bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     uint32_t constructed_count, pod_count;
@@ -684,7 +689,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         }
         case XR_LIR_LITERAL_ADDR: case XR_LIR_STRING_LITERAL:
-            c->used_literals[v->bits - 1] = 1;
+            c->used_literals[v->bits - 1] |= C_LITERAL_BYTES;
             c->literal_set |= v->op == XR_LIR_STRING_LITERAL;
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
@@ -700,7 +705,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
             c->runtime=true;
-            c->used_literals[v->bits-1]=1;
+            c->error_metadata=true;
+            c->used_literals[v->bits-1]|=C_LITERAL_ERROR_METADATA;
             if (v->op==XR_LIR_PANIC_ERROR) {
                 if (c->location_count==UINT32_MAX)
                     c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
@@ -1543,9 +1549,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 v->bits, ++c->location_cursor);
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: {
-            const XrLirLiteralData *metadata=&c->request->module->literals[v->bits-1];
             const char *reporter=v->op==XR_LIR_PANIC_ERROR ? "xrt_try_assert_panic" : "xrt_uncaught_error";
-            c_format(c,"    %s(xrl_literal%" PRIu64 ", %zu, &",reporter,v->bits,metadata->length);
+            c_format(c,"    %s(&xrl_value_image, xrl_error_metadata%" PRIu64 ", sizeof(xrl_error_metadata%" PRIu64
+                "), &",reporter,v->bits,v->bits);
             c_value(c,v->operands[0]);
             c_text(c,", sizeof(");
             c_value(c,v->operands[0]);
@@ -1633,12 +1639,33 @@ static void c_preamble(LirC *c) {
         c_text(c, "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n#include <stdio.h>\n\n");
     }
 }
+static bool c_value_layout_status(LirC *, XrLirValueLayoutStatus);
+/* Error reporters get their metadata rewritten to this module's value image
+ * type ids, in its own array; the literal's own bytes stay as LIR wrote them. */
+static void c_error_metadata(LirC *c, uint32_t id, const uint8_t *bytes, size_t length) {
+    size_t written = 0;
+    void *memory = NULL;
+    if (!c->value_layouts) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "error metadata has no value layout set"); return;
+    }
+    if (!c_value_layout_status(c, xr_lir_error_metadata_resolve(c->value_layouts, bytes, length, NULL, 0, &written)) ||
+        !c_resource(c, xr_compile_resources_calloc(c->request->resources, written, 1, &memory))) return;
+    if (c_value_layout_status(c, xr_lir_error_metadata_resolve(c->value_layouts, bytes, length, memory, written, &written))) {
+        c_format(c, "static const unsigned char xrl_error_metadata%" PRIu32 "[] = {", id);
+        for (size_t b = 0; b < written && c_request_poll(c); ++b)
+            c_format(c, "%s0x%02x", b ? "," : "", (unsigned)((const uint8_t *)memory)[b]);
+        c_text(c, "};\n");
+    }
+    xr_compile_resources_free(memory);
+}
 static void c_literals(LirC *c) {
     for (uint32_t i = 0; i < xr_lir_literal_count(c->request->module) && c_request_poll(c); ++i) {
         if (!c->used_literals[i]) continue;
         XrLirLiteral literal = {0};const uint8_t *bytes = NULL;size_t length = 0;
         xr_lir_literal_at(c->request->module, i, &literal);
         xr_lir_literal_view(c->request->module, literal, &bytes, &length);
+        if (c->used_literals[i] & C_LITERAL_ERROR_METADATA) c_error_metadata(c, i + 1, bytes, length);
+        if (!(c->used_literals[i] & C_LITERAL_BYTES)) continue;
         c_format(c, "_Static_assert((uint64_t)(size_t)UINT64_C(%" PRIu64 ") == UINT64_C(%" PRIu64
             "), \"literal length fits size_t\");\n", (uint64_t)length, (uint64_t)length);
         c_format(c, "static const unsigned char xrl_literal%" PRIu32 "[] = {", i + 1);

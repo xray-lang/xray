@@ -197,6 +197,7 @@ static void test_raw_typed_error_rejected(void) {
 }
 
 typedef struct NativeError {
+    const XrtValueImage *image;
     const XrRbcLiteral *metadata;
     struct { uint8_t tag; int64_t code; } value;
     bool uncaught;
@@ -206,13 +207,13 @@ static void native_error_root(void *context) {
     const NativeError *error = context;
     const uint8_t *metadata = (const uint8_t *)error->metadata->bytes;
     if (error->uncaught)
-        xrt_uncaught_error(metadata, error->metadata->length, &error->value, sizeof(error->value));
-    xrt_try_assert_panic(metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
+        xrt_uncaught_error(error->image, metadata, error->metadata->length, &error->value, sizeof(error->value));
+    xrt_try_assert_panic(error->image, metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
 }
 
 static void native_error_reenter(void *context) { ++*(unsigned *)context; }
 
-static void test_native_error_snapshot(const XrRbcLiteral *metadata, bool uncaught) {
+static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLiteral *metadata, bool uncaught) {
     const XrtSourceLocation location={"native-try.xr",13,15,12,15,23};
     size_t baseline=0;
     for (unsigned mode=0;mode<3;++mode) {
@@ -221,7 +222,7 @@ static void test_native_error_snapshot(const XrRbcLiteral *metadata, bool uncaug
         CHECK(xrt_native_values_prepare(&root,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
         XrtLocationOwner *map=NULL;
         CHECK(xrt_locations_create(&location,1,&map)==XRT_LOCATION_OK);
-        NativeError error={.metadata=metadata,.value={(uint8_t)(mode==0 ? 2u : 1u),23},.uncaught=uncaught};
+        NativeError error={.image=image,.metadata=metadata,.value={(uint8_t)(mode==0 ? 2u : 1u),23},.uncaught=uncaught};
         if (mode==1) xrt_billing_owner_fail_after(billing,0);
         XrtExecutionFailure failure={0};
         CHECK(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root)==XRT_EXECUTION_FAILURE);
@@ -256,6 +257,13 @@ static void test_native_error_snapshot(const XrRbcLiteral *metadata, bool uncaug
         CHECK(stats.blocks==1 && stats.bytes==baseline);
         xrt_billing_owner_drop(billing);
     }
+}
+
+/* A ProbeErr snapshot keeps the image form: three header words, then the
+ * LIR error type, and the enum name after the module name "fixture". */
+static bool probe_metadata(const uint8_t *metadata, size_t size, uint32_t type) {
+    return metadata && size>55 && xr_error_metadata_u32(metadata+4)==XR_ERROR_METADATA_IMAGE_IDS &&
+        xr_error_metadata_u32(metadata+XR_ERROR_METADATA_HEADER_BYTES)==type && !memcmp(metadata+47,"ProbeErr",8);
 }
 
 static XrLirType test_nominal_error(XrLirModule *m, XrLirLiteral *metadata) {
@@ -336,9 +344,12 @@ static void reject_forged_error_literal(const XrRbcProgram *program, const uint6
     CHECK(module->literal_count==1 && module->literals && module->code_lease.owner);
     XrRbcLiteral literal = module->literals[0];
     char *forged = xr_malloc(literal.length);
-    CHECK(forged && literal.length>47);
+    /* The enum name follows the three header words, five record words and
+     * the module name "fixture". */
+    CHECK(forged && literal.length>55);
     memcpy(forged,literal.bytes,literal.length);
-    memcpy(forged+39,"FakeType",8);
+    CHECK(!memcmp(forged+47,"ProbeErr",8));
+    memcpy(forged+47,"FakeType",8);
     literal.bytes=forged;
     XrRbcModule fake=*module;
     fake.literals=&literal; /* The old lease cannot attest new diagnostic bytes. */
@@ -430,8 +441,8 @@ static void test_owned_try_assert(void) {
     XrtLocationOwner *locations=xr_rbc_program_locations(program);
     CHECK(module->literal_count==1 && module->literals && module->code_lease.owner);
     XrRbcLiteral literal=module->literals[0];
-    test_native_error_snapshot(&literal, false);
-    test_native_error_snapshot(&literal, true);
+    test_native_error_snapshot(xr_rbc_module_value_image(module), &literal, false);
+    test_native_error_snapshot(xr_rbc_module_value_image(module), &literal, true);
 
     size_t count=xrt_locations_count(locations);
     XrtSourceLocation *forged_points=xr_malloc(count*sizeof(*forged_points));
@@ -471,8 +482,8 @@ static void test_owned_try_assert(void) {
     CHECK(xr_rbc_outcome_try_trace_at(outcome,1)->line==19);
     CHECK(xr_rbc_outcome_try_trace_at(outcome,32)->line==50);
     XrtTryAssertValue owned={0};
-    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 && owned.metadata_size>40);
-    CHECK(xr_error_metadata_u32(owned.metadata+4)==type && !memcmp(owned.metadata+39,"ProbeErr",8));
+    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 &&
+        probe_metadata(owned.metadata,owned.metadata_size,type));
     uint32_t scalar=0; uint64_t bits=0;
     CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
     CHECK(!xrt_try_assert_field(failure,1,&scalar,&bits) && bits==23);
@@ -736,8 +747,7 @@ static void test_owned_string_invoke_drop(void) {
     const XrtErrorSnapshot *failure=xr_rbc_outcome_try_assert(outcome);
     XrtTryAssertValue error_value={0};
     CHECK(xrt_try_assert_value(failure,&error_value) && error_value.variant==1 && error_value.field_count==1 &&
-        error_value.metadata_size>=47 && xr_error_metadata_u32(error_value.metadata+4)==error_type &&
-        !memcmp(error_value.metadata+39,"ProbeErr",8));
+        probe_metadata(error_value.metadata,error_value.metadata_size,error_type));
     uint32_t scalar=0;
     uint64_t bits=0;
     CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
@@ -788,8 +798,8 @@ static void test_owned_startup_error(void) {
     const XrtErrorSnapshot *failure=xr_rbc_outcome_uncaught_error(outcome);
     CHECK(failure && !xrt_try_assert_location(failure));
     XrtTryAssertValue owned={0};
-    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 && owned.metadata_size>47);
-    CHECK(xr_error_metadata_u32(owned.metadata+4)==type && !memcmp(owned.metadata+39,"ProbeErr",8));
+    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 &&
+        probe_metadata(owned.metadata,owned.metadata_size,type));
     uint32_t scalar=0;
     uint64_t bits=0;
     CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);

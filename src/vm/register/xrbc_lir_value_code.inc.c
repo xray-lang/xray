@@ -869,7 +869,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         c->invoke_edges=true;
         access.operation=i->op==XR_LIR_PANIC_ERROR ? XR_RBC_VALUE_PANIC_ERROR : XR_RBC_VALUE_UNCAUGHT_ERROR;
         access.other=rbc_lir_value_type(c,i->operands[0]);
-        if (!rbc_lir_literal(c,(uint32_t)i->bits,&access.index)) return false;
+        if (!rbc_lir_error_literal(c,(uint32_t)i->bits,&access.index)) return false;
         break;
     default: return true;
     }

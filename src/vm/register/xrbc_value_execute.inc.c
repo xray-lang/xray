@@ -1894,9 +1894,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&value);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         const XrRbcLiteral *metadata=&module->literals[access.index];
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
         if (access.operation==XR_RBC_VALUE_UNCAUGHT_ERROR)
-            xrt_uncaught_error((const uint8_t *)metadata->bytes,metadata->length,value.address,value.size);
-        xrt_try_assert_panic((const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,source);
+            xrt_uncaught_error(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size);
+        xrt_try_assert_panic(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,source);
     }
     XrtManagedStatus status=XRT_MANAGED_OK;
     /* The ranges below name every member; growing one must extend its case list. */
