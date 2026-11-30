@@ -89,27 +89,54 @@ static uint64_t error_scalar_bits(const uint8_t *bytes,uint32_t size) {
     uint64_t value; memcpy(&value,bytes,sizeof(value)); return value;
 }
 
-static bool error_field(XrtErrorCursor *cursor,size_t size,const uint8_t *value,XrtErrorScalar *field) {
-    uint32_t type=0,offset=0,length=0;
+/* Error payload fields are scalars until managed payloads have a snapshot
+ * representation; any other image kind fails closed. */
+static XrPodScalar error_image_scalar(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_BOOL: return XR_POD_BOOL;
+    case XRT_VALUE_I8: return XR_POD_I8;
+    case XRT_VALUE_I16: return XR_POD_I16;
+    case XRT_VALUE_I32: return XR_POD_I32;
+    case XRT_VALUE_I64: return XR_POD_I64;
+    case XRT_VALUE_U8: return XR_POD_U8;
+    case XRT_VALUE_U16: return XR_POD_U16;
+    case XRT_VALUE_U32: return XR_POD_U32;
+    case XRT_VALUE_U64: return XR_POD_U64;
+    case XRT_VALUE_F32: return XR_POD_F32;
+    case XRT_VALUE_F64: return XR_POD_F64;
+    default: return XR_POD_SCALAR_COUNT;
+    }
+}
+
+static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t size,const uint8_t *value,
+    XrtErrorScalar *field) {
+    uint32_t id=0,offset=0,length=0;
     const char *name=NULL;
     XrPodLayout layout={0};
-    if (!error_u32(cursor,&type) || !error_u32(cursor,&offset) || !error_name(cursor,&name,&length) ||
-        !xr_pod_scalar_layout((XrPodScalar)type,&layout) || !layout.size ||
+    if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,&offset) ||
+        !error_name(cursor,&name,&length)) return false;
+    const XrtValueImageType *type=&image->types[id-1];
+    XrPodScalar scalar=error_image_scalar(type->kind);
+    if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size || layout.size!=type->size ||
         offset>size || layout.size>size-offset || offset%layout.alignment) return false;
     if (field) {
         uint64_t bits=error_scalar_bits(value+offset,layout.size);
-        if (type==XR_POD_BOOL && bits>1) return false;
-        *field=(XrtErrorScalar){bits,(XrPodScalar)type};
+        if (scalar==XR_POD_BOOL && bits>1) return false;
+        *field=(XrtErrorScalar){bits,scalar};
     }
     return true;
 }
 
 static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
-    const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,XrtErrorSnapshot **output) {
-    uint32_t version=0,key=0,size=0,tag=0,variants=0,arguments=0,name_size=0,variant_size=0;
+    const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
+    XrtErrorSnapshot **output) {
+    uint32_t version=0,form=0,record=0,key=0,size=0,tag=0,variants=0,arguments=0,name_size=0,variant_size=0;
     const char *module=NULL,*name=NULL,*variant=NULL;
     XrtErrorCursor cursor={metadata,metadata_size};
-    if (!metadata || !value || !error_u32(&cursor,&version) || version!=XR_ERROR_METADATA_VERSION ||
+    /* Union records arrive with error unions; until then only enums exist. */
+    if (!image || !metadata || !value || !error_u32(&cursor,&version) || version!=XR_ERROR_METADATA_VERSION ||
+        !error_u32(&cursor,&form) || form!=XR_ERROR_METADATA_IMAGE_IDS ||
+        !error_u32(&cursor,&record) || record!=XR_ERROR_METADATA_ENUM ||
         !error_u32(&cursor,&key) || !key || !error_u32(&cursor,&size) || size!=value_size ||
         !error_u32(&cursor,&tag) || !error_u32(&cursor,&variants) || !variants ||
         tag!=(variants==1 ? 0u : variants<=256 ? 1u : variants<=65536 ? 2u : 4u) ||
@@ -127,7 +154,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         if (!error_name(&cursor,&label,&label_size) || !error_u32(&cursor,&count)) return XRT_MANAGED_ARGUMENT;
         if (v==selected) { active=cursor; active_fields=count; variant=label; variant_size=label_size; }
         for (uint32_t f=0;f<count;++f)
-            if (!error_field(&cursor,value_size,NULL,NULL)) return XRT_MANAGED_ARGUMENT;
+            if (!error_field(&cursor,image,value_size,NULL,NULL)) return XRT_MANAGED_ARGUMENT;
     }
     if (cursor.remaining) return XRT_MANAGED_ARGUMENT;
     if (active_fields && sizeof(XrtErrorScalar)>(SIZE_MAX-sizeof(XrtErrorSnapshot))/active_fields)
@@ -159,7 +186,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         failure->location.path=path;
     }
     for (uint32_t f=0;f<active_fields;++f)
-        if (!error_field(&active,value_size,value,&failure->values[f])) {
+        if (!error_field(&active,image,value_size,value,&failure->values[f])) {
             xrt_managed_metadata_free(billing,failure,allocation);
             xrt_billing_owner_drop(billing);
             return XRT_MANAGED_ARGUMENT;
@@ -168,26 +195,26 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     return XRT_MANAGED_OK;
 }
 
-XRAY_API_NORET void xrt_try_assert_panic(const uint8_t *metadata,size_t metadata_size,const void *error,
-    size_t error_size,uint32_t source_id) {
+XRAY_API_NORET void xrt_try_assert_panic(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
+    const void *error,size_t error_size,uint32_t source_id) {
     const XrtExecutionBinding *binding=current_execution;
     XR_CHECK(binding && binding->target && source_id && source_id<=binding->map.count,
         "Try assertion panic uses the true source location");
     XrtTryAssertFailure *failure=NULL;
     XrtManagedStatus status=error_snapshot_create(binding->strings,&binding->map.locations[source_id-1],
-        metadata,metadata_size,error,error_size,&failure);
+        image,metadata,metadata_size,error,error_size,&failure);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
     binding->failure->kind=XRT_FAILURE_TRY_ASSERT;
     binding->failure->detail.assertion=failure;
     longjmp(*binding->target,1);
 }
 
-XRAY_API_NORET void xrt_uncaught_error(const uint8_t *metadata,size_t metadata_size,const void *error,
-    size_t error_size) {
+XRAY_API_NORET void xrt_uncaught_error(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
+    const void *error,size_t error_size) {
     const XrtExecutionBinding *binding=current_execution;
     XR_CHECK(binding && binding->target,"Uncaught errors require an active execution root");
     XrtErrorSnapshot *failure=NULL;
-    XrtManagedStatus status=error_snapshot_create(binding->strings,NULL,metadata,metadata_size,
+    XrtManagedStatus status=error_snapshot_create(binding->strings,NULL,image,metadata,metadata_size,
         error,error_size,&failure);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
     *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure};

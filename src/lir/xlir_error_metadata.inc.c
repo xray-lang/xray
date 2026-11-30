@@ -4,7 +4,7 @@
  *
  * Licensed under the MIT License
  *
- * xlir_error_metadata.inc.c - Owned diagnostic metadata for a nominal error sum
+ * xlir_error_metadata.inc.c - Owned diagnostic metadata for a nominal error sum, in its LIR-key form
  */
 #include "shared/xr_value_format_core.h"
 
@@ -40,7 +40,8 @@ static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetad
     if (!xr_lir_error_sum_identity(m,type,&key) || xr_lir_type_layout(m,type,&layout)!=XR_LIR_OK ||
         !xr_lir_sum_variants(m,type,&fields,&field_count,&variants,&variant_count)) return false;
     uint32_t tag=xr_lir_sum_tag_size(variant_count);
-    if (!lir_error_u32(metadata,XR_ERROR_METADATA_VERSION) || !lir_error_u32(metadata,type) ||
+    if (!lir_error_u32(metadata,XR_ERROR_METADATA_VERSION) || !lir_error_u32(metadata,XR_ERROR_METADATA_LIR_KEYS) ||
+        !lir_error_u32(metadata,XR_ERROR_METADATA_ENUM) || !lir_error_u32(metadata,type) ||
         !lir_error_u32(metadata,(uint32_t)layout.size) || !lir_error_u32(metadata,tag) ||
         !lir_error_u32(metadata,variant_count) || !lir_error_u32(metadata,key.argument_count) ||
         !lir_error_name(metadata,key.module,key.module_length) || !lir_error_name(metadata,key.name,key.name_length))
@@ -59,8 +60,10 @@ static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetad
             XrLirTypeLayout child;
             if (xr_lir_type_layout(m,field.type,&child)!=XR_LIR_OK) return false;
             offset=(offset+child.alignment-1u)&~(child.alignment-1u);
-            if (!lir_error_u32(metadata,lir_pod_scalar(field.type)) || !lir_error_u32(metadata,offset) ||
-                !lir_error_name(metadata,field.name,field.name_length)) return false;
+            /* The LIR key; each backend rewrites it to its own image type id. */
+            if (!lir_error_u32(metadata,field.type) || !lir_error_u32(metadata,field.array_element) ||
+                !lir_error_u32(metadata,offset) || !lir_error_name(metadata,field.name,field.name_length))
+                return false;
             offset+=(uint32_t)child.size;
         }
     }

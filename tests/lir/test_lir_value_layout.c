@@ -9,6 +9,7 @@
 #include "lir/xlir_value_layout.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
+#include "shared/xr_value_format_core.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "xray_native_array_slice.h"
@@ -552,9 +553,63 @@ static void inline_array_layouts(void) {
     owner_drop(&owner);
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
+/* LIR names an error field's type by its LIR key; a layout set holding the
+ * error sum rewrites each key to its own one-based image type id. */
+static void error_metadata_rewrite(void) {
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirModule *m = NULL; LIR(xr_lir_module_create(NULL, &m));
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="ProbeErr", .name_length=8};
+    XrLirRecordField fields[] = {{"code", 4, XR_LIR_I64, 0, 0}, {"flag", 4, XR_LIR_I1, 0, 0}};
+    XrLirSumVariant variants[] = {{.name="Missing", .name_length=7}, {.name="Bad", .name_length=3, .field_count=2}};
+    XrLirType error = 0;
+    LIR(xr_lir_error_sum_type(m, &identity, fields, 2, variants, 2, &error));
+    XrLirLiteral literal = {0};
+    LIR(xr_lir_error_literal(m, error, &literal));
+    LIR(xr_lir_module_finish(m, NULL));
+    const uint8_t *bytes = NULL; size_t length = 0;
+    LIR(xr_lir_literal_view(m, literal, &bytes, &length));
+    /* Header 12, five record words, two names, two variants with their counts:
+     * the first field entry starts at byte 81. A key is two words, an id one. */
+    enum { FIRST_FIELD = 81 };
+    CHECK(length > FIRST_FIELD + 20 && xr_error_metadata_u32(bytes) == XR_ERROR_METADATA_VERSION &&
+        xr_error_metadata_u32(bytes + 4) == XR_ERROR_METADATA_LIR_KEYS &&
+        xr_error_metadata_u32(bytes + 8) == XR_ERROR_METADATA_ENUM &&
+        xr_error_metadata_u32(bytes + FIRST_FIELD) == XR_LIR_I64 && !xr_error_metadata_u32(bytes + FIRST_FIELD + 4) &&
+        xr_error_metadata_u32(bytes + FIRST_FIELD + 20) == XR_LIR_I1);
+    XrLirValueLayouts *set = NULL, *narrow = NULL;
+    LAYOUT(xr_lir_value_layouts_create(m, &(XrLirValueLayoutKey){error, 0, 0}, 1, owner.billing, &set));
+    const XrtValuePlan *plan = NULL;
+    uint32_t i64_id = 0, bool_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I64, 0, 0}, &plan, &i64_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I1, 0, 0}, &plan, &bool_id));
+    size_t written = 0, unchanged = 7;
+    LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, NULL, 0, &written));
+    CHECK(written == length - 8);
+    uint8_t *resolved = xr_malloc(written);
+    CHECK(resolved);
+    memset(resolved, 0xa5, written);
+    CHECK(xr_lir_error_metadata_resolve(set, bytes, length, resolved, written - 1, &unchanged) ==
+        XR_LIR_VALUE_LAYOUT_OVERFLOW && unchanged == 7 && resolved[0] == 0xa5);
+    LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, resolved, written, &written));
+    CHECK(xr_error_metadata_u32(resolved + 4) == XR_ERROR_METADATA_IMAGE_IDS && !memcmp(resolved, bytes, 4) &&
+        !memcmp(resolved + 8, bytes + 8, FIRST_FIELD - 8) &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD) == i64_id &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD + 16) == bool_id);
+    /* The image form, a truncated literal and a set without the field types
+     * all fail closed. */
+    CHECK(xr_lir_error_metadata_resolve(set, resolved, written, NULL, 0, &unchanged) == XR_LIR_VALUE_LAYOUT_ARGUMENT);
+    CHECK(xr_lir_error_metadata_resolve(set, bytes, length - 1, NULL, 0, &unchanged) == XR_LIR_VALUE_LAYOUT_ARGUMENT);
+    LAYOUT(xr_lir_value_layouts_create(m, &(XrLirValueLayoutKey){XR_LIR_STRING, 0, 0}, 1, owner.billing, &narrow));
+    CHECK(xr_lir_error_metadata_resolve(narrow, bytes, length, NULL, 0, &unchanged) == XR_LIR_VALUE_LAYOUT_UNSUPPORTED &&
+        unchanged == 7);
+    xr_free(resolved);
+    xr_lir_value_layouts_destroy(narrow); xr_lir_value_layouts_destroy(set);
+    xr_lir_module_destroy(m); owner_drop(&owner);
+    puts("error metadata: LIR keys rewrite to image ids and fail closed outside the set passed");
+}
 int main(void) {
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
-    slice_layouts(); cell_layouts(); inline_array_layouts();
+    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");
     return 0;
 }

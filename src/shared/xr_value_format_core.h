@@ -30,8 +30,28 @@
 #define XR_VALUE_FORMAT_MAX_DEPTH 3
 #define XR_VALUE_FORMAT_MAX_ELEMENTS 32
 
-/* Byte order for the checked, code-owned scalar error metadata. */
-#define XR_ERROR_METADATA_VERSION UINT32_C(1)
+/* Checked, code-owned error metadata: little-endian u32 words and names
+ * written as a u32 length followed by that many bytes.
+ *   header  version, reference form, record kind
+ *   enum    type, size, tag width, variant count, type argument count,
+ *           module name, enum name, type arguments (type, array element),
+ *           then per variant: name, field count, and per field a type
+ *           reference, the payload offset and the field name
+ *   union   type, size, tag width, member count, then per member a type
+ *           reference and payload offset, then each member's enum record
+ *           without a header
+ * The header type and type arguments are LIR keys in every form; they name
+ * the error and nothing resolves them. A field or member type reference is
+ * an LIR key (type, array element) in the LIR form and one value image type
+ * id in the image form. LIR writes the LIR form, each backend rewrites it to
+ * its own image form while it prepares its value image, and runtime readers
+ * accept only the image form. */
+#define XR_ERROR_METADATA_VERSION UINT32_C(2)
+#define XR_ERROR_METADATA_LIR_KEYS UINT32_C(1)
+#define XR_ERROR_METADATA_IMAGE_IDS UINT32_C(2)
+#define XR_ERROR_METADATA_ENUM UINT32_C(1)
+#define XR_ERROR_METADATA_UNION UINT32_C(2)
+#define XR_ERROR_METADATA_HEADER_BYTES 12u
 XR_VALUE_FORMAT_FUNCTION uint32_t xr_error_metadata_u32(const uint8_t *bytes) {
     return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
         (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;

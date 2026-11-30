@@ -144,12 +144,16 @@ XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_fixed_array_bounds(uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
-/* Own the active fields and the checked source location before the root exits. */
-XRT_NORETURN XRAY_API void xrt_try_assert_panic(const uint8_t *metadata, size_t metadata_size,
-    const void *error, size_t error_size, uint32_t source_id);
+/* Error metadata names its field types by ids in the caller's own value
+ * image, which resolves them; see the metadata layout in the shared value
+ * formatter. Own the active fields and the checked source location before
+ * the root exits. */
+struct XrtValueImage;
+XRT_NORETURN XRAY_API void xrt_try_assert_panic(const struct XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
 /* Capture a business error delivered at the verified startup boundary. */
-XRT_NORETURN XRAY_API void xrt_uncaught_error(const uint8_t *metadata, size_t metadata_size,
-    const void *error, size_t error_size);
+XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size);
 #undef XRT_NORETURN
 
 #ifdef __cplusplus

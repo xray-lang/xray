@@ -65,6 +65,15 @@ XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_get(const XrLirValueLayouts 
  * outputs remain unchanged on rejection; consumers never search enumeration. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLayouts *,
     XrLirValueLayoutKey, const XrtValuePlan **, uint32_t *type_id);
+/* Rewrite error metadata from the LIR-key form LIR writes into this set's
+ * image form: every field type key becomes its one-based image type id, and
+ * every other word and name is copied unchanged. A key outside the set fails
+ * closed with UNSUPPORTED; an error sum's field types are its own layout
+ * dependencies, so a set holding the sum holds them. Only enum records are
+ * written today. NULL output with zero capacity measures; written is the
+ * byte count either way and output is unchanged on failure. */
+XR_FUNC XrLirValueLayoutStatus xr_lir_error_metadata_resolve(const XrLirValueLayouts *,
+    const uint8_t *metadata, size_t length, uint8_t *output, size_t capacity, size_t *written);
 /* These facts are copied from the receiving plans' actual owned_count,
  * not inferred again by the lifetime verifier or either execution backend. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_ownership(const XrLirValueLayouts *,

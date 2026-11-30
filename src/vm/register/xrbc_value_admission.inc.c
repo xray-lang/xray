@@ -1037,10 +1037,15 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (a.result || !home || !rbc_error_home(module,code,a.source,home->type,false) ||
             !a.other || a.index>=module->literal_count || !module->literals || !image) return false;
         const XrRbcLiteral *metadata=&module->literals[a.index];
-        return metadata->bytes && metadata->length>=12 &&
-            xr_error_metadata_u32((const uint8_t *)metadata->bytes)==XR_ERROR_METADATA_VERSION &&
-            xr_error_metadata_u32((const uint8_t *)metadata->bytes+4)==a.other &&
-            xr_error_metadata_u32((const uint8_t *)metadata->bytes+8)==image->types[home->type-1].size;
+        /* The compiler stored this literal in image form; the error type and
+         * size follow the three header words. */
+        const uint8_t *bytes=(const uint8_t *)metadata->bytes;
+        return bytes && metadata->length>=XR_ERROR_METADATA_HEADER_BYTES+8 &&
+            xr_error_metadata_u32(bytes)==XR_ERROR_METADATA_VERSION &&
+            xr_error_metadata_u32(bytes+4)==XR_ERROR_METADATA_IMAGE_IDS &&
+            xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_ENUM &&
+            xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES)==a.other &&
+            xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size;
     }
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_CLASS_FIELD:
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:

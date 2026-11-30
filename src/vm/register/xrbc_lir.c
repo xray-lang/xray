@@ -1313,20 +1313,61 @@ static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i
     return true;
 }
 
-static bool rbc_lir_literal(RbcLirCompiler *c, uint32_t origin, uint32_t *ordinal) {
+/* A mapping entry is the output ordinal plus one. Error metadata is stored
+ * rewritten to this module's value image ids, so an entry made for it carries
+ * this bit and is never handed out as the literal's own bytes, or the reverse.
+ * The literal table never exceeds UINT16_MAX entries. */
+#define RBC_LIR_ERROR_METADATA UINT32_C(0x80000000)
+static bool rbc_lir_literal_store(RbcLirCompiler *c, uint32_t origin, uint32_t tag, const uint8_t *bytes,
+    size_t length, uint32_t *ordinal);
+static bool rbc_lir_literal_mapped(RbcLirCompiler *c, uint32_t origin, uint32_t tag, uint32_t *ordinal,
+    bool *found) {
     RbcLirLiteralPool *pool = c->literals;
     if (!origin || origin > xr_lir_literal_count(c->input) || !pool->mapping)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "literal has no verified output identity");
-    if (pool->mapping[origin - 1]) {
-        *ordinal = pool->mapping[origin - 1] - 1;
-        return true;
-    }
+    uint32_t entry = pool->mapping[origin - 1];
+    *found = entry != 0;
+    if (!entry) return true;
+    if ((entry & RBC_LIR_ERROR_METADATA) != tag)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "literal is used both as bytes and as error metadata");
+    *ordinal = (entry & ~RBC_LIR_ERROR_METADATA) - 1;
+    return true;
+}
+static bool rbc_lir_literal(RbcLirCompiler *c, uint32_t origin, uint32_t *ordinal) {
+    bool found = false;
+    if (!rbc_lir_literal_mapped(c, origin, 0, ordinal, &found)) return false;
+    if (found) return true;
     XrLirLiteral literal = {0};
     const uint8_t *bytes = NULL;
     size_t length = 0;
     if (xr_lir_literal_at(c->input, origin - 1, &literal) != XR_LIR_OK ||
         xr_lir_literal_view(c->input, literal, &bytes, &length) != XR_LIR_OK)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "cannot read verified literal bytes");
+    return rbc_lir_literal_store(c, origin, 0, bytes, length, ordinal);
+}
+/* Error metadata is rewritten here, beside the module value image built from
+ * the same layout set, so admission and every reporter read the image form. */
+static bool rbc_lir_error_literal(RbcLirCompiler *c, uint32_t origin, uint32_t *ordinal) {
+    bool found = false;
+    if (!rbc_lir_literal_mapped(c, origin, RBC_LIR_ERROR_METADATA, ordinal, &found)) return false;
+    if (found) return true;
+    XrLirLiteral literal = {0};
+    const uint8_t *bytes = NULL;
+    size_t length = 0, written = 0;
+    if (xr_lir_literal_at(c->input, origin - 1, &literal) != XR_LIR_OK ||
+        xr_lir_literal_view(c->input, literal, &bytes, &length) != XR_LIR_OK || !c->literals->layouts ||
+        xr_lir_error_metadata_resolve(c->literals->layouts, bytes, length, NULL, 0, &written) != XR_LIR_VALUE_LAYOUT_OK)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "error metadata does not resolve in the module value image");
+    uint8_t *resolved = xr_malloc(written);
+    if (!resolved) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate error metadata");
+    bool stored = xr_lir_error_metadata_resolve(c->literals->layouts, bytes, length, resolved, written, &written) ==
+        XR_LIR_VALUE_LAYOUT_OK && rbc_lir_literal_store(c, origin, RBC_LIR_ERROR_METADATA, resolved, written, ordinal);
+    xr_free(resolved);
+    return stored || rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "error metadata does not resolve in the module value image");
+}
+static bool rbc_lir_literal_store(RbcLirCompiler *c, uint32_t origin, uint32_t tag, const uint8_t *bytes,
+    size_t length, uint32_t *ordinal) {
+    RbcLirLiteralPool *pool = c->literals;
     XrRbcModule *module = &pool->program->module;
     if (module->literal_count > UINT16_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "literal table exceeds bytecode encoding");
@@ -1340,7 +1381,7 @@ static bool rbc_lir_literal(RbcLirCompiler *c, uint32_t origin, uint32_t *ordina
     if (length) memcpy(copy, bytes, length);
     *ordinal = (uint32_t)module->literal_count;
     ((XrRbcLiteral *)module->literals)[module->literal_count++] = (XrRbcLiteral) {copy, length};
-    pool->mapping[origin - 1] = *ordinal + 1;
+    pool->mapping[origin - 1] = (*ordinal + 1) | tag;
     return true;
 }
 

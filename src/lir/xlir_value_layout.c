@@ -14,6 +14,7 @@
 #include "xlir_internal.h"
 #include "xray_native_function.h"
 #include "xray_native_array_slice.h"
+#include "shared/xr_value_format_core.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
 #include <string.h>
@@ -626,5 +627,83 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_at(const XrLirValueLayout
     const LayoutRow *row = set->ordered[ordinal];
     XR_CHECK(row && row->plan, "a sealed ordinal names its independently owned receiving plan");
     *key = row->key; *output = row->plan;
+    return XR_LIR_VALUE_LAYOUT_OK;
+}
+
+typedef struct ErrorRewrite {
+    const uint8_t *next;
+    size_t remaining;
+    uint8_t *output;
+    size_t capacity, count;
+} ErrorRewrite;
+static bool rewrite_read(ErrorRewrite *r, uint32_t *word) {
+    if (r->remaining < 4) return false;
+    *word = xr_error_metadata_u32(r->next);
+    r->next += 4; r->remaining -= 4;
+    return true;
+}
+static bool rewrite_bytes(ErrorRewrite *r, const void *bytes, size_t length) {
+    if (length > r->capacity - r->count) return false;
+    if (r->output && length) memcpy(r->output + r->count, bytes, length);
+    r->count += length;
+    return true;
+}
+static bool rewrite_word(ErrorRewrite *r, uint32_t word) {
+    uint8_t raw[4] = {(uint8_t)word, (uint8_t)(word >> 8), (uint8_t)(word >> 16), (uint8_t)(word >> 24)};
+    return rewrite_bytes(r, raw, sizeof(raw));
+}
+static bool rewrite_copy(ErrorRewrite *r, uint32_t *word) {
+    return rewrite_read(r, word) && rewrite_word(r, *word);
+}
+static bool rewrite_name(ErrorRewrite *r) {
+    uint32_t length = 0;
+    if (!rewrite_copy(r, &length) || !length || length > r->remaining || !rewrite_bytes(r, r->next, length))
+        return false;
+    r->next += length; r->remaining -= length;
+    return true;
+}
+/* Malformed input is ARGUMENT, a missing key UNSUPPORTED, a short buffer OVERFLOW. */
+static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRewrite *r) {
+    uint32_t word = 0, variants = 0, arguments = 0;
+    for (unsigned i = 0; i < 3; ++i) if (!rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (!rewrite_copy(r, &variants) || !variants || !rewrite_copy(r, &arguments) ||
+        !rewrite_name(r) || !rewrite_name(r)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    for (uint32_t a = 0; a < arguments; ++a)
+        if (!rewrite_copy(r, &word) || !rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    for (uint32_t v = 0; v < variants; ++v) {
+        uint32_t fields = 0;
+        if (!rewrite_name(r) || !rewrite_copy(r, &fields)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        for (uint32_t f = 0; f < fields; ++f) {
+            uint32_t type = 0, element = 0, id = 0;
+            const XrtValuePlan *plan = NULL;
+            if (!rewrite_read(r, &type) || !rewrite_read(r, &element)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+            if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, element, 0}, &plan, &id) !=
+                XR_LIR_VALUE_LAYOUT_OK) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            if (!rewrite_word(r, id) || !rewrite_copy(r, &word) || !rewrite_name(r)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        }
+    }
+    return XR_LIR_VALUE_LAYOUT_OK;
+}
+XR_FUNCDEF XrLirValueLayoutStatus xr_lir_error_metadata_resolve(const XrLirValueLayouts *set,
+    const uint8_t *metadata, size_t length, uint8_t *output, size_t capacity, size_t *written) {
+    if (!set || !metadata || !written || (output ? !capacity : capacity)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    ErrorRewrite measure = {metadata, length, NULL, SIZE_MAX, 0};
+    uint32_t version = 0, form = 0, kind = 0;
+    if (!rewrite_read(&measure, &version) || !rewrite_read(&measure, &form) || !rewrite_read(&measure, &kind) ||
+        version != XR_ERROR_METADATA_VERSION || form != XR_ERROR_METADATA_LIR_KEYS || kind != XR_ERROR_METADATA_ENUM)
+        return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    measure.count = XR_ERROR_METADATA_HEADER_BYTES;
+    XrLirValueLayoutStatus status = rewrite_enum(set, &measure);
+    if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+    if (measure.remaining) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (output) {
+        if (measure.count > capacity) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+        ErrorRewrite write = {metadata + XR_ERROR_METADATA_HEADER_BYTES, length - XR_ERROR_METADATA_HEADER_BYTES,
+            output, measure.count, 0};
+        XR_CHECK(rewrite_word(&write, version) && rewrite_word(&write, XR_ERROR_METADATA_IMAGE_IDS) &&
+            rewrite_word(&write, kind) && rewrite_enum(set, &write) == XR_LIR_VALUE_LAYOUT_OK &&
+            write.count == measure.count, "a measured error metadata rewrite writes the same bytes");
+    }
+    *written = measure.count;
     return XR_LIR_VALUE_LAYOUT_OK;
 }
