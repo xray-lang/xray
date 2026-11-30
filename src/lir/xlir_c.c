@@ -1346,12 +1346,16 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[0].target},&normal);
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[1].target},&failure);
     bool owned=c_values_owned_type(c,callee.result);
-    if (owned) c_values_ensure(c,source);
+    /* An error whose owners its tag selects lands in its value home, which
+     * is empty until the callee moves the thrown bytes in. */
+    bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
+    if (owned || error_home) c_values_ensure(c,source);
     /* The callee writes one output. Initialize the private receivers because
      * C compilers cannot correlate the volatile status with those writes. */
     if (callee.result != XR_LIR_UNIT && !owned)
         c_format(c,"    v%" PRIu32 " = (%s){0};\n",normal.parameters[0],c_type(c,callee.result));
-    c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
+    if (!error_home)
+        c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
     c_text(c,"    { volatile uint8_t xrl_status = ");
@@ -1366,7 +1370,8 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_text(c,", ");
     }
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
-    c_format(c,"&v%" PRIu32, failure.parameters[0]);
+    c_text(c,"&");
+    c_value(c,failure.parameters[0]);
     if (c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (!v->edges[0].argument_count) {
         c_format(c, ");\n"

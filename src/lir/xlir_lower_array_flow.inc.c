@@ -43,7 +43,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     for (uint32_t p = 0; !needed && source->block_count > 1 && p < source->parameter_count; ++p)
         needed = lower_managed_type(c, lower_type(c, source->parameters[p]));
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
-        XrXirType type = source->instructions[i].type;
+        XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = xr_xir_cell_element(c->source->types, type);
         needed = element == XR_XIR_STRING || (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             lower_managed_type(c, lower_type(c, element)))) ||
@@ -108,6 +108,25 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     return true;
 }
 
+/* ERROR_NARROW and ERROR_ERASE lower to their operand's own LIR value, so an
+ * alias shares its root's state instead of carrying the owner a second time. */
+static uint32_t lower_catch_alias_root(const XrXirFunction *source, uint32_t value) {
+    while (value >= source->parameter_count) {
+        const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
+        if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
+        value = op->args[0];
+    }
+    return value;
+}
+
+static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType type) {
+    XR_DCHECK(f->cell_count < f->value_count, "each managed state has a distinct source value");
+    uint32_t cell = f->cell_count++;
+    f->array_values[value] = cell;
+    f->cell_types[cell] = lower_type(f->owner, type);
+    f->cell_elements[cell] = lower_array_element(f->owner, type);
+}
+
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -132,16 +151,20 @@ static bool lower_array_flow_values(LowerFunction *f) {
                     f->array_values[value] != UINT32_MAX) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
-                XrXirType type = parameter ? source->parameters[value] : definition->type;
+                /* A caught error is a boxed owner when its exact enum owns a field. */
+                XrXirType type = parameter ? source->parameters[value] : lower_error_operand(c, source, value);
                 if (!lower_managed_type(f->owner, lower_type(c, type)) || (definition &&
                     (definition->op == XR_XIR_CELL_PLACE || definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
                      definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT))) continue;
-                XR_DCHECK(f->cell_count < f->value_count, "each managed state has a distinct source value");
-                uint32_t cell = f->cell_count++;
-                f->array_values[value] = cell;
-                f->cell_types[cell] = lower_type(c, type);
-                f->cell_elements[cell] = lower_array_element(c, type);
+                uint32_t root = lower_catch_alias_root(source, value);
+                if (root != value && root >= source->parameter_count) {
+                    if (f->array_values[root] == UINT32_MAX)
+                        lower_array_flow_cell(f, root, lower_error_operand(c, source, root));
+                    f->array_values[value] = f->array_values[root];
+                    continue;
+                }
+                lower_array_flow_cell(f, value, type);
                 if (parameter) f->value_blocks[value] = 0;
             }
         }

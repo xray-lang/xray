@@ -1,0 +1,39 @@
+enum ParseError { Empty, Bad { message: string, at: i64 } }
+
+fn parse(text: string) throws(ParseError) -> i64 {
+    if (len(text) == 0) { throw ParseError.Empty }
+    if (text == "x") { throw ParseError.Bad { message: "unexpected " + text, at: 3 } }
+    return len(text)
+}
+
+fn forward(text: string) throws(ParseError) -> i64 {
+    return try parse(text) + 1
+}
+
+fn maybe(text: string) -> i64 {
+    const value: i64? = try? parse(text)
+    return value ?? -1
+}
+
+fn caught(text: string) -> string {
+    try {
+        var n = parse(text)
+        return "ok:" + string(n)
+    } catch (e: ParseError) {
+        match (e) {
+            ParseError.Empty => { return "empty" },
+            ParseError.Bad { message, at } => { return message + "@" + string(at) },
+        }
+    }
+}
+
+fn main() {
+    print(maybe("abc"))
+    print(maybe("x"))
+    print(caught("x"))
+    print(caught(""))
+    print(caught("ab"))
+    print(try! forward("abcd"))
+    print(try! forward("x"))
+}
+main()

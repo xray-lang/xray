@@ -1,0 +1,6 @@
+enum ListError { Many { items: Array<string> } }
+fn f(n: i64) throws(ListError) -> i64 {
+    if (n > 0) { throw ListError.Many { items: ["a"] } }
+    return n
+}
+print(try! f(0))

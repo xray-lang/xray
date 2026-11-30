@@ -1,0 +1,10 @@
+struct Spot {
+    line: i64
+    column: i64
+}
+enum SpotError { At { spot: Spot, note: string } }
+fn f(n: i64) throws(SpotError) -> i64 {
+    if (n > 0) { throw SpotError.At { spot: Spot{line: 1, column: 2}, note: "x" } }
+    return n
+}
+print(try! f(0))

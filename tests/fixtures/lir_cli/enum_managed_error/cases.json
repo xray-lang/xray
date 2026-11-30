@@ -1,0 +1,20 @@
+{
+ "catch_and_assert": {
+  "exit": 1,
+  "stdout": "3\n-1\nunexpected x@3\nempty\nok:2\n5\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Bad(\"unexpected x\", 3)\n",
+  "vm_refusal": "register program does not satisfy runtime admission"
+ },
+ "relay_and_discard": {
+  "exit": 1,
+  "stdout": "short:a!\nlong:2bc~bc\ngone\n3\n300\n3\n",
+  "stderr": "[Uncaught Error] Fault.Long(2, \"top\", \"level\")\n",
+  "vm_refusal": "register program does not satisfy runtime admission"
+ },
+ "array_field": {
+  "lowering_error": ":2:4: error enum field other than a scalar or String is not supported by LIR lowering yet"
+ },
+ "struct_field": {
+  "lowering_error": ":6:4: error enum field other than a scalar or String is not supported by LIR lowering yet"
+ }
+}

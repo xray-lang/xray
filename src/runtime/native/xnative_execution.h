@@ -208,6 +208,7 @@ typedef struct XrtTryAssertValue {
 /* Both the field data and the borrowed name/key bytes remain valid until the
  * failure is dropped, even after the original execution and code retire. */
 XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue *);
+/* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
 /* Format the owned cause synchronously without changing its lifetime or output stream. */

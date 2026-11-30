@@ -1,0 +1,47 @@
+enum Fault { Short { text: string }, Long { size: i64, head: string, tail: string }, Gone }
+
+fn make(kind: i64, text: string) throws(Fault) -> i64 {
+    if (kind == 0) { throw Fault.Short { text: text + "!" } }
+    if (kind == 1) { throw Fault.Long { size: len(text), head: text, tail: "~" + text } }
+    if (kind == 2) { throw Fault.Gone }
+    return kind
+}
+
+fn relay(kind: i64, text: string) throws(Fault) -> i64 {
+    try {
+        return make(kind, text)
+    } catch (e: Fault) {
+        throw e
+    }
+}
+
+fn describe(kind: i64, text: string) -> string {
+    try {
+        return string(relay(kind, text))
+    } catch (e: Fault) {
+        match (e) {
+            Fault.Short { text } => { return "short:" + text },
+            Fault.Long { size, head, tail } => { return "long:" + string(size) + head + tail },
+            Fault.Gone => { return "gone" },
+        }
+    }
+}
+
+fn discard(rounds: i64) -> i64 {
+    var missing = 0
+    var i = 0
+    while (i < rounds) {
+        const value: i64? = try? make(i % 4, "r" + string(i))
+        missing = missing + ((value ?? -1) < 0 ? 1 : 0)
+        i = i + 1
+    }
+    return missing
+}
+
+print(describe(0, "a"))
+print(describe(1, "bc"))
+print(describe(2, "d"))
+print(describe(3, "e"))
+print(discard(400))
+print(try! relay(3, "f"))
+throw Fault.Long { size: 2, head: "top", tail: "level" }

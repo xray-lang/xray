@@ -1187,6 +1187,18 @@ static bool lir_startup_publication(const XrLirModule *m,const XrLirFunctionData
         (!call->operand_count || call->operands[0]==state);
 }
 
+/* A try? landing discards its error. An owner-free error is not used at all;
+ * a managed error is released exactly once, here, before the absent branch. */
+static bool lir_optional_landing(const XrLirModule *m, const XrLirFunctionData *f, const XrLirBlockData *failed) {
+    uint32_t error = failed->parameters[0], drops = 0;
+    bool managed = xr_lir_block_owner_type(m, f->values[error - 1].type);
+    for (uint32_t i = 0; i + 1 < failed->instruction_count; ++i) {
+        const XrLirInstructionView *v = &failed->instructions[i].view;
+        if (v->op == XR_LIR_VALUE_DROP && v->operands[0] == error) ++drops;
+        else if (v->op != XR_LIR_SLICE_CLEANUP && v->op != XR_LIR_SLICE_FORMAL_CLEANUP) return false;
+    }
+    return drops == (managed ? 1u : 0u);
+}
 static bool lir_invoke_landing_view_cleanup(const XrLirBlockData *failed) {
     for (uint32_t i = 0; i + 1 < failed->instruction_count; ++i) {
         XrLirOp op = failed->instructions[i].view.op;
@@ -1211,6 +1223,8 @@ static bool lir_discarded_errors_unused(const XrLirFunctionData *f,const uint8_t
         const XrLirBlockData *block=&f->blocks[b];
         for (uint32_t i=0;i<block->instruction_count;++i) {
             const XrLirInstructionView *op=&block->instructions[i].view;
+            /* The one release of a managed discarded error is its only use. */
+            if (op->op==XR_LIR_VALUE_DROP) continue;
             for (uint32_t a=0;a<op->operand_count;++a)
                 if (discarded[op->operands[a]-1]) return false;
             for (uint32_t e=0;e<op->edge_count;++e)
@@ -1300,7 +1314,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
                         failed->cleanup->frontier == source->frontier) continue;
                     return false;
                 }
-                if (!lir_invoke_landing_view_cleanup(failed)) return false;
+                if (!lir_optional_landing(m,f,failed)) return false;
                 if (!lir_optional_error_branch(f,exit)) return false;
                 if (!optional) memset(discarded,0,f->value_count);
                 optional=true;

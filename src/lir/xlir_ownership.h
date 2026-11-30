@@ -53,7 +53,11 @@ typedef enum XrLirOwnershipFactKind {
     /* SUM_GET's owner-typed result, value, borrows its field from the sum
      * target_value. It is used only in its block while that sum is still
      * owned, owns nothing and is never released. */
-    XR_LIR_OWNERSHIP_RESULT_BORROW
+    XR_LIR_OWNERSHIP_RESULT_BORROW,
+    /* RETURN_ERROR moves its owned error value into the caller's error slot;
+     * PANIC_ERROR and UNCAUGHT_ERROR hand it to the failure, whose drain
+     * retires the home that still holds it. */
+    XR_LIR_OWNERSHIP_ERROR_TRANSFER
 } XrLirOwnershipFactKind;
 
 /* Transfer semantics belong to the verified event, not to a type's possible

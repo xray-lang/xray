@@ -742,6 +742,19 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, c->view.error ? "      return UINT8_C(0); }\n" : "      return; }\n");
         return true;
     }
+    if (v->op == XR_LIR_RETURN_ERROR && c->homes && c->homes->values[v->operands[0]].value_home) {
+        /* The error moves its bytes into the caller's empty landing home
+         * before this frame leaves, so leaving releases nothing of it. */
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_format(c, "    { unsigned char *xrl_thrown = (unsigned char *)xrl_payload + %zu;\n"
+            "      memcpy(xrl_error, xrl_thrown, %zu);\n      memset(xrl_thrown, 0, %zu); }\n",
+            home->offset, home->size, home->size);
+        c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
+        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+        c_owned_source(c, source);
+        c_text(c, "); }\n    return UINT8_C(1);\n");
+        return true;
+    }
     if (xr_lir_function_exit(v->op) && c->homes && c->homes->owned_frame_needed) {
         c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
         c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");

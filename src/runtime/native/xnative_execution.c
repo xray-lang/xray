@@ -44,10 +44,14 @@ XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;
 }
 
-typedef struct XrtErrorScalar {
+/* A scalar keeps its bits. A String copies its bytes into the snapshot, so
+ * the report outlives the frames that owned the error. */
+typedef struct XrtErrorField {
     uint64_t bits;
-    XrPodScalar type;
-} XrtErrorScalar;
+    XrPodScalar type; /* XR_POD_SCALAR_COUNT marks a String. */
+    const char *text;
+    size_t size;
+} XrtErrorField;
 
 struct XrtErrorSnapshot {
     XrtBillingOwner *billing;
@@ -57,9 +61,9 @@ struct XrtErrorSnapshot {
     uint32_t name_size, variant_size, selected, fields;
     const uint8_t *metadata;
     size_t metadata_size;
-    XrtErrorScalar *values;
+    XrtErrorField *values;
 };
-_Static_assert(_Alignof(XrtErrorSnapshot)>=_Alignof(XrtErrorScalar),"error field alignment");
+_Static_assert(_Alignof(XrtErrorSnapshot)>=_Alignof(XrtErrorField),"error field alignment");
 
 typedef struct XrtErrorCursor {
     const uint8_t *next;
@@ -89,8 +93,7 @@ static uint64_t error_scalar_bits(const uint8_t *bytes,uint32_t size) {
     uint64_t value; memcpy(&value,bytes,sizeof(value)); return value;
 }
 
-/* Error payload fields are scalars until managed payloads have a snapshot
- * representation; any other image kind fails closed. */
+/* Error payload fields are scalars or Strings; any other image kind fails closed. */
 static XrPodScalar error_image_scalar(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_BOOL: return XR_POD_BOOL;
@@ -108,23 +111,30 @@ static XrPodScalar error_image_scalar(XrtValueKind kind) {
     }
 }
 
-static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t size,const uint8_t *value,
-    XrtErrorScalar *field) {
-    uint32_t id=0,offset=0,length=0;
+/* One field record: its image type, payload offset and name. A String
+ * field is one non-NULL backing pointer while its variant is selected. */
+static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t size,
+    XrPodScalar *scalar,uint32_t *offset) {
+    uint32_t id=0,length=0;
     const char *name=NULL;
-    XrPodLayout layout={0};
-    if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,&offset) ||
+    if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,offset) ||
         !error_name(cursor,&name,&length)) return false;
     const XrtValueImageType *type=&image->types[id-1];
-    XrPodScalar scalar=error_image_scalar(type->kind);
-    if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size || layout.size!=type->size ||
-        offset>size || layout.size>size-offset || offset%layout.alignment) return false;
-    if (field) {
-        uint64_t bits=error_scalar_bits(value+offset,layout.size);
-        if (scalar==XR_POD_BOOL && bits>1) return false;
-        *field=(XrtErrorScalar){bits,scalar};
-    }
-    return true;
+    size_t width=sizeof(XrtStringBacking *),alignment=_Alignof(XrtStringBacking *);
+    *scalar=type->kind==XRT_VALUE_STRING ? XR_POD_SCALAR_COUNT : error_image_scalar(type->kind);
+    if (*scalar!=XR_POD_SCALAR_COUNT) {
+        XrPodLayout layout={0};
+        if (!xr_pod_scalar_layout(*scalar,&layout) || !layout.size) return false;
+        width=layout.size;
+        alignment=layout.alignment;
+    } else if (type->kind!=XRT_VALUE_STRING) return false;
+    return width==type->size && *offset<=size && width<=size-*offset && *offset%alignment==0;
+}
+
+static const XrtStringBacking *error_string(const uint8_t *value,uint32_t offset) {
+    const XrtStringBacking *string=NULL;
+    memcpy(&string,value+offset,sizeof(string));
+    return string;
 }
 
 static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
@@ -153,17 +163,33 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         uint32_t label_size=0,count=0;
         if (!error_name(&cursor,&label,&label_size) || !error_u32(&cursor,&count)) return XRT_MANAGED_ARGUMENT;
         if (v==selected) { active=cursor; active_fields=count; variant=label; variant_size=label_size; }
-        for (uint32_t f=0;f<count;++f)
-            if (!error_field(&cursor,image,value_size,NULL,NULL)) return XRT_MANAGED_ARGUMENT;
+        for (uint32_t f=0;f<count;++f) {
+            XrPodScalar scalar;
+            uint32_t offset;
+            if (!error_field(&cursor,image,value_size,&scalar,&offset)) return XRT_MANAGED_ARGUMENT;
+        }
     }
     if (cursor.remaining) return XRT_MANAGED_ARGUMENT;
-    if (active_fields && sizeof(XrtErrorScalar)>(SIZE_MAX-sizeof(XrtErrorSnapshot))/active_fields)
+    size_t text_size=0;
+    XrtErrorCursor scan=active;
+    for (uint32_t f=0;f<active_fields;++f) {
+        XrPodScalar scalar;
+        uint32_t offset;
+        if (!error_field(&scan,image,value_size,&scalar,&offset)) return XRT_MANAGED_ARGUMENT;
+        if (scalar!=XR_POD_SCALAR_COUNT) continue;
+        const XrtStringBacking *string=error_string(value,offset);
+        if (!string) return XRT_MANAGED_ARGUMENT;
+        if (string->length>SIZE_MAX-text_size) return XRT_MANAGED_OVERFLOW;
+        text_size+=string->length;
+    }
+    if (active_fields && sizeof(XrtErrorField)>(SIZE_MAX-sizeof(XrtErrorSnapshot))/active_fields)
         return XRT_MANAGED_OVERFLOW;
-    size_t allocation=sizeof(XrtErrorSnapshot)+(size_t)active_fields*sizeof(XrtErrorScalar);
+    size_t allocation=sizeof(XrtErrorSnapshot)+(size_t)active_fields*sizeof(XrtErrorField);
     size_t path_size=location ? location->path_length : 0;
-    if (metadata_size>SIZE_MAX-allocation || path_size>SIZE_MAX-allocation-metadata_size)
+    if (metadata_size>SIZE_MAX-allocation || path_size>SIZE_MAX-allocation-metadata_size ||
+        text_size>SIZE_MAX-allocation-metadata_size-path_size)
         return XRT_MANAGED_OVERFLOW;
-    allocation+=metadata_size+path_size;
+    allocation+=metadata_size+path_size+text_size;
     XrtBillingOwner *billing=NULL;
     XrtManagedStatus status=xrt_native_values_prepare(root,&billing);
     if (status!=XRT_MANAGED_OK) return status;
@@ -172,7 +198,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     status=xrt_managed_metadata_allocate(billing,allocation,&storage);
     if (status!=XRT_MANAGED_OK) { xrt_billing_owner_drop(billing); return status; }
     XrtErrorSnapshot *failure=storage;
-    XrtErrorScalar *values=(XrtErrorScalar *)(failure+1);
+    XrtErrorField *values=(XrtErrorField *)(failure+1);
     uint8_t *copy=(uint8_t *)(values+active_fields);
     *failure=(XrtErrorSnapshot){.billing=billing,.allocation=allocation,
         .name=(const char *)copy+(name-(const char *)metadata),.name_size=name_size,
@@ -185,12 +211,29 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         failure->location=*location;
         failure->location.path=path;
     }
-    for (uint32_t f=0;f<active_fields;++f)
-        if (!error_field(&active,image,value_size,value,&failure->values[f])) {
+    char *text=(char *)copy+metadata_size+path_size;
+    for (uint32_t f=0;f<active_fields;++f) {
+        XrPodScalar scalar;
+        uint32_t offset;
+        bool good=error_field(&active,image,value_size,&scalar,&offset);
+        if (good && scalar==XR_POD_SCALAR_COUNT) {
+            const XrtStringBacking *string=error_string(value,offset);
+            if (string->length) memcpy(text,string->bytes,string->length);
+            values[f]=(XrtErrorField){.type=scalar,.text=text,.size=string->length};
+            text+=string->length;
+        } else if (good) {
+            XrPodLayout layout={0};
+            good=xr_pod_scalar_layout(scalar,&layout);
+            uint64_t bits=good ? error_scalar_bits(value+offset,(uint32_t)layout.size) : 0;
+            good=good && (scalar!=XR_POD_BOOL || bits<=1);
+            values[f]=(XrtErrorField){.bits=bits,.type=scalar};
+        }
+        if (!good) {
             xrt_managed_metadata_free(billing,failure,allocation);
             xrt_billing_owner_drop(billing);
             return XRT_MANAGED_ARGUMENT;
         }
+    }
     *output=failure;
     return XRT_MANAGED_OK;
 }
@@ -687,8 +730,13 @@ static int error_snapshot_read(const void *context,XrValueFormatNode node,XrValu
         return 1;
     }
     if (node.type>failure->fields || node.value!=&failure->values[node.type-1]) return 0;
-    XrtErrorScalar scalar=failure->values[node.type-1];
-    if (scalar.type==XR_POD_BOOL) {
+    XrtErrorField scalar=failure->values[node.type-1];
+    if (scalar.type==XR_POD_SCALAR_COUNT) {
+        view->kind=XR_VALUE_FORMAT_BYTES;
+        view->bytes=(const unsigned char *)scalar.text;
+        view->size=scalar.size;
+        view->quote='"';
+    } else if (scalar.type==XR_POD_BOOL) {
         view->kind=XR_VALUE_FORMAT_BOOL;
         view->unsigned_value=scalar.bits;
     } else if (scalar.type>=XR_POD_I8 && scalar.type<=XR_POD_I64) {
@@ -729,7 +777,8 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *failure,XrtTryAsser
 }
 
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *failure,uint32_t field,uint32_t *scalar,uint64_t *bits) {
-    if (!failure || field>=failure->fields || !scalar || !bits) return false;
+    if (!failure || field>=failure->fields || !scalar || !bits ||
+        failure->values[field].type==XR_POD_SCALAR_COUNT) return false;
     *scalar=(uint32_t)failure->values[field].type;
     *bits=failure->values[field].bits;
     return true;

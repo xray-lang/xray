@@ -26,7 +26,7 @@ def invoke(root, name, command):
     return completed.returncode, completed.stdout, completed.stderr
 
 
-def run_entry(args, root, source, label, *options, session=False, run_options=()):
+def run_entry(args, root, source, label, *options, session=False, run_options=(), vm_refusal=None):
     selection = ["--stdlib", args.source_root / "stdlib", *options]
     generated = root / (label + ".c")
     vm = invoke(root, label + "-vm", [args.vm_driver, source, *selection, *run_options])
@@ -45,7 +45,11 @@ def run_entry(args, root, source, label, *options, session=False, run_options=()
     compilation = invoke(root, label + "-compile", command)
     assert compilation[0] == 0, (compilation, root)
     native = invoke(root, label + "-native", [binary, *run_options])
-    assert vm == native, (label, vm, native, root)
+    if vm_refusal is None:
+        assert vm == native, (label, vm, native, root)
+    else:
+        # The register VM refuses this program; only native output is pinned.
+        assert vm[:2] == (1, b"") and vm_refusal in vm[2], (label, vm, root)
     return native
 
 
@@ -120,8 +124,11 @@ def main():
         'enum TestRefusal { Denied { reason: string } }\n'
         '@test\nfn denied() throws(TestRefusal) { throw TestRefusal.Denied { reason: "unsupported" } }\n',
         encoding="utf-8")
-    assert_rejected(args, root, managed_error, "session-managed-error", "--test-plan",
-                    lowering=b"test-role startup signature or typed errors is not supported by LIR lowering yet")
+    # A String field in a test's error now lowers on both backends.
+    assert run_entry(args, root, managed_error, "session-managed-plan", "--test-plan") == (0, b"", b""), root
+    assert run_entry(args, root, managed_error, "session-managed-error", "--test-session", "denied",
+                     session=True, vm_refusal=b"register program does not satisfy runtime admission") == (
+                         1, b"", b'[Uncaught Error] TestRefusal.Denied("unsupported")\n'), root
     typed_error = fixtures / "test-role-session-typed-error.xr"
     assert run_entry(args, root, typed_error, "session-typed-init", "--test-plan") == (0, b"17\n", b""), root
     assert run_entry(args, root, typed_error, "session-typed-error", "--test-session", "typed_failure",

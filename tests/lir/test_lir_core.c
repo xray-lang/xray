@@ -949,6 +949,64 @@ static void discarded_invoke_error_cannot_be_observed(void) {
     }
 }
 
+/* A try? landing discards a managed error by releasing it exactly once, in
+ * the landing itself, before branching to the absent value. */
+static void discarded_managed_error_is_released_once(void) {
+    enum { RELEASED, KEPT, RELEASED_TWICE, RELEASED_WHEN_ABSENT, MODES };
+    for (unsigned mode = RELEASED; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordField field = {"text", 4, XR_LIR_STRING, 0, 0};
+        XrLirSumVariant variant = {.name="Text", .name_length=4, .field_begin=0, .field_count=1};
+        XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Failure", .name_length=7};
+        XrLirType error = 0, optional = 0;
+        OK(xr_lir_error_sum_type(m, &identity, &field, 1, &variant, 1, &error));
+        CHECK(xr_lir_block_owner_type(m, error));
+        OK(xr_lir_nullable_type(m, XR_LIR_UNIT, &optional));
+        XrLirFunction leaf = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="leaf", .name_length=4,
+            .result=XR_LIR_UNIT, .error=error}, &leaf));
+        OK(xr_lir_define_function(m, leaf));
+        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        OK(xr_lir_set_entry(m, leaf, body));
+        XrLirLiteral literal = {0};
+        OK(xr_lir_add_literal(m, "text", 4, &literal));
+        XrLirValue text = {0}, thrown = {0};
+        OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
+            .bits=literal.id}, &text));
+        OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=error,
+            .operands=&text, .operand_count=1}, &thrown));
+        OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
+            .type=XR_LIR_UNIT, .operands=&thrown, .operand_count=1}));
+
+        XrLirFunction caller = test_function(m, "caller", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock call = test_block(m, caller, NULL, 0), success = test_block(m, caller, NULL, 0);
+        XrLirBlock failed = test_block(m, caller, &error, 1), absent = test_block(m, caller, NULL, 0);
+        XrLirBlock join = test_block(m, caller, &optional, 1);
+        OK(xr_lir_set_entry(m, caller, call));
+        OK(xr_lir_set_terminator(m, call, &(XrLirInstruction){.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT,
+            .callee=leaf, .edges={{.target=success}, {.target=failed}}, .edge_count=2}));
+        test_return(m, success, (XrLirValue){0});
+        XrLirValue captured = {0}, none = {0};
+        OK(xr_lir_block_parameter(m, failed, 0, &captured));
+        XrLirInstruction release = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&captured, .operand_count=1};
+        if (mode == RELEASED || mode == RELEASED_TWICE) OK(xr_lir_emit_effect(m, failed, &release));
+        if (mode == RELEASED_TWICE) xr_lir_emit_effect(m, failed, &release);
+        test_branch(m, failed, absent, NULL, 0);
+        if (mode == RELEASED_WHEN_ABSENT) xr_lir_emit_effect(m, absent, &release);
+        OK(xr_lir_emit_value(m, absent, &(XrLirInstruction){.op=XR_LIR_NULLABLE_NONE, .type=optional}, &none));
+        test_branch(m, absent, join, &none, 1);
+        test_return(m, join, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (mode == RELEASED) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR &&
+            strstr(diagnostic.message, "dedicated normal and error successors"));
+        xr_lir_module_destroy(m);
+    }
+    puts("discarded managed errors are released once in their landing");
+}
+
 static void startup_error_requires_an_initialized_origin(void) {
     enum { VALID, NO_STARTUP, ORDINARY_CALLEE, CALLABLE_ROOT, WRONG_ARGUMENT,
            WRONG_ERROR, FAILED_READY, EARLY_READY, CALLEE_READY, NO_INITIALIZER_CALL, MODE_COUNT };
@@ -2094,6 +2152,7 @@ int main(void) {
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
     sum_payload_ownership();
+    discarded_managed_error_is_released_once();
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();
