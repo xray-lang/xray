@@ -30,8 +30,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_INLINE,
     XRT_VALUE_CLASS,
     /* A tagged sum keeps a compiler-assigned tag and one active variant
-     * payload. P1 admits owner-free payloads only, so the plan's owned leaf
-     * list stays empty and the tag selects a field range, never an owner. */
+     * payload. Its owned leaf list is always empty: the tag selects a field
+     * range, and a sum whose fields own anything is dynamic_owners. */
     XRT_VALUE_SUM,
     XRT_VALUE_MAP_STRING_STRING,
     XRT_VALUE_ARRAY_F64
@@ -81,6 +81,8 @@ typedef struct XrtValueImageType {
     XrtValueKind kind;
     size_t size, alignment, count;
     uint32_t first_owned, owned_count;
+    /* One when the owners depend on a sum tag; owned_count is then zero. */
+    uint32_t dynamic_owners;
     uint32_t first_field, field_count, first_capture, capture_count;
     uint32_t first_parameter, parameter_count;
     uint32_t nullable_element, result, flags, throws;
@@ -96,6 +98,11 @@ typedef struct XrtValueImageType {
 typedef struct XrtValueImageVariant {
     uint32_t first_field, field_count;
 } XrtValueImageVariant;
+/* A zero owned_count alone does not mean plain bytes; a dynamic row reports
+ * zero static owners. Every byte-copy or POD decision on a row asks this. */
+static inline int xrt_value_image_type_owner_free(const XrtValueImageType *type) {
+    return !type->owned_count && !type->dynamic_owners;
+}
 typedef struct XrtValueImage {
     const XrtValueImageType *types;
     uint32_t type_count;

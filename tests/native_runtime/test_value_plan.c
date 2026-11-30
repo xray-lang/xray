@@ -705,12 +705,199 @@ static void explicit_record_alignment(void) {
     fixture_done(&f);
     puts("a declared record alignment raises the plan and pads its extent");
 }
+/* A sum whose fields own anything finds its owners through its tag. These
+ * plans are built directly; value layouts do not produce them yet. */
+static XrtValuePlan *sum_plan(Fixture *f, size_t tag, size_t payload, size_t size, const XrtValueSlotSpec *fields,
+    size_t field_count, const XrtValueSumVariantSpec *variants, size_t variant_count, bool dynamic) {
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_SUM, .size=size, .alignment=8, .fields=fields, .field_count=field_count,
+        .dynamic_owners=dynamic, .sum={0, tag, payload, variants, variant_count}};
+    XrtValuePlan *plan = NULL;
+    return xrt_value_plan_new(f->billing, &spec, &plan) == XRT_MANAGED_OK ? plan : NULL;
+}
+typedef struct OwnerAudit { size_t count, stop_after; XrtManagedHeader *seen[4]; } OwnerAudit;
+static bool audit_owner(void *context, XrtManagedHeader **owner) {
+    OwnerAudit *audit = context;
+    XrtManagedHeader *seen = NULL; memcpy(&seen, owner, sizeof(seen));
+    CHECK(seen);
+    if (audit->count < 4) audit->seen[audit->count] = seen;
+    return ++audit->count != audit->stop_after;
+}
+static size_t owners_seen(const XrtValuePlan *plan, void *payload, XrtManagedStatus expected) {
+    OwnerAudit audit = {0};
+    STATUS(xrt_value_owners_visit(plan, payload, audit_owner, &audit), expected);
+    return audit.count;
+}
+static void put_owner(unsigned char *payload, size_t offset, XrtManagedHeader *owner) {
+    memcpy(payload + offset, &owner, sizeof(owner));
+}
+static XrtManagedHeader *get_owner(const unsigned char *payload, size_t offset) {
+    XrtManagedHeader *owner = NULL; memcpy(&owner, payload + offset, sizeof(owner)); return owner;
+}
+static bool all_zero(const unsigned char *bytes, size_t size) {
+    for (size_t i = 0; i < size; ++i) if (bytes[i]) return false;
+    return true;
+}
+/* Choice = A(String) | B(i64) | C: one tag byte, one overlapping payload at 8. */
+static XrtValuePlan *choice_plan(Fixture *f, XrtValuePlan *text, XrtValuePlan *number, bool dynamic) {
+    XrtValueSlotSpec fields[] = {{text,8,NULL,0,0},{number,8,NULL,0,0}};
+    XrtValueSumVariantSpec variants[] = {{0,1},{1,1},{2,0}};
+    return sum_plan(f, 1, 8, 16, fields, 2, variants, 3, dynamic);
+}
+static void dynamic_sum_admission(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, false);
+    XrtValuePlan *text = reference(&f, XRT_VALUE_STRING), *number = scalar(&f, XRT_VALUE_I64, 8, 8);
+    CHECK(!choice_plan(&f, text, number, false));
+    XrtValuePlan *choice = choice_plan(&f, text, number, true);
+    XrtValuePlanSpec view; OK(xrt_value_plan_view(choice, &view));
+    CHECK(choice && view.dynamic_owners && !view.owned_count && !xrt_value_spec_owner_free(&view));
+    /* Overlapping owners have no fixed offsets, so a sum never lists one. */
+    size_t offset = 8; XrtValuePlan *empty = NULL;
+    XrtValueSlotSpec fields[] = {{text,8,NULL,0,0},{number,8,NULL,0,0}};
+    XrtValueSumVariantSpec variants[] = {{0,1},{1,1},{2,0}};
+    XrtValuePlanSpec listed = {.kind=XRT_VALUE_SUM, .size=16, .alignment=8, .owned_offsets=&offset, .owned_count=1,
+        .dynamic_owners=true, .fields=fields, .field_count=2, .sum={0,1,8,variants,3}};
+    STATUS(xrt_value_plan_new(f.billing, &listed, &empty), XRT_MANAGED_ARGUMENT);
+    /* An owner-free sum cannot claim the flag, and no other kind may set it. */
+    XrtValueSumVariantSpec scalar_variants[] = {{0,1},{1,0}};
+    CHECK(!sum_plan(&f, 1, 8, 16, &fields[1], 1, scalar_variants, 2, true));
+    XrtValuePlan *plain = sum_plan(&f, 1, 8, 16, &fields[1], 1, scalar_variants, 2, false);
+    OK(xrt_value_plan_view(plain, &view)); CHECK(xrt_value_spec_owner_free(&view));
+    XrtValuePlanSpec flagged = {.kind=XRT_VALUE_I64, .size=8, .alignment=8, .dynamic_owners=true};
+    STATUS(xrt_value_plan_new(f.billing, &flagged, &empty), XRT_MANAGED_ARGUMENT);
+    /* Until every container walks its children, none accepts a dynamic one. */
+    char name[] = "value";
+    XrtValueSlotSpec member = {choice, 0, name, 5, 0};
+    XrtValuePlanSpec record = {.kind=XRT_VALUE_RECORD, .size=16, .alignment=8, .fields=&member, .field_count=1};
+    STATUS(xrt_value_plan_new(f.billing, &record, &empty), XRT_MANAGED_ARGUMENT);
+    size_t owner = offsetof(XrtFunction, owner);
+    XrtValuePlanSpec function = {.kind=XRT_VALUE_FUNCTION, .size=sizeof(XrtFunction), .alignment=alignof(XrtFunction),
+        .owned_offsets=&owner, .owned_count=1, .signature={.result=choice}};
+    STATUS(xrt_value_plan_new(f.billing, &function, &empty), XRT_MANAGED_ARGUMENT);
+    XrtValueParameterSpec parameter = {choice, XR_PARAM_READ, false, NULL, 0};
+    function.signature = (XrtValueSignatureSpec){.parameters=&parameter, .parameter_count=1, .result=number};
+    STATUS(xrt_value_plan_new(f.billing, &function, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty);
+    /* One-variant sums add no bytes per level, so the walk's depth is capped. */
+    XrtValuePlan *level = text; CHECK(xrt_value_plan_retain(level));
+    XrtValueSumVariantSpec only = {0,1};
+    for (unsigned depth = 1; depth <= XRT_VALUE_OWNER_DEPTH_LIMIT + 1; ++depth) {
+        XrtValueSlotSpec inner = {level,0,NULL,0,0};
+        XrtValuePlan *next = sum_plan(&f, 0, 0, 8, &inner, 1, &only, 1, true);
+        CHECK((next != NULL) == (depth <= XRT_VALUE_OWNER_DEPTH_LIMIT));
+        if (!next) break;
+        xrt_value_plan_drop(level); level = next;
+    }
+    xrt_value_plan_drop(level); xrt_value_plan_drop(plain); xrt_value_plan_drop(choice);
+    xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
+    puts("dynamic sum flag recomputation, container rejection and walk depth cap passed");
+}
+static void dynamic_sum_values(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *text = reference(&f, XRT_VALUE_STRING), *number = scalar(&f, XRT_VALUE_I64, 8, 8);
+    XrtValuePlan *choice = choice_plan(&f, text, number, true);
+    alignas(8) unsigned char value[16], copy[16], moved[16];
+    memset(value, 0xa5, sizeof(value)); OK(xrt_value_zero(choice, value));
+    CHECK(all_zero(value, 16) && owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    OK(xrt_value_zero(choice, copy)); OK(xrt_value_zero(choice, moved));
+    /* B's integer is never read as an owner, whatever its bits. */
+    value[0] = 1; put_owner(value, 8, (XrtManagedHeader *)(uintptr_t)0x1234);
+    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    OK(xrt_value_copy_empty(choice, value, copy)); CHECK(!memcmp(value, copy, 16));
+    xrt_value_drop(choice, copy); xrt_value_drop(choice, value); CHECK(all_zero(copy, 16) && all_zero(value, 16));
+    /* C has no fields; its payload bytes are unconstrained scratch. */
+    memset(value, 0xa5, sizeof(value)); value[0] = 2;
+    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 0);
+    xrt_value_drop(choice, value); CHECK(all_zero(value, 16));
+    /* An out-of-range tag visits nothing and leaves both sides unchanged. */
+    XrtManagedHeader *string = owned_string(&f, "left");
+    value[0] = 3; put_owner(value, 8, string);
+    CHECK(owners_seen(choice, value, XRT_MANAGED_ARGUMENT) == 0);
+    STATUS(xrt_value_copy_empty(choice, value, copy), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(choice, value, copy), XRT_MANAGED_ARGUMENT);
+    CHECK(all_zero(copy, 16) && xr_signed_rc_read(&string->references) == 1);
+    value[0] = 0;
+    CHECK(owners_seen(choice, value, XRT_MANAGED_OK) == 1);
+    OK(xrt_value_copy_empty(choice, value, copy));
+    CHECK(!memcmp(value, copy, 16) && xr_signed_rc_read(&string->references) == 2);
+    /* A destination is empty only when the walk finds no owner in it. */
+    STATUS(xrt_value_copy_empty(choice, value, copy), XRT_MANAGED_ARGUMENT);
+    moved[0] = 3; STATUS(xrt_value_move_empty(choice, copy, moved), XRT_MANAGED_ARGUMENT);
+    moved[0] = 0; OK(xrt_value_move_empty(choice, copy, moved));
+    CHECK(all_zero(copy, 16) && get_owner(moved, 8) == string && xr_signed_rc_read(&string->references) == 2);
+    xrt_value_drop(choice, moved); CHECK(all_zero(moved, 16) && xr_signed_rc_read(&string->references) == 1);
+    xrt_value_drop(choice, value); CHECK(all_zero(value, 16));
+    xrt_value_plan_drop(choice); xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
+    puts("dynamic sum tag-selected owners, scratch variants and out-of-range tags passed");
+}
+static void nested_dynamic_sums(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *text = reference(&f, XRT_VALUE_STRING), *number = scalar(&f, XRT_VALUE_I64, 8, 8);
+    XrtValuePlan *choice = choice_plan(&f, text, number, true);
+    /* Pair = X(Choice, String) | Y, and Wrapper = W(Choice) with a zero-width tag. */
+    XrtValueSlotSpec pair_fields[] = {{choice,8,NULL,0,0},{text,24,NULL,0,0}};
+    XrtValueSumVariantSpec pair_variants[] = {{0,2},{2,0}}, only = {0,1};
+    XrtValuePlan *pair = sum_plan(&f, 1, 8, 32, pair_fields, 2, pair_variants, 2, true);
+    XrtValueSlotSpec wrapped = {choice,0,NULL,0,0};
+    XrtValuePlan *wrapper = sum_plan(&f, 0, 0, 16, &wrapped, 1, &only, 1, true);
+    CHECK(pair && wrapper);
+    XrtManagedHeader *inner = owned_string(&f, "inner"), *outer = owned_string(&f, "outer");
+    alignas(8) unsigned char value[32] = {0}, copy[32] = {0};
+    put_owner(value, 16, inner); put_owner(value, 24, outer);
+    OwnerAudit audit = {0};
+    OK(xrt_value_owners_visit(pair, value, audit_owner, &audit));
+    CHECK(audit.count == 2 && audit.seen[0] == inner && audit.seen[1] == outer);
+    audit = (OwnerAudit){.stop_after=1};
+    OK(xrt_value_owners_visit(pair, value, audit_owner, &audit)); CHECK(audit.count == 1);
+    value[8] = 3; CHECK(owners_seen(pair, value, XRT_MANAGED_ARGUMENT) == 0); value[8] = 0;
+    /* A failed retain releases exactly the owners it already retained. */
+    atomic_store(&outer->references, INT32_MAX);
+    STATUS(xrt_value_copy_empty(pair, value, copy), XRT_MANAGED_REFCOUNT);
+    CHECK(all_zero(copy, 32) && xr_signed_rc_read(&inner->references) == 1);
+    atomic_store(&outer->references, 1);
+    OK(xrt_value_copy_empty(pair, value, copy));
+    CHECK(xr_signed_rc_read(&inner->references) == 2 && xr_signed_rc_read(&outer->references) == 2);
+    xrt_value_drop(pair, copy); xrt_value_drop(pair, value);
+    CHECK(all_zero(copy, 32) && all_zero(value, 32));
+    XrtManagedHeader *only_owner = owned_string(&f, "wrapped");
+    put_owner(value, 8, only_owner);
+    CHECK(owners_seen(wrapper, value, XRT_MANAGED_OK) == 1);
+    value[0] = 3; CHECK(owners_seen(wrapper, value, XRT_MANAGED_ARGUMENT) == 0); value[0] = 0;
+    xrt_value_drop(wrapper, value); CHECK(all_zero(value, 16));
+    xrt_value_plan_drop(wrapper); xrt_value_plan_drop(pair); xrt_value_plan_drop(choice);
+    xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
+    puts("nested dynamic sums, zero-width tags and retain rollback passed");
+}
+static void dynamic_sum_image(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, false);
+    XrtValueImageType types[2] = {
+        {.kind=XRT_VALUE_STRING, .size=8, .alignment=8, .owned_count=1},
+        {.kind=XRT_VALUE_SUM, .size=16, .alignment=8, .dynamic_owners=1, .field_count=1,
+            .sum_tag_size=1, .sum_payload=8, .variant_count=2}};
+    XrtValueImageSlot slot = {1, 0, 8, 0, 0};
+    XrtValueImageVariant variants[2] = {{0,1},{1,0}};
+    size_t owned = 0;
+    XrtValueImage image = {types, 2, &slot, 1, NULL, 0, &owned, 1, NULL, 0, variants, 2};
+    CHECK(!xrt_value_image_type_owner_free(&types[1]) && xrt_value_image_type_owner_free(&(XrtValueImageType){0}));
+    XrtValueImagePlans *set = NULL;
+    OK(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set));
+    const XrtValuePlan *sum = NULL; OK(xrt_value_image_get(set, 2, &sum));
+    XrtValuePlanSpec view; OK(xrt_value_plan_view(sum, &view)); CHECK(view.dynamic_owners);
+    xrt_value_image_drop(&set);
+    for (uint32_t flag = 0; flag <= 2; flag += 2) {
+        types[1].dynamic_owners = flag;
+        STATUS(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set), XRT_MANAGED_ARGUMENT);
+        CHECK(!set);
+    }
+    fixture_done(&f);
+    puts("dynamic sum image rows bind, and a missing or malformed flag is rejected");
+}
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
     inline_frame_replacement();
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
+    dynamic_sum_admission(); dynamic_sum_values(); nested_dynamic_sums(); dynamic_sum_image();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

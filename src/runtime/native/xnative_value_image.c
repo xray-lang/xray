@@ -85,7 +85,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
         *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS;
-        if ((unsigned)type->kind > XRT_VALUE_ARRAY_F64 || type->throws > 1 ||
+        if ((unsigned)type->kind > XRT_VALUE_ARRAY_F64 || type->throws > 1 || type->dynamic_owners > 1 ||
             !image_span(type->first_owned, type->owned_count, image->owned_count) ||
             !image_span(type->first_field, type->field_count, image->slot_count) ||
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||
@@ -172,7 +172,8 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
     }
     XrtValuePlanSpec spec = {.kind=type->kind, .size=type->size, .alignment=type->alignment, .count=type->count,
         .owned_offsets=type->owned_count ? image->owned_offsets + type->first_owned : NULL,
-        .owned_count=type->owned_count, .fields=type->field_count ? scratch->fields : NULL,
+        .owned_count=type->owned_count, .dynamic_owners=type->dynamic_owners != 0,
+        .fields=type->field_count ? scratch->fields : NULL,
         .field_count=type->field_count, .captures=type->capture_count ? scratch->captures : NULL,
         .capture_count=type->capture_count, .nullable={type->nullable_tag, type->nullable_payload,
             image_dependency(set, type->nullable_element)},

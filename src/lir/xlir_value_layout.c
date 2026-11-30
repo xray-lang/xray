@@ -341,8 +341,12 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         size_t alignment = tag ? tag : 1;
         for (uint32_t f = 0; f < field_count; ++f) {
             XrtValuePlanSpec child;
+            /* A field with owners makes the sum dynamic. Execution and code
+             * generation still read a zero owned_count as plain bytes in many
+             * places, so the layout refuses such a sum until each of them asks
+             * the owner-free predicate instead. */
             if (xrt_value_plan_view(dependency(set, fields[f].type), &child) != XRT_MANAGED_OK || !child.size ||
-                child.owned_count) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+                !xrt_value_spec_owner_free(&child)) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             if (child.alignment > alignment) alignment = child.alignment;
         }
         size_t payload = (tag + alignment - 1) & ~(alignment - 1), maximum = 0;
