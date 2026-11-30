@@ -19,11 +19,11 @@
  *   cleanup releases scalar elements without consulting it.
  *   A held String uses the same locals for its bytes plus a fifth counting
  *   the bytes that continue a character, so appending ASCII advances only the
- *   length, and a sixth that records unwritten appends. An append
- *   only advances the locals; the length, count, terminator and cleared hash
- *   cache are written back before anything else reads the String, before a
- *   runtime append and at unhold, so synchronous reads may still borrow the
- *   held String directly.
+ *   length, and a sixth that records an append since the last write-back.
+ *   An append only advances the locals; the length, count, terminator and
+ *   cleared hash cache are written back before anything else reads the
+ *   String, before a runtime append and at unhold, so synchronous reads may
+ *   still borrow the held String directly.
  *   The runtime call a held write, push or append falls back to, and a loop
  *   entry's check, sit after the function's blocks: the hot path tests once
  *   and jumps there, and that code jumps back. A C compiler that keeps
@@ -328,7 +328,14 @@ static void c_held_text_load(LirC *c, uint32_t value) {
     c_format(c, ";\n      xrl_he%" PRIu32 " = (unsigned char *)text->bytes; xrl_hn%" PRIu32 " = text->length; xrl_hc%"
         PRIu32 " = text->capacity; xrl_hr%" PRIu32 " = text->length - text->runes; }\n", s, s, s, s);
 }
-/* An in-place append leaves the backing fields to a later write-back. */
+/* An append leaves the backing fields to a later write-back. It is recorded
+ * after both of its paths have rejoined: one that went through the runtime
+ * has written the fields already, so its write-back repeats them, but the
+ * flag is then the same constant on both paths. Recorded only on the in-place
+ * path, it would be a loop-carried record of which path the last append took,
+ * kept alive by the next append's runtime path: a compare and a conditional
+ * set per append, which on Apple M1 compete with the loop's own compares and
+ * branches for the three units that execute them. */
 static void c_held_text_store(LirC *c, uint32_t value) {
     c_format(c, "    xrl_hd%" PRIu32 " = true;\n", c_held_slot(c, value));
 }
@@ -399,7 +406,6 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
                     hs, hs, ordinal, length);
                 c_format(c, "    xrl_hn%" PRIu32 " += %zu;\n", hs, length);
                 if (continuing) c_format(c, "    xrl_hr%" PRIu32 " += %zu;\n", hs, continuing);
-                c_held_text_store(c, held);
             }
         } else if (kept) {
             uint32_t r = read - 1;
@@ -415,7 +421,6 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
                 ", xrl_sw%" PRIu32 ", xrl_sb%" PRIu32 ", xrl_sn%" PRIu32 ");\n", hs, hs, hs, hs, r, r, r);
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn%" PRIu32 "; xrl_hr%" PRIu32 " += xrl_sr%" PRIu32 ";\n",
                 hs, r, hs, r);
-            c_held_text_store(c, held);
         } else {
             /* The suffix fields are read once: the byte copy may alias any
              * object, so reading them after it would load them again. */
@@ -426,7 +431,6 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_format(c, "    xrt_string_bytes_copy(xrl_he%" PRIu32 " + xrl_hn%" PRIu32
                 ", (const unsigned char *)xrl_suffix->bytes, xrl_sn);\n", hs, hs);
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", hs, hs);
-            c_held_text_store(c, held);
             c_text(c, "    }\n");
         }
         const XrLirValueHome *home = &c->homes->values[held];
@@ -445,6 +449,8 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_held_text_load(c, held);
         c_cold_return(c, label, start);
+        /* An empty literal leaves nothing to write back on either path. */
+        if (!constant || length) c_held_text_store(c, held);
         c_held_unshared(c, held);
         return;
     }
