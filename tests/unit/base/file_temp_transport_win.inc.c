@@ -54,7 +54,8 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     enum { RESULT, STAGE, NAME, COUNT };
     const size_t owner = offsetof(XrtHostNullableOwner, owner);
     const size_t offsets[] = {owner, sizeof(XrtHostNullableOwner)+owner, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {COUNT,2*sizeof(XrtHostNullableOwner),_Alignof(XrtHostNullableOwner),offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=COUNT,.payload_size=2*sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner),.owned_offsets=offsets};
     XrtManagedRoot *managed = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;

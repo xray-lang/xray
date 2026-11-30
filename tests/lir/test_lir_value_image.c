@@ -1023,7 +1023,8 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     typedef struct MapLookupStorage { XrtHostNullableOwner result; XrtManagedHeader *stage; } MapLookupStorage;
     const size_t offsets[] = {offsetof(MapLookupStorage, result.owner), offsetof(MapLookupStorage, stage), SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec layout = {4, sizeof(MapLookupStorage), _Alignof(MapLookupStorage), offsets};
+    const XrtManagedFrameSpec layout = {.slot_count=4, .payload_size=sizeof(MapLookupStorage),
+        .payload_alignment=_Alignof(MapLookupStorage), .owned_offsets=offsets};
     void *payload = NULL;
     MANAGED(xrt_managed_frame_enter_payload(root, &layout, &frame, &payload));
     MapLookupStorage *storage = payload;

@@ -35,7 +35,8 @@ static void kernel(XrtBackingArrayKind kind) {
     OK(xrt_managed_root_new(billing, &root));
     const size_t offsets[] = {offsetof(SliceStorage, value.hold), offsetof(SliceStorage, temporary.hold),
         offsetof(SliceStorage, child.hold), offsetof(SliceStorage, child_temporary.hold), SIZE_MAX, SIZE_MAX};
-    XrtManagedFrameSpec layout = {6, sizeof(SliceStorage), _Alignof(SliceStorage), offsets};
+    XrtManagedFrameSpec layout = {.slot_count=6, .payload_size=sizeof(SliceStorage),
+        .payload_alignment=_Alignof(SliceStorage), .owned_offsets=offsets};
     OK(xrt_managed_frame_enter_layout(root, &layout, &frame));
     SliceStorage *storage = NULL; void *payload = NULL; size_t bytes = 0;
     OK(xrt_managed_frame_payload(frame, &payload, &bytes)); storage = payload;
@@ -123,7 +124,8 @@ static void string_window(void) {
     OK(xrt_managed_root_new(billing, &root));
     const size_t offsets[] = {offsetof(WindowStorage, value.hold), offsetof(WindowStorage, temporary.hold),
         offsetof(WindowStorage, child.hold), offsetof(WindowStorage, child_temporary.hold), SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec layout = {6, sizeof(WindowStorage), _Alignof(WindowStorage), offsets};
+    const XrtManagedFrameSpec layout = {.slot_count=6, .payload_size=sizeof(WindowStorage),
+        .payload_alignment=_Alignof(WindowStorage), .owned_offsets=offsets};
     void *payload = NULL;
     OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &payload));
     WindowStorage *storage = payload;
@@ -255,7 +257,8 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
     XrtModuleRef *reference = slice_ready_state(probe.state, seed_root, &types, kind);
     xrt_module_layout_drop(&layout);
     const size_t offsets[] = {offsetof(SliceReceiving,value.hold),offsetof(SliceReceiving,temporary.hold)};
-    XrtManagedFrameSpec spec = {2,sizeof(SliceReceiving),_Alignof(SliceReceiving),offsets};
+    XrtManagedFrameSpec spec = {.slot_count=2,.payload_size=sizeof(SliceReceiving),
+        .payload_alignment=_Alignof(SliceReceiving),.owned_offsets=offsets};
     XrtManagedFrame *frame = NULL, *later = NULL;
     probe.armed = !published_hold; size_t calls = probe.calls;
     OK(xrt_managed_frame_enter_layout(root, &spec, &frame)); CHECK(probe.calls == calls + 1);
@@ -309,7 +312,8 @@ static void strict_utf8_transaction(void *context) {
     OK(xrt_native_values_backings(execution, &types));
     const size_t offsets[] = {offsetof(StrictUtf8Storage, result.owner),
         offsetof(StrictUtf8Storage, temporary.owner), SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {4, sizeof(StrictUtf8Storage), _Alignof(StrictUtf8Storage), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=4, .payload_size=sizeof(StrictUtf8Storage),
+        .payload_alignment=_Alignof(StrictUtf8Storage), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(0);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
@@ -382,7 +386,8 @@ static void lossy_utf8_transaction(void *context) {
     enum { destination, copy, input, wrong_kind, keeper, temporary, slot_count };
     const size_t offsets[] = {SIZE_MAX, SIZE_MAX, SIZE_MAX, SIZE_MAX,
         offsetof(LossyUtf8Storage, input.hold), offsetof(LossyUtf8Storage, temporary.hold)};
-    const XrtManagedFrameSpec spec = {slot_count, sizeof(LossyUtf8Storage), _Alignof(LossyUtf8Storage), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=slot_count, .payload_size=sizeof(LossyUtf8Storage),
+        .payload_alignment=_Alignof(LossyUtf8Storage), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(0);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;

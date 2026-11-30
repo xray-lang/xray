@@ -29,9 +29,13 @@ struct XrtManagedFrame {
     XrtManagedRoot *root;
     XrtManagedFrame *previous;
     size_t slot_count, payload_offset, payload_size, payload_alignment, tail_bytes;
+    size_t value_home_count;
+    void (*value_drop)(const void *plan, void *home);
 };
 _Static_assert(sizeof(XrtManagedFrame) % alignof(XrtManagedSlot) == 0 &&
     alignof(XrtManagedFrame) >= alignof(XrtManagedSlot), "frame tail has slot alignment");
+_Static_assert(sizeof(XrtManagedSlot) % alignof(XrtManagedValueHome) == 0 &&
+    alignof(XrtManagedSlot) >= alignof(XrtManagedValueHome), "value home rows follow the slots");
 enum { ROOT_PARKED_FRAMES = 8 };
 struct XrtManagedRoot {
     XrtManagedHeader header;
@@ -50,6 +54,9 @@ struct XrtManagedRoot {
 /* The allocation owns a fixed, checked tail, not an independently movable bank. */
 static XrtManagedSlot *frame_slots(XrtManagedFrame *frame) {
     return (XrtManagedSlot *)(frame + 1);
+}
+static XrtManagedValueHome *frame_value_homes(XrtManagedFrame *frame) {
+    return (XrtManagedValueHome *)(frame_slots(frame) + frame->slot_count);
 }
 static XrtManagedHeader **frame_owner(XrtManagedFrame *frame, XrtManagedSlot *slot) {
     return slot->owner_offset == SIZE_MAX ? &slot->committed :
@@ -107,6 +114,10 @@ static void frame_dispose(XrtManagedHeader *value, void *context) {
         *owner = NULL;
         xrt_managed_drop(owned);
     }
+    /* Value homes retire after every slot owner, in row order. */
+    const XrtManagedValueHome *homes = frame_value_homes(frame);
+    for (size_t i = 0; i < frame->value_home_count; ++i)
+        frame->value_drop(homes[i].plan, (unsigned char *)frame + frame->payload_offset + homes[i].offset);
 }
 static void root_clear(XrtManagedRoot *root) {
     XR_CHECK(root->busy, "exclusive mutation protects the active frame chain");
@@ -212,6 +223,27 @@ XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **owned) {
 static size_t frame_payload_offset(uintptr_t base, size_t start, size_t alignment) {
     return start + (alignment - (base + start) % alignment) % alignment;
 }
+/* Rows are sorted, so one merge pass with the sorted owner slots finds any
+ * overlap between a value home and a slot's Header field. */
+static bool frame_value_homes_valid(const XrtManagedFrameSpec *spec) {
+    if (!spec->value_home_count) return !spec->value_homes && !spec->value_drop;
+    if (!spec->value_homes || !spec->value_drop || spec->payload_alignment < alignof(XrtManagedHeader *))
+        return false;
+    size_t previous_end = 0, slot = 0;
+    for (size_t i = 0; i < spec->value_home_count; ++i) {
+        XrtManagedValueHome home = spec->value_homes[i];
+        if (!home.plan || !home.size || home.offset % alignof(XrtManagedHeader *) || home.offset < previous_end ||
+            home.offset > spec->payload_size || home.size > spec->payload_size - home.offset) return false;
+        previous_end = home.offset + home.size;
+        for (; slot < spec->slot_count; ++slot) {
+            size_t owner = spec->owned_offsets ? spec->owned_offsets[slot] : SIZE_MAX;
+            if (owner == SIZE_MAX || owner + sizeof(XrtManagedHeader *) <= home.offset) continue;
+            if (owner < previous_end) return false;
+            break;
+        }
+    }
+    return true;
+}
 static XrtManagedStatus frame_extent(const XrtManagedFrameSpec *spec,
     size_t *start_out, size_t *reserve) {
     if (!spec || (!spec->slot_count && !spec->payload_size) ||
@@ -221,6 +253,9 @@ static XrtManagedStatus frame_extent(const XrtManagedFrameSpec *spec,
     if (spec->slot_count > (SIZE_MAX - sizeof(XrtManagedFrame)) / sizeof(XrtManagedSlot))
         return XRT_MANAGED_OVERFLOW;
     size_t start = sizeof(XrtManagedFrame) + spec->slot_count * sizeof(XrtManagedSlot);
+    if (spec->value_home_count > (SIZE_MAX - start) / sizeof(XrtManagedValueHome))
+        return XRT_MANAGED_OVERFLOW;
+    start += spec->value_home_count * sizeof(XrtManagedValueHome);
     size_t slack = spec->payload_alignment > alignof(XrMaxAlignment) ? spec->payload_alignment - 1 :
         (spec->payload_alignment - start % spec->payload_alignment) % spec->payload_alignment;
     if (start > SIZE_MAX - slack || spec->payload_size > SIZE_MAX - start - slack)
@@ -237,7 +272,7 @@ static XrtManagedStatus frame_extent(const XrtManagedFrameSpec *spec,
             return XRT_MANAGED_ARGUMENT;
         previous_end = offset + sizeof(XrtManagedHeader *);
     }
-    return XRT_MANAGED_OK;
+    return frame_value_homes_valid(spec) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 /* The extent check already bounds the payload for any frame address. */
 static void frame_initialize(XrtManagedRoot *root, XrtManagedFrame *frame, const XrtManagedFrameSpec *spec,
@@ -251,11 +286,15 @@ static void frame_initialize(XrtManagedRoot *root, XrtManagedFrame *frame, const
     frame->payload_offset = payload_offset;
     frame->payload_size = spec->payload_size;
     frame->payload_alignment = spec->payload_alignment;
+    frame->value_home_count = spec->value_home_count;
+    frame->value_drop = spec->value_drop;
     for (size_t i = 0; i < spec->slot_count; ++i) {
         XrtManagedSlot *slot = &frame_slots(frame)[i];
         *slot = (XrtManagedSlot){.owner_offset=spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX};
         *frame_owner(frame, slot) = NULL;
     }
+    if (spec->value_home_count)
+        memcpy(frame_value_homes(frame), spec->value_homes, spec->value_home_count * sizeof(XrtManagedValueHome));
 }
 /* A parked frame was initialized from an admitted spec; one with the same
  * content needs neither the extent check nor new slot metadata. Disposal left
@@ -270,6 +309,16 @@ static bool frame_layout_same(XrtManagedFrame *frame, const XrtManagedFrameSpec 
         XR_DCHECK(!slot->committed && !slot->pending.value && !slot->pending.allocation_bytes,
             "a parked frame holds no owner and no pending token");
         if (slot->owner_offset != (spec->owned_offsets ? spec->owned_offsets[i] : SIZE_MAX)) return false;
+    }
+    /* Every owner call re-enters a parked frame, so a frame without value
+     * homes stops after these two comparisons. */
+    if (frame->value_home_count != spec->value_home_count || frame->value_drop != spec->value_drop) return false;
+    if (!frame->value_home_count) return true;
+    if (!spec->value_homes) return false;
+    const XrtManagedValueHome *homes = frame_value_homes(frame);
+    for (size_t i = 0; i < frame->value_home_count; ++i) {
+        XrtManagedValueHome home = spec->value_homes[i];
+        if (homes[i].offset != home.offset || homes[i].size != home.size || homes[i].plan != home.plan) return false;
     }
     return true;
 }
@@ -347,7 +396,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter(XrtManagedRoot *root, size_t c
     /* Keep the slots-only rejection boundary while sharing the physical owner. */
     if (!count || count > (SIZE_MAX - sizeof(XrtManagedFrame)) / sizeof(XrtManagedSlot))
         return XRT_MANAGED_ARGUMENT;
-    XrtManagedFrameSpec spec = {count, 0, 1, NULL};
+    XrtManagedFrameSpec spec = {.slot_count=count, .payload_alignment=1};
     return xrt_managed_frame_enter_layout(root, &spec, output);
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_payload(XrtManagedFrame *frame,

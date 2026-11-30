@@ -21,7 +21,8 @@ def header_edge_observer_source(generated):
     count = re.search(r"locations->slot_count\s*==\s*(\d+)", body)
     spec = re.search(
         rf"static\s+const\s+XrtManagedFrameSpec\s+xrl_frame_{function}\s*=\s*"
-        r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*xrl_owners_\d+\s*\}", emitted,
+        r"\{\s*\.slot_count=(\d+)\s*,\s*\.payload_size=(\d+)\s*,\s*\.payload_alignment=(\d+)\s*,"
+        r"\s*\.owned_offsets=xrl_owners_\d+\s*\}", emitted,
     )
     if len(positions) != 3 or not count or not spec or count.group(1) != spec.group(1):
         raise ValueError("Header helper lost its exact three owner locations or real Frame spec")

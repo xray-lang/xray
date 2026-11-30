@@ -44,7 +44,8 @@ int main(void) {
     OK(xrt_managed_ops_bind(billing, plan, &ops));
     OK(xrt_managed_root_new(billing, &root));
     size_t offsets[] = {offsetof(Slab, left), offsetof(Slab, right), offsetof(Slab, temporary)};
-    XrtManagedFrameSpec spec = {3, sizeof(Slab), _Alignof(Slab), offsets};
+    XrtManagedFrameSpec spec = {.slot_count=3, .payload_size=sizeof(Slab),
+        .payload_alignment=_Alignof(Slab), .owned_offsets=offsets};
     OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
     void *payload = NULL; size_t bytes = 0;
     OK(xrt_managed_frame_payload(frame, &payload, &bytes));

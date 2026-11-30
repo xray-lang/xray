@@ -497,7 +497,8 @@ static void inline_payload_homes(void) {
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second), SIZE_MAX, SIZE_MAX};
-    XrtManagedFrameSpec spec = {4, sizeof(InlineHomes), alignof(XrMaxAlignment), offsets};
+    XrtManagedFrameSpec spec = {.slot_count=4, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(XrMaxAlignment), .owned_offsets=offsets};
     void *memory = NULL, *observed = NULL;
     OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
     CHECK(xrt_billing_owner_stats(fixture.billing).allocations == baseline.allocations + 1);
@@ -532,7 +533,8 @@ static void inline_payload_homes(void) {
     XrtBillingStats with_frame = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     size_t child_offsets[] = {offsetof(InlineHomes, first)};
-    XrtManagedFrameSpec child_spec = {1, sizeof(InlineHomes), alignof(InlineHomes), child_offsets};
+    XrtManagedFrameSpec child_spec = {.slot_count=1, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(InlineHomes), .owned_offsets=child_offsets};
     CHECK(xrt_managed_frame_enter_layout(root, &child_spec, &child) == XRT_MANAGED_OOM && !child);
     same_storage(with_frame, xrt_billing_owner_stats(fixture.billing));
     CHECK(homes->tag == 17 && homes->scalar == 1.25 && homes->second == &replacement->header);
@@ -561,8 +563,10 @@ static void parked_frame_layouts(void) {
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     size_t straight[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
     size_t metadata[] = {offsetof(InlineHomes, first), SIZE_MAX};
-    XrtManagedFrameSpec first_spec = {2, sizeof(InlineHomes), alignof(XrMaxAlignment), straight};
-    XrtManagedFrameSpec second_spec = {2, sizeof(InlineHomes), alignof(XrMaxAlignment), metadata};
+    XrtManagedFrameSpec first_spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(XrMaxAlignment), .owned_offsets=straight};
+    XrtManagedFrameSpec second_spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(XrMaxAlignment), .owned_offsets=metadata};
     XrtManagedFrame *frame = NULL;
     void *memory = NULL;
     OK(xrt_managed_frame_enter_payload(root, &first_spec, &frame, &memory));
@@ -608,7 +612,7 @@ static void combined_frame_boundary(void) {
     void *payload = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
-    XrtManagedFrameSpec spec = {1, 0, 1, NULL};
+    XrtManagedFrameSpec spec = {.slot_count=1, .payload_alignment=1};
     BAD(xrt_managed_frame_enter_payload(root, &spec, NULL, &payload));
     BAD(xrt_managed_frame_enter_payload(root, &spec, &frame, NULL));
     BAD(xrt_managed_frame_enter_payload(NULL, &spec, &frame, &payload));
@@ -643,7 +647,8 @@ static void inline_payload_rejection(void) {
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     size_t offsets[] = {8, 8};
-    XrtManagedFrameSpec spec = {2, 32, alignof(XrtManagedHeader *), offsets};
+    XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=32,
+        .payload_alignment=alignof(XrtManagedHeader *), .owned_offsets=offsets};
     BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
     offsets[0] = 24; offsets[1] = 8;
     BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
@@ -661,9 +666,9 @@ static void inline_payload_rejection(void) {
      * the shared limit; only a request past that limit is refused here. */
     spec.payload_alignment = XR_ALIGNMENT_LIMIT * 2;
     BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    spec = (XrtManagedFrameSpec){SIZE_MAX, 0, 1, NULL};
+    spec = (XrtManagedFrameSpec){.slot_count=SIZE_MAX, .payload_alignment=1};
     CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_OVERFLOW);
-    spec = (XrtManagedFrameSpec){1, SIZE_MAX, 1, NULL};
+    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=SIZE_MAX, .payload_alignment=1};
     CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_OVERFLOW);
     CHECK(!frame);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
@@ -674,7 +679,8 @@ static void run_inline_jump(Fixture *fixture, XrtManagedRoot *root) {
     jmp_buf target;
     if (setjmp(target) == 0) {
         size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
-        XrtManagedFrameSpec spec = {2, sizeof(InlineHomes), alignof(InlineHomes), offsets};
+        XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
+            .payload_alignment=alignof(InlineHomes), .owned_offsets=offsets};
         XrtManagedFrame *frame = NULL;
         OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
         Payload *parent = prepare_value(fixture, frame, 0, 50);
@@ -886,7 +892,7 @@ static void explicit_payload_alignment(void) {
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
-    XrtManagedFrameSpec spec = {1, 128, 128, NULL};
+    XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=128, .payload_alignment=128};
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
@@ -894,10 +900,11 @@ static void explicit_payload_alignment(void) {
     memset(payload, 0xA5, 128);
     OK(xrt_managed_frame_leave(root, frame));
     frame = NULL;
-    spec = (XrtManagedFrameSpec){1, 16, 16, NULL};
-    spec = (XrtManagedFrameSpec){1, XR_ALIGNMENT_LIMIT * 2, XR_ALIGNMENT_LIMIT * 2, NULL};
+    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=16, .payload_alignment=16};
+    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=XR_ALIGNMENT_LIMIT * 2,
+        .payload_alignment=XR_ALIGNMENT_LIMIT * 2};
     CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_ARGUMENT && !frame);
-    spec = (XrtManagedFrameSpec){1, 48, 96, NULL};
+    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=48, .payload_alignment=96};
     CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_ARGUMENT && !frame);
     OK(xrt_managed_root_destroy(&root));
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
@@ -905,6 +912,113 @@ static void explicit_payload_alignment(void) {
     puts("explicit frame payload alignment PASS");
 }
 
+/* A value home holds a tag word and, when the tag is zero, one owner. The fake
+ * plan stands in for the value plan's owner walk, which this target does not
+ * link; the Frame only stores the row and calls the drop it was given. */
+typedef struct ValueHomes {
+    XrtManagedHeader *owner;
+    uint64_t tag;
+    XrtManagedHeader *held;
+} ValueHomes;
+typedef struct FakePlan { size_t calls; } FakePlan;
+static void fake_value_drop(const void *plan, void *home) {
+    FakePlan *fake = (FakePlan *)(uintptr_t)plan;
+    ValueHomes *homes = (ValueHomes *)((unsigned char *)home - offsetof(ValueHomes, tag));
+    ++fake->calls;
+    XrtManagedHeader *held = homes->held;
+    homes->held = NULL;
+    if (!homes->tag && held) xrt_managed_drop(held);
+    homes->tag = 0;
+}
+static XrtManagedFrameSpec value_home_spec(const size_t *owners, const XrtManagedValueHome *homes) {
+    return (XrtManagedFrameSpec){.slot_count=1, .payload_size=sizeof(ValueHomes),
+        .payload_alignment=alignof(ValueHomes), .owned_offsets=owners, .value_homes=homes,
+        .value_home_count=1, .value_drop=fake_value_drop};
+}
+static void value_home_rejection(XrtManagedRoot *root, FakePlan *plan) {
+    size_t owner = offsetof(ValueHomes, owner);
+    size_t home = offsetof(ValueHomes, tag), extent = sizeof(ValueHomes) - home;
+    XrtManagedValueHome rows[2] = {{home, extent, plan}, {home, extent, plan}};
+    XrtManagedFrame *frame = NULL;
+    for (unsigned fault = 0; fault < 9; ++fault) {
+        XrtManagedValueHome bad = rows[0];
+        XrtManagedFrameSpec spec = value_home_spec(&owner, &bad);
+        switch (fault) {
+        case 0: bad.offset = 0; break;
+        case 1: bad.size = 0; break;
+        case 2: bad.offset += 4; bad.size -= 4; break;
+        case 3: bad.size += 8; break;
+        case 4: bad.plan = NULL; break;
+        case 5: spec.value_drop = NULL; break;
+        case 6: spec.value_home_count = 0; break;
+        case 7: spec.value_home_count = 0; spec.value_homes = NULL; break;
+        default: spec.value_homes = rows; spec.value_home_count = 2; break;
+        }
+        BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
+        CHECK(!frame && !plan->calls);
+    }
+}
+static void value_home_lifetimes(void) {
+    Fixture fixture;
+    fixture_init(&fixture);
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    FakePlan plan = {0}, other = {0};
+    value_home_rejection(root, &plan);
+    size_t owner = offsetof(ValueHomes, owner);
+    size_t offset = offsetof(ValueHomes, tag), extent = sizeof(ValueHomes) - offset;
+    XrtManagedValueHome row = {offset, extent, &plan}, other_row = {offset, extent, &other};
+    XrtManagedFrameSpec spec = value_home_spec(&owner, &row);
+    XrtManagedFrame *frame = NULL;
+    void *memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
+    XrtManagedFrame *parked = frame;
+    ValueHomes *homes = memory;
+    CHECK(!homes->owner && !homes->tag && !homes->held);
+    /* The Frame keeps its own copy of the row. */
+    row = (XrtManagedValueHome){0};
+    (void)prepare_value(&fixture, frame, 0, 70);
+    OK(xrt_managed_slot_commit(frame, 0));
+    homes->held = make_value(&fixture, 71);
+    OK(xrt_managed_frame_leave(root, frame));
+    CHECK(plan.calls == 1 && fixture.audit.count == 2 && event_position(&fixture.audit, 70) == 0 &&
+        event_position(&fixture.audit, 71) == 1);
+    same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+    /* A parked frame with the same rows is reused with a zeroed payload; an
+     * empty home still gets its drop, which finds nothing to retire. */
+    row = (XrtManagedValueHome){offset, extent, &plan};
+    frame = NULL; memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
+    homes = memory;
+    CHECK(frame == parked && !homes->owner && !homes->tag && !homes->held);
+    OK(xrt_managed_frame_leave(root, frame));
+    CHECK(plan.calls == 2 && fixture.audit.count == 2);
+    /* Another plan in the same extent reinitializes the stored row. */
+    XrtManagedFrameSpec other_spec = value_home_spec(&owner, &other_row);
+    frame = NULL; memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &other_spec, &frame, &memory));
+    homes = memory;
+    CHECK(frame == parked && !homes->held);
+    homes->held = make_value(&fixture, 72);
+    OK(xrt_managed_frame_leave(root, frame));
+    CHECK(other.calls == 1 && plan.calls == 2 && fixture.audit.count == 3);
+    /* Drain and Root destruction retire value homes of every live frame. */
+    XrtManagedFrame *child = NULL;
+    frame = NULL; memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
+    ((ValueHomes *)memory)->held = make_value(&fixture, 73);
+    OK(xrt_managed_frame_enter_layout(root, &other_spec, &child));
+    OK(xrt_managed_root_drain(root));
+    CHECK(plan.calls == 3 && other.calls == 2 && fixture.audit.count == 4 && event_position(&fixture.audit, 73) == 3);
+    frame = NULL; memory = NULL;
+    OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
+    ((ValueHomes *)memory)->held = make_value(&fixture, 74);
+    OK(xrt_managed_root_destroy(&root));
+    CHECK(plan.calls == 4 && fixture.audit.count == 5 && event_position(&fixture.audit, 74) == 4);
+    fixture_finish(&fixture);
+    puts("frame value homes: row validation, leave after slots, parked reuse, drain and destroy PASS");
+}
 int main(void) {
     aliases_and_return();
     independent_taken_owner();
@@ -916,6 +1030,7 @@ int main(void) {
     scalar_and_closed();
     inline_payload_homes();
     parked_frame_layouts();
+    value_home_lifetimes();
     combined_frame_boundary();
     canonical_frame_locations();
     managed_frame_forwarding();

@@ -40,8 +40,9 @@ static XrtNativeDirectoryNext checked_receiving_frame(XrtHostNullableOwner **des
     };
     static const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=owned,.owned_count=2};
     size_t offsets[] = {owner, sizeof(XrtHostNullableOwner)};
-    const XrtManagedFrameSpec spec = {SLOT_COUNT, sizeof(XrtHostNullableOwner) + sizeof(XrtManagedHeader *),
-        _Alignof(XrtHostNullableOwner), offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT,
+        .payload_size=sizeof(XrtHostNullableOwner) + sizeof(XrtManagedHeader *),
+        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(NEXT_SOURCE);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;

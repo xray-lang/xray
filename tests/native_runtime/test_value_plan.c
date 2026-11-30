@@ -600,7 +600,8 @@ static void inline_frame_replacement(void) {
     size_t leaves[] = {offsetof(Record, left), offsetof(Record, right)};
     size_t frame_leaves[] = {offsetof(Record, left), offsetof(Record, right),
         sizeof(Record) + offsetof(Record, left), sizeof(Record) + offsetof(Record, right)};
-    XrtManagedFrameSpec frame_spec = {4, sizeof(Record) * 2, alignof(Record), frame_leaves};
+    XrtManagedFrameSpec frame_spec = {.slot_count=4, .payload_size=sizeof(Record) * 2,
+        .payload_alignment=alignof(Record), .owned_offsets=frame_leaves};
     XrtManagedFrame *frame = NULL; OK(xrt_managed_frame_enter_layout(f.root, &frame_spec, &frame));
     void *bytes = NULL; size_t extent = 0; OK(xrt_managed_frame_payload(frame, &bytes, &extent));
     CHECK(extent == sizeof(Record) * 2);
