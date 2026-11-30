@@ -208,14 +208,28 @@ def main() -> None:
             # one set of locals and no edge copies a view.
             assert "xrl_te" not in generated_text
         if name == "held_entry_unshare":
-            # The loops that write on every iteration, the zero-trip one
-            # included, make the owner unshared on entry and store without a
-            # test; the conditional write and the loop with a break keep the
-            # test at their write.
-            shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("if (xrl_hu")) for body in re.findall(
-                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
-                if "xrl_he" in body)
-            assert shapes == [(0, 1), (0, 1), (1, 0), (1, 0), (1, 0)], shapes
+            # Per function: entry checks, writes that keep a runtime update,
+            # and the branches the entry check evaluates. The loops that write
+            # on every iteration, the zero-trip one included, make the owner
+            # unshared on entry and store without a test; the conditional
+            # write and the loop with a break keep the test at their write.
+            # The two-level nest decides its check on entry to the outer loop
+            # and the three-level nest on entry to the outermost, while the
+            # bound that grows with the outer loop keeps it on the inner loop.
+            def entry_branches(body):
+                checks = [path for path in re.findall(r"^xrl_cold\d+: ;\n(.*?)^    goto ", body, re.MULTILINE | re.DOTALL)
+                          if "XRT_ARRAY_UPDATE_UNSHARE" in path]
+                return max((len(re.findall(r"^    if \(!?v\d+\) \{$", path, re.MULTILINE)) for path in checks), default=0)
+            shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("XRT_ARRAY_UPDATE_SET"), entry_branches(body))
+                            for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                                   re.MULTILINE | re.DOTALL) if "xrl_he" in body)
+            assert shapes == [(0, 1, 0), (0, 1, 0), (1, 0, 1), (1, 0, 1), (1, 0, 1), (1, 0, 2), (1, 0, 3)], shapes
+            # No runtime path sits inside a loop's hot path: each is reached
+            # by a jump to the code after the function's blocks.
+            for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                   re.MULTILINE | re.DOTALL):
+                hot = body.split("\nxrl_cold", 1)[0]
+                assert "xrt_native_array_held_update_place(" not in hot, hot
         # Every owned append runs on a held String: an inline copy with the
         # ordinary in-place append as its only runtime path.
         if name.startswith("string_append_"):

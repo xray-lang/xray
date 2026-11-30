@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_held_facts.c - Held Array accesses proven in bounds
+ * xlir_held_facts.c - Held Array accesses proven in bounds or unshared
  *
  * KEY CONCEPT:
  *   A block parameter that every edge into its block fills with one value,
@@ -15,9 +15,14 @@
  *   its operands. An i64 below another i64 is at most INT64_MAX - 1, so
  *   adding one to it cannot wrap; an index that starts at a non-negative
  *   constant and only grows that way stays non-negative.
+ *   A loop entered at most once per iteration of an enclosing loop, whose
+ *   entry branch reads only what that enclosing loop never changes, either
+ *   runs on every such iteration or on none, so its entry check can be
+ *   decided once, on entry to the enclosing loop.
  */
 #include "xlir_held_facts.h"
 #include "xlir_array.h"
+#include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include <string.h>
 
@@ -247,40 +252,197 @@ static bool held_loop(const Held *c, uint32_t header, uint8_t *inside, uint32_t 
     }
     return any;
 }
+static bool held_pure(const Held *c, uint32_t block) {
+    XrLirBlockView view = held_block(c, block);
+    for (uint32_t i = 0; i + 1 < view.instruction_count; ++i) {
+        XrLirInstructionView v = held_view(c, block, i);
+        if (!held_header_instruction(&v)) return false;
+    }
+    return true;
+}
+/* Whether a header's loop, marked in inside, leaves only through the
+ * header's branch, so that entering the body means at least one complete
+ * iteration, and whether the header computes only what an entering edge may
+ * compute again. Body is the edge of that branch into the loop. */
+static bool held_qualifies(const Held *c, uint32_t h, uint8_t *inside, uint32_t *stack, uint8_t *body) {
+    uint32_t n = c->view.block_count;
+    XR_DCHECK(h >= 1 && h <= n, "a loop header is a block of the function");
+    if (!c->g.idom[h] || !held_loop(c, h, inside, stack)) return false;
+    for (uint32_t b = 1; b <= n; ++b) {
+        if (!inside[b] || b == h) continue;
+        for (uint32_t s = c->g.succ_first[b]; s < c->g.succ_first[b + 1]; ++s)
+            if (!inside[c->g.succ[s]]) return false;
+    }
+    XrLirInstructionView term = held_terminator(c, h);
+    if (term.op != XR_LIR_CONDBR || term.edge_count != 2 ||
+        inside[term.edges[0].target] == inside[term.edges[1].target] || !held_pure(c, h)) return false;
+    *body = inside[term.edges[0].target] ? 0 : 1;
+    return true;
+}
+/* Whether a loop unholds a chain, or with pushes, changes its length. */
+static bool held_changes(Held *c, const uint8_t *inside, uint32_t chain, bool pushes) {
+    for (uint32_t b = 1; b <= c->view.block_count; ++b) {
+        if (!inside[b]) continue;
+        XrLirBlockView block = held_block(c, b);
+        for (uint32_t k = 0; k < block.instruction_count; ++k) {
+            XrLirInstructionView v = held_view(c, b, k);
+            if (v.operand_count && (v.op == XR_LIR_ARRAY_UNHOLD || (pushes && v.op == XR_LIR_ARRAY_HELD_PUSH)) &&
+                held_find(c->same, v.operands[0]) == chain) return true;
+        }
+    }
+    return false;
+}
+/* An entry check being moved out of loops: the loop it now enters, and the
+ * blocks it evaluates after that loop's header, stored last first. Each such
+ * block is entered through one edge of the block before it, the first
+ * through the header's edge into the body. */
+typedef struct {
+    const uint8_t *inside;  /* the loop the check enters */
+    uint32_t header;
+    uint8_t body;
+    uint32_t *block;
+    uint8_t *edge;          /* the edge each block continues through */
+    uint32_t *at;           /* block -> its position + 1, zero for none */
+    uint32_t count;
+} HeldLift;
+/* Whether a value the check evaluates comes out the same on every iteration
+ * of the loop it enters: defined before that loop, a constant, a length of a
+ * chain the loop never changes, or computed from such values by the blocks
+ * the check evaluates. The header's own parameters change every iteration.
+ * The evaluated edges only go forward, so the walk ends. */
+static bool held_invariant(Held *c, const HeldLift *l, uint32_t value, uint32_t depth) {
+    if (depth > 64 || !value || value > c->view.value_count) return false;
+    uint32_t b = c->def_block[value];
+    XR_DCHECK(b >= 1 && b <= c->view.block_count, "every value of a verified function has a defining block");
+    if (!l->inside[b]) return true;
+    if (!c->def_ordinal[value]) {
+        uint32_t r = l->at[b];
+        if (!r--) return false;
+        bool first = r + 1 == l->count;
+        XrLirInstructionView term = held_terminator(c, first ? l->header : l->block[r + 1]);
+        uint8_t taken = first ? l->body : l->edge[r + 1];
+        XrLirBlockView block = held_block(c, b);
+        uint32_t index = 0;
+        while (index < block.parameter_count && block.parameters[index] != value) ++index;
+        uint32_t offset = xr_lir_edge_parameter_offset(&term, taken);
+        if (index < offset || index - offset >= term.edges[taken].argument_count) return false;
+        return held_invariant(c, l, term.edges[taken].arguments[index - offset], depth + 1);
+    }
+    if (b != l->header && !l->at[b]) return false;
+    XrLirInstructionView v = held_view(c, b, c->def_ordinal[value] - 1);
+    if (!held_header_instruction(&v) || v.op == XR_LIR_STRING_HELD_LEN) return false;
+    if (v.op == XR_LIR_CONST) return true;
+    if (v.op == XR_LIR_ARRAY_HELD_LEN)
+        return v.operand_count == 1 && !held_changes(c, l->inside, held_find(c->same, v.operands[0]), true);
+    for (uint32_t i = 0; i < v.operand_count; ++i)
+        if (!held_invariant(c, l, v.operands[i], depth + 1)) return false;
+    return true;
+}
+static void held_step(HeldLift *l, uint32_t block, uint8_t edge) {
+    XR_DCHECK(!l->at[block], "the check evaluates each block once");
+    l->block[l->count] = block;
+    l->edge[l->count] = edge;
+    l->at[block] = ++l->count;
+}
+/* Move the check one loop out, into the loop whose header reaches the
+ * current loop's one entering edge through blocks that only compute and
+ * jump. On failure the check stays where it was. */
+static bool held_lift(Held *c, HeldLift *l, uint8_t *inside, uint32_t *stack, uint32_t chain, uint32_t *view) {
+    uint32_t inner = l->header, n = c->view.block_count, start = l->count, from = 0;
+    for (uint32_t p = c->g.pred_first[inner]; p < c->g.pred_first[inner + 1]; ++p) {
+        uint32_t q = c->g.pred[p];
+        if (!c->g.idom[q] || xr_lir_cfg_dominates(&c->g, inner, q)) continue;
+        if (from) return false;
+        from = q;
+    }
+    if (!from) return false;
+    held_step(l, inner, l->body);
+    uint32_t x = from, next = inner;
+    bool found = false;
+    for (uint32_t guard = 0; guard <= n; ++guard) {
+        XrLirInstructionView term = held_terminator(c, x);
+        if (term.op == XR_LIR_CONDBR) { found = true; break; }
+        uint32_t only = 0, preds = 0;
+        for (uint32_t p = c->g.pred_first[x]; p < c->g.pred_first[x + 1]; ++p)
+            if (c->g.idom[c->g.pred[p]]) { only = c->g.pred[p]; ++preds; }
+        if (term.op != XR_LIR_BR || term.edge_count != 1 || x == c->g.entry || preds != 1 || l->at[x] ||
+            !held_pure(c, x)) break;
+        held_step(l, x, 0);
+        next = x;
+        x = only;
+    }
+    XR_DCHECK(l->count <= n, "the evaluated blocks are distinct blocks of the function");
+    XrLirInstructionView term = held_terminator(c, x);
+    uint8_t body = 2, qualified = 2;
+    if (found && term.edge_count == 2 && term.edges[0].target != term.edges[1].target)
+        body = term.edges[0].target == next ? 0 : term.edges[1].target == next ? 1 : 2;
+    uint32_t outer = 0;
+    if (body != 2 && !l->at[x] && held_qualifies(c, x, inside, stack, &qualified) && qualified == body &&
+        inside[inner] && !held_changes(c, inside, chain, false)) {
+        XrLirBlockView header = held_block(c, x);
+        for (uint32_t p = 0; p < header.parameter_count && !outer; ++p)
+            if (held_array(c, header.parameters[p]) && held_find(c->same, header.parameters[p]) == chain)
+                outer = header.parameters[p];
+    }
+    /* A held length the check reads after the header is one of the chain's,
+     * so it reads the view the check makes unshared. */
+    for (uint32_t r = start; r < l->count && outer; ++r) {
+        XrLirBlockView block = held_block(c, l->block[r]);
+        for (uint32_t k = 0; k + 1 < block.instruction_count && outer; ++k) {
+            XrLirInstructionView v = held_view(c, l->block[r], k);
+            if (v.op == XR_LIR_STRING_HELD_LEN ||
+                (v.op == XR_LIR_ARRAY_HELD_LEN && held_find(c->same, v.operands[0]) != chain)) outer = 0;
+        }
+    }
+    HeldLift kept = *l;
+    if (outer) {
+        l->inside = inside; l->header = x; l->body = body;
+        for (uint32_t r = 0; r < l->count && outer; ++r) {
+            XrLirInstructionView branch = held_terminator(c, l->block[r]);
+            if (branch.op == XR_LIR_CONDBR && !held_invariant(c, l, branch.operands[0], 0)) outer = 0;
+        }
+    }
+    if (outer) { *view = outer; return true; }
+    for (uint32_t r = start; r < l->count; ++r) l->at[l->block[r]] = 0;
+    kept.count = start;
+    *l = kept;
+    return false;
+}
+static bool held_grow(void **storage, uint32_t *capacity, uint32_t needed, size_t size) {
+    if (needed <= *capacity) return true;
+    uint32_t grown = *capacity ? *capacity : 16;
+    while (grown < needed && grown <= UINT32_MAX / 2) grown *= 2;
+    if (grown < needed || grown > SIZE_MAX / size) return false;
+    void *moved = xr_realloc(*storage, (size_t)grown * size);
+    if (!moved) return false;
+    *storage = moved;
+    *capacity = grown;
+    return true;
+}
 /* The loops whose entering edges may make a written view unshared, and the
  * writes inside them that may then skip the shared-owner test. */
 static XrLirStatus held_entries(Held *c, XrLirHeldFacts *out) {
-    uint32_t n = c->view.block_count;
+    uint32_t n = c->view.block_count, values = c->view.value_count;
     uint8_t *inside = held_storage((uint64_t)n + 1, sizeof(*inside));
+    uint8_t *outer = held_storage((uint64_t)n + 1, sizeof(*outer));
     uint32_t *stack = held_storage((uint64_t)n + 1, sizeof(*stack));
+    uint32_t *at = held_storage((uint64_t)n + 1, sizeof(*at));
+    uint32_t *lifted = held_storage((uint64_t)n + 1, sizeof(*lifted));
+    uint8_t *lifted_edge = held_storage((uint64_t)n + 1, sizeof(*lifted_edge));
+    uint32_t *found_header = held_storage((uint64_t)values + 1, sizeof(*found_header));
+    uint32_t *found_view = held_storage((uint64_t)values + 1, sizeof(*found_view));
+    uint32_t *found_step = held_storage((uint64_t)values + 2, sizeof(*found_step));
+    void *steps = NULL, *edges = NULL;
+    uint32_t step_capacity = 0, edge_capacity = 0, found = 0, total = 0;
     out->entry_first = held_storage((uint64_t)n + 2, sizeof(*out->entry_first));
-    out->entry_view = held_storage((uint64_t)c->view.value_count + 1, sizeof(*out->entry_view));
     out->entry_body = held_storage((uint64_t)n + 1, sizeof(*out->entry_body));
-    XrLirStatus status = inside && stack && out->entry_first && out->entry_view && out->entry_body ?
-        XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
-    uint32_t used = 0;
+    XrLirStatus status = inside && outer && stack && at && lifted && lifted_edge && found_header && found_view &&
+        found_step && out->entry_first && out->entry_body ? XR_LIR_OK : XR_LIR_OUT_OF_MEMORY;
     for (uint32_t h = 1; status == XR_LIR_OK && h <= n; ++h) {
-        out->entry_first[h] = used;
-        if (!c->g.idom[h] || !held_loop(c, h, inside, stack)) continue;
-        /* The header's branch is the only way out, so entering the body
-         * means the loop runs at least one iteration. */
-        bool single = true;
-        for (uint32_t b = 1; b <= n && single; ++b) {
-            if (!inside[b] || b == h) continue;
-            for (uint32_t s = c->g.succ_first[b]; s < c->g.succ_first[b + 1] && single; ++s)
-                single = inside[c->g.succ[s]];
-        }
-        XrLirInstructionView term = held_terminator(c, h);
-        if (!single || term.op != XR_LIR_CONDBR || term.edge_count != 2 ||
-            inside[term.edges[0].target] == inside[term.edges[1].target]) continue;
+        uint8_t body = 0;
+        if (!held_qualifies(c, h, inside, stack, &body)) continue;
         XrLirBlockView header = held_block(c, h);
-        bool pure = true;
-        for (uint32_t i = 0; i + 1 < header.instruction_count && pure; ++i) {
-            XrLirInstructionView v = held_view(c, h, i);
-            pure = held_header_instruction(&v);
-        }
-        if (!pure) continue;
-        for (uint32_t p = 0; p < header.parameter_count; ++p) {
+        for (uint32_t p = 0; p < header.parameter_count && status == XR_LIR_OK; ++p) {
             uint32_t view = header.parameters[p];
             if (!held_array(c, view)) continue;
             uint32_t chain = held_find(c->same, view);
@@ -296,8 +458,6 @@ static XrLirStatus held_entries(Held *c, XrLirHeldFacts *out) {
                 }
             }
             if (!every || leaves) continue;
-            out->entry_view[used++] = view;
-            out->entry_body[h] = inside[term.edges[0].target] ? 0 : 1;
             for (uint32_t b = 1; b <= n; ++b) {
                 if (!inside[b]) continue;
                 XrLirBlockView block = held_block(c, b);
@@ -308,10 +468,55 @@ static XrLirStatus held_entries(Held *c, XrLirHeldFacts *out) {
                         out->facts[out->first[b] + k] |= XR_LIR_HELD_UNSHARED;
                 }
             }
+            HeldLift l = {inside, h, body, lifted, lifted_edge, at, 0};
+            uint32_t top = view;
+            while (held_lift(c, &l, outer, stack, chain, &top)) {}
+            if (!held_grow(&steps, &step_capacity, total + l.count, sizeof(uint32_t)) ||
+                !held_grow(&edges, &edge_capacity, total + l.count, sizeof(uint8_t))) {
+                status = XR_LIR_OUT_OF_MEMORY;
+                break;
+            }
+            XR_DCHECK(found < values, "each check comes from a distinct held header parameter");
+            found_header[found] = l.header;
+            found_view[found] = top;
+            found_step[found++] = total;
+            out->entry_body[l.header] = l.body;
+            /* Stored last first; the check evaluates them first to last. */
+            for (uint32_t r = l.count; r-- > 0;) {
+                ((uint32_t *)steps)[total] = l.block[r];
+                ((uint8_t *)edges)[total++] = l.edge[r];
+                at[l.block[r]] = 0;
+            }
         }
     }
-    if (status == XR_LIR_OK) out->entry_first[n + 1] = used;
-    xr_free(inside); xr_free(stack);
+    if (status == XR_LIR_OK) {
+        found_step[found] = total;
+        out->entry_view = held_storage((uint64_t)found + 1, sizeof(*out->entry_view));
+        out->entry_step = held_storage((uint64_t)found + 2, sizeof(*out->entry_step));
+        out->step_block = held_storage((uint64_t)total + 1, sizeof(*out->step_block));
+        out->step_edge = held_storage((uint64_t)total + 1, sizeof(*out->step_edge));
+        if (!out->entry_view || !out->entry_step || !out->step_block || !out->step_edge) status = XR_LIR_OUT_OF_MEMORY;
+    }
+    if (status == XR_LIR_OK) {
+        /* Group the checks by the header whose entering edges carry them. */
+        for (uint32_t e = 0; e < found; ++e) ++out->entry_first[found_header[e] + 1];
+        for (uint32_t h = 1; h <= n; ++h) out->entry_first[h + 1] += out->entry_first[h];
+        uint32_t placed = 0, step = 0;
+        for (uint32_t h = 1; h <= n; ++h)
+            for (uint32_t e = 0; e < found; ++e) {
+                if (found_header[e] != h) continue;
+                out->entry_view[placed] = found_view[e];
+                out->entry_step[placed++] = step;
+                for (uint32_t s = found_step[e]; s < found_step[e + 1]; ++s, ++step) {
+                    out->step_block[step] = ((uint32_t *)steps)[s];
+                    out->step_edge[step] = ((uint8_t *)edges)[s];
+                }
+            }
+        out->entry_step[placed] = step;
+        XR_DCHECK(placed == found && step == total && out->entry_first[n + 1] == found, "every check is placed once");
+    }
+    xr_free(inside); xr_free(outer); xr_free(stack); xr_free(at); xr_free(lifted); xr_free(lifted_edge);
+    xr_free(found_header); xr_free(found_view); xr_free(found_step); xr_free(steps); xr_free(edges);
     return status;
 }
 
@@ -373,6 +578,7 @@ XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction f
 XR_FUNC void xr_lir_held_facts_free(XrLirHeldFacts *facts) {
     if (!facts) return;
     xr_free(facts->first); xr_free(facts->facts); xr_free(facts->entry_first); xr_free(facts->entry_view);
+    xr_free(facts->entry_step); xr_free(facts->step_block); xr_free(facts->step_edge);
     xr_free(facts->entry_body); xr_lir_cfg_free(&facts->cfg);
     *facts = (XrLirHeldFacts){0};
 }

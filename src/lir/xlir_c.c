@@ -69,6 +69,9 @@ typedef struct LirC {
      * held appends, created only where a runtime append needs its String. */
     uint8_t *deferred_literals;
     uint32_t *held_slots;      /* held value -> the value whose view locals it uses */
+    char *cold;                /* out-of-line paths, placed after the function's blocks */
+    size_t cold_length, cold_capacity;
+    uint32_t cold_count;       /* labels of out-of-line paths in the function */
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
@@ -1272,6 +1275,7 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     }
     c_held_edge(c, edge, &block, offset);
     c_loop_reads_edge(c, edge->target);
+    c_held_entry(c, edge->target);
     c_format(c, "        goto bb%" PRIu32 ";\n    }\n", edge->target);
 }
 static void c_conditional(LirC *c, const XrLirInstructionView *v) {
@@ -1728,6 +1732,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 c_format(c, "    %s p%" PRIu32 " = *arg%" PRIu32 ";\n", c_type(c, type), p, p);
         }
         c->binding_prepare_deferred = false;
+        c->cold_length = 0;
+        c->cold_count = 0;
         c_declarations(c);
         c_format(c, "    goto bb%" PRIu32 ";\n", c->view.entry);
         uint32_t *layout = c_block_layout(c);
@@ -1763,6 +1769,9 @@ static void c_emit(LirC *c, XrLirType root_result) {
         starts[c->view.block_count] = c->length;
         if (c->status == XR_LIR_C_OK) c_block_reorder(c, layout, starts);
         xr_compile_resources_free(layout); xr_compile_resources_free(starts);
+        /* Every block ends in a jump, return or nonreturning call, so only
+         * the jumps into the out-of-line paths reach them. */
+        if (c->cold_length) c_bytes(c, c->cold, c->cold_length);
         XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
         xr_lir_loop_reads_free(&c->loop_reads);
@@ -2003,6 +2012,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_lir_held_facts_free(&c.held_facts);
     xr_compile_resources_free(c.deferred_literals);
     xr_compile_resources_free(c.held_slots);
+    xr_compile_resources_free(c.cold);
     c_values_destroy(&c);
     return c.status;
 }

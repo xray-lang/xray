@@ -27,7 +27,17 @@
  * body then runs only after that check, a held view has no other aliases,
  * and a zero-trip loop copies nothing, just as a first write would. Every
  * write and push to the same view inside the loop may then skip the
- * shared-owner test. */
+ * shared-owner test.
+ *
+ * The check moves out to an enclosing loop when that loop could take the
+ * same fact for its header, keeps the view held, and reaches the inner
+ * loop's one entering edge from its header through blocks that only
+ * compute, without branching, while every branch the check evaluates
+ * inside it comes out the same on each of its iterations. The check then
+ * evaluates the enclosing header, those blocks and each inner header in
+ * turn: when all enter, the first iteration reaches the writes, and when
+ * one does not, no iteration ever does. The enclosing loop then holds no
+ * runtime call at all for a C compiler to reason about. */
 typedef enum XrLirHeldFact {
     XR_LIR_HELD_IN_BOUNDS = 1,
     XR_LIR_HELD_UNSHARED = 2  /* a held set or push whose owner a loop entry made unshared */
@@ -36,8 +46,11 @@ typedef struct XrLirHeldFacts {
     uint32_t block_count;
     size_t *first;           /* flat offset of each one-based block's instructions */
     uint8_t *facts;          /* flat instruction -> XrLirHeldFact bits */
-    uint32_t *entry_first;   /* block -> [entry_first[b], entry_first[b + 1]) in entry_view */
-    uint32_t *entry_view;    /* held parameters of a loop header to make unshared on entry */
+    uint32_t *entry_first;   /* block -> [entry_first[b], entry_first[b + 1]) in entry_view and entry_step */
+    uint32_t *entry_view;    /* held parameter of a loop header to make unshared on entry */
+    uint32_t *entry_step;    /* entry -> [entry_step[e], entry_step[e + 1]) in step_block and step_edge */
+    uint32_t *step_block;    /* blocks the check evaluates after the header, each entered from the one before */
+    uint8_t *step_edge;      /* the edge of each such block's terminator that leads on to the next */
     uint8_t *entry_body;     /* loop header -> which edge of its branch enters the body */
     XrLirCfg cfg;            /* dominators, to tell entering edges from back edges */
 } XrLirHeldFacts;
@@ -50,8 +63,8 @@ XR_FUNC void xr_lir_held_facts_free(XrLirHeldFacts *);
 static inline bool xr_lir_held_fact(const XrLirHeldFacts *facts, uint32_t block, uint32_t ordinal, XrLirHeldFact fact) {
     return facts->facts && block && block <= facts->block_count && (facts->facts[facts->first[block] + ordinal] & fact);
 }
-/* How many held parameters the edge from one block to another must make
- * unshared: nonzero only for an edge entering a loop with that fact. */
+/* How many entry checks the edge from one block to another carries:
+ * nonzero only for an edge entering a loop with that fact. */
 static inline uint32_t xr_lir_held_entry_count(const XrLirHeldFacts *facts, uint32_t from, uint32_t to) {
     if (!facts->entry_first || !to || to > facts->block_count || xr_lir_cfg_dominates(&facts->cfg, to, from)) return 0;
     return facts->entry_first[to + 1] - facts->entry_first[to];

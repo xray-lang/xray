@@ -2,7 +2,11 @@
 // through its header, makes a shared owner unshared once on entry; its
 // writes then store without testing the owner. A loop that runs no
 // iteration copies nothing. A conditional write or a second exit keeps the
-// test at each write. Every shared copy keeps its old elements.
+// test at each write. An enclosing loop takes over the check when the inner
+// loop's entry branch is the same on each of its iterations, through any
+// number of levels; an inner bound that grows with the outer loop keeps the
+// check at the inner entry, where the first nonempty pass makes the copy.
+// Every shared copy keeps its old elements.
 fn every_iteration() {
     var a: Array<i64> = [1, 2, 3, 4]
     var b = a
@@ -59,6 +63,36 @@ fn nested() {
     print(b)
 }
 
+fn nested_growing_bound() {
+    var a: Array<i64> = [1, 2, 3]
+    var b = a
+    var r = 0
+    while (r < 3) {
+        var i = 0
+        while (i < r) { a[i] = a[i] * 10; i = i + 1 }
+        r = r + 1
+    }
+    print(a)
+    print(b)
+}
+
+fn nested_three() {
+    var a: Array<i64> = [1, 2]
+    var b = a
+    var p = 0
+    while (p < 2) {
+        var r = 0
+        while (r < 2) {
+            var i = 0
+            while (i < len(a)) { a[i] = a[i] + 1; i = i + 1 }
+            r = r + 1
+        }
+        p = p + 1
+    }
+    print(a)
+    print(b)
+}
+
 fn main() {
     every_iteration()
     zero_trip(0)
@@ -66,5 +100,7 @@ fn main() {
     conditional()
     early_exit()
     nested()
+    nested_growing_bound()
+    nested_three()
 }
 main()
