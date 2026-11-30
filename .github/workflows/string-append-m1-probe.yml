@@ -1,0 +1,48 @@
+name: String append M1 probe
+
+on:
+  push:
+    branches: [probe/string-append-m1]
+
+jobs:
+  probe:
+    name: Probe ${{ matrix.os }} ${{ matrix.index }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, index: 1}
+          - {os: macos-latest, index: 2}
+          - {os: macos-latest, index: 3}
+          - {os: ubuntu-latest, index: 1}
+          - {os: ubuntu-24.04-arm, index: 1}
+    env:
+      NO_COLOR: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the native runtime
+        run: |
+          command -v ninja || python -m pip install ninja
+          cmake --preset default -DXRAY_USE_COMPILER_CACHE=OFF
+          cmake --build build --parallel 4 --target xray_native_runtime
+      - name: Probe
+        shell: python
+        run: |
+          import pathlib, re, subprocess, sys
+          cache = pathlib.Path('build/CMakeCache.txt').read_text(encoding='utf-8')
+          cc = re.search(r'^CMAKE_C_COMPILER:FILEPATH=(.+)$', cache, re.M)[1].strip()
+          archive = next(pathlib.Path('build').rglob('libxray_native_runtime.a'))
+          subprocess.run([sys.executable, 'ci-probe/m1/probe.py', 'ci-probe/m1/src', 'build/m1probe',
+                          str(archive), 'include', cc, '24'], check=True)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1probe-${{ matrix.os }}-${{ matrix.index }}
+          path: |
+            build/m1probe/probe.json
+            build/m1probe/*.s
