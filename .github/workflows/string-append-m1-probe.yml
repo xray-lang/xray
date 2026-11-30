@@ -25,18 +25,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Build the native runtime
+      - name: Build the product runtime archive
         run: |
           command -v ninja || python -m pip install ninja
           cmake --preset default -DXRAY_USE_COMPILER_CACHE=OFF
-          cmake --build build --parallel 4 --target xray_native_runtime
+          cmake --build build --parallel 4 --target xray_stdlib_scalar_export
       - name: Probe
         shell: python
         run: |
           import pathlib, re, subprocess, sys
           cache = pathlib.Path('build/CMakeCache.txt').read_text(encoding='utf-8')
           cc = re.search(r'^CMAKE_C_COMPILER:FILEPATH=(.+)$', cache, re.M)[1].strip()
-          archive = next(pathlib.Path('build').rglob('libxray_native_runtime.a'))
+          archive = pathlib.Path('build/src/runtime/native/libxray_native_runtime.a')
           subprocess.run([sys.executable, 'ci-probe/m1/probe.py', 'ci-probe/m1/src', 'build/m1probe',
                           str(archive), 'include', cc, '24'], check=True)
       - uses: actions/upload-artifact@v4
