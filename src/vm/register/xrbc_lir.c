@@ -885,6 +885,13 @@ rejected:
 
 /* Parallel copies run with no staged instruction operands. Reuse the first
  * temporary of the matching bank, never a slot from the other typed pool. */
+/* A field borrowed from its sum is the sum's pointer in a bits register. */
+static bool rbc_lir_borrowed_field(RbcLirCompiler *c, uint32_t value) {
+    XrLirType type = XR_LIR_TYPE_INVALID;
+    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source &&
+        xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, value}, &type) == XR_LIR_OK &&
+        !rbc_lir_callable_type(c->input, type);
+}
 static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value, XrLirType type) {
     if (type == XR_LIR_SET_I64) return XR_RBC_SET_I64;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return XR_RBC_BITS;
@@ -893,6 +900,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
+    if (rbc_lir_borrowed_field(c, value)) return XR_RBC_BITS;
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) return XR_RBC_BITS;
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
@@ -1063,6 +1071,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 else if(type==XR_LIR_ARRAY) {
                     uint32_t family=xr_rbc_array_family(rbc_lir_register_kind(c,v,type));
                     if (family < XR_RBC_ARRAY_FAMILY_COUNT) ++arrays[family];
+                    else if (rbc_lir_borrowed_field(c,v)) ++bits;
                     else if (!rbc_lir_common_value(c,v))
                         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array operand lacks an exact common home");
                 } else ++bits;
@@ -1073,6 +1082,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 else if(i.type==XR_LIR_ARRAY) {
                     uint32_t family=xr_rbc_array_family(rbc_lir_register_kind(c,i.result,i.type));
                     if (family < XR_RBC_ARRAY_FAMILY_COUNT) ++arrays[family];
+                    else if (rbc_lir_borrowed_field(c,i.result)) ++bits;
                     else if (!rbc_lir_common_value(c,i.result))
                         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array result lacks an exact common home");
                 }

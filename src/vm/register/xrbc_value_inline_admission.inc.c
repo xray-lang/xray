@@ -58,6 +58,35 @@ static bool rbc_class_string_operand(const XrRbcModule *module, const XrRbcValue
     return destination ? rbc_value_host_nullable_backing(module,code,value,XRT_VALUE_STRING) :
         rbc_value_inline(module,code,value,false);
 }
+/* SUM_NEW of a value whose owners its tag selects moves each owner operand
+ * into its payload, so the operand owns its value in this frame: in its own
+ * row, or in owner slots it can give up. */
+static bool rbc_value_moved_owner(const XrRbcValueCode *code,uint32_t value) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    const XrtManagedFrameSpec *frame=&code->homes->frame;
+    if (!home || home->parameter || home->borrow_source || home->literal_borrow) return false;
+    if (home->value_home) return !home->owner_count;
+    return home->owner_count && home->first_owner<frame->slot_count &&
+        home->owner_count<=frame->slot_count-home->first_owner;
+}
+/* SUM_GET of an owner field of a value whose owners its sum tag selects
+ * borrows the field: the result holds its pointer in a register, names the
+ * sum it borrows from and owns nothing. */
+static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCode *code,const XrRbcFunction *function,
+    uint32_t value,uint32_t source,uint32_t type) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    const XrtValueImage *image=xr_rbc_module_value_image(module);
+    if (!rbc_value_id(code,value) || !home || !type || type>image->type_count) return false;
+    const XrtValueImageType *row=&image->types[type-1];
+    XrRbcValueLocation location=code->locations[value];
+    bool pointer=row->size==sizeof(XrtManagedHeader *) && row->owned_count==1 && !row->dynamic_owners &&
+        image->owned_offsets && row->first_owned<image->owned_count && !image->owned_offsets[row->first_owned];
+    bool nested=row->kind==XRT_VALUE_SUM && row->dynamic_owners;
+    return home->type==type && !home->owner_count && !home->value_home && !home->temporary_value_home &&
+        home->borrow_source==source && home->size==row->size && (pointer || nested) &&
+        rbc_value_location_valid(function,location) && location.kind==XR_RBC_VALUE_REGISTER &&
+        rbc_register_kind(function,location.index)==XR_RBC_BITS;
+}
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -86,14 +115,19 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 if (at>=image->slot_count) return false;
                 if (!rbc_value_inline_operand(module,code,function,code->arguments[a.first+p],
                     image->slots[at].type,false)) return false;
+                if (type->dynamic_owners && !xrt_value_image_type_owner_free(&image->types[image->slots[at].type-1]) &&
+                    !rbc_value_moved_owner(code,code->arguments[a.first+p])) return false;
             }
             return true;
         }
         if (sum_tag) return !a.other && !a.index && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
         if (a.other || a.index>=type->field_count || type->first_field>image->slot_count ||
             type->field_count>image->slot_count-type->first_field) return false;
-        return rbc_value_inline_operand(module,code,function,a.result,
-            image->slots[type->first_field+a.index].type,true);
+        uint32_t field=image->slots[type->first_field+a.index].type;
+        if (type->dynamic_owners && field && field<=image->type_count &&
+            !xrt_value_image_type_owner_free(&image->types[field-1]))
+            return rbc_value_field_borrow(module,code,function,a.result,a.source,field);
+        return rbc_value_inline_operand(module,code,function,a.result,field,true);
     }
     if (class_new || class_field || class_push || class_write || scalar_write || string_write) {
         if (!xr_rbc_module_code_owner(module) || type->kind!=XRT_VALUE_CLASS ||

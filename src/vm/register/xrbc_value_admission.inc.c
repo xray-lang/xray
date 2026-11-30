@@ -170,14 +170,49 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
             home->size>frame->payload_size-offsets[n] || frame->owned_offsets[slots[n]]!=offsets[n]) return false;
     return true;
 }
+/* A value whose owners its sum tag selects. An owned one has its own frame
+ * value-home row, which leave and drain retire through the row's plan, and a
+ * temporary row for replacement; a borrowed formal reads its caller's bytes
+ * and has no row. Only an owned one is written. A borrowed value never names
+ * a row, so no row is retired through two owners. */
+static bool rbc_value_dynamic(const XrRbcValueCode *code,const XrLirValueHome *home,const XrtValueImageType *type,
+    bool destination) {
+    const XrtManagedFrameSpec *frame=&code->homes->frame;
+    if (type->kind!=XRT_VALUE_SUM || !type->dynamic_owners || home->owner_count || home->byte_count ||
+        home->first_owner!=SIZE_MAX || home->size!=type->size || home->borrow_source) return false;
+    if (!home->value_home) return !destination && !home->temporary_value_home && home->parameter &&
+        home->offset==SIZE_MAX;
+    if (home->value_home>frame->value_home_count || home->temporary_value_home>frame->value_home_count ||
+        !home->temporary_value_home || home->temporary_value_home==home->value_home || !frame->value_homes ||
+        !code->homes->value_home_types) return false;
+    /* Each row names its type; execution resolves the plan. */
+    const XrtManagedValueHome *row=&frame->value_homes[home->value_home-1];
+    const XrtManagedValueHome *temporary=&frame->value_homes[home->temporary_value_home-1];
+    return code->homes->value_home_types[home->value_home-1]==home->type &&
+        code->homes->value_home_types[home->temporary_value_home-1]==home->type &&
+        row->offset==home->offset && row->size==home->size &&
+        temporary->offset==home->temporary_offset && temporary->size==home->size;
+}
+static bool rbc_value_dynamic_home(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    const XrtValueImage *image=xr_rbc_module_value_image(module);
+    return home && home->type && image && image->types && home->type<=image->type_count &&
+        code->locations[value].kind==XR_RBC_VALUE_NOWHERE && image->types[home->type-1].dynamic_owners &&
+        rbc_value_dynamic(code,home,&image->types[home->type-1],destination);
+}
 static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
-    if (!home || !home->type || !image || !image->types || home->type>image->type_count ||
-        code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
+    if (!home || !home->type || !image || !image->types || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
+    /* A nested sum borrowed from its sum is read through its address. */
+    if (type->dynamic_owners && home->borrow_source)
+        return !destination && code->locations[value].kind==XR_RBC_VALUE_REGISTER && !home->value_home &&
+            !home->owner_count && home->size==type->size;
+    if (code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
     if (type->kind==XRT_VALUE_FUNCTION) return rbc_value_function(module,code,value,destination);
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
+    if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
@@ -350,6 +385,16 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
             XrLirHomeTransfer transfer = code->homes->transfers[edge->first + typed++];
             if (transfer.source != source || transfer.target != target || to->parameter ||
                 to->temporary_offset == SIZE_MAX) return false;
+            /* An owned value moves into its target's row; a borrowed formal is
+             * copied, every owner retained. */
+            if (rbc_value_dynamic_home(module,code,target,true)) {
+                if (!rbc_value_dynamic_home(module,code,source,false) || transfer.borrowed_owner_workspace!=SIZE_MAX ||
+                    transfer.source_storage!=XR_LIR_SLICE_STORAGE_NONE ||
+                    transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE || transfer.source_workspace ||
+                    transfer.target_workspace || transfer.transfer_mode!=(from->value_home ?
+                        XR_LIR_OWNERSHIP_TRANSFER_MOVE : XR_LIR_OWNERSHIP_TRANSFER_COPY)) return false;
+                continue;
+            }
             if (from->parameter && rbc_value_set(module,code,target,true)) {
                 if (!rbc_value_set(module,code,source,false)) return false;
                 const XrLirHomeWorkspace *stage=rbc_value_header_stage(code,transfer);
@@ -726,7 +771,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && !a.index && !a.count && !a.window && rbc_value_owner(module,code,a.result,true) &&
             rbc_value_home(code,a.source)->parameter && !rbc_value_home(code,a.result)->parameter &&
             rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type;
-    case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE:
+    case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE: {
+        /* A field borrowed from its sum becomes an owner of its own. */
+        const XrLirValueHome *from=rbc_value_home(code,a.source);
+        if (a.operation==XR_RBC_VALUE_COPY && from && from->borrow_source && !rbc_value_function(module,code,a.source,false))
+            return !a.other && rbc_value_field_borrow(module,code,function,a.source,from->borrow_source,from->type) &&
+                rbc_value_owner(module,code,a.result,true) && rbc_value_home(code,a.result)->type==from->type;
+    }
         return !a.other && !rbc_value_function(module,code,a.result,false) && !rbc_value_cell(module,code,a.result,false) &&
             rbc_value_owner(module,code,a.result,true) && rbc_value_owner(module,code,a.source,false) &&
             rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type && (a.operation == XR_RBC_VALUE_COPY || !rbc_value_home(code,a.source)->parameter);

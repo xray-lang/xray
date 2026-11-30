@@ -46,6 +46,35 @@ static XrtManagedStatus rbc_class_string_replace(const XrRbcModule *module, XrRb
     memcpy(&incoming,input.address,sizeof(incoming));
     return xrt_class_string_field_replace(field,incoming.owner,incoming.present,true);
 }
+/* A sum whose owners its tag selects takes each owner operand's reference:
+ * the operand's own home is emptied, then the payload is published into the
+ * result's empty row. Owner-free fields stay plain copies. */
+static XrtManagedStatus rbc_value_sum_publish(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,const XrtValueImageType *type,
+    XrtValueImageVariant variant,const uint8_t *snapshot) {
+    for (uint32_t p=0;p<access.count;++p) {
+        XrtValueImageSlot slot=activation->image->slots[type->first_field+variant.first_field+p];
+        if (xrt_value_image_type_owner_free(&activation->image->types[slot.type-1])) continue;
+        uint32_t operand=activation->code->arguments[access.first+p];
+        const XrLirValueHome *from=rbc_value_home(activation->code,operand);
+        if (!from || from->parameter || !activation->payload) return XRT_MANAGED_ARGUMENT;
+        if (from->value_home) {
+            memset(activation->payload+from->offset,0,from->size);
+            continue;
+        }
+        for (size_t leaf=0;leaf<from->owner_count;++leaf) {
+            XrtManagedHeader *moved=NULL;
+            XrtManagedStatus status=xrt_managed_slot_take(activation->frame,from->first_owner+leaf,&moved);
+            if (status!=XRT_MANAGED_OK) return status;
+        }
+    }
+    RbcValuePayload output;
+    XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (output.size!=type->size) return XRT_MANAGED_ARGUMENT;
+    memcpy(output.address,snapshot,type->size);
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool class_new=access.operation==XR_RBC_VALUE_CLASS_NEW, class_field=access.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -93,6 +122,15 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             size_t field_size=activation->image->types[slot.type-1].size;
             if (slot.offset>type->size || field_size>type->size-slot.offset)
                 return XRT_MANAGED_ARGUMENT;
+            const XrLirValueHome *result=rbc_value_home(activation->code,access.result);
+            if (result && result->borrow_source) {
+                /* A borrowed owner field: the address of its bytes, which the
+                 * sum keeps owning and in place while the borrow lasts. */
+                XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
+                if (!output || field_size!=result->size) return XRT_MANAGED_ARGUMENT;
+                output->bits=(uint64_t)(uintptr_t)(input.address+slot.offset);
+                return XRT_MANAGED_OK;
+            }
             return rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
                 input.address+slot.offset);
         }
@@ -118,6 +156,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 activation->code->arguments[access.first+p],slot.type,snapshot+slot.offset);
             if (status!=XRT_MANAGED_OK) return status;
         }
+        if (type->dynamic_owners) return rbc_value_sum_publish(module,stack,activation,access,type,variant,snapshot);
         return rbc_value_inline_replace(module,stack,
             (RbcValueOrigin){activation,access.result},snapshot);
     }

@@ -156,19 +156,6 @@ static XrRbcCompileStatus rbc_home_layout_status(XrLirValueLayoutStatus status) 
     default: return XR_RBC_COMPILE_INVALID;
     }
 }
-/* The register VM finds every owner at a fixed place in its value. A value
- * whose owners its sum tag selects has no such place, so it is refused here
- * rather than read as owner-free by a check that only sees its fixed owners. */
-static bool rbc_layouts_fixed_owners(const XrLirValueLayouts *layouts) {
-    for (size_t n = 0; n < xr_lir_value_layouts_count(layouts); ++n) {
-        XrLirValueLayoutKey key;
-        const XrtValuePlan *plan = NULL;
-        XrtValuePlanSpec spec;
-        if (xr_lir_value_layouts_at(layouts, n, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
-            xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || spec.dynamic_owners) return false;
-    }
-    return true;
-}
 static void rbc_value_preparation_clear(RbcValuePreparation *preparation) {
     xr_lir_ownership_plan_destroy(preparation->ownership);
     xr_lir_value_layouts_destroy(preparation->layouts);
@@ -191,9 +178,6 @@ static XrRbcCompileStatus rbc_lir_prepare_values(const XrLirModule *input, XrLir
         status = rbc_home_layout_status(xr_lir_value_layouts_create(input,roots.data,roots.count,
             preparation->billing,&preparation->layouts));
     xr_free(roots.data);
-    if (status == XR_RBC_COMPILE_OK && !rbc_layouts_fixed_owners(preparation->layouts))
-        return rbc_lir_error(diagnostic, XR_RBC_COMPILE_UNSUPPORTED,
-            "the register VM does not execute values whose owners a sum tag selects", (XrLirSource){0});
     if (status == XR_RBC_COMPILE_OK) {
         const XrLirOwnershipTypeFact *types = NULL; uint32_t fact_count = 0;
         xr_lir_value_layouts_ownership(preparation->layouts,&types,&fact_count);

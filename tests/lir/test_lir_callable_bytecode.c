@@ -109,9 +109,9 @@ static XrRbcValueAccess nullable_array_access(const XrRbcModule *module, uint32_
     CHECK(false);
     return (XrRbcValueAccess){0};
 }
-/* The VM finds owners only at fixed places, so admission refuses an image
- * with any value whose owners a sum tag selects; the same image unmarked is
- * admitted. */
+/* A value kept in owner slots cannot be described by a row whose owners its
+ * sum tag selects: admission refuses the image once any such value's row is
+ * marked so, and admits it unmarked. */
 static void dynamic_owner_image_refused(const XrRbcProgram *program) {
     const XrRbcModule *module = xr_rbc_program_view(program);
     const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
@@ -130,11 +130,19 @@ static void dynamic_owner_image_refused(const XrRbcProgram *program) {
     CHECK(xr_rbc_module_code_owner(&view) == &receiver);
     const XrtLocationOwner *locations = xr_rbc_program_locations(program);
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
-    for (uint32_t t = 0; t < image->type_count; ++t) {
-        types[t].dynamic_owners = 1;
-        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
-        types[t].dynamic_owners = 0;
+    uint32_t marked = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, f);
+        for (uint32_t v = 1; code && code->homes && v <= code->value_count; ++v) {
+            const XrLirValueHome *home = &code->homes->values[v];
+            if (!home->type || !home->owner_count || types[home->type - 1].dynamic_owners) continue;
+            types[home->type - 1].dynamic_owners = 1;
+            CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+            types[home->type - 1].dynamic_owners = 0;
+            ++marked;
+        }
     }
+    CHECK(marked);
     xr_free(types);
 }
 static void nullable_array_scope_return_admission(const XrRbcProgram *program, uint32_t callee) {

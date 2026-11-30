@@ -124,6 +124,43 @@ static XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module, XrRbcStack
     return xrt_value_image_bind(stack->values->billing,image,
         (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&stack->values->plans);
 }
+/* The execution's plan of an image type: the module State's own plans when
+ * the program has State, otherwise its image plans. Plans named in a sealed
+ * frame spec belong to compilation and are never used. */
+static XrtManagedStatus rbc_value_image_plan(const XrRbcModule *module, XrRbcStack *stack, uint32_t type,
+    const XrtValuePlan **plan) {
+    XrtManagedStatus status=rbc_value_plan_set(module,stack);
+    if (status!=XRT_MANAGED_OK) return status;
+    return stack->layout ? xrt_module_layout_plan(stack->layout,type,plan) :
+        xrt_value_image_get(stack->values->plans,type,plan);
+}
+enum { RBC_VALUE_HOMES_INLINE = 16 };
+/* Enter a frame whose value homes retire through the execution's plans. */
+static XrtManagedStatus rbc_value_frame_enter(const XrRbcModule *module, XrRbcStack *stack, XrtManagedRoot *root,
+    const XrLirValueHomes *homes, XrtManagedFrameLocations *output) {
+    size_t count=homes->frame.value_home_count;
+    if (!count) return xrt_managed_frame_enter_locations(root,&homes->frame,output);
+    if (!homes->value_home_types || !homes->frame.value_homes) return XRT_MANAGED_ARGUMENT;
+    XrtManagedValueHome inline_rows[RBC_VALUE_HOMES_INLINE], *rows=inline_rows;
+    if (count>RBC_VALUE_HOMES_INLINE) {
+        if (count>SIZE_MAX/sizeof(*rows)) return XRT_MANAGED_OVERFLOW;
+        rows=xr_malloc(count*sizeof(*rows));
+        if (!rows) return XRT_MANAGED_OOM;
+    }
+    XrtManagedStatus status=XRT_MANAGED_OK;
+    for (size_t i=0;status==XRT_MANAGED_OK && i<count;++i) {
+        const XrtValuePlan *plan=NULL;
+        status=rbc_value_image_plan(module,stack,homes->value_home_types[i],&plan);
+        rows[i]=(XrtManagedValueHome){homes->frame.value_homes[i].offset,homes->frame.value_homes[i].size,plan};
+    }
+    XrtManagedFrameSpec spec=homes->frame;
+    spec.value_homes=rows;
+    spec.value_drop=xrt_value_home_drop;
+    /* The frame copies its rows, so they need not outlive entry. */
+    if (status==XRT_MANAGED_OK) status=xrt_managed_frame_enter_locations(root,&spec,output);
+    if (rows!=inline_rows) xr_free(rows);
+    return status;
+}
 static XrtManagedStatus rbc_value_environments(const XrRbcModule *module, XrRbcStack *stack) {
     XrRbcValueRuntime *runtime=stack->values;
     if (runtime->environments) return XRT_MANAGED_OK;
@@ -459,7 +496,7 @@ static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *module, XrRbcStack 
             if (status == XRT_MANAGED_OK) runtime->root = root;
         } else if (!runtime->root) runtime->root = xrt_native_managed_root(source);
         if (status == XRT_MANAGED_OK)
-            status = xrt_managed_frame_enter_locations(runtime->root,&code->homes->frame,&activation->frame_locations);
+            status = rbc_value_frame_enter(module,stack,runtime->root,code->homes,&activation->frame_locations);
         if (status != XRT_MANAGED_OK) {
             if (checked) xrt_managed_metadata_free(runtime->billing,activation,bytes);
             return rbc_value_preparation_failure(status,source,checked);
@@ -497,13 +534,23 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
     xrt_managed_metadata_free(billing,runtime,sizeof(*runtime));
     xrt_billing_owner_drop(billing);
 }
+/* A field borrowed from a sum: a non-Fn value with a source, held as the
+ * address of the field's bytes in a bits register. */
+static bool rbc_value_field_address(const RbcValueActivation *activation, uint32_t value) {
+    const XrLirValueHome *home=rbc_value_home(activation->code,value);
+    return home && home->borrow_source && home->type && home->type<=activation->image->type_count &&
+        activation->image->types[home->type-1].kind!=XRT_VALUE_FUNCTION &&
+        activation->code->locations[value].kind==XR_RBC_VALUE_REGISTER;
+}
 static RbcValueOrigin rbc_value_origin(RbcValueActivation *activation, uint32_t value) {
     while (activation) {
         const XrLirHomeBinding *binding=rbc_value_binding(activation->code,value);
         if (binding && binding->kind==XR_LIR_HOME_BINDING_CELL_BORROW) { value=binding->source; continue; }
         uint32_t parameter=binding && binding->kind==XR_LIR_HOME_BINDING_PARAMETER ? binding->parameter : 0;
         const XrLirValueHome *home=rbc_value_home(activation->code,value);
-        if (home && home->borrow_source) { value=home->borrow_source; continue; }
+        /* A borrowed Fn reads through its source; a field borrowed from a sum
+         * holds its own address and is read where it is. */
+        if (home && home->borrow_source && !rbc_value_field_address(activation,value)) { value=home->borrow_source; continue; }
         if (!parameter && home && home->parameter &&
             (home->owner_count || activation->code->locations[value].kind==XR_RBC_VALUE_NOWHERE)) parameter=home->parameter;
         if (!parameter) return (RbcValueOrigin){activation,value};
@@ -696,6 +743,12 @@ static XrtManagedStatus rbc_value_payload(const XrRbcModule *module, XrRbcStack 
     if (home->parameter && home->parameter<=activation->code->parameter_count &&
         activation->borrowed_parameters[home->parameter-1]) {
         output->address=(uint8_t *)activation->borrowed_parameters[home->parameter-1];
+        return XRT_MANAGED_OK;
+    }
+    if (home->borrow_source && rbc_value_field_address(activation,origin.value)) {
+        XrRbcRegister *field=rbc_value_register(stack,activation,origin.value);
+        if (!field || !field->bits) return XRT_MANAGED_ARGUMENT;
+        output->address=(uint8_t *)(uintptr_t)field->bits;
         return XRT_MANAGED_OK;
     }
     if (home->owner_count || activation->code->locations[origin.value].kind==XR_RBC_VALUE_NOWHERE) {
@@ -929,12 +982,53 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
             activation->snapshots + n * sizeof(uint64_t), sizeof(uint64_t));
     return true;
 }
+/* The value-home row of an owned value whose owners its sum tag selects, or
+ * of its temporary; NULL for every other value. */
+static const XrtManagedValueHome *rbc_value_row(const XrRbcValueCode *code, uint32_t value, bool temporary) {
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    uint32_t row=home ? (temporary ? home->temporary_value_home : home->value_home) : 0;
+    return row ? &code->homes->frame.value_homes[row-1] : NULL;
+}
+/* Stage one edge transfer of such a value in its target's temporary row: a
+ * move empties the source, a copy from a borrowed formal retains every owner.
+ * Every transfer stages before any publishes, so swaps stay correct, and a
+ * value a failure leaves staged sits in a row that leave and drain retire. */
+static XrtManagedStatus rbc_value_dynamic_stage(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrLirHomeTransfer transfer) {
+    const XrtManagedValueHome *temporary=rbc_value_row(activation->code,transfer.target,true);
+    if (!temporary || !activation->payload) return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload source;
+    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,transfer.source),&source);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (source.size!=temporary->size) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *plan=NULL;
+    status=rbc_value_image_plan(module,stack,rbc_value_home(activation->code,transfer.target)->type,&plan);
+    if (status!=XRT_MANAGED_OK) return status;
+    uint8_t *staged=activation->payload+temporary->offset;
+    return transfer.transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE ?
+        xrt_value_move_empty(plan,source.address,staged) : xrt_value_copy_empty(plan,source.address,staged);
+}
+static void rbc_value_dynamic_publish(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    const XrLirHomeEdge *edge) {
+    for (size_t p=0;p<edge->count;++p) {
+        XrLirHomeTransfer transfer=activation->code->homes->transfers[edge->first+p];
+        const XrtManagedValueHome *row=rbc_value_row(activation->code,transfer.target,false);
+        if (!row) continue;
+        const XrtManagedValueHome *temporary=rbc_value_row(activation->code,transfer.target,true);
+        const XrtValuePlan *plan=NULL;
+        XR_CHECK(rbc_value_image_plan(module,stack,rbc_value_home(activation->code,transfer.target)->type,&plan)==
+            XRT_MANAGED_OK, "a staged value's type has the plan it staged with");
+        XR_CHECK(temporary && xrt_value_move_empty(plan,activation->payload+temporary->offset,
+            activation->payload+row->offset)==XRT_MANAGED_OK, "a staged value publishes into its empty row");
+    }
+}
 static XrtManagedStatus rbc_value_edge(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access) {
     const XrRbcValueCode *code=activation->code;
     RbcValueEdgeBuilder builder={.module=module,.stack=stack,.activation=activation};
     activation->publication_count=0;
     const XrLirHomeEdge *selected=NULL; size_t prepared=0;
+    bool staged=false;
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (access.index!=UINT32_MAX) {
         selected=&code->homes->edges[access.index];
@@ -943,7 +1037,10 @@ static XrtManagedStatus rbc_value_edge(const XrRbcModule *module, XrRbcStack *st
         status=rbc_value_edge_stage(module,stack,activation,selected,&prepared);
         for (size_t p=0;status==XRT_MANAGED_OK && p<selected->count;++p) {
             XrLirHomeTransfer transfer=code->homes->transfers[selected->first+p];
-            status=rbc_value_edge_pair(&builder,transfer.source,transfer.target,transfer.transfer_mode,&transfer);
+            if (rbc_value_row(code,transfer.target,false)) {
+                staged=true;
+                status=rbc_value_dynamic_stage(module,stack,activation,transfer);
+            } else status=rbc_value_edge_pair(&builder,transfer.source,transfer.target,transfer.transfer_mode,&transfer);
         }
     }
     for (uint32_t p=0;status==XRT_MANAGED_OK && p<access.count;++p) {
@@ -954,6 +1051,7 @@ static XrtManagedStatus rbc_value_edge(const XrRbcModule *module, XrRbcStack *st
     }
     const XrtPlacePublication publication={rbc_value_publication,activation};
     if (status==XRT_MANAGED_OK) status=xrt_place_edge_transfer(activation->edges,builder.owners,&publication);
+    if (status==XRT_MANAGED_OK && staged) rbc_value_dynamic_publish(module,stack,activation,selected);
     if (selected) rbc_value_edge_unstage(activation,selected,prepared);
     return status;
 }
@@ -968,6 +1066,15 @@ static XrtManagedStatus rbc_value_inline_replace(const XrRbcModule *module,XrRbc
     RbcValuePayload payload;
     XrtManagedStatus status=rbc_value_payload(module,stack,destination,&payload);
     if (status!=XRT_MANAGED_OK) return status;
+    if (home->value_home) {
+        /* Owners its sum tag selects: retire the old value, then copy the
+         * new one, retaining every owner it reaches. */
+        const XrtValuePlan *plan=NULL;
+        status=rbc_value_image_plan(module,stack,home->type,&plan);
+        if (status!=XRT_MANAGED_OK) return status;
+        xrt_value_drop(plan,payload.address);
+        return borrowed_source ? xrt_value_copy_empty(plan,borrowed_source,payload.address) : XRT_MANAGED_OK;
+    }
     XrtInlineValueSpec spec={type->size,type->alignment,home->owner_count ? activation->image->owned_offsets+type->first_owned : NULL,home->owner_count};
     XrtInlineValueHome storage={.value=payload.address};
     if (home->owner_count) {
@@ -991,6 +1098,14 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
     const XrtPlacePublication publication={rbc_value_publication,scratch};
     if (copy && rbc_value_inline(module,destination.activation->code,destination.value,true))
         return rbc_value_inline_replace(module,stack,destination,input.address);
+    if (home->value_home) {
+        /* A move takes every owner and leaves the source empty. */
+        const XrtValuePlan *plan=NULL;
+        status=rbc_value_image_plan(module,stack,home->type,&plan);
+        if (status!=XRT_MANAGED_OK) return status;
+        xrt_value_drop(plan,output.address);
+        return xrt_value_move_empty(plan,(void *)input.address,output.address);
+    }
     if (copy && from->parameter &&
         from->parameter<=source.activation->code->parameter_count &&
         source.activation->borrowed_parameters[from->parameter-1] &&
@@ -1187,7 +1302,7 @@ static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *m
         activation->inline_owner_reads = activation->owned_code && code->owner_plans;
         return activation;
     }
-    XrtManagedStatus status = xrt_managed_frame_enter_locations(runtime->root, &homes->frame, &activation->frame_locations);
+    XrtManagedStatus status = rbc_value_frame_enter(module, stack, runtime->root, homes, &activation->frame_locations);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     activation->frame = activation->frame_locations.frame;
     activation->payload = activation->frame_locations.payload;
@@ -1944,10 +2059,20 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status=rbc_value_string_replace(activation,access,source);
         break;
     case XR_RBC_VALUE_COPY:
-    case XR_RBC_VALUE_MOVE:
+    case XR_RBC_VALUE_MOVE: {
+        const XrLirValueHome *from=rbc_value_home(activation->code,access.source);
+        if (access.operation==XR_RBC_VALUE_COPY && from && from->borrow_source &&
+            activation->code->locations[access.source].kind==XR_RBC_VALUE_REGISTER) {
+            /* The register holds the address of the field, still owned by its sum. */
+            XrRbcRegister *field=rbc_value_register(stack,activation,access.source);
+            status=field && field->bits ? rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},
+                (const void *)(uintptr_t)field->bits) : XRT_MANAGED_ARGUMENT;
+            break;
+        }
         status=rbc_value_replace(module,stack,activation,(RbcValueOrigin){activation,access.result},
             rbc_value_origin(activation,access.source),access.operation==XR_RBC_VALUE_COPY);
         break;
+    }
     case XR_RBC_VALUE_PARAMETER_ADOPT: {
         /* One Header moves from the caller's actual home into this one. */
         XrtPlace to={0},from={0};

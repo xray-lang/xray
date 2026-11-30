@@ -178,7 +178,7 @@ static XrLirType rbc_lir_value_type(RbcLirCompiler *c, uint32_t value) {
     return type;
 }
 static bool rbc_lir_common_value(RbcLirCompiler *c, uint32_t value) {
-    return c->typed_values && c->homes &&
+    return c->typed_values && c->homes && !rbc_lir_borrowed_field(c, value) &&
         (c->homes->values[value].owner_count ||
          rbc_lir_callable_type(c->input, rbc_lir_value_type(c, value)) ||
          rbc_lir_captured_cell(c->input, rbc_lir_value_type(c, value)) ||

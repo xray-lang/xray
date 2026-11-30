@@ -225,14 +225,6 @@ static XrRbcRegisterKind rbc_register_kind(const XrRbcFunction *function, uint32
 
 #include "xrbc_state_admission.inc.c"
 #include "xrbc_callable_admission.inc.c"
-/* Every owner the VM reaches sits at a fixed place in its value; a module
- * whose image has a value whose owners its sum tag selects is not one this
- * VM can execute, since its fixed-owner checks would read it as owner-free. */
-static bool rbc_image_fixed_owners(const XrtValueImage *image) {
-    for (uint32_t t = 0; image && image->types && t < image->type_count; ++t)
-        if (image->types[t].dynamic_owners) return false;
-    return true;
-}
 #include "xrbc_aggregate_admission.inc.c"
 #include "xrbc_value_admission.inc.c"
 #include "xrbc_borrowed_values.inc.c"
@@ -491,9 +483,7 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
     if (!owner && !rbc_callable_signatures_valid(module)) return XR_RBC_INVALID;
     XrRbcStatus borrowed=rbc_borrowed_values_admit(module);
     if (borrowed!=XR_RBC_OK) return borrowed;
-    if (!rbc_callable_metadata_valid(module) || !rbc_callable_image_valid(module) ||
-        !rbc_image_fixed_owners(xr_rbc_module_value_image(module)) ||
-        (module->state_spec && !rbc_image_fixed_owners(module->state_spec->values))) return XR_RBC_INVALID;
+    if (!rbc_callable_metadata_valid(module) || !rbc_callable_image_valid(module)) return XR_RBC_INVALID;
     for (size_t f = 0; f < module->function_count; ++f)
         if (!rbc_aggregate_metadata_valid(module, &module->functions[f])) return XR_RBC_INVALID;
     if (!xr_rbc_state_layout_valid(module)) return XR_RBC_INVALID;
