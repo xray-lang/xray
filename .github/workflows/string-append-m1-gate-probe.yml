@@ -40,15 +40,20 @@ jobs:
           import pathlib, re, subprocess, sys
           cache = pathlib.Path('build/CMakeCache.txt').read_text(encoding='utf-8')
           cc = re.search(r'^CMAKE_C_COMPILER:FILEPATH=(.+)$', cache, re.M)[1].strip()
-          builds = {'before': '../before/build', 'after': 'build'}
-          failed = []
+          # Each CLI must run from the tree whose commit it was built from.
+          roots = {'before': pathlib.Path('../before').resolve(), 'after': pathlib.Path('.').resolve()}
+          out = pathlib.Path('gate-out').resolve()
+          out.mkdir(exist_ok=True)
+          cpu = subprocess.run(['sysctl', '-n', 'machdep.cpu.brand_string'], capture_output=True, text=True).stdout.strip()
+          (out / 'cpu.txt').write_text(cpu + '\n')
+          print('cpu:', cpu, flush=True)
           for attempt in (1, 2):
-              for name, build in builds.items():
-                  work = f'gate-out/{name}-{attempt}'
+              for name, root in roots.items():
+                  work = out / f'{name}-{attempt}'
                   print(f'::group::{name} {attempt}', flush=True)
                   done = subprocess.run([sys.executable, 'scripts/new_path_baseline.py', '--root', '.',
-                                         '--build', build, '--work', work, '--cc', cc,
-                                         '--samples', '6', '--gate-string'])
+                                         '--build', 'build', '--work', str(work), '--cc', cc,
+                                         '--samples', '6', '--gate-string'], cwd=root)
                   print('::endgroup::', flush=True)
                   print(f'{name} {attempt}: exit {done.returncode}', flush=True)
       - uses: actions/upload-artifact@v4
@@ -56,5 +61,6 @@ jobs:
         with:
           name: gate-${{ matrix.os }}-${{ matrix.index }}
           path: |
+            gate-out/cpu.txt
             gate-out/**/*.json
             gate-out/**/*.jsonl
