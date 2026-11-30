@@ -24,7 +24,7 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
     while (aggregate < module->aggregate_type_count && runtime && runtime <= image->type_count) {
         XrPodType type = module->aggregate_types[aggregate];
         const XrtValueImageType *state = &image->types[runtime - 1];
-        if (state->owned_count || state->size != type.physical.size ||
+        if (!xrt_value_image_type_owner_free(state) || state->size != type.physical.size ||
             state->alignment != type.physical.alignment) return false;
         if (type.kind == XR_POD_FIXED_INT) {
             XrtValueKind kind;
@@ -32,7 +32,7 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
             return state->kind == XRT_VALUE_FIXED_INT && state->count == type.count && width &&
                 xr_pod_value_kind((XrPodScalar)type.element, &kind) &&
                 xrt_value_kind_is_fixed_element(kind) &&
-                state->element && state->element < runtime && !image->types[state->element - 1].owned_count &&
+                state->element && state->element < runtime && xrt_value_image_type_owner_free(&image->types[state->element - 1]) &&
                 image->types[state->element - 1].kind == kind &&
                 image->types[state->element - 1].size == width;
         }
@@ -45,7 +45,7 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
             XrtValueKind kind;
             XrPodLayout scalar;
             return xr_pod_value_kind((XrPodScalar)type.element,&kind) && child->kind == kind &&
-                !child->owned_count && xr_pod_scalar_layout((XrPodScalar)type.element,&scalar) &&
+                xrt_value_image_type_owner_free(child) && xr_pod_scalar_layout((XrPodScalar)type.element,&scalar) &&
                 child->size == scalar.size && child->alignment == scalar.alignment;
         }
         if (type.element - XR_POD_SCALAR_COUNT >= aggregate) return false;

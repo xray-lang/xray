@@ -180,7 +180,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
-        home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+        !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
 static bool rbc_value_owner(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
@@ -242,7 +242,7 @@ static bool rbc_inline_tuple_result(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     for (;;) {
         const XrtValueImageType *row = &image->types[type - 1];
-        if (row->owned_count || !row->size) return false;
+        if (!xrt_value_image_type_owner_free(row) || !row->size) return false;
         if (row->kind == XRT_VALUE_TUPLE) return true;
         if (row->kind != XRT_VALUE_NULLABLE || !row->nullable_element || row->nullable_element >= type) return false;
         type = row->nullable_element;
@@ -256,7 +256,7 @@ static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCod
         !rbc_value_inline(module, code, access.other, false) || !state || !state->slots || !state->values ||
         !state->values->types || access.index >= state->slot_count || !image->slots) return false;
     const XrtValueImageType *type = &image->types[rbc_value_home(code, access.other)->type - 1];
-    if (type->kind != XRT_VALUE_TUPLE || !type->field_count || type->owned_count ||
+    if (type->kind != XRT_VALUE_TUPLE || !type->field_count || !xrt_value_image_type_owner_free(type) ||
         type->field_count > state->slot_count - access.index || type->first_field > image->slot_count ||
         type->field_count > image->slot_count - type->first_field || type->size % sizeof(int64_t) ||
         type->size / sizeof(int64_t) != type->field_count) return false;
@@ -414,7 +414,8 @@ static bool rbc_value_display_valid(const XrRbcModule *module,const XrRbcValueCo
     uint32_t type=home->type;
     for (uint32_t n=0;n<display->nullable_depth;++n) {
         const XrtValueImageType *row=&image->types[type-1];
-        if (row->kind!=XRT_VALUE_NULLABLE || row->owned_count || !row->nullable_element || row->nullable_element>=type ||
+        if (row->kind!=XRT_VALUE_NULLABLE || !xrt_value_image_type_owner_free(row) || !row->nullable_element ||
+            row->nullable_element>=type ||
             row->nullable_tag || row->nullable_payload!=image->types[row->nullable_element-1].alignment ||
             !xr_pod_nullable_layout(expected,&expected)) return false;
         type=row->nullable_element;
@@ -447,7 +448,7 @@ static bool rbc_value_try_parse_valid(const XrRbcModule *module, const XrRbcValu
     if (location.kind != XR_RBC_VALUE_AGGREGATE || !rbc_value_location_valid(function, location) ||
         !function->aggregate_values || !module->aggregate_types) return false;
     const XrtValueImageType *result = &image->types[home->type - 1];
-    if (result->kind != XRT_VALUE_NULLABLE || result->owned_count ||
+    if (result->kind != XRT_VALUE_NULLABLE || !xrt_value_image_type_owner_free(result) ||
         !result->nullable_element || result->nullable_element >= home->type || result->nullable_tag) return false;
     const XrtValueImageType *element = &image->types[result->nullable_element - 1];
     uint32_t ordinal = function->aggregate_values[location.index].type;
@@ -507,7 +508,7 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     const XrLirValueHome *home=rbc_value_home(code,value);
     return image && image->types && type && type<=image->type_count && home && home->type==type &&
-        image->types[type-1].kind==XRT_VALUE_SUM && !image->types[type-1].owned_count &&
+        image->types[type-1].kind==XRT_VALUE_SUM && xrt_value_image_type_owner_free(&image->types[type-1]) &&
         rbc_value_inline(module,code,value,output);
 }
 
@@ -549,7 +550,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     const XrtValueImageType *type=&image->types[home->type-1];
     return !home->parameter && home->type==rbc_result_value_type(callee) &&
-        type->kind==XRT_VALUE_NULLABLE && !type->owned_count;
+        type->kind==XRT_VALUE_NULLABLE && xrt_value_image_type_owner_free(type);
 }
 
 static bool rbc_checked_receivers(const XrRbcModule *module,const XrRbcFunction *function,

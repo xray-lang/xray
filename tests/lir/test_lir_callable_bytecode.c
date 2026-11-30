@@ -6,6 +6,7 @@
  *
  * test_lir_callable_bytecode.c - Real environments and borrowed stack captures
  */
+#include "base/xmalloc.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_verify.h"
@@ -108,6 +109,34 @@ static XrRbcValueAccess nullable_array_access(const XrRbcModule *module, uint32_
     CHECK(false);
     return (XrRbcValueAccess){0};
 }
+/* The VM finds owners only at fixed places, so admission refuses an image
+ * with any value whose owners a sum tag selects; the same image unmarked is
+ * admitted. */
+static void dynamic_owner_image_refused(const XrRbcProgram *program) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
+    CHECK(producer && producer->values && producer->values->type_count);
+    const XrtValueImage *image = producer->values;
+    XrtValueImageType *types = xr_malloc(image->type_count * sizeof(*types));
+    CHECK(types);
+    memcpy(types, image->types, image->type_count * sizeof(*types));
+    XrtValueImage forged = *image;
+    forged.types = types;
+    XrRbcModule view = *module;
+    XrRbcCodeOwner receiver = *producer;
+    receiver.module = &view;
+    receiver.values = &forged;
+    view.code_lease.owner = &receiver;
+    CHECK(xr_rbc_module_code_owner(&view) == &receiver);
+    const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    for (uint32_t t = 0; t < image->type_count; ++t) {
+        types[t].dynamic_owners = 1;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        types[t].dynamic_owners = 0;
+    }
+    xr_free(types);
+}
 static void nullable_array_scope_return_admission(const XrRbcProgram *program, uint32_t callee) {
     const XrRbcModule *module = xr_rbc_program_view(program);
     const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
@@ -203,6 +232,7 @@ static void nullable_array_direct_boundary(void) {
     CHECK(xr_rbc_module_prepare(module, call.index, raw, 2, xr_rbc_program_locations(program),
         &execution) == XR_RBC_INVALID && !execution);
     nullable_array_scope_return_admission(program, call.index);
+    dynamic_owner_image_refused(program);
 
     xr_lir_module_destroy(c.module);
     execute(program, 0);
