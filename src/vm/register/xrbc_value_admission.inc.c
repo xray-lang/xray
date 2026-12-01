@@ -702,7 +702,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
-        a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
+        a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
+        a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE &&
@@ -713,7 +714,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY && a.operation!=XR_RBC_VALUE_MAP &&
         a.operation!=XR_RBC_VALUE_DISPLAY && a.operation!=XR_RBC_VALUE_RECORD_FIELD && a.operation!=XR_RBC_VALUE_CLASS_FIELD &&
         a.operation!=XR_RBC_VALUE_CLASS_IS &&
-        a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_GET &&
+        a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_GET && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_RETURN &&
         !(a.operation>=XR_RBC_VALUE_BINDING_NEW && a.operation<=XR_RBC_VALUE_BINDING_DROP) &&
         (a.operation<XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_STRING_REPLACE) && a.index) return false;
@@ -1097,7 +1098,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return bytes && metadata->length>=XR_ERROR_METADATA_HEADER_BYTES+8 &&
             xr_error_metadata_u32(bytes)==XR_ERROR_METADATA_VERSION &&
             xr_error_metadata_u32(bytes+4)==XR_ERROR_METADATA_IMAGE_IDS &&
-            xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_ENUM &&
+            (xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_ENUM ||
+                xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_UNION) &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES)==a.other &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size;
     }
@@ -1106,7 +1108,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
     case XR_RBC_VALUE_NULLABLE_NONE: case XR_RBC_VALUE_NULLABLE_SOME:
     case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
-    case XR_RBC_VALUE_SUM_NEW: case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET:
+    case XR_RBC_VALUE_SUM_NEW: case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_inline_access_valid(module,code,function,a);
     case XR_RBC_VALUE_RETURN: {
         if (a.result || a.other) return false;

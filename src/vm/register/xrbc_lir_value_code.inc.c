@@ -779,6 +779,34 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_SUM_GET:
         access.operation = XR_RBC_VALUE_SUM_GET;
         access.index = (uint32_t)i->bits; break;
+    case XR_LIR_SUM_WIDEN: {
+        /* A member enters its own variant (index); a smaller error union
+         * carries a tag map (arguments), so execution never consults types. */
+        XrLirType from = rbc_lir_value_type(c, i->operands[0]);
+        access.operation = XR_RBC_VALUE_SUM_WIDEN;
+        access.other = 0;
+        if (!xr_lir_error_union(c->input, from)) {
+            if (!xr_lir_sum_widen_variant(c->input, from, i->type, 0, &access.index))
+                return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "error widening lost its member variant");
+            break;
+        }
+        const XrLirRecordField *fields = NULL; const XrLirSumVariant *variants = NULL;
+        uint32_t field_count = 0, variant_count = 0;
+        if (!xr_lir_sum_variants(c->input, from, &fields, &field_count, &variants, &variant_count) || !variant_count)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "error widening lost its source union");
+        uint32_t *map = xr_malloc((size_t)variant_count * sizeof(*map));
+        if (!map) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own an error widening map");
+        bool mapped = true;
+        for (uint32_t s = 0; mapped && s < variant_count; ++s)
+            mapped = xr_lir_sum_widen_variant(c->input, from, i->type, s, &map[s]);
+        bool stored = mapped && rbc_lir_value_arguments(c, map, variant_count, &access.first);
+        xr_free(map);
+        if (!mapped) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "error widening lost a source variant");
+        if (!stored) return false;
+        access.other = 1;
+        access.count = variant_count;
+        break;
+    }
     case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD:
         access.operation=i->op==XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD : XR_RBC_VALUE_RECORD_FIELD;
         access.index=(uint32_t)i->bits; break;

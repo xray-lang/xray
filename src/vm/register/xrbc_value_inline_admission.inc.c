@@ -87,24 +87,68 @@ static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCod
         rbc_value_location_valid(function,location) && location.kind==XR_RBC_VALUE_REGISTER &&
         rbc_register_kind(function,location.index)==XR_RBC_BITS;
 }
+/* The one field slot of a variant that carries exactly one: an error union's
+ * member, held at its slot offset within the union's bytes. */
+static bool rbc_value_member_slot(const XrtValueImage *image,const XrtValueImageType *type,uint32_t variant,
+    XrtValueImageSlot *output) {
+    if (type->kind!=XRT_VALUE_SUM || !image->variants || !image->slots || variant>=type->variant_count ||
+        type->first_variant>image->variant_count || type->variant_count>image->variant_count-type->first_variant)
+        return false;
+    XrtValueImageVariant row=image->variants[type->first_variant+variant];
+    if (row.field_count!=1 || type->first_field>image->slot_count ||
+        row.first_field>=image->slot_count-type->first_field) return false;
+    XrtValueImageSlot slot=image->slots[type->first_field+row.first_field];
+    if (!slot.type || slot.type>image->type_count || slot.offset>type->size ||
+        image->types[slot.type-1].size>type->size-slot.offset) return false;
+    *output=slot;
+    return true;
+}
+/* SUM_WIDEN moves a member, or a smaller union's carried member, into the
+ * variant its compile-time map names. A result whose owners its tag selects
+ * takes the operand's reference, so the operand owns it in this frame. */
+static bool rbc_value_widen_valid(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,XrRbcValueAccess a,const XrtValueImageType *type) {
+    const XrtValueImage *image=xr_rbc_module_value_image(module);
+    XrtValueImageSlot slot;
+    if (a.window || !type->sum_tag_size || type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag ||
+        (!type->dynamic_owners && !xrt_value_image_type_owner_free(type))) return false;
+    if (!a.other) {
+        if (a.first || a.count || !rbc_value_member_slot(image,type,a.index,&slot) ||
+            !rbc_value_inline_operand(module,code,function,a.source,slot.type,false)) return false;
+        return !type->dynamic_owners || xrt_value_image_type_owner_free(&image->types[slot.type-1]) ||
+            rbc_value_moved_owner(code,a.source);
+    }
+    if (a.other!=1 || a.index || !rbc_value_inline(module,code,a.source,false)) return false;
+    const XrtValueImageType *from=&image->types[rbc_value_home(code,a.source)->type-1];
+    if (from->kind!=XRT_VALUE_SUM || !from->sum_tag_size || from->sum_tag>from->size ||
+        from->sum_tag_size>from->size-from->sum_tag || !a.count || a.count!=from->variant_count ||
+        !code->arguments || a.first>code->argument_count || a.count>code->argument_count-a.first) return false;
+    for (uint32_t s=0;s<a.count;++s) {
+        XrtValueImageSlot member;
+        if (!rbc_value_member_slot(image,from,s,&member) ||
+            !rbc_value_member_slot(image,type,code->arguments[a.first+s],&slot) || member.type!=slot.type) return false;
+    }
+    return !type->dynamic_owners || xrt_value_image_type_owner_free(from) || rbc_value_moved_owner(code,a.source);
+}
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
     bool class_push=a.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=a.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;
-    bool sum_get=a.operation==XR_RBC_VALUE_SUM_GET;
-    bool create=class_new || a.operation==XR_RBC_VALUE_RECORD_NEW || sum_new ||
+    bool sum_get=a.operation==XR_RBC_VALUE_SUM_GET, sum_widen=a.operation==XR_RBC_VALUE_SUM_WIDEN;
+    bool create=class_new || a.operation==XR_RBC_VALUE_RECORD_NEW || sum_new || sum_widen ||
         a.operation==XR_RBC_VALUE_NULLABLE_NONE || a.operation==XR_RBC_VALUE_NULLABLE_SOME;
     uint32_t value=create ? a.result : a.source;
     if (!rbc_value_inline(module,code,value,create)) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     const XrtValueImageType *type=&image->types[home->type-1];
-    if (sum_new || sum_tag || sum_get) {
+    if (sum_new || sum_tag || sum_get || sum_widen) {
         if (type->kind!=XRT_VALUE_SUM || !image->variants ||
             type->first_variant>image->variant_count ||
             type->variant_count>image->variant_count-type->first_variant) return false;
+        if (sum_widen) return rbc_value_widen_valid(module,code,function,a,type);
         if (sum_new) {
             if (a.index>=type->variant_count || a.other || a.window) return false;
             const XrtValueImageVariant *variant=&image->variants[type->first_variant+a.index];

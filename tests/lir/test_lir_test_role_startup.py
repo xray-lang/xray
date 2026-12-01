@@ -26,7 +26,7 @@ def invoke(root, name, command):
     return completed.returncode, completed.stdout, completed.stderr
 
 
-def run_entry(args, root, source, label, *options, session=False, run_options=(), vm_refusal=None):
+def run_entry(args, root, source, label, *options, session=False, run_options=()):
     selection = ["--stdlib", args.source_root / "stdlib", *options]
     generated = root / (label + ".c")
     vm = invoke(root, label + "-vm", [args.vm_driver, source, *selection, *run_options])
@@ -45,11 +45,7 @@ def run_entry(args, root, source, label, *options, session=False, run_options=()
     compilation = invoke(root, label + "-compile", command)
     assert compilation[0] == 0, (compilation, root)
     native = invoke(root, label + "-native", [binary, *run_options])
-    if vm_refusal is None:
-        assert vm == native, (label, vm, native, root)
-    else:
-        # The register VM refuses this program; only native output is pinned.
-        assert vm[:2] == (1, b"") and vm_refusal in vm[2], (label, vm, root)
+    assert vm == native, (label, vm, native, root)
     return native
 
 

@@ -49,31 +49,83 @@ static XrtManagedStatus rbc_class_string_replace(const XrRbcModule *module, XrRb
 /* A sum whose owners its tag selects takes each owner operand's reference:
  * the operand's own home is emptied, then the payload is published into the
  * result's empty row. Owner-free fields stay plain copies. */
+static XrtManagedStatus rbc_value_operand_take(RbcValueActivation *activation,uint32_t operand) {
+    const XrLirValueHome *from=rbc_value_home(activation->code,operand);
+    if (!from || from->parameter || !activation->payload) return XRT_MANAGED_ARGUMENT;
+    if (from->value_home) {
+        memset(activation->payload+from->offset,0,from->size);
+        return XRT_MANAGED_OK;
+    }
+    for (size_t leaf=0;leaf<from->owner_count;++leaf) {
+        XrtManagedHeader *moved=NULL;
+        XrtManagedStatus status=xrt_managed_slot_take(activation->frame,from->first_owner+leaf,&moved);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    return XRT_MANAGED_OK;
+}
+static XrtManagedStatus rbc_value_sum_store(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,uint32_t result,const XrtValueImageType *type,const uint8_t *snapshot) {
+    RbcValuePayload output;
+    XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,result},&output);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (output.size!=type->size) return XRT_MANAGED_ARGUMENT;
+    memcpy(output.address,snapshot,type->size);
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_value_sum_publish(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,const XrtValueImageType *type,
     XrtValueImageVariant variant,const uint8_t *snapshot) {
     for (uint32_t p=0;p<access.count;++p) {
         XrtValueImageSlot slot=activation->image->slots[type->first_field+variant.first_field+p];
         if (xrt_value_image_type_owner_free(&activation->image->types[slot.type-1])) continue;
-        uint32_t operand=activation->code->arguments[access.first+p];
-        const XrLirValueHome *from=rbc_value_home(activation->code,operand);
-        if (!from || from->parameter || !activation->payload) return XRT_MANAGED_ARGUMENT;
-        if (from->value_home) {
-            memset(activation->payload+from->offset,0,from->size);
-            continue;
-        }
-        for (size_t leaf=0;leaf<from->owner_count;++leaf) {
-            XrtManagedHeader *moved=NULL;
-            XrtManagedStatus status=xrt_managed_slot_take(activation->frame,from->first_owner+leaf,&moved);
-            if (status!=XRT_MANAGED_OK) return status;
-        }
+        XrtManagedStatus status=rbc_value_operand_take(activation,activation->code->arguments[access.first+p]);
+        if (status!=XRT_MANAGED_OK) return status;
     }
-    RbcValuePayload output;
-    XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
-    if (status!=XRT_MANAGED_OK) return status;
-    if (output.size!=type->size) return XRT_MANAGED_ARGUMENT;
-    memcpy(output.address,snapshot,type->size);
-    return XRT_MANAGED_OK;
+    return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
+}
+/* An error union receives a member in the variant the map names: a member
+ * operand packs into that variant's slot, a smaller union's carried member is
+ * copied from its own slot. The operand's reference moves with the bytes. */
+static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,const XrtValueImageType *type) {
+    const XrtValueImage *image=activation->image;
+    if (type->size>activation->snapshot_capacity || !type->sum_tag_size || type->sum_tag>type->size ||
+        type->sum_tag_size>type->size-type->sum_tag) return XRT_MANAGED_ARGUMENT;
+    uint8_t *snapshot=activation->snapshots;
+    memset(snapshot,0,type->size);
+    uint32_t to=access.index;
+    const XrtValueImageType *moved=NULL;
+    XrtValueImageSlot slot;
+    if (!access.other) {
+        if (!rbc_value_member_slot(image,type,to,&slot)) return XRT_MANAGED_ARGUMENT;
+        XrtManagedStatus status=rbc_value_inline_pack(module,stack,activation,access.source,slot.type,
+            snapshot+slot.offset);
+        if (status!=XRT_MANAGED_OK) return status;
+        moved=&image->types[slot.type-1];
+    } else {
+        const XrtValueImageType *from=&image->types[rbc_value_home(activation->code,access.source)->type-1];
+        RbcValuePayload input;
+        XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&input);
+        if (status!=XRT_MANAGED_OK) return status;
+        uint32_t tag=0;
+        XrtValueImageSlot member;
+        if (input.size!=from->size || input.lanes || !from->sum_tag_size || from->sum_tag>from->size ||
+            from->sum_tag_size>from->size-from->sum_tag) return XRT_MANAGED_ARGUMENT;
+        memcpy(&tag,input.address+from->sum_tag,from->sum_tag_size);
+        if (tag>=access.count || !rbc_value_member_slot(image,from,tag,&member)) return XRT_MANAGED_ARGUMENT;
+        to=activation->code->arguments[access.first+tag];
+        if (!rbc_value_member_slot(image,type,to,&slot) || slot.type!=member.type) return XRT_MANAGED_ARGUMENT;
+        memcpy(snapshot+slot.offset,input.address+member.offset,image->types[slot.type-1].size);
+        moved=from;
+    }
+    memcpy(snapshot+type->sum_tag,&to,type->sum_tag_size);
+    if (!type->dynamic_owners)
+        return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},snapshot);
+    if (!xrt_value_image_type_owner_free(moved)) {
+        XrtManagedStatus status=rbc_value_operand_take(activation,access.source);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
 }
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
@@ -82,15 +134,16 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
     bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool create=class_new || access.operation==XR_RBC_VALUE_RECORD_NEW ||
-        access.operation==XR_RBC_VALUE_SUM_NEW ||
+        access.operation==XR_RBC_VALUE_SUM_NEW || access.operation==XR_RBC_VALUE_SUM_WIDEN ||
         access.operation==XR_RBC_VALUE_NULLABLE_NONE || access.operation==XR_RBC_VALUE_NULLABLE_SOME;
     const XrLirValueHome *home=rbc_value_home(activation->code,create ? access.result : access.source);
     const XrtValueImageType *type=&activation->image->types[home->type-1];
-    if (access.operation>=XR_RBC_VALUE_SUM_NEW && access.operation<=XR_RBC_VALUE_SUM_GET) {
+    if (access.operation>=XR_RBC_VALUE_SUM_NEW && access.operation<=XR_RBC_VALUE_SUM_WIDEN) {
         if (type->kind!=XRT_VALUE_SUM || !activation->image->variants ||
             type->first_variant>activation->image->variant_count ||
             type->variant_count>activation->image->variant_count-type->first_variant)
             return XRT_MANAGED_ARGUMENT;
+        if (access.operation==XR_RBC_VALUE_SUM_WIDEN) return rbc_value_sum_widen(module,stack,activation,access,type);
         if (access.operation==XR_RBC_VALUE_SUM_TAG) {
             RbcValuePayload input;
             XrtManagedStatus status=rbc_value_payload(module,stack,

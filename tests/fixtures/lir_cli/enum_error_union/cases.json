@@ -2,26 +2,22 @@
  "catch_members": {
   "exit": 1,
   "stdout": "5\nempty\nbad@7\nio-4\nclosed\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Empty\n",
-  "vm_refusal": "operation has no admitted bytecode implementation: sum_widen"
+  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Empty\n"
  },
  "widen_subset": {
   "exit": 1,
   "stdout": "ok4\nother\nclosed\ncode-3\nempty\nbad7\n5\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: IoFail.Code(-8)\n",
-  "vm_refusal": "operation has no admitted bytecode implementation: sum_widen"
+  "stderr": "[Uncaught Panic] E0446: try! failed: IoFail.Code(-8)\n"
  },
  "managed_members": {
   "exit": 1,
   "stdout": "5\nempty\nunexpected x@3\n/tmp/ab#-4\nclosed\n140\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Bad(\"unexpected x\", 3)\n",
-  "vm_refusal": "operation has no admitted bytecode implementation: sum_widen"
+  "stderr": "[Uncaught Panic] E0446: try! failed: ParseError.Bad(\"unexpected x\", 3)\n"
  },
  "partial_catch": {
   "exit": 1,
   "stdout": "-1\n4\n",
-  "stderr": "[Uncaught Panic] E0446: try! failed: IoFail.Code(-4)\n",
-  "vm_refusal": "operation has no admitted bytecode implementation: sum_widen"
+  "stderr": "[Uncaught Panic] E0446: try! failed: IoFail.Code(-4)\n"
  },
  "partial_rethrow": {
   "lowering_error": ":22:4: rethrow of a partly caught error union is not supported by LIR lowering yet"
