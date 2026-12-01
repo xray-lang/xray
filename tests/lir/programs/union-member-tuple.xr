@@ -1,0 +1,17 @@
+// A tuple is a legal union member, but sum construction has no tuple operand
+// form yet: both LIR drivers refuse it by name.
+type Pair = (i64, i64)
+
+fn first(v: Pair | bool) -> i64 {
+    return match (v) {
+        is Pair p => p.0,
+        is bool => -1,
+    }
+}
+
+fn run() {
+    const p: Pair = (2, 3)
+    print(first(p))
+}
+
+run()

@@ -490,6 +490,10 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
         /* An optional Array keeps its element owner apart from a plain value plan. */
         if (shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY)
             return lower_unsupported(c, "enum payload field of an optional Array");
+        /* Sum construction has no tuple operand form yet; refuse it here by name
+         * instead of failing the construction it would reach. */
+        if (shape.kind == XR_LIR_TYPE_TUPLE)
+            return lower_unsupported(c, "enum payload field of a tuple");
         *output = carrier; return true;
     }
     switch (carrier) {

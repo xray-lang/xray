@@ -1,0 +1,5 @@
+// A borrowed view is never a union member.
+fn f(v: Slice<i64> | bool) -> bool {
+    return v is bool
+}
+print(1)

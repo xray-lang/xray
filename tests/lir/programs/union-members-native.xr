@@ -1,0 +1,30 @@
+// Struct, Map and Optional-String members run in native C. A null Optional
+// leaf, at the top or nested in a struct, owns nothing to move into the sum.
+// The register VM still refuses reading such a field out of a sum.
+struct Person {
+    name: string?
+    age: i64
+}
+
+fn describe(v: Person | Map<string, i64> | string? | bool) -> string {
+    return match (v) {
+        is Person p => (p.name ?? "anon") + ":" + string(p.age),
+        is Map<string, i64> m => "map:" + string(len(m)),
+        is string? s => s ?? "none",
+        is bool b => b ? "yes" : "no",
+    }
+}
+
+fn run() {
+    const nobody: string? = null
+    const someone: string? = "ada"
+    const scores: Map<string, i64> = {"a": 1, "b": 2}
+    print(describe(Person{ name: nobody, age: 3 }))
+    print(describe(Person{ name: someone, age: 36 }))
+    print(describe(scores))
+    print(describe(nobody))
+    print(describe(someone))
+    print(describe(true))
+}
+
+run()

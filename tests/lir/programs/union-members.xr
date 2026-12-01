@@ -1,0 +1,38 @@
+// A union member may be any stored value. Arrays, enums and Optionals of
+// scalars run on both backends: each member is its variant's single field,
+// `is T` tests the tag and `is T name` reads the field out.
+enum Color {
+    Red,
+    Green,
+}
+
+fn describe(v: Array<i64> | Color | i64? | bool) -> string {
+    return match (v) {
+        is Array<i64> xs => "array:" + string(len(xs)),
+        is Color c => c == Color.Red ? "red" : "green",
+        is i64? o => "optional:" + string(o ?? -1),
+        is bool b => b ? "yes" : "no",
+    }
+}
+
+fn total(v: Array<i64> | bool) -> i64 {
+    if (v is bool) { return -1 }
+    var sum = 0
+    for (x in v) { sum = sum + x }
+    return sum
+}
+
+fn run() {
+    const xs: Array<i64> = [4, 5, 6]
+    const some: i64? = 7
+    const none: i64? = null
+    print(describe(xs))
+    print(describe(Color.Green))
+    print(describe(some))
+    print(describe(none))
+    print(describe(false))
+    print(total(xs))
+    print(total(true))
+}
+
+run()

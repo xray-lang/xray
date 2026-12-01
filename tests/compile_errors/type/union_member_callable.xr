@@ -1,0 +1,5 @@
+// A callable value is not admitted as a union member.
+fn f(v: (fn(i64) -> i64) | bool) -> bool {
+    return v is bool
+}
+print(1)

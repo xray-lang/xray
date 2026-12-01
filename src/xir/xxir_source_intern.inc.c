@@ -189,7 +189,7 @@ static bool source_intern_type(SourceContext *ctx, XrXirTypeNode node, XrXirType
                 message="E0352: data union members have an inheritance relation; declare their common ancestor type instead";
                 break;
             case XR_XIR_DATA_UNION_MEMBER_NOT_CLOSED:
-                message="E0352: a data union member must be a closed scalar or string type, or a Class identity";
+                message="E0352: a data union member must be a stored value; views, callables, Cells and runtime handles are not admitted as members";
                 break;
             default:
                 message="data union normalization failed";

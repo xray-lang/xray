@@ -1,0 +1,6 @@
+// A member that carries a type parameter anywhere inside it is rejected, not
+// only a bare one.
+fn f<T>(v: Array<T> | bool) -> bool {
+    return v is bool
+}
+print(1)

@@ -44,7 +44,9 @@ CASES = [
     ("signedness", 'var small: u8 = 7\nvar value: i32 | string = small\n', False,
      "not exactly an admitted data-union member"),
     ("error_member", 'var value: Error | i64 = 7\n', False, "E0352"),
-    ("nominal_member", 'struct Value { number: i64 }\nvar value: Value | i64 = 7\n', False, "E0352"),
+    # Any stored value is a member: a struct is admitted, a view is not.
+    ("nominal_member", 'struct Value { number: i64 }\nvar value: Value | i64 = 7\n', True, ""),
+    ("view_member", 'fn use(value: Slice<i64> | i64) {}\n', False, "E0352"),
     ("type_parameter_member", 'fn wrap<T>(x: T | string) {}\n', False, "E0399"),
     ("union_conversion", 'var narrow: i64 | string = 1\nvar wide: i64 | string | bool = narrow\n', False, "E0329"),
     ("ambiguous_literal_code", 'var value: i16 | i32 = 5\n', False, "E0328"),
