@@ -33,6 +33,13 @@ static bool source_collection_key_spelling_available(SourceContext *ctx,AstNode 
         if(!source_collection_key_spelling_available(ctx,site,current.nominal.arguments[n],depth+1))return false;
     return true;
 }
+/* A collection literal takes its type from its context, and a union context
+ * does not pick a member for it, so a declared union would not type such an
+ * element. No union repair is offered for a collection holding one. */
+static bool source_collection_context_literal(AstNode *item) {
+    for(uint32_t depth=0;item && item->type==AST_GROUPING && depth<128;++depth)item=item->as.grouping;
+    return item && (item->type==AST_ARRAY_LITERAL || item->type==AST_MAP_LITERAL);
+}
 static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
     const XrHirCollectionInput *input,SourceCollectionUnionHint *out) {
     *out=(SourceCollectionUnionHint){0};
@@ -41,6 +48,11 @@ static bool source_collection_union_hint(SourceContext *ctx,AstNode *node,
     if(!constructor_visible)return true;
     XrXirType *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
     bool map=input->kind==XR_HIR_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;
+    if(node->type!=(map?AST_MAP_LITERAL:AST_ARRAY_LITERAL))return true;
+    AstNode **items=map?node->as.map_literal.values:node->as.array_literal.elements;
+    uint32_t written=(uint32_t)(map?node->as.map_literal.count:node->as.array_literal.count);
+    for(uint32_t n=0;n<input->count && n<written;++n)
+        if(!input->entries[n].spread && source_collection_context_literal(items[n]))return true;
     for(uint32_t n=0;n<input->count;++n) {
         if(!source_request_poll(ctx,node))return false;
         XrHirCollection entry={0};XrHirCollectionError error={0};

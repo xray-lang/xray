@@ -125,6 +125,9 @@ def collection_types(binary: str, root: Path) -> None:
         ('var values=[Set([1]),Set(["a"])]\n', 'Array literal elements have different types: Set<i64> and Set<string>',
          'the first element is Set<i64>; without a declared Array type, every element must be Set<i64>',
          'for a fixed number of elements, use a tuple: (Set([1]), Set(["a"]))'),
+        ('var values=[[1],["a"]]\n', 'Array literal elements have different types: Array<i64> and Array<string>',
+         'the first element is Array<i64>; without a declared Array type, every element must be Array<i64>',
+         'for a fixed number of elements, use a tuple: ([1], ["a"])'),
         ('var value={"a":1,2:3}\n', 'Map literal keys have different types: string and i64',
          'the first key is string; without a declared Map type, every key must be string',
          'declare Map<K, V> with one key type for all entries'),
@@ -141,8 +144,13 @@ def collection_types(binary: str, root: Path) -> None:
         errors = [line for line in lines if 'error:' in line]
         notes = [line for line in lines if 'note:' in line]
         assert len(errors) == 1 and errors[0].endswith('error: E0326: ' + message), lines
+        # A Set is a union member too, so its elements get the union hint. A Map
+        # literal takes its type from its context, which a union does not give,
+        # so a collection of Map literals gets none.
         union = ('to keep both types in one Map, declare Map<string, i64 | string>' if source.startswith('var user=')
-                 else 'to keep both types in one Array, declare Array<i64 | string>' if source.startswith('var values=[1,') else None)
+                 else 'to keep both types in one Array, declare Array<i64 | string>' if source.startswith('var values=[1,')
+                 else 'to keep both types in one Array, declare Array<Set<i64> | Set<string>>' if source.startswith('var values=[Set(')
+                 else None)
         json_hint = source.startswith('var user=')
         assert len(notes) == 2 + bool(union) + json_hint and notes[0].endswith('note: ' + first) and notes[1].endswith('note: ' + repair), lines
         if json_hint:
@@ -154,7 +162,8 @@ def collection_types(binary: str, root: Path) -> None:
             assert notes[2 + json_hint].endswith('note: ' + union), lines
             binding = 'user' if source.startswith('var user=') else 'values'
             assert ':1:5: note:' in notes[2 + json_hint], lines
-            annotation = 'Map<string, string | i64>' if binding == 'user' else 'Array<i64 | string>'
+            # The declaration the hint suggests must itself check.
+            annotation = union.rsplit('declare ', 1)[1]
             path.write_text(source.replace('var '+binding+'=', 'var '+binding+':'+annotation+'='), encoding='utf-8')
             command([binary, 'check', str(path)])
     for key in ('"not valid"', '"fn"', '""', 'key'):
