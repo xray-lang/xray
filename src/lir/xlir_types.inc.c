@@ -389,7 +389,7 @@ static bool lir_named_sum_equal(const XrLirTypeData *found, XrLirTypeView shape,
         !lir_record_schema_equal(found->fields, fields, field_count, true)) return false;
     for (uint32_t v = 0; v < shape.count; ++v)
         if (found->variants[v].name_length != variants[v].name_length ||
-            memcmp(found->variants[v].name, variants[v].name, variants[v].name_length)) return false;
+            !lir_name_bytes_equal(found->variants[v].name, variants[v].name, variants[v].name_length)) return false;
     return true;
 }
 
