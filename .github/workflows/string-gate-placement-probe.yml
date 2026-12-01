@@ -1,0 +1,110 @@
+name: String gate placement probe
+
+on:
+  push:
+    branches: [probe/string-gate-placement, probe/string-gate-placement-slowed]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  unix:
+    name: ${{ matrix.os }} attempt ${{ matrix.attempt }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04, ubuntu-24.04-arm]
+        attempt: ${{ fromJSON(github.ref_name == 'probe/string-gate-placement-slowed' && '[1, 2]' || '[1, 2, 3]') }}
+    env:
+      NO_COLOR: '1'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the CLI
+        run: |
+          command -v ninja || python -m pip install ninja
+          cmake --preset default -DXRAY_USE_COMPILER_CACHE=OFF
+          cmake --build build --parallel 4 --target xray
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15.2'
+      - name: String gate
+        run: python ci-probe/gate_result.py gate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unix-${{ matrix.os }}-${{ matrix.attempt }}
+          path: |
+            gate-out/probe-result.json
+            gate-out/baseline.json
+
+  windows-shard:
+    name: Windows attempt ${{ matrix.attempt }} shard ${{ matrix.shard }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: ${{ fromJSON(github.ref_name == 'probe/string-gate-placement-slowed' && '[1, 2]' || '[1, 2, 3]') }}
+        shard: [1, 2, 3]
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      NO_COLOR: '1'
+      VSLANG: '1033'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build the CLI
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          cmake --preset default -DXRAY_USE_COMPILER_CACHE=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build build --parallel 4 --target xray
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15.2'
+      - name: String gate shard
+        run: python ci-probe/gate_result.py shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: receipt-${{ matrix.attempt }}-${{ matrix.shard }}
+          path: gate-out/string-gate-shard.json
+
+  windows-merge:
+    name: Windows attempt ${{ matrix.attempt }} gate
+    needs: windows-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: ${{ fromJSON(github.ref_name == 'probe/string-gate-placement-slowed' && '[1, 2]' || '[1, 2, 3]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: receipt-${{ matrix.attempt }}-*
+          path: receipts
+      - name: Merge the shards
+        run: python3 ci-probe/gate_result.py merge
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-${{ matrix.attempt }}
+          path: gate-out/*.json
