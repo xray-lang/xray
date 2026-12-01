@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import statistics
 import subprocess
@@ -43,6 +44,18 @@ RUNNER_SLOWED = [2943, 2767, 2954, 2791, 2937, 2993, 2749, 2750, 2967, 2964, 293
                  2924, 3048, 3316, 3150, 2919, 2922, 2929, 3135, 2872, 3061, 3126, 3045, 2928, 2894, 2756, 2777]
 
 
+# Fastest of 16 in-process 4M appends per launch, microseconds, median of 8
+# shuffled launches at each of 16 code offsets (0, 4, ... 60 bytes of no-ops
+# before the loop) on a hosted Windows runner (AMD EPYC 9V45, MSVC 19.44):
+# the generated program and the C reference built with the gate's flags.
+# Each is about 1.3 times slower at some placements, at different offsets.
+WINDOWS_OFFSETS = tuple(range(0, 64, 4))
+WINDOWS_XRAY = [2401, 2432, 2386, 2466, 2447, 2876, 2874, 2906, 2878, 2327, 2392, 2429, 2322, 2323, 2416, 2406]
+WINDOWS_C = [2216, 2248, 2182, 2225, 2216, 2231, 2218, 2188, 2779, 2772, 2777, 2797, 2813, 2249, 2280, 2237]
+# Code offsets of the synthetic schedules below.
+OFFSETS = BASELINE.string_code_offsets(4)
+
+
 def repetitions(seconds, sample):
     """In-process nanoseconds of one launch whose fastest repetition took `seconds`."""
     fastest = round(seconds * 1e9)
@@ -51,9 +64,10 @@ def repetitions(seconds, sample):
     return nanos
 
 
-def measured(count, engine, sample, seconds):
+def measured(count, engine, sample, seconds, offset=None):
     """One sample record; native and C launches carry their in-process repetitions."""
-    row = {"label": f"String append {count}", "engine": engine, "sample": sample, "status": "PASS"}
+    row = {"label": f"String append {count}", "engine": engine, "sample": sample, "offset": offset,
+           "status": "PASS"}
     if BASELINE.string_timed_engine(engine):
         row["append_nanoseconds"] = repetitions(seconds, sample)
         row["seconds"] = seconds + LAUNCH_SECONDS * (1 + sample % 3)
@@ -65,25 +79,38 @@ def measured(count, engine, sample, seconds):
 def retimed(row, seconds):
     """The same record measured at a different time."""
     count = int(row["label"].removeprefix("String append "))
-    return dict(row, **measured(count, row["engine"], row["sample"], seconds))
+    return dict(row, **measured(count, row["engine"], row["sample"], seconds, row["offset"]))
 
 
-def paired_samples(count, engine, reference, actual_times, reference_times):
+def paired_samples(count, engine, reference, actual_times, reference_times, offsets=None, samples=None):
+    """Records in the gate's order. Times are per sample, or a function of sample and offset."""
+    if offsets is None:
+        offsets = OFFSETS if BASELINE.string_timed_engine(engine) else (None,)
+
+    def seconds(times, sample, offset):
+        return times(sample, offset) if callable(times) else times[sample]
+    if samples is None:
+        samples = len(actual_times)
     records = []
-    for sample, (actual, control) in enumerate(zip(actual_times, reference_times, strict=True)):
-        pair = [(engine, actual), (reference, control)]
-        for name, seconds in reversed(pair) if sample % 2 else pair:
-            records.append(dict(measured(count, name, sample, seconds), pair_engine=engine))
+    for sample in range(samples):
+        pair = [(engine, actual_times), (reference, reference_times)]
+        start = sample % len(offsets)
+        for offset in offsets[start:] + offsets[:start]:
+            for name, times in reversed(pair) if sample % 2 else pair:
+                records.append(dict(measured(count, name, sample, seconds(times, sample, offset), offset),
+                                    pair_engine=engine))
     return records
 
 
-def passing_samples(blocks):
+def passing_samples(blocks, offsets=OFFSETS):
     records = []
     for count in BASELINE.STRING_SIZES:
         for backend, reference, limit in GATE_BACKENDS:
             for form in GATE_FORMS:
-                records.extend(paired_samples(count, backend + form, reference,
-                                              [10 * limit] * (2 * blocks), [10.0] * (2 * blocks)))
+                engine = backend + form
+                placed = offsets if BASELINE.string_timed_engine(engine) else (None,)
+                records.extend(paired_samples(count, engine, reference, [10 * limit] * (2 * blocks),
+                                              [10.0] * (2 * blocks), placed))
     return records
 
 
@@ -91,9 +118,15 @@ def gate_row(result, count, engine):
     return next(row for row in result["rows"] if (row["count"], row["engine"]) == (count, engine))
 
 
-def benchmark_engines(counts):
+def benchmark_engines(counts, offsets=OFFSETS):
     names = ["CPython", "C -O2", *(backend + form for backend, _, _ in GATE_BACKENDS for form in GATE_FORMS)]
-    return {f"String append {count}": {name: [name, str(count)] for name in names} for count in counts}
+    engines = {}
+    for count in counts:
+        placed = offsets if count in BASELINE.STRING_SIZES else (0,)
+        engines[f"String append {count}"] = {
+            name: ({offset: [name, str(count), str(offset)] for offset in placed}
+                   if BASELINE.string_timed_engine(name) else [name, str(count)]) for name in names}
+    return engines
 
 
 def printed_digest(row, count):
@@ -102,7 +135,7 @@ def printed_digest(row, count):
     return hashlib.sha256(f"{count}\n".encode("ascii")).hexdigest()
 
 
-def windows_shard_receipts(commit, blocks=6):
+def windows_shard_receipts(commit, blocks=2):
     sizes = (1, 1_000_000, *BASELINE.STRING_SIZES)
     receipts = []
     for shard in (1, 2, 3):
@@ -110,15 +143,19 @@ def windows_shard_receipts(commit, blocks=6):
         for count in sizes:
             for backend, reference, limit in GATE_BACKENDS:
                 for form in GATE_FORMS[shard - 1::3]:
-                    pair = paired_samples(count, backend + form, reference, [10 * limit] * (2 * blocks),
-                                          [10.0] * (2 * blocks))
+                    engine = backend + form
+                    placed = (None,) if not BASELINE.string_timed_engine(engine) else (
+                        OFFSETS if count in BASELINE.STRING_SIZES else (0,))
+                    pair = paired_samples(count, engine, reference, [10 * limit] * (2 * blocks),
+                                          [10.0] * (2 * blocks), placed)
                     for row in pair:
                         row.update(exit=0, timed_out=False, state="TERMINAL_DRAINED",
                                    stdout_sha256=printed_digest(row, count),
                                    stderr_sha256=hashlib.sha256(b"").hexdigest())
                     samples.extend(pair)
         receipts.append({
-            "schema": 2, "shard": shard, "host": f"windows-{shard}", "blocks": blocks, "timed_rounds": ROUNDS,
+            "schema": 3, "shard": shard, "host": f"windows-{shard}", "blocks": blocks, "timed_rounds": ROUNDS,
+            "code_offsets": list(OFFSETS),
             "identity": {"product": "xray-lang", "target": "windows-x86_64", "commit": commit,
                          "dirty": False, "buildProfile": "Release"},
             "compiler_sha256": "f" * 64, "python_version": "3.15.2", "samples": samples,
@@ -223,7 +260,7 @@ class StringBaselineTests(unittest.TestCase):
                 row["seconds"] += 0.010
         wall = {name: sum(row["seconds"] for row in pair if row["engine"] == name) for name in (engine, "C -O2")}
         self.assertGreater(wall[engine] / wall["C -O2"], 2.0)
-        result = BASELINE.string_performance_gate([*records, *pair], 3)
+        result = BASELINE.string_performance_gate([*records, *pair], 3, OFFSETS)
         row = gate_row(result, count, engine)
         self.assertEqual(row["status"], "PASS")
         self.assertAlmostEqual(row["ratio"], 1.2)
@@ -240,7 +277,7 @@ class StringBaselineTests(unittest.TestCase):
             # A slow stretch of the runner covers all but one repetition of every launch.
             row["append_nanoseconds"] = [value * 3 if value != fastest else value
                                          for value in row["append_nanoseconds"]]
-        result = BASELINE.string_performance_gate([*records, *pair], 2)
+        result = BASELINE.string_performance_gate([*records, *pair], 2, OFFSETS)
         row = gate_row(result, count, engine)
         self.assertEqual(row["status"], "PASS")
         self.assertAlmostEqual(row["ratio"], 1.3)
@@ -251,15 +288,15 @@ class StringBaselineTests(unittest.TestCase):
         blocks = len(RUNNER_C) // 2
         records = [r for r in passing_samples(blocks) if (r["label"], r["pair_engine"]) !=
                    (f"String append {count}", engine)]
-        for candidate, status, ratio in ((RUNNER_XRAY, "PASS", 1.252), (RUNNER_SLOWED, "FAIL", 1.751)):
+        # Launches measured at one placement: every offset sees the same distribution.
+        for candidate, status, ratio in ((RUNNER_XRAY, "PASS", 1.295), (RUNNER_SLOWED, "FAIL", 1.796)):
             pair = paired_samples(count, engine, "C -O2", [value / 1e6 for value in candidate],
                                   [value / 1e6 for value in RUNNER_C])
             with self.subTest(status=status), mock.patch("builtins.print"):
-                result = BASELINE.string_performance_gate([*records, *pair], blocks)
+                result = BASELINE.string_performance_gate([*records, *pair], blocks, OFFSETS)
                 row = gate_row(result, count, engine)
                 self.assertEqual(row["status"], status)
                 self.assertAlmostEqual(row["ratio"], ratio, places=3)
-                self.assertLessEqual(row["ratio"], row["median_ratio"])
 
     def test_assignment_ratios_compare_each_backend_to_its_compound_form(self):
         medians = {
@@ -278,41 +315,43 @@ class StringBaselineTests(unittest.TestCase):
         engines = benchmark_engines((1, 1_000_000, *BASELINE.STRING_SIZES))
         controls = {backend + form: control for backend, control, _ in GATE_BACKENDS for form in GATE_FORMS}
         jobs = list(BASELINE.string_gate_jobs(engines, 2))
-        self.assertEqual(len(jobs), len(engines) * len(controls) * 8)
-        samples = {(label, pair): [] for label in engines for pair in controls}
-        for start in range(0, len(jobs), 4):
-            block = jobs[start:start + 4]
-            label, _, _, sample, pair = block[0]
+        visits = {(label, pair): [] for label in engines for pair in controls}
+        for first, second in zip(jobs[0::2], jobs[1::2], strict=True):
+            label, engine, command, sample, pair, offset = first
             control = controls[pair]
-            self.assertEqual(sample, len(samples[label, pair]))
-            self.assertEqual(block, [
-                (label, pair, engines[label][pair], sample, pair),
-                (label, control, engines[label][control], sample, pair),
-                (label, control, engines[label][control], sample + 1, pair),
-                (label, pair, engines[label][pair], sample + 1, pair),
-            ])
-            samples[label, pair].extend((sample, sample + 1))
-        for key, observed in samples.items():
-            with self.subTest(pair=key):
-                self.assertEqual(observed, [0, 1, 2, 3])
+            # Both launches of a pair run back to back at the same placement.
+            self.assertEqual((second[0], second[3], second[4], second[5]), (label, sample, pair, offset))
+            self.assertEqual((engine, second[1]), (pair, control) if sample % 2 == 0 else (control, pair))
+            for job in (first, second):
+                program = engines[label][job[1]]
+                self.assertEqual(job[2], program if offset is None else program[offset])
+            visits[label, pair].append((sample, offset))
+        for (label, pair), observed in visits.items():
+            placed = BASELINE.string_gate_offsets(engines[label], pair)
+            gated = int(label.removeprefix("String append ")) in BASELINE.STRING_SIZES
+            self.assertEqual(placed, (None,) if not pair.startswith("Xray native") else OFFSETS if gated else (0,))
+            with self.subTest(label=label, pair=pair):
+                # Every sample visits every placement once, starting one placement further on.
+                self.assertEqual(observed, [(sample, placed[(sample + index) % len(placed)])
+                                            for sample in range(4) for index in range(len(placed))])
 
     def test_windows_shards_partition_the_complete_schedule(self):
         engines = benchmark_engines((1, 1_000_000, *BASELINE.STRING_SIZES))
-        full = list(BASELINE.string_gate_jobs(engines, 6))
-        shards = [list(BASELINE.string_gate_jobs(engines, 6, shard)) for shard in (1, 2, 3)]
-        self.assertEqual([len(jobs) for jobs in shards], [480, 480, 480])
-        jobs = [(label, engine, tuple(command), sample, pair) for shard in shards
-                for label, engine, command, sample, pair in shard]
-        self.assertCountEqual(jobs, [(label, engine, tuple(command), sample, pair)
-                                     for label, engine, command, sample, pair in full])
+        full = list(BASELINE.string_gate_jobs(engines, 2))
+        shards = [list(BASELINE.string_gate_jobs(engines, 2, shard)) for shard in (1, 2, 3)]
+        self.assertEqual(len({len(jobs) for jobs in shards}), 1)
+        jobs = [(label, engine, tuple(command), sample, pair, offset) for shard in shards
+                for label, engine, command, sample, pair, offset in shard]
+        self.assertCountEqual(jobs, [(label, engine, tuple(command), sample, pair, offset)
+                                     for label, engine, command, sample, pair, offset in full])
 
     def test_windows_shards_preserve_the_complete_ratio_gate(self):
         commit = "a" * 40
         receipts = windows_shard_receipts(commit)
         for receipt in receipts:
             receipt["host"] = "shared-windows-runner-name"
-        merged = BASELINE.merged_string_gate(list(reversed(receipts)), commit, 6)
-        self.assertEqual(merged, BASELINE.string_performance_gate(passing_samples(6), 6))
+        merged = BASELINE.merged_string_gate(list(reversed(receipts)), commit, 2, OFFSETS)
+        self.assertEqual(merged, BASELINE.string_performance_gate(passing_samples(2), 2, OFFSETS))
         self.assertEqual(merged["status"], "PASS")
 
         engine = "Xray VM grouped"
@@ -321,7 +360,7 @@ class StringBaselineTests(unittest.TestCase):
             if row["label"] == label and row["engine"] == engine:
                 row["seconds"] = 15.0
         with mock.patch("builtins.print"):
-            merged = BASELINE.merged_string_gate(receipts, commit, 6)
+            merged = BASELINE.merged_string_gate(receipts, commit, 2, OFFSETS)
         self.assertEqual(merged["status"], "FAIL")
         self.assertEqual(gate_row(merged, BASELINE.STRING_SIZES[0], engine)["ratio"], 1.5)
 
@@ -338,7 +377,7 @@ class StringBaselineTests(unittest.TestCase):
             slower[index]["stdout_sha256"] = printed_digest(slower[index], BASELINE.STRING_SIZES[0])
         with mock.patch("builtins.print"):
             merged = BASELINE.merged_string_gate([receipts[0], receipts[1], dict(receipts[2], samples=slower)],
-                                                 commit, 6)
+                                                 commit, 2, OFFSETS)
         self.assertEqual(merged["status"], "FAIL")
         self.assertAlmostEqual(gate_row(merged, BASELINE.STRING_SIZES[0], engine)["ratio"], 1.3 * 1.5, places=6)
 
@@ -358,7 +397,8 @@ class StringBaselineTests(unittest.TestCase):
             samples = list(receipts[2]["samples"])
             samples[first] = invalid
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid sample"):
-                BASELINE.merged_string_gate([receipts[0], receipts[1], dict(receipts[2], samples=samples)], commit, 6)
+                BASELINE.merged_string_gate([receipts[0], receipts[1], dict(receipts[2], samples=samples)],
+                                            commit, 2, OFFSETS)
 
     def test_windows_shards_reject_incomplete_or_mismatched_receipts(self):
         commit = "a" * 40
@@ -377,13 +417,19 @@ class StringBaselineTests(unittest.TestCase):
             "wrong order": [dict(first, samples=list(reversed(first["samples"]))), second, last],
             "missing build compiler": [dict(first, compiler_sha256=None), second, last],
             "process-wall receipt": [dict(first, schema=1), second, last],
+            "single-placement receipt": [dict(first, schema=2), second, last],
+            "other code offsets": [dict(first, code_offsets=[0]), second, last],
+            "missing code offsets": [{key: value for key, value in first.items() if key != "code_offsets"},
+                                     second, last],
             "other repetition count": [dict(first, timed_rounds=ROUNDS // 2), second, last],
             "missing repetition count": [{key: value for key, value in first.items() if key != "timed_rounds"},
                                          second, last],
         }
         for name, receipts in failures.items():
             with self.subTest(name=name), self.assertRaises(ValueError):
-                BASELINE.merged_string_gate(receipts, commit, 6)
+                BASELINE.merged_string_gate(receipts, commit, 2, OFFSETS)
+        with self.assertRaises(ValueError):
+            BASELINE.merged_string_gate([first, second, last], commit, 2, BASELINE.string_code_offsets(16))
 
     def test_windows_merge_annotates_invalid_receipts(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -407,31 +453,51 @@ class StringBaselineTests(unittest.TestCase):
         precheck = next(i for i, row in enumerate(first["samples"]) if row["label"] == "String append 1000000")
         for index in (0, precheck):
             for field, value in (("stdout_sha256", "0" * 64), ("stderr_sha256", "0" * 64),
-                                 ("exit", 1), ("status", "FAIL"), ("timed_out", True), ("seconds", float("nan"))):
+                                 ("exit", 1), ("status", "FAIL"), ("timed_out", True), ("seconds", float("nan")),
+                                 ("offset", 16), ("offset", False)):
                 samples = first["samples"].copy()
                 samples[index] = dict(samples[index], **{field: value})
                 with self.subTest(index=index, field=field), self.assertRaisesRegex(ValueError, "invalid sample"):
-                    BASELINE.merged_string_gate([dict(first, samples=samples), second, last], commit, 6)
+                    BASELINE.merged_string_gate([dict(first, samples=samples), second, last], commit, 2, OFFSETS)
+        native = next(i for i, row in enumerate(first["samples"])
+                      if row["label"] == f"String append {BASELINE.STRING_SIZES[0]}" and row["offset"] == OFFSETS[1])
+        for value in (OFFSETS[2], None, str(OFFSETS[1])):
+            samples = first["samples"].copy()
+            samples[native] = dict(samples[native], offset=value)
+            with self.subTest(offset=value), self.assertRaisesRegex(ValueError, "invalid sample"):
+                BASELINE.merged_string_gate([dict(first, samples=samples), second, last], commit, 2, OFFSETS)
 
-    def test_balanced_block_quartile_rejects_independent_timing_bias(self):
+    def test_code_offset_medians_compare_placements_not_one_layout(self):
         count = BASELINE.STRING_SIZES[0]
-        for engine, reference in (("Xray native local const", "C -O2"), ("Xray VM local const", "CPython")):
-            actual = [12.0, 13.0, 10.0, 10.0, 6.0, 8.0]
-            control = [1.0, 19.0, 2.0, 18.0, 4.0, 4.0]
-            old_actual = statistics.quantiles(actual, n=4, method="inclusive")[0]
-            old_control = statistics.quantiles(control, n=4, method="inclusive")[0]
-            self.assertGreater(old_actual / old_control, 1.3)
-            records = [r for r in passing_samples(3) if (r["label"], r["pair_engine"]) !=
-                       (f"String append {count}", engine)]
-            records.extend(paired_samples(count, engine, reference, actual, control))
-            with self.subTest(engine=engine), mock.patch("builtins.print"):
-                result = BASELINE.string_performance_gate(records, 3)
-                row = gate_row(result, count, engine)
-                self.assertEqual(row["balanced_block_ratios"], [1.25, 1.0, 1.75])
-                self.assertEqual(row["ratio"], 1.125)
-                self.assertEqual(row["median_ratio"], 1.25)
-                self.assertEqual(row["status"], "PASS" if row["limit"] >= 1.125 else "FAIL")
-        self.assertEqual(result["ratio_estimator"], "balanced_block_lower_quartile")
+        label = f"String append {count}"
+        engine = "Xray native"
+        # One build of each side is one placement; these two cost the old gate a failure.
+        self.assertGreater(WINDOWS_XRAY[WINDOWS_OFFSETS.index(20)] / WINDOWS_C[0], 1.29)
+        self.assertGreater(WINDOWS_C[WINDOWS_OFFSETS.index(48)] / WINDOWS_C[0], 1.26)
+        records = [r for r in passing_samples(2, WINDOWS_OFFSETS) if (r["label"], r["pair_engine"]) != (label, engine)]
+
+        def placed(times, factor=1.0):
+            return lambda sample, offset: factor * times[WINDOWS_OFFSETS.index(offset)] / 1e6
+        pair = paired_samples(count, engine, "C -O2", placed(WINDOWS_XRAY), placed(WINDOWS_C), WINDOWS_OFFSETS, 4)
+        result = BASELINE.string_performance_gate([*records, *pair], 2, WINDOWS_OFFSETS)
+        row = gate_row(result, count, engine)
+        self.assertEqual(result["ratio_estimator"], "median_over_code_offsets")
+        self.assertEqual(result["code_offsets"], list(WINDOWS_OFFSETS))
+        self.assertAlmostEqual(row["ratio"], statistics.median(WINDOWS_XRAY) / statistics.median(WINDOWS_C))
+        self.assertAlmostEqual(row["ratio"], 2422.5 / 2242.5)
+        self.assertEqual(row["status"], "PASS")
+        self.assertEqual([item["offset"] for item in row["offset_ratios"]], list(WINDOWS_OFFSETS))
+        self.assertAlmostEqual(row["candidate_seconds"], 2422.5e-6)
+        self.assertAlmostEqual(row["reference_seconds"], 2242.5e-6)
+        # A product slower at every placement still fails, by the same margin.
+        slowed = paired_samples(count, engine, "C -O2", placed(WINDOWS_XRAY, 1.25), placed(WINDOWS_C),
+                                WINDOWS_OFFSETS, 4)
+        with mock.patch("builtins.print") as printed:
+            result = BASELINE.string_performance_gate([*records, *slowed], 2, WINDOWS_OFFSETS)
+        row = gate_row(result, count, engine)
+        self.assertEqual(row["status"], "FAIL")
+        self.assertAlmostEqual(row["ratio"], 1.25 * 2422.5 / 2242.5)
+        self.assertRegex(printed.call_args.args[0], r"over C -O2 1\.350 \(in-process append, offsets 1\.03\d-1\.66\d\)")
 
     def test_string_gate_checks_each_form_against_its_own_reference(self):
         count = BASELINE.STRING_SIZES[0]
@@ -440,18 +506,19 @@ class StringBaselineTests(unittest.TestCase):
         records = passing_samples(2)
         records = [retimed(row, 26.0 if row["engine"] == engine else 20.0)
                    if (row["label"], row["pair_engine"]) == (label, engine) else row for row in records]
-        records.extend(paired_samples(1_000_000, engine, "C -O2", [20.0] * 4, [1.0] * 4))
-        result = BASELINE.string_performance_gate(records, 2)
+        records.extend(paired_samples(1_000_000, engine, "C -O2", [20.0] * 4, [1.0] * 4, (0,)))
+        result = BASELINE.string_performance_gate(records, 2, OFFSETS)
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(len(result["rows"]), 36)
         limits = {(count, backend + form): (reference, limit) for count in BASELINE.STRING_SIZES
                   for backend, reference, limit in GATE_BACKENDS for form in GATE_FORMS}
         self.assertEqual({(r["count"], r["engine"]): (r["reference"], r["limit"]) for r in result["rows"]}, limits)
         for row in result["rows"]:
+            native = row["reference"] == "C -O2"
             self.assertEqual(row["ratio"], row["limit"])
-            self.assertEqual(row["median_ratio"], row["limit"])
-            self.assertEqual(row["balanced_block_ratios"], [row["limit"]] * 2)
-            self.assertEqual(row["measure"], "in-process append" if row["reference"] == "C -O2" else "process wall")
+            self.assertEqual(row["offset_ratios"], [{"offset": offset, "ratio": row["limit"]}
+                                                    for offset in (OFFSETS if native else (None,))])
+            self.assertEqual(row["measure"], "in-process append" if native else "process wall")
 
     def test_string_gate_still_rejects_persistent_regressions(self):
         count = BASELINE.STRING_SIZES[0]
@@ -461,7 +528,7 @@ class StringBaselineTests(unittest.TestCase):
         records = [retimed(row, slow[row["engine"]]) if row["label"] == label and row["engine"] in slow else row
                    for row in records]
         with mock.patch("builtins.print"):
-            result = BASELINE.string_performance_gate(records, 3)
+            result = BASELINE.string_performance_gate(records, 3, OFFSETS)
         self.assertEqual(result["status"], "FAIL")
         self.assertEqual({(row["count"], row["engine"]): row["ratio"] for row in result["rows"]
                           if row["status"] == "FAIL"},
@@ -486,9 +553,13 @@ class StringBaselineTests(unittest.TestCase):
             others = records[:index] + records[index + 1:]
             huge = [10**306] * ROUNDS if field == "append_nanoseconds" else 1e308
             overflow = [dict(row, **{field: huge}) if row["label"] == label
-                        and row["engine"] == engine and row["sample"] < 2 else row for row in records]
+                        and row["engine"] == engine else row for row in records]
+            timed = BASELINE.string_timed_engine(engine)
             failures = {"missing": others, "duplicate": [*records, reference.copy()],
                         "out of range": [*others, dict(reference, sample=4)],
+                        "unknown offset": [*others, dict(reference, offset=8 if timed else 0)],
+                        "offset as text": [*others, dict(reference, offset="0" if timed else "")],
+                        "offset as boolean": [*others, dict(reference, offset=False)],
                         "wrong reference": [*others, dict(reference, engine="Lua")],
                         "failed": [*others, dict(reference, status="FAIL")],
                         "total overflow": overflow,
@@ -496,7 +567,7 @@ class StringBaselineTests(unittest.TestCase):
                            for name, value in invalid_values.items()}}
             for invalid, samples in failures.items():
                 with self.subTest(engine=engine, invalid=invalid), mock.patch("builtins.print"):
-                    result = BASELINE.string_performance_gate(samples, 2)
+                    result = BASELINE.string_performance_gate(samples, 2, OFFSETS)
                     self.assertEqual(result["status"], "FAIL")
                     row = gate_row(result, count, engine)
                     self.assertEqual(row["status"], "FAIL")
@@ -532,15 +603,15 @@ class StringBaselineTests(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in receipts], records)
             self.assertEqual([call.args[0] for call in command.call_args_list], [job[2] for job in jobs])
             self.assertEqual(len({call.args[2] for call in command.call_args_list}), len(jobs))
-            self.assertEqual([(r["label"], r["engine"], r["sample"], r["pair_engine"]) for r in records],
-                             [(label, engine, sample, pair) for label, engine, _, sample, pair in jobs])
+            self.assertEqual([(r["label"], r["engine"], r["sample"], r["pair_engine"], r["offset"]) for r in records],
+                             [(label, engine, sample, pair, offset) for label, engine, _, sample, pair, offset in jobs])
             self.assertTrue(all(row["status"] == "PASS" for row in records))
             for row in records:
                 self.assertEqual(row.get("append_nanoseconds"),
                                  nanos if BASELINE.string_timed_engine(row["engine"]) else None)
             self.assertEqual(result[label]["C -O2"], 0.002)
             self.assertEqual(result[label]["CPython"], 1.0)
-            self.assertEqual(details[label]["Xray native grouped"]["samples_seconds"], [0.002] * 4)
+            self.assertEqual(details[label]["Xray native grouped"]["samples_seconds"], [0.002] * (4 * len(OFFSETS)))
 
     def test_timed_reference_compiles_and_times_each_repetition(self):
         compiler, _ = host_toolchain(self)
@@ -578,6 +649,149 @@ class StringBaselineTests(unittest.TestCase):
         for flag in ("/O2", "/Ob2", "/MT", "/std:c11", "/clang:-ffp-contract=off"):
             self.assertIn(flag, command)
         self.assertEqual(command[-2:], ["/Foref.obj", "/Feref.exe"])
+
+    def test_code_offsets_spread_over_one_instruction_line(self):
+        self.assertEqual(BASELINE.string_code_offsets(16), tuple(range(0, 64, 4)))
+        self.assertEqual(BASELINE.string_code_offsets(4), (0, 16, 32, 48))
+        self.assertEqual(BASELINE.string_code_offsets(1), (0,))
+        for count in (0, 3, 32):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                BASELINE.string_code_offsets(count)
+        self.assertEqual(BASELINE.string_nop_bytes("arm64"), 4)
+        self.assertEqual(BASELINE.string_nop_bytes("aarch64"), 4)
+        self.assertEqual(BASELINE.string_nop_bytes("AMD64"), 1)
+        self.assertEqual(BASELINE.string_nop_bytes("x86_64"), 1)
+        with self.assertRaises(ValueError):
+            BASELINE.string_nop_bytes("riscv64")
+        # Every offset is a whole number of no-ops on both widths.
+        for offset in BASELINE.string_code_offsets(16):
+            for width in (1, 4):
+                BASELINE.string_padding(offset, False, width)
+        self.assertEqual(BASELINE.string_padding(0, True, 1), "")
+        self.assertEqual(BASELINE.string_padding(3, True, 1), "    __nop(); __nop(); __nop();\n")
+        self.assertEqual(BASELINE.string_padding(16, False, 4), '    __asm__ volatile(".rept 4\\n\\tnop\\n\\t.endr");\n')
+        self.assertEqual(BASELINE.string_padding(16, False, 1), '    __asm__ volatile(".rept 16\\n\\tnop\\n\\t.endr");\n')
+        with self.assertRaises(ValueError):
+            BASELINE.string_padding(6, False, 4)
+
+    def test_placement_pads_only_before_the_held_loop(self):
+        program = ('#include <stdint.h>\n#include "xray_native_runtime.h"\n'
+                   "static int64_t xrl_f8(int64_t p0) {\n    return p0;\n}\n"
+                   "static void xrl_f3(XrtModuleState * p0) {\n    unsigned char *xrl_he4 = NULL;\n"
+                   "bb1: ;\n    goto bb1;\n}\n")
+        self.assertEqual(BASELINE.string_placed_program(program, 0, True, 1), program)
+        placed = BASELINE.string_placed_program(program, 8, False, 4)
+        self.assertEqual(placed, program.replace("static void xrl_f3(XrtModuleState * p0) {\n",
+                                                 "static void xrl_f3(XrtModuleState * p0) {\n"
+                                                 '    __asm__ volatile(".rept 2\\n\\tnop\\n\\t.endr");\n'))
+        placed = BASELINE.string_placed_program(program, 2, True, 1)
+        self.assertTrue(placed.startswith("#include <intrin.h>\n#include <stdint.h>\n"))
+        self.assertIn("static void xrl_f3(XrtModuleState * p0) {\n    __nop(); __nop();\n    unsigned char", placed)
+        self.assertIn("static int64_t xrl_f8(int64_t p0) {\n    return p0;", placed)
+        with self.assertRaisesRegex(ValueError, "holds no String view"):
+            BASELINE.string_placed_program(program.replace("xrl_he4", "xrl_v4"), 4, False, 4)
+        reference = BASELINE.STRING_APPEND_TIMED_C
+        self.assertEqual(BASELINE.string_placed_reference(reference, 0, True, 1), reference)
+        placed = BASELINE.string_placed_reference(reference, 4, True, 1)
+        self.assertTrue(placed.startswith("#define _POSIX_C_SOURCE 199309L\n#include <intrin.h>\n#include <stdint.h>\n"))
+        self.assertIn("static int append(size_t count, String *text) {\n    __nop(); __nop(); __nop(); __nop();\n"
+                      "    for (size_t i = 0; i < count; ++i) {", placed)
+        self.assertEqual(BASELINE.string_placed_reference(reference, 4, False, 4).replace(
+            '    __asm__ volatile(".rept 1\\n\\tnop\\n\\t.endr");\n', ""), reference)
+
+    def test_offset_builds_use_the_cli_compile_and_link_commands(self):
+        cli = (ROOT / "src/app/cli/xcli_lir_native.c").read_text(encoding="utf-8")
+
+        def literals(name, following):
+            body = cli[cli.index(f"static bool {name}("):cli.index(following)]
+            # The gate refuses instrumented runtimes, so their flags never apply.
+            body = re.sub(r"#if (XRT_NATIVE_ASAN|XRT_NATIVE_UBSAN|defined\(XR_BUILD_MSAN\)[^\n]*)\n.*?#endif\n",
+                          "", body, flags=re.DOTALL)
+            return body, re.findall(r'"([/-][^"]*)"', body)
+
+        body, _ = literals("native_compile", "static bool native_link(")
+        windows, posix = body.split("#if XR_OS_WINDOWS", 1)[1].split("#else", 1)
+        windows_compile, posix_compile = (re.findall(r'"([/-][^"]*)"', text) for text in (windows, posix))
+        _, link = literals("native_link", "static void native_workspace_cleanup_position(")
+        windows_link, posix_link = link[:link.index("-o")], link[link.index("-o"):]
+        self.assertEqual(posix_link[-2:], ["-lm", "-pthread"])
+
+        def flags(command):
+            joined = {"-Iinc": "-I", "/Iinc": "/I", "/Fop.obj": "/Fo", "/OUT:p": "/OUT:"}
+            return [joined.get(arg, arg) for arg in command if arg[:1] in ("-", "/")]
+        posix = {"compiler": "cc", "include": "inc", "libraries": ["librt.a"], "crt": 0, "msvc": False,
+                 "clang_cl": False, "nop_bytes": 4, "system": "Linux"}
+        darwin = dict(posix, system="Darwin", sysroot="sdk", arch="arm64")
+        source, product = pathlib.Path("p.c"), pathlib.Path("p")
+        compile_linux, link_linux = BASELINE.string_native_commands(posix, source, product)
+        compile_darwin, link_darwin = BASELINE.string_native_commands(darwin, source, product)
+        self.assertEqual(flags(compile_darwin), posix_compile)
+        self.assertEqual(flags(compile_linux), [flag for flag in posix_compile if flag not in ("-isysroot", "-arch")])
+        self.assertEqual(flags(link_darwin), [flag for flag in posix_link if flag not in
+                                              ("-Wl,--gc-sections", "-Wl,--start-group", "-Wl,--end-group")])
+        self.assertEqual(flags(link_linux), [flag for flag in posix_link if flag not in
+                                             ("-Wl,-dead_strip", "-isysroot", "-arch")])
+        self.assertEqual(link_linux[link_linux.index("-Wl,--start-group") + 1], "librt.a")
+        # MSVC reads INCLUDE and LIB where the CLI names the same directories.
+        for clang in (False, True):
+            for crt, crt_flag in enumerate(BASELINE.WINDOWS_CRT_FLAGS):
+                toolchain = dict(posix, msvc=True, clang_cl=clang, crt=crt, linker="link.exe")
+                compile_command, link_command = BASELINE.string_native_commands(toolchain, source, product)
+                expected = [flag for flag in windows_compile if flag not in (*BASELINE.WINDOWS_CRT_FLAGS, "/X")]
+                expected.insert(expected.index("/O2") + 1, crt_flag)
+                if clang:
+                    expected = [flag for flag in expected if flag not in
+                                ("/fp:precise", "/experimental:c11atomics", "/wd4723", "/wd4702")]
+                else:
+                    expected.remove("/clang:-ffp-contract=off")
+                self.assertEqual(flags(compile_command), [flag for flag in expected if flag != "/I"][:-1] + ["/I", "/Fo"])
+                self.assertEqual(flags(link_command), [flag for flag in windows_link if flag != "/LIBPATH:"])
+        host = (ROOT / "src/app/toolchain/xtc_host_toolchain_windows.inc.c").read_text(encoding="utf-8")
+        crt_table = re.search(r"crt_names\[4\]\[3\] = \{(.*?)\};", host, re.DOTALL).group(1)
+        self.assertEqual([tuple(pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', row))
+                          for row in re.findall(r"\{([^{}]*)\}", crt_table)], list(BASELINE.WINDOWS_CRT_LIBRARIES))
+        names = re.search(r"const char \*const names\[8\] = \{(.*?)\};", host, re.DOTALL).group(1)
+        listed = [pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', names)]
+        self.assertEqual(listed, ["oldnames.lib", *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
+        toolchain = dict(posix, msvc=True, linker="link.exe")
+        _, link_command = BASELINE.string_native_commands(toolchain, source, product)
+        crt = BASELINE.WINDOWS_CRT_LIBRARIES[0]
+        self.assertEqual(link_command[-9:], ["librt.a", crt[0], "oldnames.lib", crt[1], crt[2],
+                                             *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
+
+    def test_padded_products_build_and_run_on_the_host(self):
+        compiler, xray = host_toolchain(self)
+        build = ROOT / "build"
+        toolchain = BASELINE.string_native_toolchain(ROOT, build, compiler)
+        offset = BASELINE.string_code_offsets(16)[3]
+        with tempfile.TemporaryDirectory() as directory:
+            work = pathlib.Path(directory)
+            source, generated = work / "append.xr", work / "append.c"
+            template = BASELINE.string_timed_source(BASELINE.STRING_APPEND_FORMS[-1][2])
+            source.write_text(template.replace("@N@", "100000").replace("@R@", str(ROUNDS)),
+                              encoding="utf-8", newline="\n")
+            built = launch([xray, "build", "--c-only", source, "-o", generated], work)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            placed = work / "append_at.c"
+            placed.write_text(BASELINE.string_placed_program(generated.read_text(encoding="utf-8"), offset,
+                                                             toolchain["msvc"], toolchain["nop_bytes"]),
+                              encoding="utf-8", newline="\n")
+            reference = work / "reference_at.c"
+            reference.write_text(BASELINE.string_placed_reference(
+                BASELINE.STRING_APPEND_TIMED_C.replace("@N@", "100000").replace("@R@", str(ROUNDS)),
+                offset, toolchain["msvc"], toolchain["nop_bytes"]), encoding="utf-8", newline="\n")
+            products = [work / ("append_at" + BASELINE.EXE), work / ("reference_at" + BASELINE.EXE)]
+            commands = [*BASELINE.string_native_commands(toolchain, placed, products[0]),
+                        BASELINE.string_reference_command(compiler, reference, products[1])]
+            for command in commands:
+                done = launch(command, work)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            for product in products:
+                ran = launch([product], work)
+                self.assertEqual((ran.returncode, ran.stderr), (0, b""))
+                nanos = BASELINE.string_timed_output(ran.stdout, 100_000, ROUNDS)
+                self.assertIsNotNone(nanos, ran.stdout[:200])
+                self.assertGreater(min(nanos), 0)
 
     def test_timeout_retains_streams_after_drain(self):
         with tempfile.TemporaryDirectory() as directory:

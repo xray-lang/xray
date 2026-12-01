@@ -389,7 +389,8 @@ jobs:
           import os, subprocess, sys
           subprocess.run([sys.executable, 'scripts/new_path_baseline.py', '--root', '.',
                           '--build', 'build', '--work', 'build/string-performance',
-                          '--cc', os.environ['NATIVE_CC'], '--samples', '6', '--gate-string'], check=True)
+                          '--cc', os.environ['NATIVE_CC'], '--samples', '2', '--string-code-offsets', '16',
+                          '--gate-string'], check=True)
       - name: Report equivalent-spelling performance families
         if: ${{ !cancelled() && steps.native-cc.outcome == 'success' }}
         shell: python
@@ -478,7 +479,7 @@ jobs:
               raise RuntimeError('Missing explicit compiler identity in the fresh build')
           subprocess.run([sys.executable, 'scripts/new_path_baseline.py', '--root', '.',
                           '--build', 'build', '--work', 'build/string-evidence',
-                          '--cc', compiler[1].strip(), '--samples', '6',
+                          '--cc', compiler[1].strip(), '--samples', '2', '--string-code-offsets', '16',
                           '--gate-string', '--string-gate-shard', '${{ matrix.shard }}'], check=True)
       - name: Publish the completed shard receipt
         uses: actions/upload-artifact@v4
@@ -516,8 +517,8 @@ jobs:
           SHARDS_RESULT: ${{ needs.windows-string-shard.result }}
         run: |
           test "$SHARDS_RESULT" = success
-          python3 scripts/new_path_baseline.py --root . --work build/string-evidence --samples 6 \
-            --merge-string-gate-shards build/string-evidence/receipts/*/string-gate-shard.json
+          python3 scripts/new_path_baseline.py --root . --work build/string-evidence --samples 2 \
+            --string-code-offsets 16 --merge-string-gate-shards build/string-evidence/receipts/*/string-gate-shard.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

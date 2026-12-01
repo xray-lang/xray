@@ -42,10 +42,17 @@ more than the appends being compared.
 Add --append-forms when preparing or running the String benchmark to compare
 ordinary assignment, parentheses, and a loop-invariant suffix on the same
 inputs and controls. --gate-string checks all forms at the three default sizes
-against the same-host references. Each sample is a block with adjacent candidate
-and reference launches in both orders. The gate uses the lower quartile of
-their block ratios and records the median beside it. Startup and 1M are
-retained as diagnostics.
+against the same-host references. Where a loop lands relative to 64-byte
+instruction lines decides how fast some cores run it, for the C reference as
+much as for Xray, so at those sizes every native product and the C reference
+are built at --string-code-offsets placements (default 16): no-op padding
+before the loop, spread over one line. Native products are built from the
+generated C with the compile and link commands `xray build` uses. Each block
+runs every placement as adjacent candidate and reference launches, in both
+orders over the block's two samples. A row compares the median over
+placements of each side's median launch; VM rows, which have no placement,
+compare medians of their launches. Startup and 1M are retained as
+diagnostics, built once by `xray build`.
 
 The driver census runs every original smoke input through lir_vm_run, then
 emits, links and runs the generated C. lir_c_run takes no standard library
@@ -94,6 +101,23 @@ STRING_GATE_SHARDS = (1, 2, 3)
 # Repetitions of the timed append in every native and C launch. Fewer let one
 # slow stretch of a shared runner decide a launch's fastest append.
 STRING_TIMED_ROUNDS = 16
+# Where a loop lands relative to 64-byte instruction lines decides how fast
+# some cores run it. The same native append loop, and the C reference's own
+# loop, ran about 1.3 times slower on hosted AMD Zen 4 and Zen 5 runners at
+# roughly a quarter of the placements an MSVC build can give them. Every
+# native product and C reference of the gated sizes is therefore built at
+# several code offsets, bytes of no-op instructions placed before the loop
+# within one such line, and the gate compares medians over those placements.
+STRING_CODE_SPAN = 64
+STRING_CODE_OFFSET_COUNTS = (1, 2, 4, 8, 16)
+STRING_GATE_MIN_BLOCKS = 2
+# The libraries `xray build` links after the runtime under MSVC, per CRT.
+WINDOWS_CRT_FLAGS = ("/MT", "/MTd", "/MD", "/MDd")
+WINDOWS_CRT_LIBRARIES = (("libcmt.lib", "libvcruntime.lib", "libucrt.lib"),
+                         ("libcmtd.lib", "libvcruntimed.lib", "libucrtd.lib"),
+                         ("msvcrt.lib", "vcruntime.lib", "ucrt.lib"),
+                         ("msvcrtd.lib", "vcruntimed.lib", "ucrtd.lib"))
+WINDOWS_SYSTEM_LIBRARIES = ("kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib")
 LIBS = (("src/runtime/native", "xray_native_runtime"), ("src/xir", "xray_xir_scalar"),
         ("src/xir", "xray_xir_declarations"), ("src/xir", "xray_xir_admission"),
         ("src/base", "xray_compile_resources"))
@@ -489,6 +513,135 @@ def string_reference_command(compiler, source, executable):
     return [compiler, *flags, str(source), "-o", str(executable)]
 
 
+def string_msvc_style(compiler):
+    return pathlib.Path(compiler).name.lower() in ("cl", "cl.exe", "clang-cl", "clang-cl.exe")
+
+
+def string_code_offsets(count):
+    """Offsets in bytes, spread evenly over one 64-byte instruction line."""
+    if count not in STRING_CODE_OFFSET_COUNTS:
+        raise ValueError(f"the code offset count must be one of {STRING_CODE_OFFSET_COUNTS}")
+    return tuple(range(0, STRING_CODE_SPAN, STRING_CODE_SPAN // count))
+
+
+def string_nop_bytes(machine):
+    machine = machine.lower()
+    if machine in ("arm64", "aarch64"):
+        return 4
+    if machine in ("x86_64", "amd64", "x64"):
+        return 1
+    raise ValueError(f"no known no-op width for {machine}")
+
+
+def string_padding(offset, msvc, nop_bytes):
+    """A statement that places `offset` bytes of no-op instructions before what follows."""
+    if offset < 0 or offset % nop_bytes:
+        raise ValueError(f"a code offset of {offset} bytes is not a whole number of no-ops")
+    count = offset // nop_bytes
+    if not count:
+        return ""
+    if msvc:
+        return "    " + " ".join(["__nop();"] * count) + "\n"
+    return f'    __asm__ volatile(".rept {count}\\n\\tnop\\n\\t.endr");\n'
+
+
+def string_with_intrinsics(text):
+    """MSVC declares __nop in intrin.h; include it before the first header."""
+    at = text.index("#include ")
+    return text[:at] + "#include <intrin.h>\n" + text[at:]
+
+
+def string_placed_program(text, offset, msvc, nop_bytes):
+    """Pad the start of every generated function that holds a String view.
+
+    The held append loop runs in the function that declares the view locals,
+    after its own declarations; padding there moves the loop and nothing that
+    runs inside it. Offset 0 is the generated C unchanged.
+    """
+    padding = string_padding(offset, msvc, nop_bytes)
+    bodies = [match for match in re.finditer(r"^static [^\n;]*\) \{\n(.*?)^\}\n", text, re.MULTILINE | re.DOTALL)
+              if "unsigned char *xrl_he" in match.group(1)]
+    if not bodies:
+        raise ValueError("the generated program holds no String view to place")
+    if not padding:
+        return text
+    for match in reversed(bodies):
+        text = text[:match.start(1)] + padding + text[match.start(1):]
+    return string_with_intrinsics(text) if msvc else text
+
+
+def string_placed_reference(text, offset, msvc, nop_bytes):
+    """Pad the start of the C reference's append function the same way."""
+    padding = string_padding(offset, msvc, nop_bytes)
+    head = "static int append(size_t count, String *text) {\n"
+    if text.count(head) != 1:
+        raise ValueError("the C reference must define one append function")
+    if not padding:
+        return text
+    text = text.replace(head, head + padding)
+    return string_with_intrinsics(text) if msvc else text
+
+
+def string_native_toolchain(root, build, compiler):
+    """The inputs `xray build` compiles and links a generated program with on this host.
+
+    The gate builds the generated C of every code offset itself, with the
+    compile and link commands of src/app/cli/xcli_lir_native.c; the String
+    tests compare these flags with that file. MSVC finds its headers and
+    libraries through INCLUDE and LIB, where the CLI names the same
+    directories explicitly.
+    """
+    header = (build / "generated/xray_native_link_paths.h").read_text(encoding="utf-8")
+    if "#define XRT_NATIVE_ASAN 0" not in header or "#define XRT_NATIVE_UBSAN 0" not in header:
+        raise ValueError("String performance products must use the uninstrumented runtime")
+    listed = header.split("xrt_native_development_libraries[] = {", 1)[1].split("};", 1)[0]
+    toolchain = {"compiler": str(compiler), "include": str(root / "include"),
+                 "libraries": re.findall(r'"([^"]+)"', listed),
+                 "crt": int(re.search(r"#define XRT_NATIVE_CRT (\d+)", header)[1]),
+                 "msvc": string_msvc_style(compiler), "clang_cl": "clang-cl" in pathlib.Path(compiler).name.lower(),
+                 "nop_bytes": string_nop_bytes(platform.machine()), "system": platform.system()}
+    if not toolchain["libraries"]:
+        raise ValueError("the build names no native runtime library")
+    if toolchain["msvc"]:
+        tools = os.environ.get("VCToolsInstallDir")
+        linker = (pathlib.Path(tools) / "bin/Hostx64/x64/link.exe" if tools else
+                  pathlib.Path(compiler).with_name("link.exe"))
+        if not linker.is_file():
+            raise ValueError(f"missing the MSVC linker {linker}")
+        toolchain["linker"] = str(linker)
+    elif toolchain["system"] == "Darwin":
+        toolchain["sysroot"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+        toolchain["arch"] = platform.machine()
+    return toolchain
+
+
+def string_native_commands(toolchain, source, executable):
+    """Compile and link one generated program as `xray build` does."""
+    compiler = toolchain["compiler"]
+    if toolchain["msvc"]:
+        obj = source.with_suffix(".obj")
+        flags = ["/nologo", "/std:c11", "/utf-8", "/W4", "/WX", "/O2", WINDOWS_CRT_FLAGS[toolchain["crt"]]]
+        if toolchain["clang_cl"]:
+            flags.append("/clang:-ffp-contract=off")
+        else:
+            flags += ["/fp:precise", "/experimental:c11atomics", "/wd4723", "/wd4702"]
+        crt = WINDOWS_CRT_LIBRARIES[toolchain["crt"]]
+        libraries = [crt[0], "oldnames.lib", crt[1], crt[2], *WINDOWS_SYSTEM_LIBRARIES]
+        return ([compiler, *flags, "/c", "/I" + toolchain["include"], str(source), "/Fo" + str(obj)],
+                [toolchain["linker"], "/nologo", "/INCREMENTAL:NO", "/SUBSYSTEM:CONSOLE", "/OUT:" + str(executable),
+                 str(obj), *toolchain["libraries"], *libraries])
+    obj = source.with_suffix(".o")
+    target = ["-isysroot", toolchain["sysroot"], "-arch", toolchain["arch"]] if "sysroot" in toolchain else []
+    compile_command = [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O3", "-ffp-contract=off",
+                       "-c", "-I" + toolchain["include"], str(source), "-o", str(obj), *target]
+    if toolchain["system"] == "Darwin":
+        link = [compiler, str(obj), "-o", str(executable), "-Wl,-dead_strip", *target, *toolchain["libraries"]]
+    else:
+        link = [compiler, str(obj), "-o", str(executable), "-Wl,--gc-sections", "-Wl,--start-group",
+                *toolchain["libraries"], "-Wl,--end-group"]
+    return compile_command, [*link, "-lm", "-pthread"]
+
+
 def string_bench_programs(args, root, env):
     """Use the public LIR-backed products and the same interpreter/compiler inputs."""
     work = args.work / "bench"
@@ -537,32 +690,72 @@ def string_bench_programs(args, root, env):
         for (name, _, _), path in zip(forms, paths[3:]):
             row["Xray VM " + name] = [str(executable), "run", str(path)]
         if not args.no_native:
-            reference, native = work / (stem + "_ref" + EXE), work / (stem + "_native" + EXE)
-            commands = {
-                "reference-build": string_reference_command(compiler, paths[1], reference),
-                "native-build": [str(executable), "build", str(timed[0]), "--cc", compiler, "-o", str(native)],
-            }
-            row["C -O2"], row["Xray native"] = [str(reference)], [str(native)]
-            for (name, suffix, _), path in zip(forms, timed[1:], strict=True):
-                product = work / (stem + suffix + "_native" + EXE)
-                commands[suffix.removeprefix("_") + "-build"] = [
-                    str(executable), "build", str(path), "--cc", compiler, "-o", str(product)]
-                row["Xray native " + name] = [str(product)]
-            for stage, command in commands.items():
-                result = string_command(command, env, work / (stem + "-" + stage), args.timeout)
+            def stage(name, command):
+                result = string_command(command, env, work / (stem + "-" + name), args.timeout)
                 metadata["preparation"].append(result)
                 (args.work / "string-preparation.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
                 if result["exit"]:
-                    raise RuntimeError(f"{label} {stage} failed; see {result['stderr']}")
+                    raise RuntimeError(f"{label} {name} failed; see {result['stderr']}")
+
+            native = (("Xray native", "", timed[0]),
+                      *(("Xray native " + name, suffix, path) for (name, suffix, _), path in zip(forms, timed[1:], strict=True)))
+            offsets = string_label_offsets(args, count)
+            if offsets is None:
+                reference = work / (stem + "_ref" + EXE)
+                stage("reference-build", string_reference_command(compiler, paths[1], reference))
+                row["C -O2"] = [str(reference)]
+                for engine, suffix, path in native:
+                    product = work / (stem + suffix + "_native" + EXE)
+                    stage((suffix.removeprefix("_") or "native") + "-build",
+                          [str(executable), "build", str(path), "--cc", compiler, "-o", str(product)])
+                    row[engine] = [str(product)]
+                # A functional precheck runs the real `xray build` product at offset 0.
+                if args.gate_string:
+                    row = {engine: ({0: command} if string_timed_engine(engine) else command)
+                           for engine, command in row.items()}
+            else:
+                toolchain = metadata.setdefault("toolchain", string_native_toolchain(root, args.build, compiler))
+                msvc, nop_bytes = toolchain["msvc"], toolchain["nop_bytes"]
+                reference_text = paths[1].read_text(encoding="utf-8")
+                row["C -O2"] = {}
+                for offset in offsets:
+                    source = work / f"{stem}_ref_at{offset:02d}.c"
+                    source.write_text(string_placed_reference(reference_text, offset, msvc, nop_bytes),
+                                      encoding="utf-8", newline="\n")
+                    reference = work / f"{stem}_ref_at{offset:02d}{EXE}"
+                    stage(f"reference-build-at{offset:02d}", string_reference_command(compiler, source, reference))
+                    row["C -O2"][offset] = [str(reference)]
+                    paths.append(source)
+                for engine, suffix, path in native:
+                    key = suffix.removeprefix("_") or "native"
+                    generated = work / (stem + suffix + "_timed.c")
+                    stage(key + "-generate", [str(executable), "build", "--c-only", str(path), "-o", str(generated)])
+                    program = generated.read_text(encoding="utf-8")
+                    paths.append(generated)
+                    row[engine] = {}
+                    for offset in offsets:
+                        source = work / f"{stem}{suffix}_native_at{offset:02d}.c"
+                        source.write_text(string_placed_program(program, offset, msvc, nop_bytes),
+                                          encoding="utf-8", newline="\n")
+                        product = work / f"{stem}{suffix}_native_at{offset:02d}{EXE}"
+                        compile_command, link_command = string_native_commands(toolchain, source, product)
+                        stage(f"{key}-compile-at{offset:02d}", compile_command)
+                        stage(f"{key}-link-at{offset:02d}", link_command)
+                        row[engine][offset] = [str(product)]
+                        paths.append(source)
         rows[label] = row
         metadata["expected_stdout"][label] = (str(count) + "\n").encode("ascii").hex()
         metadata["timed_rounds"][label] = rounds
-        products = paths + timed + [pathlib.Path(command[0]) for command in row.values()]
+        products = paths + timed + [pathlib.Path(argv[0]) for command in row.values()
+                                    for argv in (command.values() if isinstance(command, dict) else (command,))]
         for path in products:
             metadata["artifacts"][str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     metadata["boundary"] = ("Single-build samples. VM and CPython: process wall, including startup and "
                             "owned-process drain; VM also includes Source compilation. Native and C: the "
-                            "fastest in-process append of each launch.")
+                            "fastest in-process append of each launch; gated sizes build each product at "
+                            "every code offset from the same generated C or reference source.")
+    if args.gate_string:
+        metadata["code_offsets"] = list(string_code_offsets(args.string_code_offsets))
     (args.work / "string-preparation.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     args.string_bench = metadata
     return rows
@@ -637,7 +830,7 @@ def bench_jobs(engines, sample_count):
         for label, row in engines.items():
             ordered = reversed(row.items()) if label.startswith("String append ") and sample % 2 else row.items()
             for engine, command in ordered:
-                yield label, engine, command, sample, None
+                yield label, engine, command, sample, None, None
 
 
 def string_gate_forms(shard):
@@ -651,13 +844,37 @@ def string_gate_engines(shard=None):
             yield f"{backend} {name}" if name else backend, reference, limit
 
 
+def string_label_offsets(args, count):
+    """Code offsets of a gated size; None where products are built once by `xray build`."""
+    if not getattr(args, "gate_string", False) or count not in STRING_SIZES:
+        return None
+    return string_code_offsets(args.string_code_offsets)
+
+
+def string_gate_offsets(row, engine):
+    """A native or C row maps code offsets to products; other rows have no placement."""
+    command = row[engine]
+    return tuple(sorted(command)) if isinstance(command, dict) else (None,)
+
+
 def string_gate_jobs(engines, blocks, shard=None):
+    """Adjacent candidate and reference launches at each code offset, in both orders.
+
+    Every sample visits every offset once, starting one offset further on than
+    the previous sample, so each offset meets the same parts of the run.
+    """
     for label, row in engines.items():
         for candidate, reference, _ in string_gate_engines(shard):
+            offsets = string_gate_offsets(row, candidate)
+            if string_gate_offsets(row, reference) != offsets:
+                raise ValueError(f"{label}: {candidate} and {reference} differ in code offsets")
             for sample in range(2 * blocks):
                 order = (reference, candidate) if sample % 2 else (candidate, reference)
-                for engine in order:
-                    yield label, engine, row[engine], sample, candidate
+                start = sample % len(offsets)
+                for offset in offsets[start:] + offsets[:start]:
+                    for engine in order:
+                        command = row[engine] if offset is None else row[engine][offset]
+                        yield label, engine, command, sample, candidate, offset
 
 
 def string_timed_source(source):
@@ -729,13 +946,17 @@ def bench(args, root):
         engines = {label: {name: argv for name, argv in row.items() if name in selected}
                    for label, row in engines.items()}
     jobs = string_gate_jobs(engines, args.samples, shard) if gated else bench_jobs(engines, args.samples)
-    for label, engine, command, sample, candidate in jobs:
+    for label, engine, command, sample, candidate, offset in jobs:
         if label.startswith("String append "):
             name = f"sample-{sample}-{label.replace(' ', '-')}-{engine.replace(' ', '-')}"
+            if offset is not None:
+                name += f"-at{offset:02d}"
             if candidate is not None:
                 name += f"-for-{candidate.replace(' ', '-')}"
             value = string_command(command, env, args.work / name, args.timeout)
             value.update(label=label, engine=engine, sample=sample)
+            if gated:
+                value["offset"] = offset
             output = pathlib.Path(value["stdout"]).read_bytes()
             errors = pathlib.Path(value["stderr"]).read_bytes()
             expected = bytes.fromhex(args.string_bench["expected_stdout"][label])
@@ -773,7 +994,7 @@ def bench(args, root):
     for label, seen in outputs.items():
         if len(seen) != 1:
             sys.exit(f"{label}: engines disagree on output: {seen}")
-    summary = "engine medians across matched blocks" if gated else f"lower quartile of {args.samples}"
+    summary = "engine medians across matched blocks and code offsets" if gated else f"lower quartile of {args.samples}"
     print(f"\nseconds, {summary} (process start to exit; String native and C: fastest in-process append):")
     result = {}
     for label, row in engines.items():
@@ -843,43 +1064,34 @@ def string_ratios(medians):
     return result
 
 
-def string_block_ratios(records, candidate, reference, blocks):
-    times = {}
+def string_offset_times(records, candidate, reference, blocks, offsets):
+    """Median launch times of both sides at each code offset, or None unless complete and valid."""
+    times = collections.defaultdict(list)
+    seen = set()
     for row in records:
-        sample = row.get("sample")
-        engine = row.get("engine")
+        sample, engine, offset = row.get("sample"), row.get("engine"), row.get("offset")
         seconds = string_append_seconds(row) if string_timed_engine(engine) else row.get("seconds")
         if (type(sample) is not int or not 0 <= sample < 2 * blocks or
-                engine not in (candidate, reference) or (sample, engine) in times or
+                engine not in (candidate, reference) or offset not in offsets or
+                (offset is not None and type(offset) is not int) or (sample, engine, offset) in seen or
                 row.get("status") != "PASS" or type(seconds) not in (int, float) or
                 not math.isfinite(seconds) or seconds <= 0):
-            return []
-        times[sample, engine] = seconds
-    if len(times) != 4 * blocks:
-        return []
-    ratios = []
-    for first in range(0, 2 * blocks, 2):
-        candidate_total = times[first, candidate] + times[first + 1, candidate]
-        reference_total = times[first, reference] + times[first + 1, reference]
-        ratio = candidate_total / reference_total
-        if not math.isfinite(ratio) or ratio <= 0:
-            return []
-        ratios.append(ratio)
-    return ratios
+            return None
+        seen.add((sample, engine, offset))
+        times[engine, offset].append(seconds)
+    if len(seen) != 4 * blocks * len(offsets):
+        return None
+    return [(offset, statistics.median(times[candidate, offset]), statistics.median(times[reference, offset]))
+            for offset in offsets]
 
 
-def string_lower_quartile(values):
-    return statistics.quantiles(values, n=4, method="inclusive")[0] if len(values) > 1 else values[0]
+def string_performance_gate(records, blocks, code_offsets):
+    """Apply the limits to medians over code offsets of adjacent launches in both orders.
 
-
-def string_performance_gate(records, blocks):
-    """Apply the limits to the lower quartile of adjacent measurements in both orders.
-
-    Each block pairs two candidate and two reference launches in both orders,
-    so a slow stretch of a shared runner lands on both sides of a block ratio.
-    Native and C launches contribute their fastest in-process append; VM and
-    CPython launches their process wall time. The median is retained beside
-    the gated lower quartile.
+    Native and C launches contribute their fastest in-process append, measured
+    for each product at every code offset; a row compares the median over
+    offsets of each side's median at that offset. VM and CPython launches
+    contribute their process wall time and have no placement to vary.
     """
     pairs = collections.defaultdict(list)
     for row in records:
@@ -888,22 +1100,36 @@ def string_performance_gate(records, blocks):
     for count in STRING_SIZES:
         label = f"String append {count}"
         for engine, control, limit in string_gate_engines():
-            ratios = string_block_ratios(pairs[label, engine], engine, control, blocks)
-            ratio = string_lower_quartile(ratios) if ratios else None
+            timed = string_timed_engine(engine)
+            offsets = tuple(code_offsets) if timed else (None,)
+            times = string_offset_times(pairs[label, engine], engine, control, blocks, offsets)
+            ratio = None
+            if times:
+                candidate = statistics.median(value for _, value, _ in times)
+                reference = statistics.median(value for _, _, value in times)
+                ratio = candidate / reference
+                if not math.isfinite(ratio) or ratio <= 0:
+                    times, ratio = None, None
             rows.append({"count": count, "engine": engine, "reference": control, "ratio": ratio,
-                         "median_ratio": statistics.median(ratios) if ratios else None,
-                         "balanced_block_ratios": ratios, "limit": limit,
-                         "measure": "in-process append" if string_timed_engine(engine) else "process wall",
+                         "candidate_seconds": candidate if times else None,
+                         "reference_seconds": reference if times else None,
+                         "offset_ratios": [{"offset": offset, "ratio": actual / control_time}
+                                           for offset, actual, control_time in times] if times else [],
+                         "limit": limit, "measure": "in-process append" if timed else "process wall",
                          "status": "PASS" if ratio is not None and ratio <= limit else "FAIL"})
     report = {"status": "PASS" if all(row["status"] == "PASS" for row in rows) else "FAIL",
-              "ratio_estimator": "balanced_block_lower_quartile", "blocks": blocks,
-              "timed_rounds": STRING_TIMED_ROUNDS, "rows": rows}
+              "ratio_estimator": "median_over_code_offsets", "blocks": blocks,
+              "code_offsets": list(code_offsets), "timed_rounds": STRING_TIMED_ROUNDS, "rows": rows}
     # A ratio failure on a shared host is only actionable with its numbers, and
     # the evidence otherwise lives in an artifact nobody outside can open.
     for row in rows:
         if row["status"] != "PASS":
-            measured = ("no valid measurement" if row["ratio"] is None else
-                        f"{row['ratio']:.3f} (median {row['median_ratio']:.3f}, {row['measure']})")
+            if row["ratio"] is None:
+                measured = "no valid measurement"
+            else:
+                spread = [item["ratio"] for item in row["offset_ratios"]]
+                measured = (f"{row['ratio']:.3f} ({row['measure']}, offsets {min(spread):.3f}-{max(spread):.3f})"
+                            if len(spread) > 1 else f"{row['ratio']:.3f} ({row['measure']})")
             print(f"::error title=String append ratio::append {row['count']} bytes "
                   f"{row['engine']} over {row['reference']} {measured} limit {row['limit']:.2f}")
     return report
@@ -911,14 +1137,14 @@ def string_performance_gate(records, blocks):
 
 def string_gate_receipt(args, identity):
     audit = args.string_bench
-    return {"schema": 2, "shard": args.string_gate_shard, "blocks": args.samples,
-            "timed_rounds": STRING_TIMED_ROUNDS,
+    return {"schema": 3, "shard": args.string_gate_shard, "blocks": args.samples,
+            "timed_rounds": STRING_TIMED_ROUNDS, "code_offsets": list(string_code_offsets(args.string_code_offsets)),
             "identity": identity, "host": platform.node(), "python_version": audit["python_version"],
             "compiler_sha256": audit["artifacts"][audit["compiler"]],
             "samples": json.loads((args.work / "string-samples.json").read_text(encoding="utf-8"))}
 
 
-def merged_string_gate(receipts, commit, blocks):
+def merged_string_gate(receipts, commit, blocks, code_offsets):
     """Reconstruct the full gate from three ordered Windows runner receipts."""
     by_shard = {}
     for receipt in receipts:
@@ -933,9 +1159,10 @@ def merged_string_gate(receipts, commit, blocks):
         identity = receipt.get("identity")
         compiler = receipt.get("compiler_sha256")
         python = receipt.get("python_version")
-        if (type(receipt.get("schema")) is not int or receipt["schema"] != 2 or
+        if (type(receipt.get("schema")) is not int or receipt["schema"] != 3 or
                 type(receipt.get("blocks")) is not int or receipt["blocks"] != blocks or
                 type(receipt.get("timed_rounds")) is not int or receipt["timed_rounds"] != STRING_TIMED_ROUNDS or
+                receipt.get("code_offsets") != list(code_offsets) or
                 not isinstance(identity, dict) or identity.get("commit") != commit or
                 identity.get("product") != "xray-lang" or identity.get("target") != "windows-x86_64" or
                 identity.get("dirty") is not False or identity.get("buildProfile") != "Release" or
@@ -959,16 +1186,20 @@ def merged_string_gate(receipts, commit, blocks):
             return None
         return string_timed_stdout(counts[label], nanos)
     for shard in STRING_GATE_SHARDS:
-        programs = {engine: None for pair in string_gate_engines(shard) for engine in pair[:2]}
-        engines = dict.fromkeys(counts, programs)
+        engines = {}
+        for label, count in counts.items():
+            offsets = code_offsets if count in STRING_SIZES else (0,)
+            engines[label] = {engine: dict.fromkeys(offsets) if string_timed_engine(engine) else None
+                              for pair in string_gate_engines(shard) for engine in pair[:2]}
         schedule = list(string_gate_jobs(engines, blocks, shard))
         samples = by_shard[shard].get("samples")
         if not isinstance(samples, list) or len(samples) != len(schedule):
             raise ValueError(f"incomplete or excess samples for String gate shard {shard}")
-        for index, (row, (label, engine, _, sample, candidate)) in enumerate(zip(samples, schedule, strict=True)):
+        for index, (row, (label, engine, _, sample, candidate, offset)) in enumerate(zip(samples, schedule, strict=True)):
             output = printed(row, label, engine) if isinstance(row, dict) else None
             if (output is None or row.get("label") != label or row.get("engine") != engine or
-                    row.get("pair_engine") != candidate or type(row.get("sample")) is not int or
+                    row.get("pair_engine") != candidate or "offset" not in row or row["offset"] != offset or
+                    type(row["offset"]) is not type(offset) or type(row.get("sample")) is not int or
                     row["sample"] != sample or row.get("status") != "PASS" or
                     type(row.get("exit")) is not int or row["exit"] != 0 or row.get("timed_out") is not False or
                     row.get("state") != "TERMINAL_DRAINED" or
@@ -978,7 +1209,7 @@ def merged_string_gate(receipts, commit, blocks):
                     not math.isfinite(row["seconds"]) or row["seconds"] <= 0):
                 raise ValueError(f"invalid sample {index + 1} for String gate shard {shard}")
         records.extend(samples)
-    return string_performance_gate(records, blocks)
+    return string_performance_gate(records, blocks, code_offsets)
 
 
 def compile_scale_command(command, env, prefix, timeout):
@@ -1125,6 +1356,8 @@ def main():
                         help="measure one Windows shard with --gate-string")
     parser.add_argument("--merge-string-gate-shards", type=pathlib.Path, nargs="+",
                         help="verify all Windows shard receipts for the current commit")
+    parser.add_argument("--string-code-offsets", type=int, choices=STRING_CODE_OFFSET_COUNTS, default=16,
+                        help="code offsets per gated native product and C reference, spread over 64 bytes")
     preparation = parser.add_mutually_exclusive_group()
     preparation.add_argument("--prepare-only", action="store_true",
                              help="compile benchmark products and save commands without timing or census")
@@ -1136,12 +1369,13 @@ def main():
     if args.samples < 1 or args.timeout <= 0:
         parser.error("--samples and --timeout must be positive")
     if args.merge_string_gate_shards:
-        if args.gate_string or args.string_gate_shard is not None or args.samples < 5:
-            parser.error("--merge-string-gate-shards requires at least five matched blocks and no measurement")
+        if args.gate_string or args.string_gate_shard is not None or args.samples < STRING_GATE_MIN_BLOCKS:
+            parser.error(f"--merge-string-gate-shards requires at least {STRING_GATE_MIN_BLOCKS} matched blocks "
+                         "and no measurement")
         commit = subprocess.check_output(["git", "-C", str(args.root), "rev-parse", "HEAD"], text=True).strip()
         try:
             receipts = [json.loads(path.read_text(encoding="utf-8")) for path in args.merge_string_gate_shards]
-            gate = merged_string_gate(receipts, commit, args.samples)
+            gate = merged_string_gate(receipts, commit, args.samples, string_code_offsets(args.string_code_offsets))
         except (OSError, ValueError) as error:
             from ci_build_log import escape_message
 
@@ -1163,8 +1397,9 @@ def main():
         parser.error("benchmark preparation requires benchmarks to be enabled")
     if args.gate_string:
         if (args.no_bench or args.no_native or args.prepare_only or args.prepared_bench or args.string_size or
-                args.samples < 5 or (args.bench and args.bench != ["string-append"])):
-            parser.error("--gate-string requires a fresh dual-backend run at the default sizes with at least five matched blocks")
+                args.samples < STRING_GATE_MIN_BLOCKS or (args.bench and args.bench != ["string-append"])):
+            parser.error("--gate-string requires a fresh dual-backend run at the default sizes with at least "
+                         f"{STRING_GATE_MIN_BLOCKS} matched blocks")
         args.append_forms = True
         args.no_census = True
         args.string_size = STRING_GATE_SIZES
@@ -1207,7 +1442,8 @@ def main():
     elif args.gate_string:
         samples = [sample for programs in result["bench_details"].values()
                    for engine in programs.values() for sample in engine.get("sample_records", ())]
-        result["string_gate"] = string_performance_gate(samples, args.samples)
+        result["string_gate"] = string_performance_gate(samples, args.samples,
+                                                        string_code_offsets(args.string_code_offsets))
     (args.work / "baseline.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print("\nfull result:", args.work / "baseline.json")
     if args.compile_scale and result["compile_scale"]["sample_gate"] != "PASS":
