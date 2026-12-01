@@ -108,12 +108,14 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     return true;
 }
 
-/* ERROR_NARROW and ERROR_ERASE lower to their operand's own LIR value, so an
- * alias shares its root's state instead of carrying the owner a second time. */
-static uint32_t lower_catch_alias_root(const XrXirFunction *source, uint32_t value) {
+/* ERROR_NARROW of an exact enum and ERROR_ERASE lower to their operand's own
+ * LIR value, so an alias shares its root's state instead of carrying the owner
+ * a second time. Narrowing an error union projects a member: a value of its own. */
+static uint32_t lower_catch_alias_root(const Lower *c, const XrXirFunction *source, uint32_t value) {
     while (value >= source->parameter_count) {
         const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
         if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
+        if (op->op == XR_XIR_ERROR_NARROW && lower_is_error_union(c, lower_catch_type(c, source, op->args[0]))) break;
         value = op->args[0];
     }
     return value;
@@ -157,7 +159,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                     (definition->op == XR_XIR_CELL_PLACE || definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
                      definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT))) continue;
-                uint32_t root = lower_catch_alias_root(source, value);
+                uint32_t root = lower_catch_alias_root(c, source, value);
                 if (root != value && root >= source->parameter_count) {
                     if (f->array_values[root] == UINT32_MAX)
                         lower_array_flow_cell(f, root, lower_error_operand(c, source, root));

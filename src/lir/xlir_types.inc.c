@@ -328,11 +328,37 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     return true;
 }
 
-enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1 };
+enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2 };
+
+/* An error union's identity arguments are its member error enums, one per
+ * unnamed single-field variant in the same order, so the member list alone
+ * decides the identity even when two members share a display name. */
+static bool lir_error_union_valid(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordIdentity *identity,
+    const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t earlier) {
+    XrLirRecordIdentity key = *identity;
+    key.flags = 0;
+    if (key.native_id || shape.count < 2 || key.argument_count != shape.count ||
+        !lir_record_identity_valid(m, &key, earlier)) return false;
+    for (uint32_t v = 0; v < shape.count; ++v) {
+        XrLirSumVariant variant = variants[v];
+        if (variant.name || variant.name_length || variant.field_count != 1) return false;
+        XrLirRecordField field = fields[variant.field_begin];
+        if (field.name || field.name_length || field.array_element || key.arguments[v].array_element ||
+            field.type != key.arguments[v].type || field.type < XR_LIR_TYPE_COUNT ||
+            field.type >= XR_LIR_TYPE_COUNT + earlier) return false;
+        const XrLirTypeData *member = &m->types[field.type - XR_LIR_TYPE_COUNT];
+        if (member->shape.kind != XR_LIR_TYPE_SUM || !member->record.name || member->record.flags) return false;
+        for (uint32_t w = 0; w < v; ++w)
+            if (key.arguments[w].type == field.type) return false;
+    }
+    return true;
+}
 
 static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t earlier) {
     bool nominal = identity && identity->name;
+    if (nominal && identity->flags == LIR_SUM_ERROR_UNION)
+        return lir_error_union_valid(m, shape, identity, fields, variants, earlier);
     bool payloadless = nominal && identity->flags == LIR_SUM_PAYLOADLESS_ENUM;
     if (nominal) {
         XrLirRecordIdentity key = *identity;
@@ -514,8 +540,10 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             owned_fields = lir_copy(m, fields, field_count, sizeof(*fields));
             if (!owned_fields) return m->failure;
             if (record) {
+                /* An error union's fields and variants are unnamed. */
                 for (uint32_t f = 0; f < field_count; ++f) owned_fields[f].name = NULL;
                 for (uint32_t f = 0; f < field_count; ++f) {
+                    if (!fields[f].name_length) continue;
                     owned_fields[f].name = lir_copy(m, fields[f].name, fields[f].name_length, 1);
                     if (!owned_fields[f].name) {
                         for (uint32_t k = 0; k < f; ++k) xr_free((void *)owned_fields[k].name);
@@ -533,6 +561,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             }
             if (record)
                 for (uint32_t v = 0; v < shape.count; ++v) {
+                    if (!variants[v].name_length) { owned_variants[v].name = NULL; continue; }
                     owned_variants[v].name = lir_record_text_copy(m, variants[v].name, variants[v].name_length);
                     if (!owned_variants[v].name) {
                         for (uint32_t k = 0; k < v; ++k) xr_free((void *)owned_variants[k].name);
@@ -637,9 +666,66 @@ XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *m, const 
 XR_FUNC bool xr_lir_error_sum_identity(const XrLirModule *m, XrLirType type, XrLirRecordIdentity *output) {
     if (!output || type < XR_LIR_TYPE_COUNT || !xr_lir_internal_type_valid(m,type,true)) return false;
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
-    if (data->shape.kind != XR_LIR_TYPE_SUM || !data->record.name || data->record.flags) return false;
+    if (data->shape.kind != XR_LIR_TYPE_SUM || !data->record.name ||
+        (data->record.flags && data->record.flags != LIR_SUM_ERROR_UNION)) return false;
     *output = data->record;
     return true;
+}
+XR_FUNC bool xr_lir_error_union(const XrLirModule *m, XrLirType type) {
+    if (type < XR_LIR_TYPE_COUNT || !xr_lir_internal_type_valid(m,type,true)) return false;
+    const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
+    return data->shape.kind == XR_LIR_TYPE_SUM && data->record.name && data->record.flags == LIR_SUM_ERROR_UNION;
+}
+XR_FUNC XrLirStatus xr_lir_error_union_type(XrLirModule *m, const XrLirType *members, uint32_t count,
+    XrLirType *output) {
+    XrLirStatus status = lir_writable(m);
+    if (status != XR_LIR_OK) return status;
+    if (!members || count < 2 || count > 65535 || !output) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    static const char separator[] = " | ", module[] = "error-union";
+    size_t length = 0;
+    for (uint32_t n = 0; n < count; ++n) {
+        XrLirRecordIdentity member = {0};
+        if (!xr_lir_error_sum_identity(m, members[n], &member) || member.flags) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+        length += member.name_length + (n ? sizeof(separator) - 1 : 0);
+    }
+    if (length > UINT32_MAX) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    char *name = lir_allocate(m, length, 1);
+    XrLirRecordField *fields = lir_allocate(m, count, sizeof(*fields));
+    XrLirSumVariant *variants = lir_allocate(m, count, sizeof(*variants));
+    XrLirRecordArgument *arguments = lir_allocate(m, count, sizeof(*arguments));
+    if (!name || !fields || !variants || !arguments) {
+        xr_free(name); xr_free(fields); xr_free(variants); xr_free(arguments);
+        return m->failure;
+    }
+    size_t at = 0;
+    for (uint32_t n = 0; n < count; ++n) {
+        const XrLirRecordIdentity *member = &m->types[members[n] - XR_LIR_TYPE_COUNT].record;
+        if (n) { memcpy(name + at, separator, sizeof(separator) - 1); at += sizeof(separator) - 1; }
+        memcpy(name + at, member->name, member->name_length);
+        at += member->name_length;
+        fields[n] = (XrLirRecordField){.type = members[n]};
+        variants[n] = (XrLirSumVariant){.field_begin = n, .field_count = 1};
+        arguments[n] = (XrLirRecordArgument){.type = members[n]};
+    }
+    XrLirRecordIdentity identity = {.module = module, .module_length = sizeof(module) - 1, .name = name,
+        .name_length = (uint32_t)length, .arguments = arguments, .argument_count = count, .flags = LIR_SUM_ERROR_UNION};
+    status = lir_sum_type(m, &identity, fields, count, variants, count, output);
+    xr_free(name); xr_free(fields); xr_free(variants); xr_free(arguments);
+    return status;
+}
+XR_FUNC bool xr_lir_sum_widen_variant(const XrLirModule *m, XrLirType from, XrLirType to,
+    uint32_t from_variant, uint32_t *to_variant) {
+    if (!to_variant || !xr_lir_error_union(m, to)) return false;
+    const XrLirTypeData *target = &m->types[to - XR_LIR_TYPE_COUNT];
+    XrLirType member = from;
+    if (xr_lir_error_union(m, from)) {
+        const XrLirTypeData *source = &m->types[from - XR_LIR_TYPE_COUNT];
+        if (from == to || from_variant >= source->variant_count) return false;
+        member = source->fields[source->variants[from_variant].field_begin].type;
+    }
+    for (uint32_t v = 0; v < target->variant_count; ++v)
+        if (target->fields[target->variants[v].field_begin].type == member) { *to_variant = v; return true; }
+    return false;
 }
 XR_FUNC bool xr_lir_sum_variants(const XrLirModule *m, XrLirType type,
     const XrLirRecordField **fields, uint32_t *field_count,

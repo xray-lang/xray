@@ -1,0 +1,43 @@
+enum ParseError { Empty, Bad { at: i64 } }
+enum IoFail { Closed, Code { code: i64 } }
+
+fn parse(text: string) throws(ParseError) -> i64 {
+    if (len(text) == 0) { throw ParseError.Empty }
+    if (text == "x") { throw ParseError.Bad { at: 7 } }
+    return len(text)
+}
+
+fn fetch(n: i64) throws(IoFail) -> i64 {
+    if (n < 0) { throw IoFail.Code { code: n } }
+    return n
+}
+
+fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
+    if (n == 99) { throw IoFail.Closed }
+    const a = try parse(text)
+    const b = try fetch(n)
+    return a + b
+}
+
+fn handle(text: string, n: i64) -> string {
+    try {
+        return string(both(text, n))
+    } catch (e: ParseError) {
+        match (e) {
+            ParseError.Empty => { return "empty" },
+            ParseError.Bad { at } => { return "bad@" + string(at) },
+        }
+    } catch (e: IoFail) {
+        match (e) {
+            IoFail.Closed => { return "closed" },
+            IoFail.Code { code } => { return "io" + string(code) },
+        }
+    }
+}
+
+print(handle("ab", 3))
+print(handle("", 3))
+print(handle("x", 3))
+print(handle("ab", -4))
+print(handle("ab", 99))
+print(try! both("", 1))

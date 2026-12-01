@@ -686,25 +686,46 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
     }
     return XR_LIR_VALUE_LAYOUT_OK;
 }
+/* One record from its header: the header changes form, an enum record
+ * rewrites its fields, and a union record rewrites its member types and then
+ * each embedded member record. */
+static XrLirValueLayoutStatus rewrite_record(const XrLirValueLayouts *set, ErrorRewrite *r, bool member) {
+    uint32_t version = 0, form = 0, kind = 0;
+    if (!rewrite_read(r, &version) || !rewrite_read(r, &form) || !rewrite_read(r, &kind) ||
+        version != XR_ERROR_METADATA_VERSION || form != XR_ERROR_METADATA_LIR_KEYS ||
+        (kind != XR_ERROR_METADATA_ENUM && (member || kind != XR_ERROR_METADATA_UNION)) ||
+        !rewrite_word(r, version) || !rewrite_word(r, XR_ERROR_METADATA_IMAGE_IDS) || !rewrite_word(r, kind))
+        return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (kind == XR_ERROR_METADATA_ENUM) return rewrite_enum(set, r);
+    uint32_t word = 0, members = 0;
+    for (unsigned i = 0; i < 3; ++i) if (!rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (!rewrite_copy(r, &members) || members < 2) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    for (uint32_t n = 0; n < members; ++n) {
+        uint32_t type = 0, element = 0, id = 0;
+        const XrtValuePlan *plan = NULL;
+        if (!rewrite_read(r, &type) || !rewrite_read(r, &element)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, element, 0}, &plan, &id) !=
+            XR_LIR_VALUE_LAYOUT_OK) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+        if (!rewrite_word(r, id) || !rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    }
+    for (uint32_t n = 0; n < members; ++n) {
+        XrLirValueLayoutStatus status = rewrite_record(set, r, true);
+        if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+    }
+    return XR_LIR_VALUE_LAYOUT_OK;
+}
 XR_FUNCDEF XrLirValueLayoutStatus xr_lir_error_metadata_resolve(const XrLirValueLayouts *set,
     const uint8_t *metadata, size_t length, uint8_t *output, size_t capacity, size_t *written) {
     if (!set || !metadata || !written || (output ? !capacity : capacity)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     ErrorRewrite measure = {metadata, length, NULL, SIZE_MAX, 0};
-    uint32_t version = 0, form = 0, kind = 0;
-    if (!rewrite_read(&measure, &version) || !rewrite_read(&measure, &form) || !rewrite_read(&measure, &kind) ||
-        version != XR_ERROR_METADATA_VERSION || form != XR_ERROR_METADATA_LIR_KEYS || kind != XR_ERROR_METADATA_ENUM)
-        return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-    measure.count = XR_ERROR_METADATA_HEADER_BYTES;
-    XrLirValueLayoutStatus status = rewrite_enum(set, &measure);
+    XrLirValueLayoutStatus status = rewrite_record(set, &measure, false);
     if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     if (measure.remaining) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     if (output) {
         if (measure.count > capacity) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
-        ErrorRewrite write = {metadata + XR_ERROR_METADATA_HEADER_BYTES, length - XR_ERROR_METADATA_HEADER_BYTES,
-            output, measure.count, 0};
-        XR_CHECK(rewrite_word(&write, version) && rewrite_word(&write, XR_ERROR_METADATA_IMAGE_IDS) &&
-            rewrite_word(&write, kind) && rewrite_enum(set, &write) == XR_LIR_VALUE_LAYOUT_OK &&
-            write.count == measure.count, "a measured error metadata rewrite writes the same bytes");
+        ErrorRewrite write = {metadata, length, output, measure.count, 0};
+        XR_CHECK(rewrite_record(set, &write, false) == XR_LIR_VALUE_LAYOUT_OK && write.count == measure.count,
+            "a measured error metadata rewrite writes the same bytes");
     }
     *written = measure.count;
     return XR_LIR_VALUE_LAYOUT_OK;

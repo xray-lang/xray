@@ -5,6 +5,11 @@
  * Licensed under the MIT License
  *
  * xlir_error_metadata.inc.c - Owned diagnostic metadata for a nominal error sum, in its LIR-key form
+ *
+ * KEY CONCEPT:
+ *   An enum record names its variants and typed fields. A union record lists
+ *   each member's type and payload offset, then embeds each member's complete
+ *   enum record in variant order, so a reader selects one by the union tag.
  */
 #include "shared/xr_value_format_core.h"
 
@@ -31,7 +36,37 @@ static bool lir_error_name(LirErrorMetadata *metadata,const char *text,uint32_t 
     return lir_error_u32(metadata,length) && lir_error_bytes(metadata,text,length);
 }
 
+static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetadata *metadata);
+/* After the header: the union's type key, size, tag width and member count;
+ * then each member's LIR key and payload offset; then each member record. */
+static bool lir_error_union_metadata(const XrLirModule *m,XrLirType type,LirErrorMetadata *metadata) {
+    XrLirTypeLayout layout={0};
+    const XrLirRecordField *fields=NULL;
+    const XrLirSumVariant *variants=NULL;
+    uint32_t field_count=0,variant_count=0;
+    if (xr_lir_type_layout(m,type,&layout)!=XR_LIR_OK ||
+        !xr_lir_sum_variants(m,type,&fields,&field_count,&variants,&variant_count)) return false;
+    uint32_t tag=xr_lir_sum_tag_size(variant_count);
+    if (!lir_error_u32(metadata,XR_ERROR_METADATA_VERSION) || !lir_error_u32(metadata,XR_ERROR_METADATA_LIR_KEYS) ||
+        !lir_error_u32(metadata,XR_ERROR_METADATA_UNION) || !lir_error_u32(metadata,type) ||
+        !lir_error_u32(metadata,(uint32_t)layout.size) || !lir_error_u32(metadata,tag) ||
+        !lir_error_u32(metadata,variant_count)) return false;
+    uint32_t payload=(tag+layout.alignment-1u)&~(layout.alignment-1u);
+    for (uint32_t v=0;v<variant_count;++v) {
+        XrLirRecordField member=fields[variants[v].field_begin];
+        XrLirTypeLayout child;
+        if (variants[v].field_count!=1 || xr_lir_type_layout(m,member.type,&child)!=XR_LIR_OK) return false;
+        uint32_t offset=(payload+child.alignment-1u)&~(child.alignment-1u);
+        if (!lir_error_u32(metadata,member.type) || !lir_error_u32(metadata,member.array_element) ||
+            !lir_error_u32(metadata,offset)) return false;
+    }
+    for (uint32_t v=0;v<variant_count;++v)
+        if (xr_lir_error_union(m,fields[variants[v].field_begin].type) ||
+            !lir_error_metadata(m,fields[variants[v].field_begin].type,metadata)) return false;
+    return true;
+}
 static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetadata *metadata) {
+    if (xr_lir_error_union(m,type)) return lir_error_union_metadata(m,type,metadata);
     XrLirRecordIdentity key={0};
     XrLirTypeLayout layout={0};
     const XrLirRecordField *fields=NULL;

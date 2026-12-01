@@ -143,10 +143,12 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
         return XR_LIR_OWNERSHIP_RELEASE;
     return 0;
 }
-/* A sum owns its payload: SUM_NEW moves every owner operand into it. */
+/* A sum owns its payload: SUM_NEW moves every owner operand into it, and
+ * SUM_WIDEN moves the whole narrower error into the larger union's payload. */
 static bool lir_plan_payload_move(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t a) {
-    return v->op == XR_LIR_SUM_NEW && xr_lir_block_owner_type(m, f->values[v->operands[a] - 1].type);
+    return (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) &&
+        xr_lir_block_owner_type(m, f->values[v->operands[a] - 1].type);
 }
 /* Reading an owner field borrows it from the sum instead of copying it. The
  * result is usable in its block while the sum stays owned, and never leaves. */

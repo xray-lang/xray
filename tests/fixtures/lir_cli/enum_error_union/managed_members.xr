@@ -1,0 +1,56 @@
+enum ParseError { Empty, Bad { message: string, at: i64 } }
+enum IoFail { Closed, Code { code: i64, path: string } }
+
+fn parse(text: string) throws(ParseError) -> i64 {
+    if (len(text) == 0) { throw ParseError.Empty }
+    if (text == "x") { throw ParseError.Bad { message: "unexpected " + text, at: 3 } }
+    return len(text)
+}
+
+fn fetch(n: i64, path: string) throws(IoFail) -> i64 {
+    if (n < 0) { throw IoFail.Code { code: n, path: "/tmp/" + path } }
+    if (n == 99) { throw IoFail.Closed }
+    return n
+}
+
+fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
+    const a = try parse(text)
+    const b = try fetch(n, text)
+    return a + b
+}
+
+fn describe(text: string, n: i64) -> string {
+    try {
+        return string(both(text, n))
+    } catch (e: IoFail) {
+        match (e) {
+            IoFail.Closed => { return "closed" },
+            IoFail.Code { code, path } => { return path + "#" + string(code) },
+        }
+    } catch (e: ParseError) {
+        match (e) {
+            ParseError.Empty => { return "empty" },
+            ParseError.Bad { message, at } => { return message + "@" + string(at) },
+        }
+    }
+}
+
+fn quiet(rounds: i64) -> i64 {
+    var missing = 0
+    var i = 0
+    while (i < rounds) {
+        const text = i % 3 == 0 ? "x" : "ab"
+        const value: i64? = try? both(text, i % 5 == 0 ? -i : i)
+        missing = missing + ((value ?? -1) < 0 ? 1 : 0)
+        i = i + 1
+    }
+    return missing
+}
+
+print(describe("ab", 3))
+print(describe("", 3))
+print(describe("x", 3))
+print(describe("ab", -4))
+print(describe("ab", 99))
+print(quiet(300))
+print(try! both("x", 1))

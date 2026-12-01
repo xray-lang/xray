@@ -9,6 +9,24 @@
 
 static bool lower_is_plain_error_enum(const Lower *, XrXirType);
 
+/* An admitted error union's member keeps its canonical ordinal as its
+ * variant, so a clause's tag test and binding name it directly. */
+static bool lower_error_union_member(const Lower *c,XrXirType type,XrXirType member,uint32_t *variant) {
+    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    uint32_t index=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (!node || node->kind!=XR_XIR_TYPE_UNION || !c->error_types || index>=c->source->types->count ||
+        c->error_types[index]!=LOWER_ERROR_UNION) return false;
+    for (uint32_t p=0;p<node->parameter_count;++p)
+        if (node->parameters[p].type==member) { *variant=p; return true; }
+    return false;
+}
+static bool lower_is_error_union(const Lower *c,XrXirType type) {
+    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    uint32_t variant=0;
+    return node && node->kind==XR_XIR_TYPE_UNION && node->parameter_count &&
+        lower_error_union_member(c,type,node->parameters[0].type,&variant);
+}
+
 static XrXirType lower_catch_type(const Lower *c, const XrXirFunction *f, uint32_t value) {
     const LowerCatchPlan *plan = lower_catch_plan(c, f);
     if (!plan || value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
@@ -118,7 +136,7 @@ static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uin
         if (exact != XR_XIR_NEVER && exact != error) return XR_XIR_UNIT;
         exact = error;
     }
-    return lower_is_plain_error_enum(c,exact) ? exact : XR_XIR_UNIT;
+    return lower_is_plain_error_enum(c,exact) || lower_is_error_union(c,exact) ? exact : XR_XIR_UNIT;
 }
 
 static void lower_catch_mark_join(LowerCatchPlan *plan,const XrXirFunction *f,uint32_t first,
@@ -172,9 +190,55 @@ static bool lower_catch_selector(const Lower *c,const XrXirFunction *f,
     if (!test) return false;
     if (test->op!=XR_XIR_ERROR_IS) return lower_catch_single_tag(c,f,test,selected);
     XrXirType exact=lower_catch_type(c,f,test->args[0]);
-    if (!exact) return false;
+    /* An error union's clause is decided by its runtime tag. */
+    if (!exact || lower_is_error_union(c,exact)) return false;
     *selected=exact==(XrXirType)test->immediate;
     return true;
+}
+
+/* Clauses over an error union test one member each. Where the members left
+ * on a path are exactly the tested one, the test is known true, so the residue
+ * after an exhaustive chain is unreachable. A false successor inherits the
+ * members left, for the same tested value, only when the test is its sole
+ * predecessor. */
+static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
+    static const uint8_t edges[] = {0,
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
+#include "../xir/xxir_ops.def"
+#undef XR_XIR_OP
+    };
+    uint64_t *left=lower_alloc(c,f->block_count,sizeof(*left));
+    uint32_t *tested=lower_alloc(c,f->block_count,sizeof(*tested));
+    uint32_t *entries=lower_alloc(c,f->block_count,sizeof(*entries));
+    bool good=left && tested && entries;
+    for (uint32_t b=0;good && b<f->block_count;++b) {
+        const XrXirInstruction *term=&f->instructions[f->blocks[b].first+f->blocks[b].count-1];
+        for (uint32_t e=0;e<edges[term->op];++e) if (term->targets[e]<f->block_count) ++entries[term->targets[e]];
+        if (f->blocks[b].panic<f->block_count && f->blocks[b].panic) ++entries[f->blocks[b].panic];
+    }
+    for (uint32_t b=0;good && b<f->block_count;++b) {
+        const XrXirInstruction *term=&f->instructions[f->blocks[b].first+f->blocks[b].count-1];
+        const XrXirInstruction *test=term->op==XR_XIR_BRANCH ? lower_place_definition(f,term->args[0]) : NULL;
+        if (!test || test->op!=XR_XIR_ERROR_IS || plan->branches[b].op==XR_XIR_JUMP) continue;
+        XrXirType exact=lower_catch_type(c,f,test->args[0]);
+        const XrXirTypeNode *node=exact ? xr_xir_type_node(c->source->types,exact) : NULL;
+        uint32_t member=0;
+        if (!node || node->parameter_count>64 ||
+            !lower_error_union_member(c,exact,(XrXirType)test->immediate,&member)) continue;
+        uint64_t all=node->parameter_count==64 ? UINT64_MAX : (UINT64_C(1)<<node->parameter_count)-1u;
+        uint64_t here=left[b] && tested[b]==test->args[0]+1 ? left[b] : all;
+        if (here==(UINT64_C(1)<<member))
+            plan->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
+        uint32_t next=term->targets[1];
+        if (next<f->block_count && entries[next]==1) {
+            left[next]=here&~(UINT64_C(1)<<member);
+            tested[next]=test->args[0]+1;
+        }
+    }
+    xr_free(left);
+    xr_free(tested);
+    xr_free(entries);
+    return good;
 }
 
 static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
@@ -233,7 +297,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
                 .targets = {target}};
         }
     }
-    return true;
+    return lower_catch_last_members(c,f,plan);
 }
 
 static void lower_free_error_plans(Lower *c) {
@@ -249,10 +313,44 @@ static void lower_free_error_plans(Lower *c) {
     xr_free(c->catch_errors);
 }
 
+/* A union clause binds its member by projecting the member's variant field.
+ * The read borrows the field for this block, so an owned member takes its own
+ * copy, like any other Checked binding of a sum field. */
+static bool lower_catch_member(LowerFunction *f, uint32_t block, const XrXirInstruction *op, uint32_t variant,
+    XrLirValue *result) {
+    Lower *c = f->owner;
+    XrLirValue input = {0};
+    if (!lower_value(f, op->args[0], &input)) return false;
+    XrLirType member = lower_type(c, op->type);
+    XrLirInstruction get = {.op = XR_LIR_SUM_GET, .type = member, .bits = variant, .operands = &input,
+        .operand_count = 1, .source = lower_source(c)};
+    if (!lower_managed_type(c, member))
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &get, result));
+    XrLirValue borrowed = {0};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &get, &borrowed)) &&
+        lower_managed_copy(f, block, borrowed, result);
+}
 static bool lower_catch_value(LowerFunction *f, uint32_t block, const XrXirInstruction *op,
     XrLirValue *result) {
-    if (op->op != XR_XIR_ERROR_IS) return lower_value(f, op->args[0], result);
     Lower *c = f->owner;
+    uint32_t variant = 0;
+    bool member = op->op != XR_XIR_ERROR_ERASE && lower_error_union_member(c, lower_catch_type(c, f->source, op->args[0]),
+        op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type, &variant);
+    if (op->op == XR_XIR_ERROR_NARROW && member) return lower_catch_member(f, block, op, variant, result);
+    if (op->op != XR_XIR_ERROR_IS) return lower_value(f, op->args[0], result);
+    if (member) {
+        XrLirValue input = {0}, tag = {0}, ordinal = {0};
+        XrLirInstruction read = {.op = XR_LIR_SUM_TAG, .type = XR_LIR_I64, .operands = &input, .operand_count = 1,
+            .source = lower_source(c)};
+        XrLirInstruction constant = {.op = XR_LIR_CONST, .type = XR_LIR_I64, .bits = variant, .source = lower_source(c)};
+        if (!lower_value(f, op->args[0], &input) ||
+            !lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, &tag)) ||
+            !lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &constant, &ordinal))) return false;
+        XrLirValue pair[2] = {tag, ordinal};
+        XrLirInstruction test = {.op = XR_LIR_ICMP, .type = XR_LIR_I1, .predicate = XR_LIR_EQ, .operands = pair,
+            .operand_count = 2, .source = lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, result));
+    }
     XrXirType exact = lower_catch_type(c, f->source, op->args[0]);
     XrLirInstruction select = {.op = XR_LIR_CONST, .type = XR_LIR_I1,
         .bits = exact == (XrXirType)op->immediate, .source = lower_source(c)};

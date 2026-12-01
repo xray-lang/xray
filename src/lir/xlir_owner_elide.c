@@ -97,9 +97,9 @@ static XrLirOp elide_release(const Elide *c, const XrLirInstructionView *v) {
     return xr_lir_identity_free_owner(v->type, shape.element) ? release : XR_LIR_OP_INVALID;
 }
 /* A direct CALL whose callee formal at ordinal a takes the operand's reference,
- * or a SUM_NEW that moves the owner operand into its payload. */
+ * or a SUM_NEW or SUM_WIDEN that moves the owner operand into its payload. */
 static bool elide_consumes(const XrLirModule *m, XrLirFunction function, const XrLirInstructionView *v, uint32_t a) {
-    if (v->op == XR_LIR_SUM_NEW) {
+    if (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         return xr_lir_value_type(m, (XrLirValue){m, function.id, v->operands[a]}, &type) == XR_LIR_OK &&
             xr_lir_block_owner_type(m, type);

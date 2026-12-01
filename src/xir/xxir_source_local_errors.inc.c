@@ -222,6 +222,14 @@ static XrXirType source_local_thrown_type(SourceContext *ctx,SourceValue value) 
 }
 #include "xxir_native_callable.h"
 
+/* A propagating try forwards an exact enum or error union into its caller's
+ * declared bound: the same type, or a larger error union holding every member,
+ * which lowering reaches by widening. An erased Error bound never forwards. */
+static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirType bound) {
+    const XrXirTypeNode *source=xr_xir_type_node(types,error),*target=xr_xir_type_node(types,bound);
+    if (!xr_xir_type_is_enum(types,error) && (!source || source->kind!=XR_XIR_TYPE_UNION)) return false;
+    return error==bound || (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound));
+}
 static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates) {
     *propagates=false;
     XrXirType error=XR_XIR_NEVER;uint32_t target=UINT32_MAX;
@@ -312,11 +320,12 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
     bool declaration=caller->node && caller->node->type==AST_FUNCTION_DECL &&
-        error==ctx->functions[ctx->function].error_type;
+        source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
     /* The landing inherits the current frontier. An ordinary caller can
-     * forward its exact declared error there. Module initializers keep
-     * their Checked Error bound and only use this form outside cleanup. */
-    *propagates=(declaration || (initializer && !caller->frontier)) && xr_xir_type_is_enum(&ctx->types,error);
+     * forward its declared error, or a part of a declared union, there.
+     * Module initializers keep their Checked Error bound and only use this
+     * form for an enum outside cleanup. */
+    *propagates=declaration || (initializer && !caller->frontier && xr_xir_type_is_enum(&ctx->types,error));
     return true;
 }
 typedef struct SourceInitializationFrame {

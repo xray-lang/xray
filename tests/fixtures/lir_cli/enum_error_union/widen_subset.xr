@@ -1,0 +1,47 @@
+enum ParseError { Empty, Bad { at: i64 } }
+enum IoFail { Closed, Code { code: i64 } }
+enum Other { Nope }
+
+fn parse(text: string) throws(ParseError) -> i64 {
+    if (len(text) == 0) { throw ParseError.Empty }
+    if (text == "x") { throw ParseError.Bad { at: 7 } }
+    return len(text)
+}
+
+fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
+    if (n == 99) { throw IoFail.Closed }
+    if (n < 0) { throw IoFail.Code { code: n } }
+    return try parse(text) + n
+}
+
+fn wider(text: string, n: i64) throws(ParseError | IoFail | Other) -> i64 {
+    if (text == "o") { throw Other.Nope }
+    return try both(text, n)
+}
+
+fn sort(text: string, n: i64) -> string {
+    try {
+        return "ok" + string(wider(text, n))
+    } catch (e: Other) {
+        return "other"
+    } catch (e: IoFail) {
+        match (e) {
+            IoFail.Closed => { return "closed" },
+            IoFail.Code { code } => { return "code" + string(code) },
+        }
+    } catch (e: ParseError) {
+        match (e) {
+            ParseError.Empty => { return "empty" },
+            ParseError.Bad { at } => { return "bad" + string(at) },
+        }
+    }
+}
+
+print(sort("abc", 1))
+print(sort("o", 1))
+print(sort("ab", 99))
+print(sort("ab", -3))
+print(sort("", 1))
+print(sort("x", 1))
+print(try! wider("abc", 2))
+print(try! wider("ab", -8))

@@ -949,6 +949,96 @@ static void discarded_invoke_error_cannot_be_observed(void) {
     }
 }
 
+/* An error union is identified by its members, and SUM_WIDEN is the only way
+ * into it: a member or smaller union enters, and a landing may widen what it
+ * received but never forge an error of its own. */
+static void error_union_widening(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType first = try_error_type(m, "First"), second = try_error_type(m, "Second"), third = try_error_type(m, "Third");
+    XrLirRecordIdentity elsewhere = {.module="other", .module_length=5, .name="First", .name_length=5};
+    XrLirRecordField code = {.name="code", .name_length=4, .type=XR_LIR_I64};
+    XrLirSumVariant variants[] = {{.name="Missing", .name_length=7}, {.name="Bad", .name_length=3, .field_count=1}};
+    XrLirType twin = 0, pair = 0, again = 0, triple = 0, clash = 0;
+    OK(xr_lir_error_sum_type(m, &elsewhere, &code, 1, variants, 2, &twin));
+    XrLirType members[] = {first, second}, wider[] = {first, second, third}, clashing[] = {twin, second};
+    OK(xr_lir_error_union_type(m, members, 2, &pair));
+    OK(xr_lir_error_union_type(m, members, 2, &again));
+    OK(xr_lir_error_union_type(m, wider, 3, &triple));
+    OK(xr_lir_error_union_type(m, clashing, 2, &clash));
+    CHECK(pair == again && pair != clash && xr_lir_error_union(m, pair) && !xr_lir_error_union(m, first));
+    XrLirRecordIdentity identity = {0};
+    CHECK(xr_lir_error_sum_identity(m, pair, &identity) && identity.name_length == 14 &&
+        !memcmp(identity.name, "First | Second", 14));
+    uint32_t variant = 0;
+    CHECK(xr_lir_sum_widen_variant(m, second, triple, 0, &variant) && variant == 1);
+    CHECK(xr_lir_sum_widen_variant(m, pair, triple, 1, &variant) && variant == 1);
+    CHECK(!xr_lir_sum_widen_variant(m, third, pair, 0, &variant) && !xr_lir_sum_widen_variant(m, triple, pair, 2, &variant));
+    xr_lir_module_destroy(m);
+
+    enum { THROWN, NOT_MEMBER, FORWARDED, FORGED, SHARED, MODES };
+    for (unsigned mode = THROWN; mode < MODES; ++mode) {
+        m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        first = try_error_type(m, "First"); second = try_error_type(m, "Second"); third = try_error_type(m, "Third");
+        XrLirType both[] = {first, second};
+        OK(xr_lir_error_union_type(m, both, 2, &pair));
+        XrLirFunction leaf = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="leaf", .name_length=4, .result=XR_LIR_UNIT,
+            .error=mode == THROWN || mode == NOT_MEMBER ? pair : second}, &leaf));
+        OK(xr_lir_define_function(m, leaf));
+        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        OK(xr_lir_set_entry(m, leaf, body));
+        XrLirValue thrown = {0}, widened = {0};
+        OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=mode == NOT_MEMBER ? third : second},
+            &thrown));
+        if (mode == THROWN || mode == NOT_MEMBER) {
+            XrLirStatus status = xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_SUM_WIDEN, .type=pair,
+                .operands=&thrown, .operand_count=1}, &widened);
+            if (mode == NOT_MEMBER) {
+                CHECK(status == XR_LIR_VERIFY_ERROR && !widened.id);
+                xr_lir_module_destroy(m);
+                continue;
+            }
+            OK(status);
+            OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+                .operands=&widened, .operand_count=1}));
+            OK(xr_lir_module_finish(m, NULL));
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+            .operands=&thrown, .operand_count=1}));
+        XrLirFunction caller = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="caller", .name_length=6, .result=XR_LIR_UNIT,
+            .error=pair}, &caller));
+        OK(xr_lir_define_function(m, caller));
+        XrLirBlock call = test_block(m, caller, NULL, 0), success = test_block(m, caller, NULL, 0);
+        XrLirBlock landing = test_block(m, caller, &second, 1);
+        OK(xr_lir_set_entry(m, caller, call));
+        OK(xr_lir_set_terminator(m, call, &(XrLirInstruction){.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT, .callee=leaf,
+            .edges={{.target=success}, {.target=landing}}, .edge_count=2}));
+        test_return(m, success, (XrLirValue){0});
+        XrLirValue received = {0}, source = {0}, tag = {0};
+        OK(xr_lir_block_parameter(m, landing, 0, &received));
+        source = received;
+        if (mode == FORGED) OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &source));
+        OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_WIDEN, .type=pair, .operands=&source,
+            .operand_count=1}, &widened));
+        if (mode == SHARED)
+            OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
+                .operands=&widened, .operand_count=1}, &tag));
+        OK(xr_lir_set_terminator(m, landing, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+            .operands=&widened, .operand_count=1}));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (mode == FORWARDED) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "dedicated normal and error successors"));
+        xr_lir_module_destroy(m);
+    }
+    puts("error unions are identified by members and entered only by widening");
+}
+
 /* A try? landing discards a managed error by releasing it exactly once, in
  * the landing itself, before branching to the absent value. */
 static void discarded_managed_error_is_released_once(void) {
@@ -2153,6 +2243,7 @@ int main(void) {
     invoke_forwards_local_owner_operands();
     sum_payload_ownership();
     discarded_managed_error_is_released_once();
+    error_union_widening();
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();

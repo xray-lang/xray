@@ -137,39 +137,98 @@ static const XrtStringBacking *error_string(const uint8_t *value,uint32_t offset
     return string;
 }
 
-static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
-    const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
-    XrtErrorSnapshot **output) {
-    uint32_t version=0,form=0,record=0,key=0,size=0,tag=0,variants=0,arguments=0,name_size=0,variant_size=0;
-    const char *module=NULL,*name=NULL,*variant=NULL;
-    XrtErrorCursor cursor={metadata,metadata_size};
-    /* Union records arrive with error unions; until then only enums exist. */
-    if (!image || !metadata || !value || !error_u32(&cursor,&version) || version!=XR_ERROR_METADATA_VERSION ||
-        !error_u32(&cursor,&form) || form!=XR_ERROR_METADATA_IMAGE_IDS ||
-        !error_u32(&cursor,&record) || record!=XR_ERROR_METADATA_ENUM ||
-        !error_u32(&cursor,&key) || !key || !error_u32(&cursor,&size) || size!=value_size ||
-        !error_u32(&cursor,&tag) || !error_u32(&cursor,&variants) || !variants ||
-        tag!=(variants==1 ? 0u : variants<=256 ? 1u : variants<=65536 ? 2u : 4u) ||
-        tag>size || !error_u32(&cursor,&arguments) || !error_name(&cursor,&module,&name_size) ||
-        !error_name(&cursor,&name,&name_size) || arguments>cursor.remaining/8) return XRT_MANAGED_ARGUMENT;
-    cursor.next+=(size_t)arguments*8;
-    cursor.remaining-=(size_t)arguments*8;
-    uint32_t selected=tag ? (uint32_t)error_scalar_bits(value,tag) : 0;
-    if (selected>=variants) return XRT_MANAGED_ARGUMENT;
-    uint32_t active_fields=0;
-    XrtErrorCursor active={0};
+/* The record a report formats: one enum's selected variant and the bytes of
+ * exactly that enum, which for a union is the member inside its payload. */
+typedef struct XrtErrorEnum {
+    const char *name, *variant;
+    uint32_t name_size, variant_size, selected, fields;
+    XrtErrorCursor active;
+    const uint8_t *value;
+    size_t value_size;
+} XrtErrorEnum;
+
+static bool error_header(XrtErrorCursor *cursor,uint32_t *kind) {
+    uint32_t version=0,form=0;
+    return error_u32(cursor,&version) && version==XR_ERROR_METADATA_VERSION &&
+        error_u32(cursor,&form) && form==XR_ERROR_METADATA_IMAGE_IDS && error_u32(cursor,kind);
+}
+
+/* An enum record after its header. Without a value it is only validated
+ * against its own size; with one, the tag selects the formatted variant. */
+static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const uint8_t *value,size_t value_size,
+    XrtErrorEnum *out) {
+    uint32_t key=0,size=0,tag=0,variants=0,arguments=0,module_size=0;
+    const char *module=NULL;
+    if (!error_u32(cursor,&key) || !key || !error_u32(cursor,&size) || (value && size!=value_size) ||
+        !error_u32(cursor,&tag) || !error_u32(cursor,&variants) || !variants ||
+        tag!=(variants==1 ? 0u : variants<=256 ? 1u : variants<=65536 ? 2u : 4u) || tag>size ||
+        !error_u32(cursor,&arguments) || !error_name(cursor,&module,&module_size) ||
+        !error_name(cursor,&out->name,&out->name_size) || arguments>cursor->remaining/8) return false;
+    cursor->next+=(size_t)arguments*8;
+    cursor->remaining-=(size_t)arguments*8;
+    uint32_t selected=!value ? UINT32_MAX : tag ? (uint32_t)error_scalar_bits(value,tag) : 0;
+    if (value && selected>=variants) return false;
     for (uint32_t v=0;v<variants;++v) {
         const char *label=NULL;
         uint32_t label_size=0,count=0;
-        if (!error_name(&cursor,&label,&label_size) || !error_u32(&cursor,&count)) return XRT_MANAGED_ARGUMENT;
-        if (v==selected) { active=cursor; active_fields=count; variant=label; variant_size=label_size; }
+        if (!error_name(cursor,&label,&label_size) || !error_u32(cursor,&count)) return false;
+        if (v==selected) { out->active=*cursor; out->fields=count; out->variant=label; out->variant_size=label_size; }
         for (uint32_t f=0;f<count;++f) {
             XrPodScalar scalar;
             uint32_t offset;
-            if (!error_field(&cursor,image,value_size,&scalar,&offset)) return XRT_MANAGED_ARGUMENT;
+            if (!error_field(cursor,image,size,&scalar,&offset)) return false;
         }
     }
-    if (cursor.remaining) return XRT_MANAGED_ARGUMENT;
+    out->selected=selected;
+    out->value=value;
+    out->value_size=size;
+    return true;
+}
+
+/* A record from its header. A union record selects its member by tag,
+ * validates every embedded member record and formats the selected member
+ * against its own payload bytes, so a report prints the member value. */
+static bool error_record(XrtErrorCursor *cursor,const XrtValueImage *image,const uint8_t *value,size_t value_size,
+    XrtErrorEnum *out) {
+    uint32_t kind=0,key=0,size=0,tag=0,members=0;
+    if (!error_header(cursor,&kind)) return false;
+    if (kind==XR_ERROR_METADATA_ENUM) return error_enum(cursor,image,value,value_size,out);
+    if (kind!=XR_ERROR_METADATA_UNION || !error_u32(cursor,&key) || !key || !error_u32(cursor,&size) ||
+        size!=value_size || !error_u32(cursor,&tag) || !error_u32(cursor,&members) || members<2 ||
+        tag!=(members<=256 ? 1u : members<=65536 ? 2u : 4u) || tag>size || members>cursor->remaining/8)
+        return false;
+    uint32_t selected=(uint32_t)error_scalar_bits(value,tag),offset=0;
+    size_t member_size=0;
+    if (selected>=members) return false;
+    for (uint32_t n=0;n<members;++n) {
+        uint32_t id=0,at=0;
+        if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,&at) ||
+            at>size || image->types[id-1].size>size-at) return false;
+        if (n==selected) { offset=at; member_size=image->types[id-1].size; }
+    }
+    for (uint32_t n=0;n<members;++n) {
+        uint32_t inner=0;
+        XrtErrorEnum skipped={0};
+        if (!error_header(cursor,&inner) || inner!=XR_ERROR_METADATA_ENUM ||
+            !error_enum(cursor,image,n==selected ? value+offset : NULL,member_size,n==selected ? out : &skipped))
+            return false;
+    }
+    return true;
+}
+
+static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
+    const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
+    XrtErrorSnapshot **output) {
+    XrtErrorCursor cursor={metadata,metadata_size};
+    XrtErrorEnum chosen={0};
+    if (!image || !metadata || !value || !error_record(&cursor,image,value,value_size,&chosen) || cursor.remaining)
+        return XRT_MANAGED_ARGUMENT;
+    const char *name=chosen.name,*variant=chosen.variant;
+    uint32_t name_size=chosen.name_size,variant_size=chosen.variant_size,selected=chosen.selected;
+    uint32_t active_fields=chosen.fields;
+    XrtErrorCursor active=chosen.active;
+    value=chosen.value;
+    value_size=chosen.value_size;
     size_t text_size=0;
     XrtErrorCursor scan=active;
     for (uint32_t f=0;f<active_fields;++f) {

@@ -69,8 +69,9 @@ XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLayou
  * image form: every field type key becomes its one-based image type id, and
  * every other word and name is copied unchanged. A key outside the set fails
  * closed with UNSUPPORTED; an error sum's field types are its own layout
- * dependencies, so a set holding the sum holds them. Only enum records are
- * written today. NULL output with zero capacity measures; written is the
+ * dependencies, so a set holding the sum holds them. A union record's member
+ * types become ids the same way, and each embedded member record is rewritten
+ * in turn. NULL output with zero capacity measures; written is the
  * byte count either way and output is unchanged on failure. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_error_metadata_resolve(const XrLirValueLayouts *,
     const uint8_t *metadata, size_t length, uint8_t *output, size_t capacity, size_t *written);

@@ -297,11 +297,11 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
 }
 
 /* A drop retires its operand; a direct call retires each operand that its
- * callee's consumed formal takes; a SUM_NEW moves each owner operand into its
- * payload. */
+ * callee's consumed formal takes; SUM_NEW and SUM_WIDEN move each owner
+ * operand into their payload. */
 static bool hold_retired_by(const Hold *c, const XrLirInstructionView *v, uint32_t value) {
     if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_STRING_DROP) return true;
-    if (v->op == XR_LIR_SUM_NEW) {
+    if (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) {
         for (uint32_t a = 0; a < v->operand_count; ++a) if (v->operands[a] == value) return true;
         return false;
     }

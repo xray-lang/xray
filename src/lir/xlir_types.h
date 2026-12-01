@@ -126,6 +126,18 @@ XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *, const XrLirRecordIdenti
     const XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count,
     XrLirType *output);
 XR_FUNC bool xr_lir_error_sum_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
+/* An error union is the synthesized enum of its member error enums: one
+ * unnamed single-field variant per member, in the caller's canonical order.
+ * Its identity arguments are those members and its name is "A | B". */
+XR_FUNC XrLirStatus xr_lir_error_union_type(XrLirModule *, const XrLirType *members, uint32_t count,
+    XrLirType *output);
+XR_FUNC bool xr_lir_error_union(const XrLirModule *, XrLirType);
+/* The variant of the error union `to` that receives a widened value: the
+ * member's own variant when `from` is a member enum (from_variant unused),
+ * or the variant holding the member that variant from_variant of the error
+ * union `from` carries. Both backends build their tag maps from this. */
+XR_FUNC bool xr_lir_sum_widen_variant(const XrLirModule *, XrLirType from, XrLirType to,
+    uint32_t from_variant, uint32_t *to_variant);
 /* Returns the flattened field span and its variant ranges. */
 XR_FUNC bool xr_lir_sum_variants(const XrLirModule *, XrLirType,
     const XrLirRecordField **fields, uint32_t *field_count,

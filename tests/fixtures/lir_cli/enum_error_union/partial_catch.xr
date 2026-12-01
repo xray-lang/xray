@@ -1,0 +1,31 @@
+enum ParseError { Empty, Bad { at: i64 } }
+enum IoFail { Closed, Code { code: i64 } }
+
+fn parse(text: string) throws(ParseError) -> i64 {
+    if (len(text) == 0) { throw ParseError.Empty }
+    if (text == "x") { throw ParseError.Bad { at: 7 } }
+    return len(text)
+}
+
+fn fetch(n: i64) throws(IoFail) -> i64 {
+    if (n < 0) { throw IoFail.Code { code: n } }
+    return n
+}
+
+fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
+    if (n == 99) { throw IoFail.Closed }
+    const a = try parse(text)
+    const b = try fetch(n)
+    return a + b
+}
+
+fn keep(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
+    try {
+        return both(text, n)
+    } catch (e: ParseError) {
+        return -1
+    }
+}
+print(try! keep("", 2))
+print(try! keep("ab", 2))
+print(try! keep("ab", -4))

@@ -299,6 +299,19 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return true;
         }
+        case XR_LIR_SUM_WIDEN: {
+            /* A member enters its variant; a smaller union maps every variant. */
+            uint32_t variant = 0;
+            if (v->operand_count != 1 || v->bits || a == v->type ||
+                f->values[v->operands[0] - 1].array_element) return false;
+            if (!xr_lir_error_union(m, a)) return xr_lir_sum_widen_variant(m, a, v->type, 0, &variant);
+            const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
+            const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
+            if (!xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count)) return false;
+            for (uint32_t n = 0; n < variant_count; ++n)
+                if (!xr_lir_sum_widen_variant(m, a, v->type, n, &variant)) return false;
+            return true;
+        }
         case XR_LIR_SUM_TAG: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
             const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
@@ -1199,6 +1212,22 @@ static bool lir_optional_landing(const XrLirModule *m, const XrLirFunctionData *
     }
     return drops == (managed ? 1u : 0u);
 }
+/* A propagation exit forwards the received error itself, or SUM_WIDEN of it
+ * defined in the landing and read by nothing but the exit, so a landing can
+ * widen what it received but never forge an error. */
+static bool lir_landing_forwards(const XrLirBlockData *failed, const XrLirInstructionView *exit) {
+    uint32_t received = failed->parameters[0], forwarded = exit->operands[0];
+    if (forwarded == received) return true;
+    if (exit->op != XR_LIR_RETURN_ERROR) return false;
+    const XrLirInstructionView *widen = NULL;
+    for (uint32_t i = 0; i + 1 < failed->instruction_count; ++i) {
+        const XrLirInstructionView *v = &failed->instructions[i].view;
+        if (v->op == XR_LIR_SUM_WIDEN && v->result == forwarded) { widen = v; continue; }
+        for (uint32_t a = 0; a < v->operand_count; ++a)
+            if (v->operands[a] == forwarded) return false;
+    }
+    return widen && widen->operands[0] == received;
+}
 static bool lir_invoke_landing_view_cleanup(const XrLirBlockData *failed) {
     for (uint32_t i = 0; i + 1 < failed->instruction_count; ++i) {
         XrLirOp op = failed->instructions[i].view.op;
@@ -1323,7 +1352,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             } else if (exit->op!=XR_LIR_PANIC_ERROR && exit->op!=XR_LIR_RETURN_ERROR) {
                 return false;
             }
-            if (exit->operands[0]!=failed->parameters[0]) return false;
+            if (!lir_landing_forwards(failed,exit)) return false;
         }
         if (term->op!=XR_LIR_PANIC_ERROR && term->op!=XR_LIR_UNCAUGHT_ERROR) continue;
         const XrLirBlockData *block = &f->blocks[b];
