@@ -52,6 +52,11 @@ RUNNER_SLOWED = [2943, 2767, 2954, 2791, 2937, 2993, 2749, 2750, 2967, 2964, 293
 WINDOWS_OFFSETS = tuple(range(0, 64, 4))
 WINDOWS_XRAY = [2401, 2432, 2386, 2466, 2447, 2876, 2874, 2906, 2878, 2327, 2392, 2429, 2322, 2323, 2416, 2406]
 WINDOWS_C = [2216, 2248, 2182, 2225, 2216, 2231, 2218, 2188, 2779, 2772, 2777, 2797, 2813, 2249, 2280, 2237]
+# The same measurement for local const assignment on a faster Windows runner
+# class, from a gate shard: slow at 9 of 16 offsets for the product and at 7
+# for the reference, so the two medians fall on different speeds.
+WINDOWS_SPLIT_XRAY = [4496, 3317, 3333, 3321, 3304, 4479, 4467, 4486, 4495, 3961, 4475, 3612, 3821, 4476, 4488, 4499]
+WINDOWS_SPLIT_C = [3290, 3264, 3295, 3281, 3289, 3194, 3270, 3294, 4444, 4451, 4303, 4420, 4403, 4427, 4435, 3302]
 # Code offsets of the synthetic schedules below.
 OFFSETS = BASELINE.string_code_offsets(4)
 
@@ -467,7 +472,7 @@ class StringBaselineTests(unittest.TestCase):
             with self.subTest(offset=value), self.assertRaisesRegex(ValueError, "invalid sample"):
                 BASELINE.merged_string_gate([dict(first, samples=samples), second, last], commit, 2, OFFSETS)
 
-    def test_code_offset_medians_compare_placements_not_one_layout(self):
+    def test_placement_means_compare_placements_not_one_layout(self):
         count = BASELINE.STRING_SIZES[0]
         label = f"String append {count}"
         engine = "Xray native"
@@ -478,26 +483,53 @@ class StringBaselineTests(unittest.TestCase):
 
         def placed(times, factor=1.0):
             return lambda sample, offset: factor * times[WINDOWS_OFFSETS.index(offset)] / 1e6
-        pair = paired_samples(count, engine, "C -O2", placed(WINDOWS_XRAY), placed(WINDOWS_C), WINDOWS_OFFSETS, 4)
-        result = BASELINE.string_performance_gate([*records, *pair], 2, WINDOWS_OFFSETS)
-        row = gate_row(result, count, engine)
-        self.assertEqual(result["ratio_estimator"], "median_over_code_offsets")
+
+        def gate(candidate, reference):
+            pair = paired_samples(count, engine, "C -O2", candidate, reference, WINDOWS_OFFSETS, 4)
+            with mock.patch("builtins.print") as printed:
+                result = BASELINE.string_performance_gate([*records, *pair], 2, WINDOWS_OFFSETS)
+            return result, gate_row(result, count, engine), printed
+        result, row, _ = gate(placed(WINDOWS_XRAY), placed(WINDOWS_C))
+        self.assertEqual(result["ratio_estimator"], "offset_mean_of_launch_medians")
         self.assertEqual(result["code_offsets"], list(WINDOWS_OFFSETS))
-        self.assertAlmostEqual(row["ratio"], statistics.median(WINDOWS_XRAY) / statistics.median(WINDOWS_C))
-        self.assertAlmostEqual(row["ratio"], 2422.5 / 2242.5)
+        self.assertAlmostEqual(row["ratio"], statistics.fmean(WINDOWS_XRAY) / statistics.fmean(WINDOWS_C))
+        self.assertAlmostEqual(row["ratio"], 1.048, places=3)
         self.assertEqual(row["status"], "PASS")
         self.assertEqual([item["offset"] for item in row["offset_ratios"]], list(WINDOWS_OFFSETS))
-        self.assertAlmostEqual(row["candidate_seconds"], 2422.5e-6)
-        self.assertAlmostEqual(row["reference_seconds"], 2242.5e-6)
-        # A product slower at every placement still fails, by the same margin.
-        slowed = paired_samples(count, engine, "C -O2", placed(WINDOWS_XRAY, 1.25), placed(WINDOWS_C),
-                                WINDOWS_OFFSETS, 4)
-        with mock.patch("builtins.print") as printed:
-            result = BASELINE.string_performance_gate([*records, *slowed], 2, WINDOWS_OFFSETS)
-        row = gate_row(result, count, engine)
+        self.assertAlmostEqual(row["candidate_seconds"], statistics.fmean(WINDOWS_XRAY) / 1e6)
+        self.assertAlmostEqual(row["reference_seconds"], statistics.fmean(WINDOWS_C) / 1e6)
+        # Where about half of each side's placements are slow, their medians
+        # land on different speeds; the mean over placements does not.
+        self.assertGreater(statistics.median(WINDOWS_SPLIT_XRAY) / statistics.median(WINDOWS_SPLIT_C), 1.35)
+        _, row, _ = gate(placed(WINDOWS_SPLIT_XRAY), placed(WINDOWS_SPLIT_C))
+        self.assertAlmostEqual(row["ratio"], 1.077, places=3)
+        self.assertEqual(row["status"], "PASS")
+        # A product slower at every placement, like the deliberately slowed
+        # append, still fails by the same margin.
+        _, row, printed = gate(placed(WINDOWS_XRAY, 1.5), placed(WINDOWS_C))
         self.assertEqual(row["status"], "FAIL")
-        self.assertAlmostEqual(row["ratio"], 1.25 * 2422.5 / 2242.5)
-        self.assertRegex(printed.call_args.args[0], r"over C -O2 1\.350 \(in-process append, offsets 1\.03\d-1\.66\d\)")
+        self.assertAlmostEqual(row["ratio"], 1.5 * statistics.fmean(WINDOWS_XRAY) / statistics.fmean(WINDOWS_C))
+        self.assertRegex(printed.call_args.args[0], r"over C -O2 1\.572 \(in-process append, offsets 1\.23\d-1\.99\d\)")
+
+    def test_placement_means_follow_every_offset(self):
+        count = BASELINE.STRING_SIZES[0]
+        label = f"String append {count}"
+        engine = "Xray native grouped"
+        records = [r for r in passing_samples(2) if (r["label"], r["pair_engine"]) != (label, engine)]
+        # One slow launch per offset moves nothing; one offset slow in every launch moves the mean.
+        slow_launch = paired_samples(count, engine, "C -O2",
+                                     lambda sample, offset: 13.0 if (sample, offset) != (1, OFFSETS[0]) else 40.0,
+                                     [10.0] * 4, samples=4)
+        row = gate_row(BASELINE.string_performance_gate([*records, *slow_launch], 2, OFFSETS), count, engine)
+        self.assertAlmostEqual(row["ratio"], 1.3)
+        slow_offset = paired_samples(count, engine, "C -O2",
+                                     lambda sample, offset: 14.0 if offset == OFFSETS[0] else 13.0, [10.0] * 4,
+                                     samples=4)
+        with mock.patch("builtins.print"):
+            row = gate_row(BASELINE.string_performance_gate([*records, *slow_offset], 2, OFFSETS), count, engine)
+        self.assertAlmostEqual(row["ratio"], 1.325)
+        self.assertEqual(row["status"], "FAIL")
+        self.assertEqual([item["ratio"] for item in row["offset_ratios"]], [1.4, 1.3, 1.3, 1.3])
 
     def test_string_gate_checks_each_form_against_its_own_reference(self):
         count = BASELINE.STRING_SIZES[0]

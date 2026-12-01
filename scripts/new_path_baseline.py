@@ -49,10 +49,13 @@ are built at --string-code-offsets placements (default 16): no-op padding
 before the loop, spread over one line. Native products are built from the
 generated C with the compile and link commands `xray build` uses. Each block
 runs every placement as adjacent candidate and reference launches, in both
-orders over the block's two samples. A row compares the median over
-placements of each side's median launch; VM rows, which have no placement,
-compare medians of their launches. Startup and 1M are retained as
-diagnostics, built once by `xray build`.
+orders over the block's two samples. A row compares the mean over
+placements of each side's median launch at a placement: the expected time
+over a random placement. A median over placements would instead pick one of
+two speeds wherever about half the placements are slow, as on some hosted
+Windows runners. VM rows, which have no placement, compare medians of their
+launches. Startup and 1M are retained as diagnostics, built once by
+`xray build`.
 
 The driver census runs every original smoke input through lir_vm_run, then
 emits, links and runs the generated C. lir_c_run takes no standard library
@@ -107,7 +110,7 @@ STRING_TIMED_ROUNDS = 16
 # roughly a quarter of the placements an MSVC build can give them. Every
 # native product and C reference of the gated sizes is therefore built at
 # several code offsets, bytes of no-op instructions placed before the loop
-# within one such line, and the gate compares medians over those placements.
+# within one such line, and the gate compares means over those placements.
 STRING_CODE_SPAN = 64
 STRING_CODE_OFFSET_COUNTS = (1, 2, 4, 8, 16)
 STRING_GATE_MIN_BLOCKS = 2
@@ -1085,12 +1088,24 @@ def string_offset_times(records, candidate, reference, blocks, offsets):
             for offset in offsets]
 
 
+def string_placement_mean(values):
+    """The mean of per-placement times; an overflowing sum has no mean."""
+    try:
+        return math.fsum(values) / len(values)
+    except OverflowError:
+        return math.inf
+
+
 def string_performance_gate(records, blocks, code_offsets):
-    """Apply the limits to medians over code offsets of adjacent launches in both orders.
+    """Apply the limits to placement means of adjacent launches in both orders.
 
     Native and C launches contribute their fastest in-process append, measured
-    for each product at every code offset; a row compares the median over
-    offsets of each side's median at that offset. VM and CPython launches
+    for each product at every code offset. Within an offset each side
+    contributes the median of its launches; a row compares the mean of those
+    medians over all offsets, the expected time over a random placement. A
+    mean follows one pathological offset as well, which the per-offset median
+    already shields from single slow launches; an offset far from the others
+    is a finding to investigate, not a value to trim. VM and CPython launches
     contribute their process wall time and have no placement to vary.
     """
     pairs = collections.defaultdict(list)
@@ -1103,22 +1118,21 @@ def string_performance_gate(records, blocks, code_offsets):
             timed = string_timed_engine(engine)
             offsets = tuple(code_offsets) if timed else (None,)
             times = string_offset_times(pairs[label, engine], engine, control, blocks, offsets)
-            ratio = None
+            candidate = reference = ratio = None
             if times:
-                candidate = statistics.median(value for _, value, _ in times)
-                reference = statistics.median(value for _, _, value in times)
+                candidate = string_placement_mean([value for _, value, _ in times])
+                reference = string_placement_mean([value for _, _, value in times])
                 ratio = candidate / reference
                 if not math.isfinite(ratio) or ratio <= 0:
-                    times, ratio = None, None
+                    times, candidate, reference, ratio = None, None, None, None
             rows.append({"count": count, "engine": engine, "reference": control, "ratio": ratio,
-                         "candidate_seconds": candidate if times else None,
-                         "reference_seconds": reference if times else None,
+                         "candidate_seconds": candidate, "reference_seconds": reference,
                          "offset_ratios": [{"offset": offset, "ratio": actual / control_time}
                                            for offset, actual, control_time in times] if times else [],
                          "limit": limit, "measure": "in-process append" if timed else "process wall",
                          "status": "PASS" if ratio is not None and ratio <= limit else "FAIL"})
     report = {"status": "PASS" if all(row["status"] == "PASS" for row in rows) else "FAIL",
-              "ratio_estimator": "median_over_code_offsets", "blocks": blocks,
+              "ratio_estimator": "offset_mean_of_launch_medians", "blocks": blocks,
               "code_offsets": list(code_offsets), "timed_rounds": STRING_TIMED_ROUNDS, "rows": rows}
     # A ratio failure on a shared host is only actionable with its numbers, and
     # the evidence otherwise lives in an artifact nobody outside can open.
