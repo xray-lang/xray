@@ -964,6 +964,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                         const XrLirInstructionView *root = xr_lir_internal_value_definition(f, v->operands[0]);
                         if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1 ||
                             !root || root->op != XR_LIR_CELL_NEW) goto invalid;
+                    } else if (slice.binding_type == XR_LIR_STRING) {
+                        if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1) goto invalid;
                     } else if (binding->array_element != slice.element) goto invalid;
                 }
                 return XR_LIR_OK;

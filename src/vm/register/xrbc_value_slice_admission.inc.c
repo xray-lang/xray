@@ -53,7 +53,8 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (!xr_rbc_module_code_owner(module) || access.other ||
         (access.source && (access.index!=XR_LIR_SLICE_OP_NEW ||
-            (access.source!=XR_LIR_STATE_REF && access.source!=XR_LIR_STRING_CELL))) ||
+            (access.source!=XR_LIR_STATE_REF && access.source!=XR_LIR_STRING_CELL &&
+             access.source!=XR_LIR_STRING))) ||
         access.index<=XR_LIR_SLICE_OP_NONE ||
         (access.index>XR_LIR_SLICE_OP_CLEANUP && access.index!=XR_LIR_SLICE_OP_STRICT_UTF8 &&
             access.index!=XR_LIR_SLICE_OP_LOSSY_UTF8)) return false;
@@ -72,7 +73,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     if (access.first>code->argument_count || access.count>code->argument_count-access.first || !code->arguments) return false;
     for (uint32_t p=0;p<access.count;++p) if (!rbc_value_id(code,code->arguments[access.first+p])) return false;
     bool construct=access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW || access.index==XR_LIR_SLICE_OP_BIND;
-    bool string=access.source==XR_LIR_STRING_CELL;
+    bool string=access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING;
     uint32_t count=access.index==XR_LIR_SLICE_OP_NEW ? (string ? 1u : 3u) : access.index==XR_LIR_SLICE_OP_REBORROW ? 4u :
         access.index==XR_LIR_SLICE_OP_GET ? 2u : 1u;
     if (access.count!=count) return false;
@@ -82,7 +83,9 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (access.index==XR_LIR_SLICE_OP_NEW) {
-        if (string) {
+        if (access.source==XR_LIR_STRING) {
+            if (kind!=XRT_VALUE_SLICE_U8 || !rbc_value_string_borrow_operand(module,code,args[0])) return false;
+        } else if (access.source==XR_LIR_STRING_CELL) {
             const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
             if (kind!=XRT_VALUE_SLICE_U8 || rbc_value_kind(module,code,args[0])!=XRT_VALUE_STRING ||
                 !binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||

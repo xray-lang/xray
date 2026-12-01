@@ -32,7 +32,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     if (access.index==XR_LIR_SLICE_OP_END) return xrt_array_slice_clear(destination.frame,destination.value,
         destination.temporary,destination.first_owner,destination.temporary_first_owner);
     int64_t start=0,limit=0;
-    bool string=access.source==XR_LIR_STRING_CELL;
+    bool string=access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING;
     if ((access.index==XR_LIR_SLICE_OP_NEW && !string) || access.index==XR_LIR_SLICE_OP_REBORROW) {
         XrRbcRegister *first=rbc_value_register(stack,activation,args[1]),*last=rbc_value_register(stack,activation,args[2]);
         if (!first || !last) return XRT_MANAGED_ARGUMENT;
@@ -43,7 +43,11 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
          * borrow now reaches allocation-free temporary retention without a gap. */
         const XrtManagedHeader *backing=NULL;
         RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
-        if (access.source==XR_LIR_STATE_REF) {
+        if (access.source==XR_LIR_STRING) {
+            const XrtStringBacking *value = NULL;
+            status = rbc_value_string_borrow(activation,args[0],&value);
+            backing = (const XrtManagedHeader *)value;
+        } else if (access.source==XR_LIR_STATE_REF) {
             XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
             XrtValueKind expected=kind==XRT_BACKING_ARRAY_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8;
             if (!reference || !reference->state_ref || reference->state_ref->kind!=expected ||

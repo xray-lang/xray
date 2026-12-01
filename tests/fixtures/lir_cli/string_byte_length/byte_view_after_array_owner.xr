@@ -1,0 +1,18 @@
+fn ownBytes(view: Slice<u8>) -> Array<u8> {
+    var result: Array<u8> = []
+    for (var index = 0; index < len(view); index++) {
+        result.push(view[index])
+    }
+    return result
+}
+
+fn copyAfterOwner(text: string, prior: string) -> string {
+    var first = prior.copyBytes()
+    if (len(first) < 2) { return "short" }
+    var second = ownBytes(text.bytes())
+    assert(len(second) > len(first))
+    return string.fromUtf8Lossy(second[:])
+}
+
+print(copyAfterOwner("é!", "ab"))
+print(copyAfterOwner("é!", "a"))

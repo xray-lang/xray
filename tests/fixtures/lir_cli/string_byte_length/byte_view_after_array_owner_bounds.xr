@@ -1,0 +1,8 @@
+fn readAfterOwner(text: string, prior: string) -> i64 {
+    var first = prior.copyBytes()
+    if (len(first) < 2) { return 0 }
+    var view: Slice<u8> = text.bytes()
+    return view[len(view)] as i64
+}
+
+print(readAfterOwner("é!", "ab"))

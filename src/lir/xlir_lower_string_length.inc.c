@@ -4,18 +4,17 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_string_length.inc.c - Cached lengths of checked, temporary byte views
+ * xlir_lower_string_length.inc.c - Checked String byte views and cached byte lengths
  */
 static bool lower_byte_length_zero(const XrXirInstruction *op) {
     return op->op == XR_XIR_CONST_INT && op->type == XR_XIR_I64 && !op->immediate;
 }
 
-static bool lower_byte_length_shape(const Lower *c, const XrXirFunction *f, uint32_t at) {
+static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32_t at) {
     const XrXirInstruction *root = &f->instructions[at];
-    const XrXirInstruction *view = root + 3, *length = root + 4;
+    const XrXirInstruction *view = root + 3;
     uint32_t value = f->parameter_count + at;
     if (view->op != XR_XIR_VIEW_NEW || view->immediate != 1 || view->args[1] != 3 ||
-        length->op != XR_XIR_VIEW_LEN || length->args[0] != value + 3 ||
         !lower_byte_length_zero(root + 1) || !lower_byte_length_zero(root + 2)) return false;
     const XrXirTypeNode *slice = xr_xir_type_node(c->source->types, view->type);
     if (!slice || slice->kind != XR_XIR_TYPE_SLICE || slice->element != XR_XIR_U8) return false;
@@ -66,9 +65,15 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
     LowerByteLength *plan = NULL;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirBlock *block = &f->blocks[b];
-        for (uint32_t n = 0; n + 4 < block->count; ++n) {
+        if (block->count <= 3) continue;
+        for (uint32_t n = 0; n < block->count - 3; ++n) {
             uint32_t at = block->first + n;
-            if (!lower_byte_length_shape(c, f, at)) continue;
+            if (!lower_byte_view_shape(c, f, at)) continue;
+            const XrXirInstruction *root = &f->instructions[at];
+            bool temporary = root->op == XR_XIR_CELL_NEW;
+            bool length = n + 4 < block->count && root[4].op == XR_XIR_VIEW_LEN &&
+                root[4].args[0] == f->parameter_count + at + 3;
+            if (!length && (!temporary || !b)) continue;
             if (!plan) {
                 if (!c->byte_lengths) c->byte_lengths = lower_alloc(c, c->source->function_count,
                     sizeof(*c->byte_lengths));
@@ -78,9 +83,19 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
                 c->byte_lengths[c->function] = plan;
                 lower_byte_length_uses(c, f, plan);
             }
-            const XrXirInstruction *root = &f->instructions[at];
-            bool temporary = root->op == XR_XIR_CELL_NEW;
-            if (plan[at + 3].uses != 1 || (temporary && plan[at].uses != 1)) continue;
+            if (temporary && plan[at].uses != 1) continue;
+            if (!length || plan[at + 3].uses != 1) {
+                if (temporary && b) {
+                    /* This Cell is only the checked view's synthetic root.
+                     * The immutable String can supply the same keeper inside
+                     * the block without creating a frame-owned Cell. */
+                    plan[at].omit = true;
+                    plan[at + 1].omit = plan[at + 1].uses == 1;
+                    plan[at + 2].omit = plan[at + 2].uses == 1;
+                    plan[at + 3].receiver = root->args[0] + 1; /* Zero means no direct receiver. */
+                }
+                continue;
+            }
             /* The temporary's input is alive at the original CELL_NEW use.
              * An existing binding keeps the real CELL_READ snapshot instead. */
             uint32_t anchor = temporary ? at : at + 3;

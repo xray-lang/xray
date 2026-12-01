@@ -15,7 +15,7 @@ static bool lower_slice_call(LowerFunction *f, uint32_t block, XrLirSliceOperati
     Lower *c = f->owner; uint32_t id = 0; XrLirType binding = XR_LIR_TYPE_INVALID;
     if (role == XR_LIR_SLICE_OP_NEW) {
         binding = c->module->functions[f->function.id - 1].values[args[0].id - 1].type;
-        if (count == 1 && binding != XR_LIR_STRING_CELL)
+        if (count == 1 && binding != XR_LIR_STRING_CELL && binding != XR_LIR_STRING)
             return lower_unsupported(c, "readonly String byte view of a nonlocal binding");
     }
     if (!lower_build(c, xr_lir_slice_operation(c->module, role, element, binding, &id))) return false;
@@ -177,6 +177,12 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
             .operands=&text,.operand_count=1,.source=lower_source(c)};
         uint32_t consumer = f->source->parameter_count + byte_lengths[index].consumer - 1;
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer]));
+    }
+    if (op->op == XR_XIR_VIEW_NEW && byte_lengths && byte_lengths[index].receiver) {
+        XrLirValue owner = {0};
+        *handled = true;
+        return lower_value(f, byte_lengths[index].receiver - 1, &owner) &&
+            lower_slice_call(f, block, XR_LIR_SLICE_OP_NEW, XR_LIR_U8, &owner, 1, &f->values[result]);
     }
     if (op->op == XR_XIR_CALL && c->lossy_utf8 && xir_lossy_utf8_callable(c->source, (uint32_t)op->immediate)) {
         XR_CHECK(op->args[1] == 1 && op->args[0] < f->source->operand_count,

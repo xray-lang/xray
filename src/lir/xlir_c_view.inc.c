@@ -200,11 +200,14 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
             c_value(c, v->operands[0]);
             c_format(c, ", &borrowed), UINT32_C(%" PRIu32 "));\n", source);
             c_text(c, "    memcpy(&owner, borrowed, sizeof(owner));\n");
+        } else if (shape->binding_type == XR_LIR_STRING) {
+            c_text(c, "    owner = (const XrtManagedHeader *)");
+            c_value(c, v->operands[0]); c_text(c, ";\n");
         } else {
             c_text(c, "    status = xrt_place_borrow(");
             c_value(c, v->operands[0]); c_text(c, ", &owner);\n"); c_array_require(c, source);
         }
-        if (shape->binding_type == XR_LIR_STRING_CELL) {
+        if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING) {
             c_text(c, "    status = xrt_string_bytes_bind("); c_view_home(c, workspace);
             c_text(c, ", owner");
         } else {

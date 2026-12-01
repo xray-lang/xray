@@ -29,6 +29,7 @@ def main() -> None:
         "array_view": b"10\n",
         "byte_view_encoding": b"true\nfalse\ntrue\nfalse\nfalse\n",
         "byte_view_lifetime": b"65\n3\n0\n195\n169\n66\n0\n8\n",
+        "byte_view_after_array_owner": "é!\nshort\n".encode("utf-8"),
         "byte_view_utf8": "é\ntrue\n".encode("utf-8"),
     }
     negatives = {
@@ -43,7 +44,10 @@ def main() -> None:
         "byte_view_wrong_element": b"expression cannot satisfy its declared type",
         "byte_view_generic_overflow": b"integer literal is outside its contextual type",
     }
-    runtime_failures = {"byte_view_bounds": b"value operation rejected (status 6)"}
+    runtime_failures = {
+        "byte_view_bounds": b"value operation rejected (status 6)",
+        "byte_view_after_array_owner_bounds": b"value operation rejected (status 6)",
+    }
 
     def run(command, cwd, stage):
         output, errors = cwd / (stage + ".stdout"), cwd / (stage + ".stderr")
