@@ -387,7 +387,9 @@ bb12: ;
         goto bb10;
     }
 bb10: ;
-    if (!(xrl_hu4 && xrl_hn4 + UINT64_C(1) < xrl_hc4)) goto xrl_cold1;
+    if (xrl_hu4 && UINT64_C(1) < xrl_hc4 - xrl_hn4) goto xrl_fast1;
+    goto xrl_cold1;
+xrl_fast1: ;
     memcpy(xrl_he4 + xrl_hn4, xrl_literal2, 1);
     xrl_hn4 += 1;
     xrl_hd4 = true;

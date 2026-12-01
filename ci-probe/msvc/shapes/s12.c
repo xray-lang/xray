@@ -387,7 +387,17 @@ bb12: ;
         goto bb10;
     }
 bb10: ;
-    if (!(xrl_hu4 && UINT64_C(1) < xrl_hc4 - xrl_hn4)) goto xrl_cold1;
+    while (!(xrl_hu4 && UINT64_C(1) < xrl_hc4 - xrl_hn4)) {
+    if (!xrl_lit2) xrl_lit2 = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(2), (const char *)xrl_literal2, 1, UINT32_C(0));
+    if (xrl_hd4) { XrtStringBacking *text = (XrtStringBacking *)(*(XrlValue_4 *)((unsigned char *)xrl_payload + 0));
+      text->length = xrl_hn4; text->runes = xrl_hn4 - xrl_hr4; text->bytes[xrl_hn4] = 0;
+      atomic_store_explicit(&text->cached_hash, 0, memory_order_relaxed); xrl_hd4 = false; }
+    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=0, .nulls=XRT_PLACE_NONNULL}, xrl_frame, 1, (const XrtStringBacking *)xrl_lit2, UINT32_C(0));
+    { XrtStringBacking *text = (XrtStringBacking *)(*(XrlValue_4 *)((unsigned char *)xrl_payload + 0));
+      xrl_he4 = (unsigned char *)text->bytes; xrl_hn4 = text->length; xrl_hc4 = text->capacity; xrl_hr4 = text->length - text->runes; }
+    xrl_hn4 -= 1;
+    xrl_hu4 = true;
+    }
     memcpy(xrl_he4 + xrl_hn4, xrl_literal2, 1);
     xrl_hn4 += 1;
     xrl_hd4 = true;
@@ -453,17 +463,6 @@ bb4: ;
     if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(0)); }
     return;
-xrl_cold1: ;
-    if (!xrl_lit2) xrl_lit2 = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(2), (const char *)xrl_literal2, 1, UINT32_C(0));
-    if (xrl_hd4) { XrtStringBacking *text = (XrtStringBacking *)(*(XrlValue_4 *)((unsigned char *)xrl_payload + 0));
-      text->length = xrl_hn4; text->runes = xrl_hn4 - xrl_hr4; text->bytes[xrl_hn4] = 0;
-      atomic_store_explicit(&text->cached_hash, 0, memory_order_relaxed); xrl_hd4 = false; }
-    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=0, .nulls=XRT_PLACE_NONNULL}, xrl_frame, 1, (const XrtStringBacking *)xrl_lit2, UINT32_C(0));
-    { XrtStringBacking *text = (XrtStringBacking *)(*(XrlValue_4 *)((unsigned char *)xrl_payload + 0));
-      xrl_he4 = (unsigned char *)text->bytes; xrl_hn4 = text->length; xrl_hc4 = text->capacity; xrl_hr4 = text->length - text->runes; }
-    xrl_hn4 -= 1;
-    xrl_hu4 = true;
-    goto bb10;
 }
 
 static int64_t xrl_f7(void) {
