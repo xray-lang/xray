@@ -67,35 +67,63 @@ def property_ranges(path: Path, name: str) -> list[tuple[int, int]]:
 
 def packed(numbers: Iterable[int]) -> str:
     # Each value is three ASCII bytes, so Xray can borrow the packed table as UTF-8.
-    escaped = [f"\\x{(number >> shift) & 127:02x}"
-               for number in numbers for shift in (0, 7, 14)]
+    escaped = []
+    for number in numbers:
+        for shift in (0, 7, 14):
+            value = (number >> shift) & 127
+            if value in (34, 92):
+                escaped.append("\\" + chr(value))
+            elif 32 <= value < 127 and value != 36:
+                escaped.append(chr(value))
+            else:
+                escaped.append(f"\\x{value:02x}")
     return '"' + "".join(escaped) + '"'
+
+
+def mapping_rows(mapping: dict[int, tuple[int, ...]], expansions: dict[tuple[int, ...], int]) -> list[int]:
+    mappings = []
+    for source, targets in sorted(mapping.items()):
+        if targets == (source,):
+            continue
+        if not 1 <= len(targets) <= EXPANSION_WIDTH:
+            raise ValueError(f"unsupported Unicode mapping width at U+{source:04X}")
+        target = targets[0]
+        if len(targets) > 1:
+            target = expansions.setdefault(targets, FIRST_EXPANSION + len(expansions))
+        mappings.append((source, target))
+
+    rows = []
+    index = 0
+    while index < len(mappings):
+        first, target = mappings[index]
+        last = first
+        stride = 1
+        index += 1
+        if index < len(mappings) and target < FIRST_EXPANSION:
+            stride = mappings[index][0] - first
+            if stride in (1, 2):
+                while index < len(mappings):
+                    scalar, mapped = mappings[index]
+                    if scalar != last + stride or mapped >= FIRST_EXPANSION or mapped - scalar != target - first:
+                        break
+                    last = scalar
+                    index += 1
+        rows.extend((first, last, stride if last != first else 1, target))
+    return rows
 
 
 def render(directory: Path) -> str:
     lower, upper = casing(directory)
     expansions: dict[tuple[int, ...], int] = {}
 
-    def mapping_rows(mapping: dict[int, tuple[int, ...]]) -> list[int]:
-        rows = []
-        for source, targets in sorted(mapping.items()):
-            if targets == (source,):
-                continue
-            if not 1 <= len(targets) <= EXPANSION_WIDTH:
-                raise ValueError(f"unsupported Unicode mapping width at U+{source:04X}")
-            target = targets[0]
-            if len(targets) > 1:
-                target = expansions.setdefault(targets, FIRST_EXPANSION + len(expansions))
-            rows.extend((source, target))
-        return rows
-
-    text = [START.rstrip(), "// Generated from the pinned Unicode Character Database."]
+    text = [START.rstrip(), "// Generated from the pinned Unicode Character Database.",
+            "// Table functions keep unused data out of module initialization."]
     for name, mapping in (("_lowercaseTable", lower), ("_uppercaseTable", upper)):
-        text.append(f"const {name} = {packed(mapping_rows(mapping))}")
+        text.append(f"fn {name}() -> string {{ return {packed(mapping_rows(mapping, expansions))} }}")
     text.append(f"const _caseExpansionBase: i64 = {FIRST_EXPANSION}")
     expansion_values = [value for scalars in expansions
                         for value in (*scalars, *((FIRST_EXPANSION,) * (EXPANSION_WIDTH - len(scalars))))]
-    text.append(f"const _caseExpansionTable = {packed(expansion_values)}")
+    text.append(f"fn _caseExpansionTable() -> string {{ return {packed(expansion_values)} }}")
     properties = directory / "DerivedCoreProperties.txt"
     props = (
         ("_casedTable", properties, "Cased"),
@@ -104,7 +132,7 @@ def render(directory: Path) -> str:
     )
     for table, path, name in props:
         values = [value for item in property_ranges(path, name) for value in item]
-        text.append(f"const {table} = {packed(values)}")
+        text.append(f"fn {table}() -> string {{ return {packed(values)} }}")
     text.append(END)
     return "\n".join(text)
 
