@@ -336,8 +336,10 @@ static void c_held_text_load(LirC *c, uint32_t value) {
  * kept alive by the next append's runtime path: a compare and a conditional
  * set per append, which on Apple M1 compete with the loop's own compares and
  * branches for the three units that execute them. */
+static void c_held_text_flush(LirC *c, uint32_t value);
 static void c_held_text_store(LirC *c, uint32_t value) {
     c_format(c, "    xrl_hd%" PRIu32 " = true;\n", c_held_slot(c, value));
+    c_held_text_flush(c, value);
 }
 /* Only an unshared owner can have been appended to; a shared one is unchanged. */
 static void c_held_text_flush(LirC *c, uint32_t value) {
