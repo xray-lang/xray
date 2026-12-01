@@ -35,18 +35,13 @@ jobs:
           run-id: 46454459852
           github-token: ${{ github.token }}
           path: kit-all
-      - name: Probe
+      - name: Probe loop shapes across code offsets
         shell: cmd
-        run: python ci-probe\msvc\probe.py ci-probe\msvc\src probe-out kit-all\build\array-performance-prepare 20
+        run: python ci-probe\msvc\shapes.py ci-probe\msvc\shapes ci-probe\msvc\src\ref_4000000.c probe-out kit-all\build\array-performance-prepare 8 0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: msvc-probe-${{ matrix.index }}
           path: |
-            probe-out/probe.json
-            probe-out/*.asm
-            probe-out/plain_4000000.exe
-            probe-out/plain_4000000_fixed.exe
-            probe-out/ref_4000000.exe
-            probe-out/assign_4000000.exe
-            probe-out/const_4000000.exe
+            probe-out/shapes.json
+            probe-out/*.exe
