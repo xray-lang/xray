@@ -1423,6 +1423,7 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
 #include "xlir_lower_optional_error.inc.c"
 #include "xlir_lower_catch.inc.c"
 static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields[2]);
+static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_cleanup_lower.inc.c"
 
 /* String and reference-class operands are borrowed by a checked call and
@@ -1485,8 +1486,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     bool propagated = exit->op == XR_XIR_THROW && original_error &&
         lower_error_reaches(c,callee->error_type,lower_error_bound(c,(uint32_t)(f-c->source->functions)));
     if (failure->frontier || normal->frontier) {
-        bool caught = exit->op==XR_XIR_CLEANUP_ERROR && original_error &&
-            lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0;
+        /* The failure reaches a proved catch: outside the active scope after its
+         * cleanups run, or, when the error owns nothing, by an ordinary jump to
+         * a catch inside the same scope. */
+        bool caught = lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0 &&
+            ((exit->op==XR_XIR_CLEANUP_ERROR && original_error) ||
+             (exit->op==XR_XIR_JUMP && lower_is_scalar_error_enum(c,callee->error_type)));
         return failure->frontier == normal->frontier && !normal->panic && (propagated || asserted || caught) &&
             (call->type == XR_XIR_UNIT || lower_cleanup_scalar(call->type)) &&
             lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, (uint32_t)call->immediate);
@@ -1516,7 +1521,21 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     case XR_XIR_INVOKE_ERROR:
         return lower_invoke_origin(c, f, block, op, true) != NULL;
     case XR_XIR_ENUM_NEW: case XR_XIR_ERROR_ERASE:
-        return lower_catch_type(c,f,f->parameter_count+(uint32_t)(op-f->instructions))!=XR_XIR_UNIT;
+        return lower_catch_type(c,f,f->parameter_count+(uint32_t)(op-f->instructions))!=XR_XIR_UNIT ||
+            (op->op==XR_XIR_ENUM_NEW && lower_is_scalar_error_enum(c,op->type));
+    /* A catch inside the active scope keeps control in that scope. Merging a
+     * caught error that owns nothing, and testing or narrowing it, is a tag
+     * comparison with no panic port, so no landing is needed. */
+    case XR_XIR_PHI:
+        return lower_is_scalar_error_enum(c,lower_catch_type(c,f,f->parameter_count+(uint32_t)(op-f->instructions)));
+    case XR_XIR_ERROR_IS:
+        return lower_is_scalar_error_enum(c,lower_catch_type(c,f,op->args[0]));
+    case XR_XIR_ERROR_NARROW:
+        return lower_is_scalar_error_enum(c,op->type) && lower_catch_type(c,f,op->args[0])==op->type;
+    /* Reading the tag or a payload field of such an error is an in-place
+     * scalar read with no panic port. */
+    case XR_XIR_ENUM_TAG: case XR_XIR_ENUM_GET:
+        return lower_cleanup_scalar(op->type) && lower_is_scalar_error_enum(c,xr_xir_operand_type(f,op->args[0]));
     case XR_XIR_THROW: case XR_XIR_PANIC_ERROR: case XR_XIR_CLEANUP_ERROR: {
         if (op->op==XR_XIR_CLEANUP_ERROR && lower_catch_local_cleanup_exit(c,f,block,op))
             return true;
@@ -2407,16 +2426,26 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
     if (lower_invoke_local_owner(f->owner, f->source, call)) return true;
     const XrXirBlock *normal = &f->source->blocks[call->targets[0]];
     const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
-    if (normal->frontier || failure->frontier || normal->panic || failure->panic) return false;
+    if (normal->panic || failure->panic) return false;
     const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
     if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP))
         return false;
-    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
-        if (xr_lir_invoke_edge_owner_type(f->owner->module, f->cell_types[cell]) &&
-            (f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
-             f->live[(size_t)call->targets[1] * f->cell_count + cell]))
-            return true;
-    return false;
+    /* Inside an active cleanup scope, owners cross only to a handler in the
+     * same scope: the landing retires or forwards them without leaving it. */
+    bool scoped = normal->frontier || failure->frontier;
+    if (scoped && (normal->frontier != failure->frontier || exit->op != XR_XIR_JUMP)) return false;
+    bool crossing = false;
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
+        XrLirType type = f->cell_types[cell];
+        if (!xr_lir_invoke_edge_owner_type(f->owner->module, type) ||
+            !(f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
+              f->live[(size_t)call->targets[1] * f->cell_count + cell])) continue;
+        /* The landing retires an owner that is dead on the failure path. In an
+         * active scope only String and Array retirement runs no guest code. */
+        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY) return false;
+        crossing = true;
+    }
+    return crossing;
 }
 
 static bool lower_block_state_parameter(const LowerFunction *f, uint32_t block, uint32_t cell) {
@@ -4548,6 +4577,21 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
 
 static bool lower_is_plain_error_enum(const Lower *c,XrXirType type) {
     return lower_error_enum_kind(c,type)==LOWER_ERROR_PLAIN;
+}
+
+/* A plain error enum whose payload holds only scalars owns nothing, so it can
+ * be built, merged, read and dropped inside an active cleanup scope. */
+static bool lower_is_scalar_error_enum(const Lower *c,XrXirType type) {
+    if (!lower_is_plain_error_enum(c,type)) return false;
+    const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
+    XrXirTypeDescription description={0};
+    if (xr_xir_compile_type_description(context,c->source->types,type,&description)!=XR_XIR_OK) return false;
+    for (uint32_t n=0;n<description.field_count;++n) {
+        XrXirFieldDescription field={0};
+        if (xr_xir_compile_description_field(context,&description,n,&field)!=XR_XIR_OK ||
+            lir_pod_scalar(lower_type(c,field.type))>=XR_POD_SCALAR_COUNT) return false;
+    }
+    return true;
 }
 
 /* The Checked marker is erased. Its authenticated direct predecessor

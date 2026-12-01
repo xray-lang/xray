@@ -1,0 +1,25 @@
+enum MathError { DivByZero }
+
+fn safeDivide(a: i64, b: i64) throws(MathError) -> i64 {
+    if (b == 0) { throw MathError.DivByZero }
+    return a / b
+}
+
+fn remainder(a: i64, b: i64) throws(MathError) -> i64 {
+    if (0 != b) { return a % b }
+    throw MathError.DivByZero
+}
+
+fn run() {
+    defer { print("cleanup done") }
+    try {
+        print("10 / 3 = ${safeDivide(10, 3)}")
+        print("10 % 4 = ${remainder(10, 4)}")
+        print("10 / 0 = ${safeDivide(10, 0)}")
+        print("unreached")
+    } catch (e) {
+        print("Error: division by zero")
+    }
+}
+
+run()

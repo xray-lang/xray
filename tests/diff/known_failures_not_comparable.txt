@@ -23,7 +23,6 @@ tests/diff/cases/semantics/cleanup/defer_coroutine_local_panic_handler.xr  # GO 
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/cleanup/defer_loop_scope.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_nested_cleanup_and_local_control.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_caught_inside_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_escapes_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_unwind.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet

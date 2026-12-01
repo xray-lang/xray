@@ -85,6 +85,11 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:
         /* Retaining or releasing a temporary string runs no guest code. */
         return true;
+    case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64:
+    case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_PRINT:
+        /* Formatting, concatenation and output fail only through the host
+         * failure policy, as allocation does; none reaches a guest panic. */
+        return true;
     case XR_LIR_CELL_NEW:
         return op->type == XR_LIR_I64_CELL || op->type == XR_LIR_ARRAY_CELL;
     case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: {
@@ -102,11 +107,14 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             if (lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) return false;
         return true;
     }
+    case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET:
+        /* An inline sum's tag or scalar field is read in place. */
+        return lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_CALL: {
         const XrLirFunctionData *callee = &m->functions[op->callee - 1];
         return callee->kind == XR_LIR_FUNCTION_EXTERNAL &&
             (callee->extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
-             (callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING && lir_literal_call(m, f, op)));
+             callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING);
     }
     default:
         return false;
@@ -186,11 +194,13 @@ static uint32_t lir_cleanup_frontier(const XrLirFunctionData *f, uint32_t target
     return block ? block->frontier : 0;
 }
 
+/* The handler runs in `scope`: outside every scope after the landing ran its
+ * cleanups, or inside the landing's own scope, which stays active. */
 static bool lir_cleanup_catch_shape(const XrLirFunctionData *f, const XrLirBlockData *failure,
-    const XrLirInstructionView *exit) {
+    const XrLirInstructionView *exit, uint32_t scope) {
     if (!lir_catch_receives_error(failure, exit)) return false;
     const XrLirEdgeView *edge = &exit->edges[0];
-    if (lir_cleanup_frontier(f, edge->target)) return false;
+    if (lir_cleanup_frontier(f, edge->target) != scope) return false;
     for (uint32_t a = 1; a < edge->argument_count; ++a) {
         uint32_t value = edge->arguments[a];
         if (value == failure->parameters[0] || lir_pod_scalar(f->values[value - 1].type) >= XR_POD_SCALAR_COUNT)
@@ -205,11 +215,17 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
     const XrLirBlockData *failure = &f->blocks[failed];
     const XrLirInstructionView *first = &failure->instructions[0].view;
     const XrLirInstructionView *exit = lir_terminator(f, failed);
+    if (call->type != XR_LIR_UNIT && !lir_cleanup_scalar(call->type)) return false;
+    /* A handler in the same scope is reached by an ordinary branch; the scope's
+     * own exits still run its cleanups, so the landing runs none. */
+    if (lir_cleanup_frontier(f, call->edges[1].target) == frontier &&
+        (lir_cleanup_catch_shape(f, failure, exit, frontier) ||
+         (lir_invoke_owned_landing(m, f, failure, exit) &&
+          lir_cleanup_frontier(f, exit->edges[0].target) == frontier))) return true;
     bool typed_exit = exit->op == XR_LIR_PANIC_ERROR ||
         (exit->op == XR_LIR_RETURN_ERROR && f->error && f->error == m->functions[call->callee - 1].error) ||
-        lir_cleanup_catch_shape(f, failure, exit);
-    return typed_exit && (call->type == XR_LIR_UNIT || lir_cleanup_scalar(call->type)) &&
-        first->op == XR_LIR_CALL && first->callee == frontier;
+        lir_cleanup_catch_shape(f, failure, exit, 0);
+    return typed_exit && first->op == XR_LIR_CALL && first->callee == frontier;
 }
 
 static bool lir_cleanup_same_source(const XrLirSource *a, const XrLirSource *b) {
@@ -814,10 +830,52 @@ static bool lir_cleanup_paths(const XrLirModule *m, const XrLirFunctionData *f,
     return valid;
 }
 
+/* Whether `test` compares `value` with the constant zero, and so which branch
+ * edge leaves the comparison only when `value` is nonzero. */
+static bool lir_cleanup_zero_compare(const XrLirFunctionData *f, uint32_t test, uint32_t value, uint32_t *nonzero) {
+    const XrLirInstructionView *compare = xr_lir_internal_value_definition(f, test);
+    if (!compare || compare->op != XR_LIR_ICMP || compare->operand_count != 2 ||
+        (compare->predicate != XR_LIR_EQ && compare->predicate != XR_LIR_NE) ||
+        f->values[value - 1].type != XR_LIR_I64) return false;
+    uint32_t other = compare->operands[0] == value ? compare->operands[1] :
+        compare->operands[1] == value ? compare->operands[0] : value;
+    const XrLirInstructionView *zero = xr_lir_internal_value_definition(f, other);
+    if (other == value || !zero || zero->op != XR_LIR_CONST || zero->type != XR_LIR_I64 || zero->bits) return false;
+    *nonzero = compare->predicate == XR_LIR_EQ ? 1u : 0u;
+    return true;
+}
+
+/* A divisor is nonzero when it is a nonzero constant, or when the division's
+ * block is reached only through the nonzero edge of a branch that compares it
+ * with zero. A block with one entry is dominated by its sole predecessor, so
+ * the walk follows single-entry blocks back to such a branch. `block` is a
+ * 1-based block id. */
+static bool lir_cleanup_nonzero(const XrLirFunctionData *f, uint32_t block, uint32_t value) {
+    if (!value || value > f->value_count) return false;
+    const XrLirInstructionView *constant = xr_lir_internal_value_definition(f, value);
+    if (constant && constant->op == XR_LIR_CONST && constant->type == XR_LIR_I64 && constant->bits) return true;
+    for (uint32_t step = 0; step < f->block_count && block != f->entry; ++step) {
+        uint32_t from = 0, edge = 0, entries = 0;
+        for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
+            const XrLirInstructionView *term = lir_terminator(f, b);
+            for (uint32_t e = 0; e < term->edge_count; ++e)
+                if (term->edges[e].target == block) { from = b + 1; edge = e; ++entries; }
+        }
+        if (entries != 1) return false;
+        const XrLirInstructionView *term = lir_terminator(f, from - 1);
+        uint32_t nonzero = 0;
+        if (term->op == XR_LIR_CONDBR && term->edges[0].target != term->edges[1].target &&
+            lir_cleanup_zero_compare(f, term->operands[0], value, &nonzero) && nonzero == edge) return true;
+        block = from;
+    }
+    return false;
+}
+
 /* Called after every function's instructions, registrations and whole CFG
  * have been verified. A direct leaf can call its own proved cleanups and the
- * scalar and direct literal output sinks. The entire body must exclude other
- * operations that can panic, including before its own registrations. */
+ * scalar and String output sinks, and divide by a proved nonzero divisor. The
+ * entire body must exclude other operations that can panic, including before
+ * its own registrations. */
 static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function) {
     const XrLirFunctionData *f = &m->functions[function - 1];
     if (f->kind != XR_LIR_FUNCTION_DEFINITION || !f->error || f->closure.callable) return false;
@@ -830,6 +888,9 @@ static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function) {
             const XrLirInstructionView *op = &body->instructions[n].view;
             if (op->op == XR_LIR_CALL && m->functions[op->callee - 1].cleanup_owner == function)
                 continue;
+            /* A division whose divisor is proved nonzero cannot fault. */
+            if (lir_cleanup_arithmetic_code(op->op) && op->type == XR_LIR_I64 &&
+                lir_cleanup_nonzero(f, b + 1, op->operands[1])) continue;
             if (!lir_cleanup_nopanic(m, f, op)) return false;
         }
     }

@@ -1318,9 +1318,17 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             const XrLirBlockData *failed=&f->blocks[target];
             const XrLirInstructionView *exit=lir_terminator(f,target);
             if (term->edges[1].argument_count) {
+                /* Inside an active cleanup scope the landing stays in that
+                 * scope and reaches a handler there by an ordinary branch. */
                 const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
-                if (startup || f->test_error_boundary || (cleanup && cleanup->frontier) ||
-                    !lir_invoke_owned_landing(m,f,failed,exit)) return false;
+                uint32_t scope = cleanup ? cleanup->frontier : 0;
+                if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,failed,exit))
+                    return false;
+                if (scope) {
+                    const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
+                    if (!failed->cleanup || failed->cleanup->frontier != scope ||
+                        !handler || handler->frontier != scope) return false;
+                }
                 continue;
             }
             if (failed->parameter_count!=1) return false;

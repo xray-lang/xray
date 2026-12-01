@@ -26,5 +26,43 @@
   },
   "callee_may_panic": {
     "lowering_error": ":12:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "scope_catch_inside": {
+    "exit": 0,
+    "stdout": "value 42\n8\n99\ncleanup 0\ncaught 23\n99\ncleanup 23\n",
+    "stderr": ""
+  },
+  "guarded_division": {
+    "exit": 0,
+    "stdout": "10 / 3 = 3\n10 % 4 = 2\nError: division by zero\ncleanup done\n",
+    "stderr": ""
+  },
+  "constant_divisor": {
+    "exit": 0,
+    "stdout": "caught 2\ncleanup\n",
+    "stderr": ""
+  },
+  "guard_wrong_edge": {
+    "lowering_error": ":10:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "guard_after_merge": {
+    "lowering_error": ":11:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "string_across_leaving_call": {
+    "lowering_error": ":11:9: managed state across invoke successor is not supported by LIR lowering yet"
+  },
+  "string_payload_call_inside": {
+    "lowering_error": ":9:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "string_payload_throw_inside": {
+    "lowering_error": ":2:4: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "string_crossing_call_inside": {
+    "exit": 0,
+    "stdout": "0\ncleanup\nabc0\n1\ncaught\ncleanup\n0\n",
+    "stderr": ""
+  },
+  "class_crossing_call_inside": {
+    "lowering_error": ":17:15: managed state across invoke successor is not supported by LIR lowering yet"
   }
 }

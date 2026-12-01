@@ -1,0 +1,14 @@
+enum Refusal { Bad { msg: string } }
+fn read(n: i64) throws(Refusal) -> i64 {
+    if (n > 0) { throw Refusal.Bad { msg: "boom" } }
+    return n
+}
+fn run(n: i64) {
+    defer { print("cleanup") }
+    try {
+        print(read(n))
+    } catch (e: Refusal) {
+        print("caught")
+    }
+}
+run(1)

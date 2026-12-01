@@ -1,0 +1,14 @@
+enum MathError { DivByZero }
+
+fn divide(a: i64, b: i64) throws(MathError) -> i64 {
+    if (b == 0) { print("zero") }
+    if (a < 0) { throw MathError.DivByZero }
+    return a / b
+}
+
+fn run() {
+    defer { print("cleanup") }
+    try { print(divide(1, 0)) } catch (e) { print("caught") }
+}
+
+run()

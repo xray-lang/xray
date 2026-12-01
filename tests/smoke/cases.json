@@ -5,25 +5,17 @@
       "id": "demos/01-basics/control_flow.xr",
       "path": "demos/01-basics/control_flow.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/control_flow.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/01-basics/control_flow.xr:91:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/control_flow.txt"
     },
     {
       "id": "native:demos/01-basics/control_flow.xr",
       "path": "demos/01-basics/control_flow.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/control_flow.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/01-basics/control_flow.xr:91:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/control_flow.txt"
     },
     {
       "id": "demos/01-basics/functions.xr",

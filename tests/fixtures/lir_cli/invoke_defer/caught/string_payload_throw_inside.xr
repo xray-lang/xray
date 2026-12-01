@@ -1,0 +1,10 @@
+enum Refusal { Bad { msg: string } }
+fn run() {
+    defer { print("cleanup") }
+    try {
+        throw Refusal.Bad { msg: "boom" }
+    } catch (e: Refusal) {
+        print("caught")
+    }
+}
+run()

@@ -1,0 +1,19 @@
+enum E { Bad }
+
+fn read(n: i64) throws(E) -> i64 {
+    if (n > 0) { throw E.Bad }
+    return n
+}
+
+fn probe(n: i64) -> i64 {
+    var held = "abc${n}"
+    {
+        defer { print("cleanup") }
+        try { print(read(n)) } catch (e: E) { print("caught"); return 0 }
+    }
+    print(held)
+    return 1
+}
+
+print(probe(0))
+print(probe(1))

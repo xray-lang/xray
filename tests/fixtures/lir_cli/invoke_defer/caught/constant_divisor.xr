@@ -1,0 +1,16 @@
+enum Parity { Odd }
+
+fn check(i: i64) throws(Parity) {
+    if (i % 2 == 1) { throw Parity.Odd }
+}
+
+fn run() {
+    defer { print("cleanup") }
+    var caught = 0
+    for (i in 0..5) {
+        try { check(i) } catch (e: Parity) { caught = caught + 1 }
+    }
+    print("caught ${caught}")
+}
+
+run()

@@ -8,6 +8,7 @@
  */
 
 static bool lower_is_plain_error_enum(const Lower *, XrXirType);
+static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 
 /* An admitted error union's member keeps its canonical ordinal as its
  * variant, so a clause's tag test and binding name it directly. */
@@ -80,7 +81,9 @@ static const XrXirInstruction *lower_catch_predecessor(const XrXirFunction *f,
     const XrXirBlock *pred=&f->blocks[input[0]];
     const XrXirInstruction *jump=&f->instructions[pred->first+pred->count-1];
     if (pred->panic || jump->targets[0]!=block) return NULL;
-    XrXirOp exit = pred->frontier ? XR_XIR_CLEANUP_ERROR : XR_XIR_JUMP;
+    /* Leaving an active cleanup scope for the handler releases it first; a
+     * handler in the same scope is reached by an ordinary jump. */
+    XrXirOp exit = pred->frontier && pred->frontier!=f->blocks[block].frontier ? XR_XIR_CLEANUP_ERROR : XR_XIR_JUMP;
     return jump->op==exit ? jump : NULL;
 }
 
@@ -126,7 +129,9 @@ static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uin
     const uint8_t *active,const uint8_t *uses) {
     const XrXirBlock *join = &f->blocks[block];
     const XrXirInstruction *phi = &f->instructions[join->first];
-    if (join->panic || join->frontier || !phi->args[1]) return XR_XIR_UNIT;
+    /* A join inside an active cleanup scope is a catch that keeps control in
+     * that scope; the scope's own exits still run its cleanups. */
+    if (join->panic || !phi->args[1]) return XR_XIR_UNIT;
     XrXirType exact = XR_XIR_NEVER;
     for (uint32_t a = 0; a < phi->args[1]; a += 2) {
         const uint32_t *input = &f->operands[phi->args[0] + a];

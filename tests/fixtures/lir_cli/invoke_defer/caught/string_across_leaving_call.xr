@@ -1,0 +1,17 @@
+enum Refusal { Denied }
+
+fn read(n: i64) throws(Refusal) -> i64 {
+    if (n > 0) { throw Refusal.Denied }
+    return n
+}
+
+fn probe(n: i64) {
+    try {
+        defer { print("cleanup") }
+        print("value ${read(n)}")
+    } catch (e: Refusal) {
+        print("caught")
+    }
+}
+
+probe(1)

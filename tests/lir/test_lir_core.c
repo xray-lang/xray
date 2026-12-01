@@ -503,6 +503,83 @@ static void cleanup_invoke_checks_the_complete_callee(void) {
     }
 }
 
+/* A callee under an active cleanup may divide only by a proved nonzero
+ * divisor: a nonzero constant, or a value that the division's sole entry edge
+ * has tested against zero. */
+static void cleanup_invoke_accepts_a_guarded_divisor(void) {
+    enum { EQ_FALSE_EDGE, NE_TRUE_EDGE, CONSTANT, EQ_TRUE_EDGE, MERGED, MODE_COUNT };
+    for (unsigned mode = EQ_FALSE_EDGE; mode < MODE_COUNT; ++mode) {
+        XrLirModule *module = NULL;
+        OK(xr_lir_module_create(NULL, &module));
+        XrLirType error = try_error_type(module, "Failure"), scalar = XR_LIR_I64;
+        XrLirType pair[] = {scalar, scalar};
+        XrLirFunction leaf = {0}, owner = {0}, cleanup = {0};
+        XrLirFunctionSpec typed = {.name = "leaf", .name_length = 4, .parameters = pair, .parameter_count = 2,
+            .result = scalar, .error = error};
+        OK(xr_lir_declare_function(module, &typed, &leaf));
+        OK(xr_lir_define_function(module, leaf));
+        XrLirBlock entry = test_block(module, leaf, NULL, 0);
+        XrLirBlock zero = test_block(module, leaf, NULL, 0);
+        XrLirBlock divide = test_block(module, leaf, NULL, 0);
+        OK(xr_lir_set_entry(module, leaf, entry));
+        XrLirValue a = {0}, b = {0};
+        OK(xr_lir_function_parameter(module, leaf, 0, &a));
+        OK(xr_lir_function_parameter(module, leaf, 1, &b));
+        XrLirValue nothing = test_constant(module, entry, scalar, 0);
+        XrLirValue test = test_binary(module, entry, XR_LIR_ICMP, b, nothing,
+            mode == NE_TRUE_EDGE ? XR_LIR_NE : XR_LIR_EQ);
+        bool divide_on_true = mode == NE_TRUE_EDGE || mode == CONSTANT || mode == EQ_TRUE_EDGE;
+        OK(xr_lir_set_terminator(module, entry, &(XrLirInstruction){.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT,
+            .operands = &test, .operand_count = 1, .edge_count = 2,
+            .edges = {{.target = divide_on_true ? divide : zero}, {.target = divide_on_true ? zero : divide}}}));
+        if (mode == MERGED) test_branch(module, zero, divide, NULL, 0);
+        else test_return(module, zero, test_constant(module, zero, scalar, 0));
+        XrLirValue divisor = mode == CONSTANT ? test_constant(module, divide, scalar, 3) : b;
+        test_return(module, divide, test_binary(module, divide, XR_LIR_DIV, a, divisor, XR_LIR_PREDICATE_NONE));
+
+        typed = (XrLirFunctionSpec){.name = "owner", .name_length = 5, .result = scalar, .error = error};
+        OK(xr_lir_declare_function(module, &typed, &owner));
+        OK(xr_lir_define_function(module, owner));
+        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "cleanup", .name_length = 7,
+            .result = XR_LIR_UNIT, .cleanup_owner = owner.id}, &cleanup));
+        OK(xr_lir_define_function(module, cleanup));
+        XrLirBlock body = test_block(module, cleanup, NULL, 0);
+        OK(xr_lir_set_entry(module, cleanup, body));
+        test_return(module, body, (XrLirValue){0});
+        XrLirBlock registration = test_block(module, owner, NULL, 0);
+        XrLirBlock call = test_block(module, owner, NULL, 0);
+        XrLirBlock normal = test_block(module, owner, &scalar, 1);
+        XrLirBlock failed = test_block(module, owner, &error, 1);
+        OK(xr_lir_set_entry(module, owner, registration));
+        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, NULL, 0));
+        test_branch(module, registration, call, NULL, 0);
+        OK(xr_lir_internal_cleanup_block(module, call, cleanup.id, 0, NULL, 0));
+        XrLirValue arguments[2] = {test_constant(module, call, scalar, 10), {0}};
+        arguments[1] = test_constant(module, call, scalar, 2);
+        OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE, .type = scalar,
+            .callee = leaf, .operands = arguments, .operand_count = 2,
+            .edges = {{.target = normal}, {.target = failed}}, .edge_count = 2}));
+        XrLirBlock exits[] = {normal, failed};
+        for (uint32_t e = 0; e < 2; ++e) {
+            XrLirValue received = {0};
+            OK(xr_lir_internal_cleanup_block(module, exits[e], cleanup.id, 0, NULL, 0));
+            OK(xr_lir_emit_effect(module, exits[e], &(XrLirInstruction){.op = XR_LIR_CALL,
+                .type = XR_LIR_UNIT, .callee = cleanup}));
+            OK(xr_lir_block_parameter(module, exits[e], 0, &received));
+            OK(xr_lir_set_terminator(module, exits[e], &(XrLirInstruction){
+                .op = e ? XR_LIR_RETURN_ERROR : XR_LIR_RET, .type = XR_LIR_UNIT,
+                .operands = &received, .operand_count = 1}));
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
+        if (mode == EQ_TRUE_EDGE || mode == MERGED)
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "panic-free leaf"));
+        else
+            CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(module);
+    }
+}
+
 static void directory_cleanup_requires_a_complete_exit(void) {
     enum { EXACT, OMITTED_POLL, EARLY_POLL, OTHER_TOKEN, MANAGED_EDGE, CASE_COUNT };
     for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
@@ -2247,6 +2324,7 @@ int main(void) {
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();
+    cleanup_invoke_accepts_a_guarded_divisor();
     directory_cleanup_requires_a_complete_exit();
     directory_next_requires_exact_successors();
     cleanup_arithmetic_requires_the_actual_guard();

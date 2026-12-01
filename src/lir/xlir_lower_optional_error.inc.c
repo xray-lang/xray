@@ -75,7 +75,11 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
         exit->targets[0]!=join) return NULL;
     if (exit_op==XR_XIR_CLEANUP_ERROR) {
         if (!landing->frontier || exit->immediate || exit->args[0]!=value) return NULL;
-    } else if (landing->frontier) return NULL;
+    } else if (landing->frontier != f->blocks[join].frontier) {
+        /* An ordinary jump keeps control in the landing's scope, so it reaches
+         * only a handler inside that same scope. */
+        return NULL;
+    }
     const XrXirInstruction *call=&f->instructions[marker->immediate];
     return call->op==XR_XIR_INVOKE && call->targets[1]==block ? call : NULL;
 }

@@ -48,8 +48,11 @@ static bool lower_cleanup_literal(Lower *c, const XrXirFunction *f,
     return *uses && (*uses)[index] == 1 && lower_literal_valid(c, f, index);
 }
 
-/* This subset has no guest panic port. The two admitted output forms share
- * the host failure policy and direct literal output creates no String owner. */
+/* This subset has no guest panic port. Output, string formatting and string
+ * concatenation fail only through the host failure policy, as allocation does:
+ * they never reach a guest panic landing. A direct literal output creates no
+ * String owner; other String values are owners the ordinary ownership pass
+ * retires on every exit. */
 static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     uint8_t **literal_uses) {
     uint32_t function = (uint32_t)(f - c->source->functions);
@@ -58,9 +61,16 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return lower_cleanup_scalar(op->type);
     case XR_XIR_CONST_STRING:
-        return lower_cleanup_literal(c, f, op, literal_uses);
+        return lower_cleanup_literal(c, f, op, literal_uses) || op->type == XR_XIR_STRING;
+    case XR_XIR_TO_STRING: {
+        XrXirType from = xr_xir_operand_type(f, op->args[0]);
+        return op->type == XR_XIR_STRING && (from == XR_XIR_I64 || from == XR_XIR_F64);
+    }
+    case XR_XIR_CONCAT_STRING:
+        return op->type == XR_XIR_STRING && xr_xir_operand_type(f, op->args[0]) == XR_XIR_STRING &&
+            xr_xir_operand_type(f, op->args[1]) == XR_XIR_STRING;
     case XR_XIR_SCALAR_COPY: case XR_XIR_COPY:
-        return lower_cleanup_scalar(op->type) || lower_cleanup_cell(c, op->type);
+        return lower_cleanup_scalar(op->type) || lower_cleanup_cell(c, op->type) || op->type == XR_XIR_STRING;
     case XR_XIR_ARRAY_NEW:
         return op->args[1] == 0;
     case XR_XIR_ARRAY_LEN:
@@ -88,7 +98,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_PRINT: {
         if (op->args[1] != 1 || op->args[0] >= f->operand_count) return false;
         uint32_t value = f->operands[op->args[0]];
-        return xr_xir_operand_type(f, value) == XR_XIR_I64 ||
+        return xr_xir_operand_type(f, value) == XR_XIR_I64 || xr_xir_operand_type(f, value) == XR_XIR_STRING ||
             lower_cleanup_literal(c, f, lower_place_definition(f, value), literal_uses);
     }
     case XR_XIR_RETURN:
@@ -102,6 +112,56 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     default:
         return false;
     }
+}
+
+/* Whether `test` compares `value` with the constant zero, and so which branch
+ * edge leaves the comparison only when `value` is nonzero. The predicate is
+ * the one the comparison lowers to: EQUAL carries its negation. */
+static bool lower_cleanup_zero_test(const XrXirFunction *f, uint32_t test, uint32_t value, uint32_t *nonzero) {
+    const XrXirInstruction *compare = lower_place_definition(f, test);
+    if (!compare || (compare->op != XR_XIR_EQ_INT && compare->op != XR_XIR_EQUAL && compare->op != XR_XIR_NE_INT) ||
+        xr_xir_operand_type(f, compare->args[0]) != XR_XIR_I64 || xr_xir_operand_type(f, compare->args[1]) != XR_XIR_I64)
+        return false;
+    XrLirPredicate predicate = lower_predicate(compare);
+    uint32_t other = compare->args[0] == value ? compare->args[1] : compare->args[1] == value ? compare->args[0] : value;
+    const XrXirInstruction *zero = lower_place_definition(f, other);
+    if (other == value || !zero || zero->op != XR_XIR_CONST_INT || zero->immediate ||
+        (predicate != XR_LIR_EQ && predicate != XR_LIR_NE)) return false;
+    *nonzero = predicate == XR_LIR_EQ ? 1u : 0u;
+    return true;
+}
+
+/* A divisor is nonzero when it is a nonzero constant, or when the division's
+ * block is reached only through the nonzero edge of a branch that compares it
+ * with zero. A block with one entry is dominated by its sole predecessor, so
+ * the walk follows single-entry blocks back to such a branch. Checked values
+ * are single assignments: the tested value is the divisor. */
+static bool lower_cleanup_nonzero(Lower *c, const XrXirFunction *f, uint32_t block, uint32_t value) {
+    static const uint8_t edges[] = {0,
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
+#include "../xir/xxir_ops.def"
+#undef XR_XIR_OP
+    };
+    const XrXirInstruction *constant = lower_place_definition(f, value);
+    if (constant && constant->op == XR_XIR_CONST_INT && constant->type == XR_XIR_I64 && constant->immediate)
+        return true;
+    for (uint32_t step = 0; step < f->block_count && block; ++step) {
+        uint32_t from = UINT32_MAX, edge = 0, entries = 0;
+        for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
+            const XrXirInstruction *term = &f->instructions[f->blocks[b].first + f->blocks[b].count - 1];
+            uint32_t count = term->op == XR_XIR_INVOKE ? lower_edge_count(c, term) : edges[term->op];
+            for (uint32_t e = 0; e < count; ++e)
+                if (term->targets[e] == block) { from = b; edge = e; ++entries; }
+            entries += f->blocks[b].panic == block;
+        }
+        if (entries != 1 || from == UINT32_MAX) return false;
+        const XrXirInstruction *term = &f->instructions[f->blocks[from].first + f->blocks[from].count - 1];
+        uint32_t nonzero = 0;
+        if (term->op == XR_XIR_BRANCH && term->targets[0] != term->targets[1] &&
+            lower_cleanup_zero_test(f, term->args[0], value, &nonzero) && nonzero == edge) return true;
+        block = from;
+    }
+    return false;
 }
 
 /* A direct leaf must also be safe before its own first registration. Each
@@ -123,7 +183,10 @@ static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
         safe = !block->panic;
         for (uint32_t i = block->first; i < block->first + block->count && safe; ++i) {
             const XrXirInstruction *op = &f->instructions[i];
-            safe = lower_cleanup_safe(c, f, op, &literal_uses) &&
+            /* A division whose divisor is proved nonzero cannot fault. */
+            bool division = (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type == XR_XIR_I64 &&
+                lower_cleanup_nonzero(c, f, b, op->args[1]);
+            safe = (division || lower_cleanup_safe(c, f, op, &literal_uses)) &&
                 !(op->op == XR_XIR_CLEANUP_REGISTER &&
                   lower_directory_cleanup_call(c, (uint32_t)op->immediate));
         }

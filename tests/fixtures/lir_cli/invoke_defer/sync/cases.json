@@ -25,11 +25,15 @@
     "stdout": "active\nbody\n\n中\u0000Ω\nafter\nlast\n",
     "stderr": ""
   },
-  "literal_dynamic_refused": {
-    "lowering_error": ":2:13: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  "literal_dynamic": {
+    "exit": 0,
+    "stdout": "dynamic 7\n",
+    "stderr": ""
   },
-  "literal_reused_refused": {
-    "lowering_error": ":3:15: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  "literal_reused": {
+    "exit": 0,
+    "stdout": "reused\nreused\n",
+    "stderr": ""
   },
   "literal_capture_refused": {
     "lowering_error": ":1:4: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
