@@ -1,0 +1,11 @@
+// An assignment ends the narrowing an `is` test proved; the binding reads as
+// its declared union again.
+fn f(v: i64 | string, w: i64 | string) -> i64 {
+    var x = v
+    if (x is i64) {
+        x = w
+        return x + 1
+    }
+    return 0
+}
+print(f(1, 2))

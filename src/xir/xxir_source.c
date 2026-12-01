@@ -167,7 +167,7 @@ typedef struct SourceExpressionPlan {
     /* One checked read owns the automatic-layer claims. They are never a
      * property of a runtime value and never cross calls, conversions or phi. */
     SourceName *read_binding;
-    XrXirType read_declared;
+    XrXirType read_declared, read_member;
     uint32_t read_prefix, read_claims, present_prefix;
     uint64_t read_epoch;
     SourceConditionFlow *condition_flow,*planning_flow;
@@ -422,6 +422,7 @@ static bool source_fail_syntax(SourceContext *ctx, AstNode *node, const char *fa
 }
 static XrXirSourceRange source_query_range(SourceContext *,AstNode *,const char *);
 static XrXirType source_symbol_type(SourceContext *,const SourceName *);
+static bool source_union_member_value(SourceContext *,SourceValue,XrXirType,SourceValue *);
 static bool source_path_prelude_type(SourceContext *,XrXirType *);
 static bool source_hir_binding_receive(SourceContext *,const SourceName *,XrHirBodyBinding *);
 static bool source_hir_binding_register(SourceContext *,SourceName *,XrHirBodyBinding *);
@@ -2091,6 +2092,11 @@ static bool source_is_expression(SourceContext *ctx, AstNode *node, SourceValue 
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_IS,XR_XIR_BOOL,
         {input.id,0},{0},(int64_t)target,{0}},value);
 }
+/* A binding narrowed to one member reads that member out of its union storage.
+ * The narrowing fact is the proof DATA_UNION_GET requires. */
+static bool source_union_member_value(SourceContext *ctx,SourceValue whole,XrXirType member,SourceValue *value) {
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_GET,member,{whole.id,0},{0},0,{0}},value);
+}
 /* Module storage is physically the union's first (lowest Checked type id)
  * member Class row, and the module-state validator checks that exact backing.
  * Fail closed here: a module-level Class-union binding may only be initialized
@@ -2239,6 +2245,7 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
             SourceExpressionPlan *plan=ctx->active_expression;
             for (uint32_t layer=0;layer<plan->read_prefix;++layer)
                 if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_unwrap_value(ctx,node,read,&read)) return false;
+            if (plan->read_member && !source_union_member_value(ctx,read,plan->read_member,&read)) return false;
             *value=read; return true;
         }
         return source_binding_read(ctx, symbol, value);

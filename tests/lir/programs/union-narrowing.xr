@@ -1,0 +1,64 @@
+// `x is T` narrows a simple union binding to member T on its true edge, and to
+// the one remaining member on its false edge. Early exits pass the opposite
+// edge on, `&&` carries the left edge into the right operand, and an `is T` arm
+// narrows the scrutinee binding inside that arm only. A narrowed read takes
+// the member out of the union storage on every read.
+final class Conn {
+    fd: i64
+    init(fd: i64) { this.fd = fd }
+}
+final class Listener {
+    port: i64
+    init(port: i64) { this.port = port }
+}
+
+fn render(v: i64 | string) -> string {
+    if (v is i64) {
+        return "int:" + string(v + 1)
+    }
+    return "str:" + string(len(v))
+}
+
+fn either(v: i64 | string) -> i64 {
+    if (v is string) { return len(v) } else { return v * 2 }
+}
+
+fn key(handle: Conn | Listener) -> i64 {
+    if (handle is Conn) { return handle.fd }
+    return handle.port
+}
+
+fn arm(v: i64 | string) -> string {
+    return match (v) {
+        is i64 => "i64:${v + 1}",
+        is string => "str:" + v,
+    }
+}
+
+fn first(v: i64 | f64 | string) -> string {
+    if (v is string) { return "s:" + v }
+    return "other"
+}
+
+fn both(v: i64 | string, w: i64 | string) -> i64 {
+    if (v is i64 && w is i64) { return v + w }
+    return -1
+}
+
+fn run() {
+    print(render(41))
+    print(render("abc"))
+    print(either("four"))
+    print(either(21))
+    print(key(Conn(3)))
+    print(key(Listener(4)))
+    print(arm(1))
+    print(arm("x"))
+    print(first("t"))
+    const half: f64 = 1.5
+    print(first(half))
+    print(both(2, 3))
+    print(both(2, "3"))
+}
+
+run()

@@ -98,6 +98,7 @@ static bool source_plan_collect_header(SourceContext *ctx,AstNode *node,SourceEx
             if (source_fact_subject(ctx,plan->binding)) {
                 plan->read_binding=plan->binding;plan->read_declared=plan->binding->type;
                 plan->read_prefix=source_fact_depth(ctx,plan->binding);plan->read_claims=plan->read_prefix;
+                plan->read_member=source_fact_member(ctx,plan->binding);
                 plan->read_epoch=source_epoch(ctx,ctx->epochs,plan->binding);
             }
         }
@@ -319,6 +320,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
         if (checked_conversion.kind==XR_HIR_CONVERSION_NULLABLE) ++plan->present_prefix;
         else plan->present_prefix=0;
         plan->read_binding=NULL;plan->read_declared=XR_XIR_UNIT;plan->read_prefix=0;plan->read_claims=0;
+        plan->read_member=XR_XIR_UNIT;
     }
     result=result && source_conversion_emit(ctx,&checked_conversion,&plan->value) && source_query_expression(ctx,node,plan->value.type);
     if (result && source_root_type(ctx,plan->value.type))
@@ -352,6 +354,12 @@ static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan,
             if (ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (actual<plan->read_prefix)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"nullable read facts invalidated by an earlier write");
+        }
+        if (plan->read_epoch!=epoch && plan->read_member) {
+            XrXirType actual=source_fact_member(ctx,plan->read_binding);
+            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+            if (actual!=plan->read_member)
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"union read facts invalidated by an earlier write");
         }
         plan->read_epoch=epoch;
     }

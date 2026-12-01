@@ -1,0 +1,9 @@
+// Paths join to the union of their types: a fact proved on one path only is
+// not known after the join.
+fn f(v: i64 | string, c: bool) -> i64 {
+    if (c) {
+        if (!(v is i64)) { return 0 }
+    }
+    return v + 1
+}
+print(f(1, true))

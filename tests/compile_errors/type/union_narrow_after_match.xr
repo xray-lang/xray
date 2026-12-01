@@ -1,0 +1,9 @@
+// An `is T` arm narrows its scrutinee binding inside that arm only.
+fn f(v: i64 | string) -> i64 {
+    const n = match (v) {
+        is i64 => v,
+        is string => len(v),
+    }
+    return n + v
+}
+print(f(1))

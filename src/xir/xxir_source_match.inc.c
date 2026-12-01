@@ -15,6 +15,34 @@ typedef struct SourceMatchPlan {
     uint32_t count;
     bool exhaustive;
 } SourceMatchPlan;
+/* An arm whose only pattern is `is T` narrows a scrutinee binding to member T for
+ * its guard and body. The fact is pushed before the arm and neutralized after it
+ * unless the arm already replaced or invalidated it. */
+static bool source_match_arm_narrow(SourceContext *ctx,const SourceExpressionPlan *scrutinee,
+    const SourceMatchArm *arm,const SourceFact **pushed) {
+    *pushed=NULL;
+    if (arm->count!=1 || !arm->patterns[0].node || arm->patterns[0].node->type!=AST_PATTERN_TYPE) return true;
+    const SourceExpressionPlan *read=scrutinee;
+    for (uint32_t depth=0;read && read->syntax->type==AST_GROUPING;++depth) {
+        if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"match scrutinee grouping depth exhausted");
+        read=read->left;
+    }
+    SourceFactSet set={0};SourceFact *before=ctx->facts;
+    if (!source_member_fact_collect(ctx,&set,read,arm->patterns[0].type,true) ||
+        !source_facts_apply(ctx,&set)) return false;
+    if (ctx->facts!=before) *pushed=ctx->facts;
+    return true;
+}
+static bool source_match_arm_unnarrow(SourceContext *ctx,const SourceFact *pushed) {
+    if (!pushed) return true;
+    for (const SourceFact *fact=ctx->facts;fact;fact=fact->next) {
+        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        if (fact->binding!=pushed->binding) continue;
+        if (fact!=pushed || fact->epoch!=source_epoch(ctx,ctx->epochs,fact->binding)) return true;
+        return source_fact_push_member(ctx,pushed->binding,pushed->prefix,XR_XIR_UNIT);
+    }
+    return true;
+}
 /* Pattern declarations own lexical identity before any runtime payload exists. */
 static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan) {
     if (plan->match || !plan->left->type_ready) return true;
@@ -49,6 +77,8 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
             *bound=*symbol;bound->next=ctx->locals;ctx->locals=bound;
         }
         MatchArmNode *arm=&match->arms[i]->as.match_arm;
+        const SourceFact *narrowed=NULL;
+        if (!source_match_arm_narrow(ctx,plan->left,&prepared->arms[i],&narrowed)) return false;
         if (arm->guard && !(prepared->guards[i]=source_plan_collect(ctx,arm->guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
         /* A block introduces declarations in sequence; collect it at that lexical event. */
         if (arm->body->type!=AST_BLOCK) {
@@ -58,6 +88,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
             else if (!i) result=prepared->values[i]->ground_type;
             else if (result!=prepared->values[i]->ground_type) ready=false;
         } else ready=false;
+        if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
     }
     ctx->locals=saved;ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);plan->match=prepared;
     if (ready) {plan->type_ready=true;plan->ground_type=result;}
@@ -211,6 +242,8 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
         MatchArmNode *arm=&match->arms[i]->as.match_arm; SourceMatchFailure *failures=NULL;
         ctx->locals=saved; ctx->scope=saved;body->typed_scope=patterns[i].typed_scope;
         if (!source_match_alternatives(ctx,&patterns[i],receiver,i+1<count || !exhaustive,&failures)) return false;
+        const SourceFact *narrowed=NULL;
+        if (!source_match_arm_narrow(ctx,plan->left,&patterns[i],&narrowed)) return false;
         if (arm->guard) {
             SourceValue condition;
             if (!source_plan_complete(ctx,prepared->guards[i],&condition)) return false;
@@ -230,6 +263,7 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
             inputs[continuing*2+1]=output; jumps[continuing++]=body->count;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;
         }
+        if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
         uint32_t next=body->block_count;
         for (SourceMatchFailure *f=failures;f;f=f->next) body->recipes[f->instruction].instruction.targets[f->target]=next;
         if (i+1<count && !begin_block(ctx)) return false;
