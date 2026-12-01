@@ -271,9 +271,9 @@
       "gap": {
         "feature": "Task339 M2",
         "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1404_crypto_aes.xr",
-        "first_diagnostic": "stdlib/crypto/crypto.xr:879:9: invalid LIR construction argument",
-        "native_first_diagnostic": "lowering: invalid LIR construction argument"
+        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
+        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:44:9: INVOKE is not supported by LIR lowering yet",
+        "native_first_diagnostic": "lowering: INVOKE is not supported by LIR lowering yet"
       }
     },
     {
@@ -824,9 +824,9 @@
       "gap": {
         "feature": "Task339 M2",
         "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1404_crypto_aes.xr",
-        "first_diagnostic": "stdlib/crypto/crypto.xr:879:9: invalid LIR construction argument",
-        "native_first_diagnostic": "lowering: invalid LIR construction argument"
+        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
+        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:44:9: INVOKE is not supported by LIR lowering yet",
+        "native_first_diagnostic": "lowering: INVOKE is not supported by LIR lowering yet"
       }
     },
     {
