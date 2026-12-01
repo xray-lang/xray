@@ -23,8 +23,8 @@ def main():
         (output/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
         assert (code==0)==success,(name,code,stdout.read_bytes(),stderr.read_bytes())
         if expected is not None:assert stdout.read_bytes()==expected and not stderr.read_bytes(),name
-    positives=[9,10,11,12,13,32,0xa0,0x1680,0x2000,0x2005,0x200a,0x2028,0x2029,0x202f,0x205f,0x3000]
-    negatives=[0,8,14,33,0x7f,0x85,0x200b,0xfeff,0x1f600,0x10ffff]
+    positives=[9,10,11,12,13,32,0x85,0xa0,0x1680,0x2000,0x2005,0x200a,0x2028,0x2029,0x202f,0x205f,0x3000]
+    negatives=[0,8,14,33,0x7f,0x200b,0xfeff,0x1f600,0x10ffff]
     source='fn white(value:rune)->bool { return value.isWhitespace() }\n'
     for scalar in positives:source+=f'assert(white(rune({scalar})!))\n'
     for scalar in negatives:source+=f'assert(!white(rune({scalar})!))\n'

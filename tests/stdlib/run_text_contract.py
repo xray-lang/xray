@@ -42,7 +42,7 @@ def main() -> int:
             commands = ([xray, "run", source], [xray, "build", "--native", source, "-o", native], [native])
             receipts = []
             for index_command, command in enumerate(commands):
-                result = proc.run(command, cwd=directory, timeout=45)
+                result = proc.run(command, cwd=directory, timeout=30)
                 if not result.ok:
                     raise RuntimeError(
                         f"{source}: command {command} failed with {result.returncode} "

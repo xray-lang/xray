@@ -136,7 +136,8 @@ static inline bool xr_unicode_is_whitespace(uint32_t cp) {
     if (cp < 0x80) {
         return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v';
     }
-    return xr_unicode_is_property(cp, XR_UP_Z);
+    // White_Space also contains NEXT LINE, the non-ASCII control U+0085.
+    return cp == 0x85 || xr_unicode_is_property(cp, XR_UP_Z);
 }
 
 static inline bool xr_unicode_is_punct(uint32_t cp) {
