@@ -20,7 +20,12 @@ def run_case(args, source, expected, tag):
         return result
 
     vm = run("vm", [args.vm_driver, source])
-    assert (vm.returncode, vm.stdout, vm.stderr) == (0, expected, b""), (folder, vm.stderr)
+    if getattr(args, "vm_refuse", None):
+        # The register VM still refuses this payload while native C runs it;
+        # the case pins both halves so VM support has to update it.
+        assert vm.returncode == 1 and args.vm_refuse.encode() in vm.stderr, (folder, vm.stderr)
+    else:
+        assert (vm.returncode, vm.stdout, vm.stderr) == (0, expected, b""), (folder, vm.stderr)
 
     generated = folder / "generated.c"
     emitted = run("emit", [args.source_driver, source, generated])
@@ -62,7 +67,10 @@ def run_case(args, source, expected, tag):
     assert linked.returncode == 0, (folder, linked.stderr)
     native = run("native", [executable])
     assert (native.returncode, native.stdout, native.stderr) == (0, expected, b""), (folder, native.stderr)
-    print(f"sum types ({tag}): VM and native C both printed the expected table")
+    if getattr(args, "vm_refuse", None):
+        print(f"sum types ({tag}): VM refused as pinned and native C printed the expected table")
+    else:
+        print(f"sum types ({tag}): VM and native C both printed the expected table")
 
 
 def run_refusal(args, source, message):
@@ -87,6 +95,7 @@ def main():
     parser.add_argument("--program", required=True)
     parser.add_argument("--expect", help="expected stdout lines, comma separated")
     parser.add_argument("--refuse", help="expected lowering message; the program must be refused")
+    parser.add_argument("--vm-refuse", help="expected register VM refusal; native C must still print --expect")
     parser.add_argument("--c-contains", help="comma-separated substrings the emitted C must keep")
     parser.add_argument("--c-absent", help="comma-separated substrings the emitted C must not contain")
     parser.add_argument("--library", type=Path, nargs="+", required=True)

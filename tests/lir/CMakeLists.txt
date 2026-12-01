@@ -405,6 +405,15 @@ add_test(NAME lir_union_narrowing COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/union-narrowing" ${lir_c_native_options})
 set_tests_properties(lir_union_narrowing PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
+add_test(NAME lir_sum_optional_owner COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/sum-optional-owner.xr
+    --expect "none,ada,anon:3,ada:36,empty" --vm-refuse "runtime admission"
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-optional-owner" ${lir_c_native_options})
+set_tests_properties(lir_sum_optional_owner PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
 add_test(NAME test_lir_pipeline_eval COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_pipeline_eval.py"
     --driver $<TARGET_FILE:lir_pipeline_eval>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

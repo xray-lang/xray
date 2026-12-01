@@ -1,0 +1,34 @@
+// Building a sum moves its payload's owners out of their homes. A null
+// Optional owns nothing, at the top of the payload or nested in a struct, so
+// native C must not demand an owner there. The register VM still refuses
+// reading such a field out of a sum.
+struct Person {
+    name: string?
+    age: i64
+}
+
+enum Entry {
+    Label { text: string? },
+    Member { person: Person },
+    Empty,
+}
+
+fn show(e: Entry) -> string {
+    return match (e) {
+        Entry.Label { text } => text ?? "none",
+        Entry.Member { person } => (person.name ?? "anon") + ":" + string(person.age),
+        Entry.Empty => "empty",
+    }
+}
+
+fn run() {
+    const missing: string? = null
+    const present: string? = "ada"
+    print(show(Entry.Label { text: missing }))
+    print(show(Entry.Label { text: present }))
+    print(show(Entry.Member { person: Person{ name: missing, age: 3 } }))
+    print(show(Entry.Member { person: Person{ name: present, age: 36 } }))
+    print(show(Entry.Empty))
+}
+
+run()

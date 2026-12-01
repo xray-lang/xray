@@ -24,6 +24,24 @@ static const XrtValuePlanSpec *c_sum_spec(LirC *c, uint32_t value) {
     const XrtValuePlanSpec *spec = &c->value_types->rows[type - 1].spec;
     return spec->kind == XRT_VALUE_SUM ? spec : NULL;
 }
+/* Whether the Header leaf at `offset` lies inside a Nullable payload of this
+ * value, where an absent value leaves the leaf NULL. Records and tuples are
+ * searched through the field holding the offset; any other value holds its
+ * leaves unconditionally. */
+static bool c_leaf_optional(LirC *c, const XrtValuePlanSpec *spec, size_t offset, uint32_t depth) {
+    if (!spec || depth >= 64) return false;
+    if (spec->kind == XRT_VALUE_NULLABLE) return offset >= spec->nullable.payload_offset;
+    if (spec->kind != XRT_VALUE_RECORD && spec->kind != XRT_VALUE_TUPLE) return false;
+    for (size_t i = 0; i < spec->field_count; ++i) {
+        const XrtValueSlotSpec *field = &spec->fields[i];
+        size_t row = c_value_type_row(c->value_types, field->type);
+        if (row == SIZE_MAX) return false;
+        const XrtValuePlanSpec *inner = &c->value_types->rows[row].spec;
+        if (offset >= field->offset && offset - field->offset < inner->size)
+            return c_leaf_optional(c, inner, offset - field->offset, depth + 1);
+    }
+    return false;
+}
 /* The built input leaves through the result. In a frame value home the
  * payload took each owner operand's reference: clear the operand's own home,
  * then publish into the result's empty home. This closes the input's scope. */
@@ -38,11 +56,21 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
         if (!xr_lir_block_owner_type(c->request->module, c_value_type(c, v->operands[f]))) continue;
         if (operand->value_home)
             c_format(c, "      memset((unsigned char *)xrl_payload + %zu, 0, %zu);\n", operand->offset, operand->size);
-        else if (operand->owner_count && !operand->parameter && !operand->literal_borrow && operand->first_owner != SIZE_MAX)
-            for (size_t leaf = 0; leaf < operand->owner_count && c_request_poll(c); ++leaf)
+        else if (operand->owner_count && !operand->parameter && !operand->literal_borrow && operand->first_owner != SIZE_MAX) {
+            const XrtValuePlanSpec *shape = operand->type && operand->type <= c->value_types->count ?
+                &c->value_types->rows[operand->type - 1].spec : NULL;
+            for (size_t leaf = 0; leaf < operand->owner_count && c_request_poll(c); ++leaf) {
+                /* A leaf inside an absent Optional is NULL and owns nothing to
+                 * take; every other leaf must hold the owner it moves. */
+                if (shape && leaf < shape->owned_count && c_leaf_optional(c, shape, shape->owned_offsets[leaf], 0)) {
+                    c_text(c, "      if (*(XrtManagedHeader * const *)((const unsigned char *)&(");
+                    c_value(c, v->operands[f]);
+                    c_format(c, ") + %zu))\n", shape->owned_offsets[leaf]);
+                }
                 c_format(c, "      { XrtManagedHeader *moved = NULL; XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &moved);\n"
                     "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0); }\n", operand->first_owner + leaf);
-        else {
+            }
+        } else {
             c_error(c, XR_LIR_C_INVALID_LIR, "sum payload moved an owner without its own home"); return;
         }
     }
