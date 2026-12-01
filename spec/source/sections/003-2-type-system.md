@@ -614,7 +614,7 @@ v = "hello"             // OK
 - 成员可以是任意值类型；可保存性沿用普通值的规则，借用视图不能作为成员。成员不得含类型参数：泛型函数、泛型类型的字段与签名中写 `T | U` 是编译错误，泛型代码改用具名 enum（E0399）。
 - 互为子类型的成员一律拒绝，包括 Class 与它实现的接口；报错提示改写为父类型（E0352）。Optional 作为成员时保持为一个成员：`i64? | string` 的成员是 `Optional<i64>` 与 `string`，不拆成 `i64 | string | null`，也不规范化为 `(i64 | string)?`。
 
-实现状态（不是语言规则）：标量、`string`、Class 身份、struct、enum、`Array`、`Map`、`Set` 与 Optional 成员在寄存器 VM 和原生上都能执行；tuple 成员通过检查，但 LIR 还不能构造。可调用值、Cell、Atomic、Task、Channel、迭代器、指针与定长数组成员仍按 E0352 拒绝。非 Class 联合还不能作为模块级变量保存。
+实现状态（不是语言规则）：标量、`string`、Class 身份、struct、tuple、enum、`Array`、`Map`、`Set` 与 Optional 成员在寄存器 VM 和原生上都能执行。可调用值、Cell、Atomic、Task、Channel、迭代器、指针与定长数组成员仍按 E0352 拒绝。非 Class 联合还不能作为模块级变量保存。
 
 处理 union 值需用 `match` 或 `is` 窄化：
 
@@ -1778,7 +1778,7 @@ An anonymous union `A | B` is a compiler-synthesized enum: the type itself has n
 - A member may be any value type; storability follows the ordinary value rules, so a borrowed view cannot be a member. A member must not carry a type parameter: writing `T | U` in a generic function, generic field, or generic signature is a compile error, and generic code must use a named enum instead (E0399).
 - Members that are subtypes of each other are rejected, including a Class and an interface it implements; the error asks you to declare the parent type instead (E0352). An Optional used as a member stays one distinct member: `i64? | string` keeps `Optional<i64>` and `string`; it neither decomposes into `i64 | string | null` nor normalizes to `(i64 | string)?`.
 
-Implementation status (not a language rule): scalar, `string`, Class identity, struct, enum, `Array`, `Map`, `Set` and Optional members run on both the register VM and native code. A tuple member passes checking, but LIR cannot construct it yet. Callable, Cell, Atomic, Task, Channel, iterator, pointer and fixed-array members are still rejected with E0352. A non-Class union cannot be stored in a module-level variable yet.
+Implementation status (not a language rule): scalar, `string`, Class identity, struct, tuple, enum, `Array`, `Map`, `Set` and Optional members run on both the register VM and native code. Callable, Cell, Atomic, Task, Channel, iterator, pointer and fixed-array members are still rejected with E0352. A non-Class union cannot be stored in a module-level variable yet.
 
 Working with a union value requires `match` or `is`-based narrowing:
 

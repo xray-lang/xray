@@ -428,7 +428,7 @@ add_test(NAME lir_union_member_tuple COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOU
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --program tests/lir/programs/union-member-tuple.xr
-    --refuse "enum payload field of a tuple"
+    --expect "t2,flag,3,anon1,x2,34,-1"
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/union-member-tuple" ${lir_c_native_options})
 set_tests_properties(lir_union_member_tuple PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)

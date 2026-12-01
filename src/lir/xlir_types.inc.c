@@ -194,7 +194,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     if (fields_seen > UINT32_MAX) return false;
     if (fields_seen && !fields) return false;
     uint32_t field_count = (uint32_t)fields_seen;
-    bool managed = false;
+    bool managed = false, deferred = false;
     for (uint32_t f = 0; f < field_count; ++f) {
         XrLirRecordField field = fields[f];
         if (field.flags || (field.type < XR_LIR_TYPE_COUNT && field.type <= XR_LIR_UNIT)) return false;
@@ -213,9 +213,20 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
             /* Builtin managed fields are the block owners: no Ref, Cell or State. */
             if (st != XR_LIR_OK || (child.managed && !xr_lir_block_owner_type(m, field.type))) return false;
         }
+        /* A tuple's extent belongs to its receiving plan, so a sum carrying one
+         * defers its own extent there too and keeps only its ownership here. */
+        if (!child.size && field.type >= XR_LIR_TYPE_COUNT && xr_lir_inline_aggregate_type(m, field.type)) {
+            deferred = true;
+            managed |= child.managed;
+            continue;
+        }
         if (!child.size || !child.alignment) return false;
         managed |= child.managed;
         if (child.alignment > alignment) alignment = child.alignment;
+    }
+    if (deferred) {
+        *output = (XrLirTypeLayout){0, 1, 0, managed};
+        return true;
     }
     size_t payload = (tag + alignment - 1) & ~(alignment - 1);
     for (uint32_t v = 0; v < shape.count; ++v) {
