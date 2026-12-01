@@ -1,0 +1,14 @@
+import text
+
+assert(text.lower("Σ") == "σ")
+assert(text.lower("AΣ\u{0301}A") == "aσ\u{0301}a")
+assert(text.lower("AΣ\u{0301}") == "aς\u{0301}")
+assert(text.trim("\u{200b}a\u{feff}") == "\u{200b}a\u{feff}")
+assert(text.trim("\u{3000}\u{0085}") == "")
+assert(text.padStart("世界", 2, "x") == "世界")
+assert(text.padEnd("世界", -1, "x") == "世界")
+assert(text.padStart("世界", 8, "") == "世界")
+assert(text.padEnd("x", 3) == "x  ")
+assert(text.lower("") == "")
+assert(text.upper("🙂") == "🙂")
+print("Unicode text edge cases")

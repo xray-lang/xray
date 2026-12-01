@@ -15,3 +15,9 @@ add_test(NAME usability_progress_runner
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/tools/test_xray_progress.py)
 set_tests_properties(usability_progress_runner PROPERTIES
     TIMEOUT 30 PROCESSORS 1 LABELS ";fast;tooling;usability")
+
+add_test(NAME stdlib_text_contract
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/stdlib/run_text_contract.py
+        $<TARGET_FILE:xray>)
+set_tests_properties(stdlib_text_contract PROPERTIES
+    TIMEOUT 240 PROCESSORS 1 LABELS "stdlib;contract;L1")

@@ -22,6 +22,9 @@ REQUIRED_INPUTS = (
     "GraphemeBreakProperty.txt",
     "GraphemeBreakTest.txt",
     "LICENSE.txt",
+    "PropList.txt",
+    "SpecialCasing.txt",
+    "UnicodeData.txt",
     "emoji-data.txt",
 )
 
@@ -112,6 +115,8 @@ def verify_inputs(unicode_dir: Path) -> dict[str, str]:
         "GraphemeBreakProperty.txt": f"GraphemeBreakProperty-{UNICODE_VERSION}.txt",
         "GraphemeBreakTest.txt": f"GraphemeBreakTest-{UNICODE_VERSION}.txt",
         "emoji-data.txt": "Version: 17.0",
+        "PropList.txt": f"PropList-{UNICODE_VERSION}.txt",
+        "SpecialCasing.txt": f"SpecialCasing-{UNICODE_VERSION}.txt",
     }
     for name, marker in version_markers.items():
         prefix = (unicode_dir / name).read_text(encoding="utf-8")[:4096]

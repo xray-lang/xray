@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the checked-in Unicode grapheme inputs and generated tables."""
+"""Verify the checked-in Unicode inputs and generated tables."""
 
 from __future__ import annotations
 
@@ -21,7 +21,11 @@ def main() -> int:
         str(ROOT / "src" / "shared"),
         "--check",
     ]
-    return subprocess.run(command, cwd=ROOT, check=False).returncode
+    grapheme = subprocess.run(command, cwd=ROOT, check=False)
+    if grapheme.returncode:
+        return grapheme.returncode
+    text = [sys.executable, str(ROOT / "scripts" / "gen_unicode_text_source.py"), "--check"]
+    return subprocess.run(text, cwd=ROOT, check=False).returncode
 
 
 if __name__ == "__main__":

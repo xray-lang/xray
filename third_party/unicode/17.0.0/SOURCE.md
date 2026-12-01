@@ -1,7 +1,7 @@
-# Unicode 17.0.0 grapheme data
+# Unicode 17.0.0 text data
 
 This directory vendors the normative inputs used by Xray's default extended
-grapheme cluster implementation. Builds and generators are offline-only.
+grapheme clusters, default casing, and White_Space. Generators run offline.
 
 - Unicode version: 17.0.0
 - UAX #29 revision: 47
@@ -15,6 +15,9 @@ Versioned sources:
 - `GraphemeBreakTest.txt`: https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt
 - `DerivedCoreProperties.txt`: https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
 - `emoji-data.txt`: https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt
+- `UnicodeData.txt`: https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt
+- `SpecialCasing.txt`: https://www.unicode.org/Public/17.0.0/ucd/SpecialCasing.txt
+- `PropList.txt`: https://www.unicode.org/Public/17.0.0/ucd/PropList.txt
 - `LICENSE.txt`: https://www.unicode.org/license.txt
 - UAX #29: https://www.unicode.org/reports/tr29/tr29-47.html
 
@@ -27,6 +30,12 @@ Generation command (after P1 lands):
 ```sh
 python3 scripts/gen_unicode_grapheme_tables.py \
   --unicode-dir third_party/unicode/17.0.0
+```
+
+Generate the private casing and White_Space tables:
+
+```sh
+python3 scripts/gen_unicode_text_source.py
 ```
 
 Verification command:

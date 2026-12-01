@@ -1,0 +1,12 @@
+import text
+
+assert(text.lower("İ ΟΣ") == "i\u{0307} ος")
+assert(text.upper("Straße ﬃ") == "STRASSE FFI")
+assert(text.lower("𐐀") == "𐐨")
+assert(text.trim("\u{0085}\u{2003}世🙂\u{3000}") == "世🙂")
+assert(text.trimStart("\u{2003}word\u{3000}") == "word\u{3000}")
+assert(text.trimEnd("\u{2003}word\u{3000}") == "\u{2003}word")
+assert(text.padStart("友", 4, "🙂x") == "🙂x🙂友")
+assert(text.padEnd("友", 4, "🙂x") == "友🙂x🙂")
+assert(text.reverseRunes("🙂\x00世") == "世\x00🙂")
+print("Unicode text transforms")

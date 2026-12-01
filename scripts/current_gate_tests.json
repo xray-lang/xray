@@ -23,6 +23,7 @@
     "test_cli_test_jobs",
     "skeleton_diff",
     "smoke",
+    "stdlib_text_contract",
     "test_lir_cli_effects",
     "lir_assertion",
     "test_lir_cli_assertions",
