@@ -387,8 +387,7 @@ bb12: ;
         goto bb10;
     }
 bb10: ;
-    if (!(xrl_hu4 && UINT64_C(1) < xrl_hc4 - xrl_hn4)) goto xrl_cold1;
-xrl_warm1: ;
+    if (!(xrl_hu4 && xrl_hn4 + UINT64_C(1) < xrl_hc4)) goto xrl_cold1;
     memcpy(xrl_he4 + xrl_hn4, xrl_literal2, 1);
     xrl_hn4 += 1;
     xrl_hd4 = true;
@@ -463,7 +462,8 @@ xrl_cold1: ;
     { XrtStringBacking *text = (XrtStringBacking *)(*(XrlValue_4 *)((unsigned char *)xrl_payload + 0));
       xrl_he4 = (unsigned char *)text->bytes; xrl_hn4 = text->length; xrl_hc4 = text->capacity; xrl_hr4 = text->length - text->runes; }
     xrl_hn4 -= 1;
-    goto xrl_warm1;
+    xrl_hu4 = true;
+    goto bb10;
 }
 
 static int64_t xrl_f7(void) {
