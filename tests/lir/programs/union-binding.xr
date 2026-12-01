@@ -1,0 +1,58 @@
+// `is T name` binds the member value of the tested variant. A synthesized enum
+// reads the variant's single field; a Class-only union retags its handle.
+// A managed member is copied out, so the binding outlives later writes to the
+// union it came from.
+final class Conn {
+    fd: i64
+    init(fd: i64) { this.fd = fd }
+}
+final class Listener {
+    port: i64
+    init(port: i64) { this.port = port }
+}
+
+fn size(v: i64 | string) -> i64 {
+    return match (v) {
+        is i64 n => n,
+        is string s => len(s),
+    }
+}
+
+fn describe(v: i64 | f64 | string | bool) -> string {
+    return match (v) {
+        is i64 a => "i64:${a}",
+        is f64 b => "f64:${b}",
+        is string s => "str:" + s,
+        is bool flag => flag ? "yes" : "no",
+    }
+}
+
+fn key(handle: Conn | Listener) -> i64 {
+    return match (handle) {
+        is Conn c => c.fd,
+        is Listener l => l.port + 1000,
+    }
+}
+
+fn run() {
+    print(size("hello"))
+    print(size(3))
+    const whole: i64 = 5
+    const half: f64 = 2.5
+    print(describe(whole))
+    print(describe(half))
+    print(describe("x"))
+    print(describe(true))
+    var keep: i64 | string = "owned"
+    const copy = match (keep) {
+        is string text => text + "!",
+        is i64 => "int",
+    }
+    keep = 9
+    print(copy)
+    print(size(keep))
+    print(key(Conn(3)))
+    print(key(Listener(4)))
+}
+
+run()

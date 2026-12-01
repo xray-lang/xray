@@ -148,8 +148,14 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     if (pattern->node && pattern->node->type==AST_PATTERN_TYPE) {
         SourceValue condition;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_IS,XR_XIR_BOOL,
-            {receiver.id,0},{0},(int64_t)pattern->type,{0}},&condition)) return false;
-        return !test || source_match_test(ctx,condition,true,failures);
+            {receiver.id,0},{0},(int64_t)pattern->type,{0}},&condition) ||
+            (test && !source_match_test(ctx,condition,true,failures))) return false;
+        SourceMatchPattern *child=pattern->count==1?pattern->fields[0]:NULL;
+        if (!child) return true;
+        /* The arm is reached only on the tested variant, so the member read is proven. */
+        SourceValue member;
+        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_GET,pattern->type,
+            {receiver.id,0},{0},0,{0}},&member) && source_match_payload(ctx,child,member,test,failures,depth+1);
     }
     SourceEnumSelection *selected=&pattern->selection;
     if (test) {

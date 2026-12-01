@@ -91,7 +91,7 @@ tests/diff/cases/semantics/concurrency/mutex_generic_compose.xr  # error: struct
 tests/diff/cases/semantics/concurrency/once_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/rwlock_generic_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/condition/bool_nullable_explicit.xr  # instruction type or signature mismatch
-tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: narrowing binding on a union member pattern is not admitted yet
+tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: unreachable match arm is not admitted
 tests/diff/cases/semantics/coro/await_array.xr  # error: await requires one Task without aggregation or timeout
 tests/diff/cases/semantics/coro/await_non_rethrowing_forms_observe.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/coro/await_tuple_destructure.xr  # module slot payload type is not supported by LIR lowering yet

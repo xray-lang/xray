@@ -824,7 +824,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_LOCAL_READ:
         case XR_XIR_LOCAL_WRITE:
         case XR_XIR_DATA_UNION_INJECT:
-        case XR_XIR_DATA_UNION_IS:
+        case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
         case XR_XIR_ENUM_NEW: case XR_XIR_ENUM_TAG: case XR_XIR_ENUM_GET:
             return true;
         default:
@@ -2817,6 +2817,41 @@ static bool lower_emit_nullable_string_comparison(LowerFunction *f, uint32_t b,
 
 
 
+/* Read the member a proven `is T` selected. A Class-only union is one handle
+ * whose runtime class is already the member, so the read is a retaining retag.
+ * A synthesized enum keeps the member in its variant's single field: the field
+ * is borrowed for this block, and a managed member takes its own owner because
+ * the Checked value can outlive the block and the union. */
+static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t result) {
+    Lower *c = f->owner;
+    XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
+    XrLirValue input = {0};
+    if (!lower_receive_type(c, union_type) || !lower_receive_type(c, op->type)) return false;
+    XrLirType carrier = lower_type(c, union_type), member = lower_type(c, op->type);
+    if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
+    if (!lower_value(f, op->args[0], &input)) return false;
+    if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
+        XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT, .type=member,
+            .operands=&input, .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &adopt, &f->values[result]));
+    }
+    uint32_t variant = 0;
+    const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
+    const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
+    if (!xr_xir_data_union_member_index(c->source->types, union_type, op->type, &variant) ||
+        !xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
+        variant >= variant_count || variants[variant].field_count != 1)
+        return lower_unsupported(c, "data-union read has no single-field member variant");
+    uint32_t at = variants[variant].field_begin;
+    XR_DCHECK(at < field_count, "a member variant field lies inside the sum field table");
+    XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
+        .operands=&input, .operand_count=1, .source=lower_source(c)};
+    if (!lower_managed_type(c, fields[at].type))
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
+    XrLirValue borrowed = {0};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
+        lower_managed_copy(f, b, borrowed, &f->values[result]);
+}
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -2940,6 +2975,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .operands=args, .operand_count=2, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
     }
+    if (op->op == XR_XIR_DATA_UNION_GET) return lower_data_union_get(f, b, op, result);
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;
     bool aggregate_new = class_new || op->op == XR_XIR_STRUCT_NEW || op->op == XR_XIR_TUPLE_NEW;

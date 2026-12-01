@@ -1,0 +1,8 @@
+// The binding of `is T name` exists only inside its own arm.
+fn size(v: i64 | string) -> i64 {
+    return match (v) {
+        is i64 n => n,
+        is string => n,
+    }
+}
+print(size(1))

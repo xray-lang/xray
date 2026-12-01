@@ -21,7 +21,8 @@ static bool source_pattern_bindings(SourceContext *ctx, SourceMatchPattern *patt
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,pattern->node,XR_XIR_BUDGET,"pattern binding depth exhausted");
     if (pattern->binding) {
-        AstNode *node=pattern->binding; const char *name=node->as.variable.name;
+        AstNode *node=pattern->binding;
+        const char *name=pattern->binding_name?pattern->binding_name:node->as.variable.name;
         SourceName *symbol=arm->bindings;
         for (;symbol;symbol=symbol->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

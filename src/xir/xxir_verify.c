@@ -1218,6 +1218,11 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         XrXirType target=(XrXirType)op->immediate;
         if(!xr_xir_data_union_contains(context->module->types,expected,target))return XR_XIR_BAD_TYPE;
     }
+    if(op->op==XR_XIR_DATA_UNION_GET) {
+        /* The result names one exact member of the operand's union. */
+        expected=xr_xir_operand_type(function,op->args[0]);
+        if(!xr_xir_data_union_contains(context->module->types,expected,op->type))return XR_XIR_BAD_TYPE;
+    }
     if (op->op == XR_XIR_NULLABLE_SOME)
         expected = xr_xir_nullable_element(context->module->types, op->type);
     if (op->op == XR_XIR_I64_TRY_PARSE || op->op == XR_XIR_F64_TRY_PARSE ||

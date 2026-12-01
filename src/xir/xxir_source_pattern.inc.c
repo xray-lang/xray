@@ -11,6 +11,7 @@
  */
 typedef struct SourceMatchPattern {
     AstNode *node, *binding, *literal;
+    const char *binding_name; /* `is T name` names its binding beside the type pattern node */
     SourceEnumSelection selection;
     SourceName *symbol;
     struct SourcePatternProduct *product;
@@ -94,9 +95,6 @@ static bool source_match_pattern(SourceContext *ctx, AstNode *node, XrXirType ty
     if (node->type==AST_PATTERN_TYPE) {
         if (!xr_xir_data_union_shape(&ctx->types,type))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern requires a data-union scrutinee");
-        if (node->as.pattern_type.binding_name)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                "narrowing binding on a union member pattern is not admitted yet");
         XrXirType target=XR_XIR_UNIT;
         if (!source_type(ctx,node->as.pattern_type.type,&target)) return false;
         uint32_t variant=0;
@@ -104,6 +102,17 @@ static bool source_match_pattern(SourceContext *ctx, AstNode *node, XrXirType ty
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"type pattern is not a member of the union");
         out->selection=(SourceEnumSelection){NULL,NULL,NULL,type,variant};
         out->type=target;
+        /* `is T name` binds the member value. It is the variant's one field,
+         * so coverage, which never specializes synthesized-enum fields, is
+         * unchanged by the binding. */
+        if (node->as.pattern_type.binding_name) {
+            SourceMatchPattern *child=source_alloc(ctx,1,sizeof(*child));
+            SourceMatchPattern **fields=source_alloc(ctx,1,sizeof(*fields));
+            if (!child || !fields) return false;
+            *child=(SourceMatchPattern){.node=node,.binding=node,
+                .binding_name=node->as.pattern_type.binding_name,.type=target,.any=true};
+            fields[0]=child; out->fields=fields; out->count=1;
+        }
         return true;
     }
     AstNode *path=NULL; PatternAdtNode *payload=NULL;

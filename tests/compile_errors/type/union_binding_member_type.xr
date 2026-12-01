@@ -1,0 +1,8 @@
+// The binding of `is T name` has the member type T, not the union type.
+fn size(v: i64 | string) -> i64 {
+    return match (v) {
+        is i64 n => len(n),
+        is string s => len(s),
+    }
+}
+print(size(1))
