@@ -46,9 +46,29 @@ static XrtManagedStatus rbc_class_string_replace(const XrRbcModule *module, XrRb
     memcpy(&incoming,input.address,sizeof(incoming));
     return xrt_class_string_field_replace(field,incoming.owner,incoming.present,true);
 }
+/* Whether the Header leaf at offset lies inside a Nullable payload of this
+ * row, where an absent value leaves the leaf NULL. Records and tuples are
+ * searched through the field holding the offset; any other row holds its
+ * leaves unconditionally. */
+static bool rbc_value_leaf_optional(const XrtValueImage *image,uint32_t type,size_t offset,uint32_t depth) {
+    if (!type || type>image->type_count || depth>=64) return false;
+    const XrtValueImageType *row=&image->types[type-1];
+    if (row->kind==XRT_VALUE_NULLABLE) return offset>=row->nullable_payload;
+    if (!xrt_value_kind_has_fields(row->kind) || !image->slots || row->first_field>image->slot_count ||
+        row->field_count>image->slot_count-row->first_field) return false;
+    for (uint32_t f=0;f<row->field_count;++f) {
+        XrtValueImageSlot slot=image->slots[row->first_field+f];
+        if (!slot.type || slot.type>image->type_count) return false;
+        if (offset>=slot.offset && offset-slot.offset<image->types[slot.type-1].size)
+            return rbc_value_leaf_optional(image,slot.type,offset-slot.offset,depth+1);
+    }
+    return false;
+}
 /* A sum whose owners its tag selects takes each owner operand's reference:
  * the operand's own home is emptied, then the payload is published into the
- * result's empty row. Owner-free fields stay plain copies. */
+ * result's empty row. Owner-free fields stay plain copies. A leaf inside an
+ * absent Optional is NULL and owns nothing to take; every other leaf must
+ * hold the owner it moves. */
 static XrtManagedStatus rbc_value_operand_take(RbcValueActivation *activation,uint32_t operand) {
     const XrLirValueHome *from=rbc_value_home(activation->code,operand);
     if (!from || from->parameter || !activation->payload) return XRT_MANAGED_ARGUMENT;
@@ -56,7 +76,19 @@ static XrtManagedStatus rbc_value_operand_take(RbcValueActivation *activation,ui
         memset(activation->payload+from->offset,0,from->size);
         return XRT_MANAGED_OK;
     }
+    const XrtValueImage *image=activation->image;
+    const XrtValueImageType *row=from->type && from->type<=image->type_count ? &image->types[from->type-1] : NULL;
     for (size_t leaf=0;leaf<from->owner_count;++leaf) {
+        if (row && leaf<row->owned_count && image->owned_offsets && from->offset!=SIZE_MAX &&
+            row->first_owned<=image->owned_count && row->owned_count<=image->owned_count-row->first_owned) {
+            size_t at=image->owned_offsets[row->first_owned+leaf];
+            XrtManagedHeader *present=NULL;
+            if (at<=row->size && sizeof(present)<=row->size-at &&
+                rbc_value_leaf_optional(image,from->type,at,0)) {
+                memcpy(&present,activation->payload+from->offset+at,sizeof(present));
+                if (!present) continue;
+            }
+        }
         XrtManagedHeader *moved=NULL;
         XrtManagedStatus status=xrt_managed_slot_take(activation->frame,from->first_owner+leaf,&moved);
         if (status!=XRT_MANAGED_OK) return status;

@@ -69,9 +69,10 @@ static bool rbc_value_moved_owner(const XrRbcValueCode *code,uint32_t value) {
     return home->owner_count && home->first_owner<frame->slot_count &&
         home->owner_count<=frame->slot_count-home->first_owner;
 }
-/* SUM_GET of an owner field of a value whose owners its sum tag selects
- * borrows the field: the result holds its pointer in a register, names the
- * sum it borrows from and owns nothing. */
+/* SUM_GET borrows a field the homes made a borrow: the result holds the
+ * field's address in a bits register, names the sum it borrows from and owns
+ * nothing. A single-Header field is read through its pointer's address; a
+ * value with fields, a Nullable or a sum is read in place at that address. */
 static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCode *code,const XrRbcFunction *function,
     uint32_t value,uint32_t source,uint32_t type) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -81,9 +82,9 @@ static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCod
     XrRbcValueLocation location=code->locations[value];
     bool pointer=row->size==sizeof(XrtManagedHeader *) && row->owned_count==1 && !row->dynamic_owners &&
         image->owned_offsets && row->first_owned<image->owned_count && !image->owned_offsets[row->first_owned];
-    bool nested=row->kind==XRT_VALUE_SUM && row->dynamic_owners;
+    bool in_place=xrt_value_kind_has_fields(row->kind) || row->kind==XRT_VALUE_NULLABLE || row->kind==XRT_VALUE_SUM;
     return home->type==type && !home->owner_count && !home->value_home && !home->temporary_value_home &&
-        home->borrow_source==source && home->size==row->size && (pointer || nested) &&
+        home->borrow_source==source && home->size==row->size && (pointer || in_place) &&
         rbc_value_location_valid(function,location) && location.kind==XR_RBC_VALUE_REGISTER &&
         rbc_register_kind(function,location.index)==XR_RBC_BITS;
 }
@@ -168,6 +169,11 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         if (a.other || a.index>=type->field_count || type->first_field>image->slot_count ||
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
+        const XrLirValueHome *got=rbc_value_home(code,a.result);
+        /* A result the homes made a borrow is read through its address, whether
+         * or not the sum's owners depend on its tag. */
+        if (got && got->borrow_source)
+            return field && field<=image->type_count && rbc_value_field_borrow(module,code,function,a.result,a.source,field);
         if (type->dynamic_owners && field && field<=image->type_count &&
             !xrt_value_image_type_owner_free(&image->types[field-1]))
             return rbc_value_field_borrow(module,code,function,a.result,a.source,field);

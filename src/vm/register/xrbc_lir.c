@@ -893,6 +893,9 @@ static bool rbc_lir_borrowed_field(RbcLirCompiler *c, uint32_t value) {
         !rbc_lir_callable_type(c->input, type);
 }
 static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value, XrLirType type) {
+    /* A field borrowed from its sum holds the field's address whatever its type,
+     * so it is decided before any type-specific bank. */
+    if (rbc_lir_borrowed_field(c, value)) return XR_RBC_BITS;
     if (type == XR_LIR_SET_I64) return XR_RBC_SET_I64;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return XR_RBC_BITS;
     if (type == XR_LIR_MAP_STRING_I64) return XR_RBC_MAP_STRING_I64;
@@ -900,7 +903,6 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
-    if (rbc_lir_borrowed_field(c, value)) return XR_RBC_BITS;
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) return XR_RBC_BITS;
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};

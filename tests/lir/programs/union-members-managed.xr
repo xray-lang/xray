@@ -1,6 +1,7 @@
-// Struct, Map and Optional-String members run in native C. A null Optional
-// leaf, at the top or nested in a struct, owns nothing to move into the sum.
-// The register VM still refuses reading such a field out of a sum.
+// Struct, Map and Optional-String members hold owners. Reading one out of
+// the union borrows the field by its address and copies it; building the
+// union moves the owners in, and a null Optional leaf, at the top or nested in
+// a struct, owns nothing to move.
 struct Person {
     name: string?
     age: i64

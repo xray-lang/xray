@@ -1,7 +1,6 @@
 // Building a sum moves its payload's owners out of their homes. A null
 // Optional owns nothing, at the top of the payload or nested in a struct, so
-// native C must not demand an owner there. The register VM still refuses
-// reading such a field out of a sum.
+// neither backend may demand an owner there.
 struct Person {
     name: string?
     age: i64

@@ -205,8 +205,10 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !home->type || !image || !image->types || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
-    /* A nested sum borrowed from its sum is read through its address. */
-    if (type->dynamic_owners && home->borrow_source)
+    /* A value with fields, a Nullable or a sum borrowed from its sum is read
+     * in place through its address; it can never be a destination. */
+    if (home->borrow_source && (type->dynamic_owners || xrt_value_kind_has_fields(type->kind) ||
+        type->kind==XRT_VALUE_NULLABLE || type->kind==XRT_VALUE_SUM))
         return !destination && code->locations[value].kind==XR_RBC_VALUE_REGISTER && !home->value_home &&
             !home->owner_count && home->size==type->size;
     if (code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
