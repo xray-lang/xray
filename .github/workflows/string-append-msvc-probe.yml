@@ -1,0 +1,52 @@
+name: String append MSVC probe
+
+on:
+  push:
+    branches: [probe/string-append-msvc]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    name: MSVC probe ${{ matrix.index }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [1, 2, 3]
+    env:
+      PYTHONUTF8: '1'
+      VSLANG: '1033'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Fetch the runtime built by main's CI
+        uses: actions/download-artifact@v4
+        with:
+          name: current-windows-2022-c2cb464a118b505629772f0e33339a55c06d5a6a
+          run-id: 46454459852
+          github-token: ${{ github.token }}
+          path: kit-all
+      - name: Probe
+        shell: cmd
+        run: python ci-probe\msvc\probe.py ci-probe\msvc\src probe-out kit-all\build\array-performance-prepare 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-probe-${{ matrix.index }}
+          path: |
+            probe-out/probe.json
+            probe-out/*.asm
+            probe-out/plain_4000000.exe
+            probe-out/plain_4000000_fixed.exe
+            probe-out/ref_4000000.exe
+            probe-out/assign_4000000.exe
+            probe-out/const_4000000.exe
