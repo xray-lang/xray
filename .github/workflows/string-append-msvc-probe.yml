@@ -37,7 +37,7 @@ jobs:
           path: kit-all
       - name: Probe loop shapes across code offsets
         shell: cmd
-        run: python ci-probe\msvc\shapes.py ci-probe\msvc\shapes ci-probe\msvc\src\ref_4000000.c probe-out kit-all\build\array-performance-prepare 8 0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60
+        run: python ci-probe\msvc\shapes.py ci-probe\msvc\shapes ci-probe\msvc\src\ref_4000000.c probe-out kit-all\build\array-performance-prepare 8 0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60 4000000 ci-probe\msvc\refpad.c
       - uses: actions/upload-artifact@v4
         if: always()
         with:

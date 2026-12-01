@@ -373,35 +373,18 @@ bb8: ;
         goto bb9;
     }
 bb9: ;
-    if (v5 < v19) {
-    {
-        goto bb12;
-    }
-    } else {
-    {
-        goto bb13;
-    }
-    }
-bb12: ;
-    {
-        goto bb10;
-    }
-bb10: ;
-    if (!(xrl_hu4 && xrl_hn4 + UINT64_C(1) < xrl_hc4)) goto xrl_cold1;
-    memcpy(xrl_he4 + xrl_hn4, xrl_literal2, 1);
-    xrl_hn4 += 1;
+    while (v5 < v19) {
+        if (!(xrl_hu4 && UINT64_C(1) < xrl_hc4 - xrl_hn4)) goto xrl_cold1;
+        memcpy(xrl_he4 + xrl_hn4, xrl_literal2, 1);
+        xrl_hn4 += 1;
 xrl_warm1: ;
-    xrl_hd4 = true;
-    xrl_hu4 = true;
-    v25 = (int64_t)UINT64_C(1);
-    v36 = ((uint64_t)v5 + (uint64_t)v25) & UINT64_C(18446744073709551615);
-    memcpy(&v26, &v36, sizeof(v26));
-    {
-        int64_t v38 = v26;
-        v5 = v38;
-        goto bb9;
+        xrl_hd4 = true;
+        xrl_hu4 = true;
+        v25 = (int64_t)UINT64_C(1);
+        v36 = ((uint64_t)v5 + (uint64_t)v25) & UINT64_C(18446744073709551615);
+        memcpy(&v26, &v36, sizeof(v26));
+        v5 = v26;
     }
-bb13: ;
     {
         goto bb11;
     }

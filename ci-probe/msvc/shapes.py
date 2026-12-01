@@ -59,6 +59,16 @@ def main():
             run(["link", "/nologo", "/INCREMENTAL:NO", "/SUBSYSTEM:CONSOLE", f"/OUT:{exe}", str(obj),
                  str(kit / "libraries" / "xray_native_runtime.lib"), *SYSTEM], out)
             products[(source.stem, pad)] = exe
+    refpad = pathlib.Path(sys.argv[8]).resolve() if len(sys.argv) > 8 else None
+    if refpad:
+        text = refpad.read_text()
+        for pad in pads:
+            stem = f"refpad_p{pad:02d}"
+            c_file = out / (stem + ".c")
+            c_file.write_text(text.replace("@PADCODE@", "__nop(); " * pad))
+            exe = out / (stem + ".exe")
+            run(["cl", *REF, str(c_file), f"/Fo{out / (stem + '.obj')}", f"/Fe{exe}"], out)
+            products[("refpad", pad)] = exe
     for exe in products.values():
         launch(exe, count)
     rng = random.Random(11)
