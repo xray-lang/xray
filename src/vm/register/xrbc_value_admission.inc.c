@@ -552,9 +552,11 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
     uint32_t type,bool output) {
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     const XrLirValueHome *home=rbc_value_home(code,value);
+    /* An error is a sum: owner-free bytes, or a value whose owners its tag
+     * selects, moved between frames through its value home. */
     return image && image->types && type && type<=image->type_count && home && home->type==type &&
-        image->types[type-1].kind==XRT_VALUE_SUM && xrt_value_image_type_owner_free(&image->types[type-1]) &&
-        rbc_value_inline(module,code,value,output);
+        image->types[type-1].kind==XRT_VALUE_SUM && (xrt_value_image_type_owner_free(&image->types[type-1]) ||
+            image->types[type-1].dynamic_owners) && rbc_value_inline(module,code,value,output);
 }
 
 static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction *caller,

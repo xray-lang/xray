@@ -124,11 +124,10 @@ def main():
         'enum TestRefusal { Denied { reason: string } }\n'
         '@test\nfn denied() throws(TestRefusal) { throw TestRefusal.Denied { reason: "unsupported" } }\n',
         encoding="utf-8")
-    # A String field in a test's error now lowers on both backends.
+    # A String field in a test's error runs on both backends with the same output.
     assert run_entry(args, root, managed_error, "session-managed-plan", "--test-plan") == (0, b"", b""), root
     assert run_entry(args, root, managed_error, "session-managed-error", "--test-session", "denied",
-                     session=True, vm_refusal=b"register program does not satisfy runtime admission") == (
-                         1, b"", b'[Uncaught Error] TestRefusal.Denied("unsupported")\n'), root
+                     session=True) == (1, b"", b'[Uncaught Error] TestRefusal.Denied("unsupported")\n'), root
     typed_error = fixtures / "test-role-session-typed-error.xr"
     assert run_entry(args, root, typed_error, "session-typed-init", "--test-plan") == (0, b"17\n", b""), root
     assert run_entry(args, root, typed_error, "session-typed-error", "--test-session", "typed_failure",
