@@ -430,10 +430,18 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcFunction *worker = &module->functions[index];
         if (worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             worker->parameter_count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
-            worker->callable || worker->capture_count || worker->state_capture || worker->cleanup_only ||
+            worker->capture_count || worker->state_capture || worker->cleanup_only ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
+        const XrRbcCallableType *signature = worker->callable ?
+            &module->callable_types[worker->callable - 1] : NULL;
+        if (signature && (signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
+            signature->result.type != XR_POD_I64 || signature->parameter_count != worker->parameter_count))
+            return false;
         for (uint32_t p = 0; p < worker->parameter_count; ++p) {
+            if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
+                signature->parameters[p].value.type != XR_POD_I64 || signature->parameters[p].mode))
+                return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
                 function->register_kinds[registers - worker->parameter_count + p] != XR_RBC_CALL_WINDOW) return false;
         }
