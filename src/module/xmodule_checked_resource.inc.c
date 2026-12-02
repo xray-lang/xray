@@ -23,7 +23,9 @@ static void checked_resource_select(ModuleWork *work, XrModuleResolver *resolver
     *matched = true;
     if (!selected->checked || selected->authority.kind != authority->kind ||
         !module_equal(work,selected->authority.namespace_id,authority->namespace_id) ||
-        !module_equal(work,selected->authority.physical_root,authority->physical_root) ||
+        !(authority->kind == XR_MODULE_IDENTITY_STDLIB ?
+            module_checked_stdlib_root_equal(work, selected->authority.physical_root, authority->physical_root) :
+            module_equal(work, selected->authority.physical_root, authority->physical_root)) ||
         !selected->logical_path || !module_equal(work,selected->logical_path,logical) || !selected->source_locator) {
         module_status(work,XR_MODULE_INVALID); goto release;
     }
@@ -31,7 +33,8 @@ static void checked_resource_select(ModuleWork *work, XrModuleResolver *resolver
         authority->kind == XR_MODULE_IDENTITY_PACKAGE ? XR_MOD_PACKAGE : XR_MOD_FILE;
     output->canonical = canonical; canonical = NULL; output->logical_path = logical; logical = NULL;
     output->source_path = module_dup(work,selected->source_locator);
-    copy_authority(work,authority,&output->authority);
+    /* Use the same catalog authority for direct and graph-expanded imports. */
+    copy_authority(work,&selected->authority,&output->authority);
     output->representation = XR_MODULE_CHECKED_LIBRARY; output->resource = selected;
 release:
     xr_compile_resources_free(canonical); xr_compile_resources_free(logical);

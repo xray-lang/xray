@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(prefix="xray-module-owner-") as directory:
         "cycle_b.xr": 'import "./cycle_a"\nvar b = 2\n',
         "missing.xr": 'import "./absent"\n',
         "io/output.xr": 'export fn answer() -> Int { return 42 }\n',
+        "catalog-other/io/output.xr": 'export fn answer() -> i64 { return 99 }\n',
     }.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)

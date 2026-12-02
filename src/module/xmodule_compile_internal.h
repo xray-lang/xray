@@ -68,6 +68,26 @@ static inline bool module_equal(ModuleWork *work, const char *a, const char *b) 
     }
     return false;
 }
+/* Ordinary Windows drive paths admit both separator spellings. Keep
+ * every other byte exact, and require exact matching for other root forms. */
+static inline bool module_checked_stdlib_root_equal(ModuleWork *work, const char *a, const char *b) {
+#ifdef XR_OS_WINDOWS
+    if (!a || !b || a[0] != b[0] ||
+        !((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) ||
+        a[1] != ':' || b[1] != ':' ||
+        (a[2] != '/' && a[2] != '\\') || (b[2] != '/' && b[2] != '\\'))
+        return module_equal(work, a, b);
+    for (size_t i = 0; work->status == XR_MODULE_OK; ++i) {
+        char first = a[i] == '\\' ? '/' : a[i];
+        char second = b[i] == '\\' ? '/' : b[i];
+        if (first != second) return false;
+        if (!first) return true;
+    }
+    return false;
+#else
+    return module_equal(work, a, b);
+#endif
+}
 static inline bool module_prefix(ModuleWork *work, const char *text, const char *prefix) {
     if (!text || !prefix) return false;
     for (size_t i = 0; (work)->status == XR_MODULE_OK; ++i) {

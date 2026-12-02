@@ -264,12 +264,103 @@ static void many_modules(void) {
     }
     puts("module: 21-file growth keeps source edges valid; actual spec resize OOM cleaned with physical zero PASS");
 }
+static void catalog_root_spellings(void) {
+    char slash_root[4096], wrong_root[4096];
+    size_t length = strlen(root_path);
+    CHECK(length < sizeof(slash_root));
+    memcpy(slash_root, root_path, length + 1);
+    for (size_t byte = 0; byte < length; ++byte)
+        if (slash_root[byte] == '\\') slash_root[byte] = '/';
+    CHECK(strcmp(root_path, slash_root));
+    int written = snprintf(wrong_root, sizeof(wrong_root), "%s/catalog-other", root_path);
+    CHECK(written > 0 && (size_t)written < sizeof(wrong_root));
+
+    reset(SIZE_MAX);
+    XrCompileResources *owner = NULL;
+    CHECK(xr_compile_resources_new(&unlimited, &owner) == XR_COMPILE_RESOURCE_OK);
+    XrXirCompileContext context = {owner, xr_xir_compile_default_limits()};
+    XrModuleIdentityAuthority script = {XR_MODULE_IDENTITY_SCRIPT, NULL, root_path};
+    XrXirLibraryModuleInput binding = library_binding;
+    binding.authority.physical_root = slash_root;
+    XrXirLibraryInput packet = library_input;
+    packet.modules = &binding;
+
+    XrXirLibraryCatalog *catalog = NULL;
+    CHECK(xr_xir_compile_library_catalog_new_v2(&context, &packet, 1, &catalog) == XR_XIR_OK);
+    size_t count = 0;
+    const XrModuleResourceBinding *view = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
+    CHECK(view && count == 1 && !strcmp(view[0].authority.physical_root, slash_root));
+    CHECK(view[0].authority.physical_root != slash_root);
+
+    const char *const roots[] = {root_path, slash_root, wrong_root};
+    for (size_t index = 0; index < sizeof(roots) / sizeof(*roots); ++index) {
+        XrModuleResolver *resolver = NULL;
+        XrModuleResolverConfig config = {.stdlib_path = roots[index], .catalog = catalog};
+        CHECK(xr_compile_module_resolver_new(owner, &config, &resolver) == XR_MODULE_OK);
+        XrModuleId module = {0};
+        if (index < 2) {
+            CHECK(xr_compile_module_resolver_resolve(resolver, "std/io/output", main_path,
+                &script, &module, NULL) == XR_MODULE_OK);
+            CHECK(module.representation == XR_MODULE_CHECKED_LIBRARY && module.resource == &view[0]);
+            CHECK(!strcmp(module.canonical, view[0].canonical));
+            CHECK(!strcmp(module.logical_path, "io/output.xr"));
+            CHECK(module.authority.physical_root != view[0].authority.physical_root);
+            CHECK(!strcmp(module.authority.physical_root, view[0].authority.physical_root));
+            xr_compile_module_id_cleanup(&module);
+        } else {
+            XrModuleId unchanged;
+            memset(&module, 0xa5, sizeof(module));
+            memcpy(&unchanged, &module, sizeof(unchanged));
+            CHECK(xr_compile_module_resolver_resolve(resolver, "std/io/output", main_path,
+                &script, &module, NULL) == XR_MODULE_INVALID);
+            CHECK(!memcmp(&module, &unchanged, sizeof(module)));
+        }
+        XrCompilerSession *session = NULL;
+        XrModuleGraph *graph = NULL;
+        CHECK(xr_compile_session_new(owner, &session) == XR_COMPILE_RESOURCE_OK);
+        CHECK(xr_compile_module_graph_new(owner, session, resolver, &graph) == XR_MODULE_OK);
+        CHECK(xr_compile_module_graph_build_logical_source(graph, &script, "main.xr", main_path,
+            "var value = 42\n", NULL) == XR_MODULE_OK);
+        XrModuleIdentityAuthority stdlib = {XR_MODULE_IDENTITY_STDLIB, "io", NULL};
+        int ordinal = 73;
+        if (index < 2) {
+            CHECK(xr_compile_module_graph_include_catalog_logical(graph, &stdlib,
+                "io/output.xr", &ordinal) == XR_MODULE_OK);
+            CHECK(graph->spec_count == 2 && ordinal == 1);
+            CHECK(graph->specs[ordinal].representation == XR_MODULE_CHECKED_LIBRARY &&
+                graph->specs[ordinal].resource == &view[0]);
+        } else {
+            CHECK(xr_compile_module_graph_include_catalog_logical(graph, &stdlib,
+                "io/output.xr", &ordinal) == XR_MODULE_INVALID);
+            CHECK(graph->spec_count == 1 && ordinal == 73);
+        }
+        xr_compile_module_graph_free(graph);
+        xr_compile_session_free(session);
+        xr_compile_module_resolver_free(resolver);
+    }
+
+    /* The other root really has Source under that same logical name. */
+    XrModuleResolver *file_resolver = NULL;
+    XrModuleResolverConfig file_config = {.stdlib_path = wrong_root};
+    CHECK(xr_compile_module_resolver_new(owner, &file_config, &file_resolver) == XR_MODULE_OK);
+    XrModuleId source = {0};
+    CHECK(xr_compile_module_resolver_resolve(file_resolver, "std/io/output", main_path,
+        &script, &source, NULL) == XR_MODULE_OK && source.representation != XR_MODULE_CHECKED_LIBRARY);
+    xr_compile_module_id_cleanup(&source);
+    xr_compile_module_resolver_free(file_resolver);
+    xr_xir_compile_library_catalog_free(catalog);
+    xr_compile_resources_release(owner);
+    CHECK(!physical_live && !block_count);
+    puts("stdlib Catalog: equivalent Windows root spellings accepted and distinct root refused");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2],"--l3-census"))); root_path = argv[1];
     CHECK(snprintf(main_path,sizeof(main_path),"%s/main.xr",root_path) > 0);
     CHECK(snprintf(cycle_path,sizeof(cycle_path),"%s/cycle_a.xr",root_path) > 0);
     CHECK(snprintf(missing_path,sizeof(missing_path),"%s/missing.xr",root_path) > 0);
     make_packet();
+    catalog_root_spellings();
     if (argc == 3) {
         for (unsigned kind = 0; kind < 4; ++kind) qualify(kind);
         rejection_and_lifetime(); topology_retry(); many_modules();
