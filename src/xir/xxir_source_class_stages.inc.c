@@ -53,6 +53,34 @@ static bool source_class_stage_eligible(SourceContext *ctx,AstNode *node) {
     }
     return false;
 }
+static bool source_class_stage_declare(SourceContext *ctx,SourceName *owner,
+    uint32_t constructor,uint32_t index,bool implicit) {
+    ctx->function=index;ctx->module=owner->module;
+    XrXirFunction function=ctx->functions[constructor];
+    XrXirType result;uint32_t count=ctx->nominals.declarations[owner->index].field_count;
+    XrXirCallableParameter *fields=count?source_alloc(ctx,count,sizeof(*fields)):NULL;
+    if(count&&!fields)return false;
+    for(uint32_t f=0;f<count;++f)
+        fields[f]=(XrXirCallableParameter){ctx->nominals.declarations[owner->index].fields[f].type,XR_PARAM_READ,0};
+    if(!source_hir_tuple_type(ctx,fields,count,&result))return false;
+    function.name="$class_fields";function.name_length=13;function.result=result;
+    ctx->functions[index]=function;
+    SourceFunction *body=&ctx->bodies[index];body->node=ctx->bodies[constructor].node;body->module=owner->module;
+    body->parameters=ctx->bodies[constructor].parameters;
+    if(implicit) {
+        body->infer_errors=body->infer_initializer=true;
+        if(!source_nominal_function_scope(ctx,index,owner))return false;
+    } else if(!source_method_parameter_scope(ctx,body->node,&body->parameter_scope))return false;
+    SourceName symbol={0};symbol.name=function.name;symbol.node=body->node;
+    if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_FUNCTION,owner->declaration,
+        (XrXirSourceRange){.module=ctx->module}))return false;
+    body->declaration=symbol.declaration;
+    ctx->identities[index]=ctx->identities[constructor];
+    ctx->identities[index].exported=0;ctx->identities[index].member_access=XR_XIR_MEMBER_PRIVATE;
+    ctx->identities[index].method_kind=XR_XIR_CONSTRUCTOR_FIELDS;
+    ctx->bodies[constructor].constructor_stage=index+1;
+    return true;
+}
 static bool source_class_stage_declarations(SourceContext *ctx,uint32_t *next) {
     for(uint32_t d=0;d<ctx->nominals.count;++d) {
         SourceName *owner=ctx->nominal_sources[d];
@@ -60,25 +88,7 @@ static bool source_class_stage_declarations(SourceContext *ctx,uint32_t *next) {
         if(!source_request_poll(ctx,owner->node))return false;
         uint32_t constructor=source_hir_nominal_defaults(ctx,d).constructor;
         if(!constructor || *next>=ctx->first_closure)return source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"class field helper has no constructor owner");
-        uint32_t index=(*next)++;ctx->function=index;ctx->module=owner->module;
-        XrXirFunction function=ctx->functions[constructor];
-        XrXirType result;uint32_t count=ctx->nominals.declarations[d].field_count;
-        XrXirCallableParameter *fields=count?source_alloc(ctx,count,sizeof(*fields)):NULL;if(count&&!fields)return false;
-        for(uint32_t f=0;f<count;++f)fields[f]=(XrXirCallableParameter){ctx->nominals.declarations[d].fields[f].type,XR_PARAM_READ,0};
-        if(!source_hir_tuple_type(ctx,fields,count,&result))return false;
-        function.name="$class_fields";function.name_length=13;function.result=result;
-        ctx->functions[index]=function;
-        SourceFunction *body=&ctx->bodies[index];body->node=ctx->bodies[constructor].node;body->module=owner->module;
-        body->parameters=ctx->bodies[constructor].parameters;
-        if(!source_method_parameter_scope(ctx,body->node,&body->parameter_scope))return false;
-        SourceName symbol={0};symbol.name=function.name;symbol.node=body->node;
-        if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_FUNCTION,owner->declaration,
-            (XrXirSourceRange){.module=ctx->module}))return false;
-        body->declaration=symbol.declaration;
-        ctx->identities[index]=ctx->identities[constructor];
-        ctx->identities[index].exported=0;ctx->identities[index].member_access=XR_XIR_MEMBER_PRIVATE;
-        ctx->identities[index].method_kind=XR_XIR_CONSTRUCTOR_FIELDS;
-        ctx->bodies[constructor].constructor_stage=index+1;
+        if(!source_class_stage_declare(ctx,owner,constructor,(*next)++,false))return false;
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }
@@ -108,7 +118,7 @@ static bool source_class_stage_call(SourceContext *ctx,AstNode *node,uint32_t he
 static bool source_class_stage_wrapper(SourceContext *ctx) {
     SourceFunction *body=&ctx->bodies[ctx->function];uint32_t helper=body->constructor_stage-1;
     XrXirFunction function=ctx->functions[ctx->function];
-    if(!source_constructor_parameters(ctx))return false;
+    if(body->node->type==AST_METHOD_DECL && !source_constructor_parameters(ctx))return false;
     SourceValue *arguments=function.parameter_count?source_alloc(ctx,function.parameter_count,sizeof(*arguments)):NULL;
     if(function.parameter_count&&!arguments)return false;
     for(uint32_t p=0;p<function.parameter_count;++p)arguments[p]=(SourceValue){.id=p,.type=function.parameters[p]};

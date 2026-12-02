@@ -89,5 +89,23 @@
     "exit": 0,
     "stdout": "1\n1\n42\n2\n",
     "stderr": ""
+  },
+  "implicit_base_super": {
+    "exit": 0,
+    "stdout": "base.a\nbase.b\nchild.c\nchild.body\n2\n3\n9\n8\nbase\n",
+    "stderr": ""
+  },
+  "implicit_base_super_cross_module": {
+    "exit": 0,
+    "stdout": "6\n9\n",
+    "stderr": ""
+  },
+  "_implicit_base_super_import": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "implicit_base_super_bad_arity": {
+    "source_error": ":4:0: error: too many call arguments"
   }
 }

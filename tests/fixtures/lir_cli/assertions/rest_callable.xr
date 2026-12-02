@@ -1,0 +1,19 @@
+fn sum(prefix: i64, ...values: i64) -> i64 {
+    var total = prefix
+    for (value in values) { total += value }
+    return total
+}
+
+fn first(...values: string) -> string {
+    return values[0]
+}
+
+const call: fn(i64, ...i64) -> i64 = sum
+const tail: Array<i64> = [15, 16]
+print(call(11, ...tail))
+print(call(43))
+print(call(10, ...(11, 12), ...[13, 14]))
+
+const choose: fn(...string) -> string = first
+const words: Array<string> = ["world"]
+print(choose("hello", ...words))

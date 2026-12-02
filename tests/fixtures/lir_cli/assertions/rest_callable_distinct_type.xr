@@ -1,0 +1,6 @@
+fn sum(...values: i64) -> i64 {
+    return len(values)
+}
+
+const incompatible: fn(Array<i64>) -> i64 = sum
+print(incompatible([22]))

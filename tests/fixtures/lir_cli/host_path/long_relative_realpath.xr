@@ -1,0 +1,13 @@
+import io
+import path
+
+fn observe() {
+    const segment = "long-relative-component-with-forty-eight-letters"
+    const branch = segment + "/" + segment + "/" + segment + "/" + segment
+    const present = io.realpath(path.Path(branch + "/found.txt"))
+    const absent = io.realpath(path.Path(branch + "/absent.txt"))
+    print(present != null)
+    print(absent == null)
+}
+
+observe()

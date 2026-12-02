@@ -1,0 +1,27 @@
+fn mark(label: string, value: i64) -> i64 {
+    print(label)
+    return value
+}
+class Base {
+    const a: i64 = mark("base.a", 2)
+    b: i64 = mark("base.b", 3)
+    items: Array<i64> = [7, 8]
+    label: string = "base"
+}
+class Child extends Base {
+    c: i64 = mark("child.c", 4)
+    init() {
+        super()
+        print("child.body")
+        this.c = this.c + this.a + this.b
+    }
+}
+fn main() {
+    const instance = Child()
+    print(instance.a)
+    print(instance.b)
+    print(instance.c)
+    print(instance.items[1])
+    print(instance.label)
+}
+main()

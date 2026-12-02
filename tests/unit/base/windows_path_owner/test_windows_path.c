@@ -93,7 +93,10 @@ static void semantics(const char *file, const char *directory) {
     XrCompileResources *r = ledger(&unlimited); XrOsIoPolicy policy = xr_compile_io_policy(r);
     wchar_t *wide = NULL;
     CHECK(xr_win_utf8_path_owned(&policy,"part/../name. ",&wide) == XR_OS_IO_OK);
-    CHECK(!wcscmp(wide,L"part/../name. ")); xr_compile_resources_free(wide); wide = NULL;
+    wchar_t expected[MAX_PATH];
+    DWORD length = GetFullPathNameW(L"part/../name. ", MAX_PATH, expected, NULL);
+    CHECK(length && length < MAX_PATH && !wcscmp(wide, expected));
+    xr_compile_resources_free(wide); wide = NULL;
     CHECK(xr_win_utf8_text_owned(&policy,file,&wide) == XR_OS_IO_OK && wcsncmp(wide,L"\\\\?\\",4));
     xr_compile_resources_free(wide); wide = NULL;
     char value[4096];
@@ -116,7 +119,7 @@ static void semantics(const char *file, const char *directory) {
     CHECK(xr_win_utf8_path_owned(&policy,value,&wide)==XR_OS_IO_OK&&!wcsncmp(wide,L"\\\\?\\UNC\\server\\share\\",21));
     xr_compile_resources_free(wide);
     xr_compile_resources_release(r);CHECK(!live);
-    puts("short/text unchanged; long slash/dot normalized; reserved components reject; explicit prefix unchanged PASS");
+    puts("short locator matches Win32; text unchanged; long slash/dot normalized; reserved components reject; explicit prefix unchanged PASS");
 }
 static void forms_and_limit(const char *root,const char *file) {
     XrCompileResources *r=ledger(&unlimited);XrOsIoPolicy policy=xr_compile_io_policy(r);
@@ -162,6 +165,22 @@ int wmain(int argc,wchar_t **argv) {
     semantics(args[2],args[3]);forms_and_limit(args[1],args[2]);matrix(args[2]);
     convert(args[2]+strlen(args[1])+1,unlimited,XR_OS_IO_OK);
 #ifndef WINDOWS_PATH_PRODUCTION
+    XrCompileResources *short_owner = ledger(&unlimited);
+    XrOsIoPolicy short_policy = xr_compile_io_policy(short_owner);
+    wchar_t *short_slot = NULL;
+    CHECK(xr_win_utf8_text_owned(&short_policy, "short.txt", &short_slot) == XR_OS_IO_OK);
+    wchar_t *short_original = short_slot;
+    size_t short_length = wcslen(short_slot);
+    size_t held = live;
+    fail_at = attempts;
+    CHECK(xr_win_path_locator_owned(&short_policy, &short_slot, short_length) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(short_slot == short_original && live == held && !wcscmp(short_slot, L"short.txt"));
+    fail_at = SIZE_MAX;
+    CHECK(xr_win_path_locator_owned(&short_policy, &short_slot, short_length) == XR_OS_IO_OK);
+    CHECK(wcslen(short_slot) > short_length);
+    xr_compile_resources_free(short_slot);
+    xr_compile_resources_release(short_owner);
+    CHECK(!live);
     const DWORD failures[]={ERROR_ACCESS_DENIED,ERROR_NOT_ENOUGH_MEMORY,ERROR_OUTOFMEMORY};
     for(unsigned i=0;i<3;++i){full_error=failures[i];convert(args[2],unlimited,i?XR_OS_IO_OUT_OF_MEMORY:XR_OS_IO_IO);}
     full_error=0;full_overflow=true;convert(args[2],unlimited,XR_OS_IO_OVERFLOW);full_overflow=false;

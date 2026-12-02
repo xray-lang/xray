@@ -106,6 +106,31 @@ def check_stat_observer(work, stdlib, binary, run):
     print("file_stat_observer: both backends match all metadata fields and the followed link")
 
 
+def check_long_relative_path(work, fixtures, binary, run):
+    source = fixtures / "long_relative_realpath.xr"
+    segment = "long-relative-component-with-forty-eight-letters"
+    relative = Path(segment, segment, segment, segment, "found.txt")
+    cwd = work / "long-relative"
+    target = cwd / relative
+    if os.name == "nt":
+        assert len(str(relative).encode("utf-16-le")) // 2 < 248, relative
+        assert len(str(target).encode("utf-16-le")) // 2 > 260, target
+        if target.drive.startswith("\\\\"):
+            target = Path("\\\\?\\UNC\\" + str(target)[2:])
+        else:
+            target = Path("\\\\?\\" + str(target))
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"found\0bytes")
+    executable = work / ("long-relative-guest.exe" if os.name == "nt" else "long-relative-guest")
+    vm = run([binary, "run", source], cwd, "realpath-vm")
+    built = run([binary, "build", source, "-o", executable], work, "realpath-build")
+    assert built[0] == 0 and not built[2] and executable.is_file(), built
+    native = run([executable], cwd, "realpath-native")
+    assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+    print("long relative realpath: both backends found the file and rejected the missing path")
+
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -131,6 +156,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="host-path-", dir=args.output.resolve()) as directory:
         work = Path(directory)
+        check_long_relative_path(work, fixtures, binary, run)
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         for name in ("mkdir", "mkdirp", "nul_path", "rename", "rename_nul_source", "rename_nul_destination",

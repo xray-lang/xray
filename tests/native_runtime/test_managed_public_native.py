@@ -15,6 +15,7 @@ def run(argv, work):
             print(output.decode('utf-8', errors='replace'), end='', flush=True)
     if result.returncode:
         raise RuntimeError(f'command exited {result.returncode}')
+    return result.stdout, result.stderr
 
 
 def main():
@@ -27,7 +28,7 @@ def main():
     source = args.source.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='managed-public-', dir=args.work)).resolve()
-    objects = []
+    runtime_sources = ['xnative_managed', 'xnative_managed_root', 'xnative_place']
 
     def compile_file(path, name, private=False, cpp=False):
         obj = work / (name + ('.obj' if args.kind == 'msvc' else '.o'))
@@ -47,22 +48,30 @@ def main():
         run(command, work)
         return obj
 
-    for name in ['xnative_managed', 'xnative_managed_root', 'xnative_place']:
-        objects.append(compile_file(source / 'src/runtime/native' / (name + '.c'), name, private=True))
+    def link_and_run(name, client, runtime_objects):
+        product = work / (name + ('.exe' if os.name == 'nt' else ''))
+        command = [args.compiler, '/nologo', client, *runtime_objects, '/Fe' + str(product)] if args.kind == 'msvc' else [
+            args.compiler, client, *runtime_objects, '-o', product]
+        run(command, work)
+        return run([product], work)
+
+    objects = [compile_file(source / 'src/runtime/native' / (name + '.c'), name, private=True)
+               for name in runtime_sources]
+    clients = {}
     for name, cpp in [('managed_public_client', False), ('managed_public_cpp', True)]:
         path = source / 'tests/native_runtime' / (name + ('.cpp' if cpp else '.c'))
-        obj = compile_file(path, name, cpp=cpp)
-        product = work / (name + ('.exe' if os.name == 'nt' else ''))
-        command = [args.compiler, '/nologo', obj, *objects, '/Fe' + str(product)] if args.kind == 'msvc' else [
-            args.compiler, obj, *objects, '-o', product]
-        run(command, work)
-        run([product], work)
+        client = compile_file(path, name, cpp=cpp)
+        clients[name] = client, link_and_run(name, client, objects)
     amalg = work / 'managed_amalg.c'
     amalg.write_text('#define xray_amalg_c 1\n' + ''.join(
         '#include ' + json.dumps((source / 'src/runtime/native' / (name + '.c')).as_posix()) + '\n'
-        for name in ['xnative_managed', 'xnative_managed_root', 'xnative_place']), encoding='ascii')
-    compile_file(amalg, 'managed_amalg', private=True)
-    print('public-only C11 and opaque C++ clients plus amalgamated implementation passed', flush=True)
+        for name in runtime_sources), encoding='ascii')
+    amalg_object = compile_file(amalg, 'managed_amalg', private=True)
+    for name, (client, expected) in clients.items():
+        actual = link_and_run(name + '-amalgamated', client, [amalg_object])
+        if actual != expected:
+            raise AssertionError(f'{name}: separate and amalgamated client output differs: {expected!r} != {actual!r}')
+    print('public-only C11 and opaque C++ clients match across separate and amalgamated implementations', flush=True)
 
 
 if __name__ == '__main__':

@@ -136,6 +136,58 @@ static inline bool xr_win_path_components_classified(XrIoContext *io, const wcha
 static inline bool xr_win_path_components(XrIoContext *io, const wchar_t *wide, size_t count) {
     return xr_win_path_components_classified(io, wide, count, NULL);
 }
+static inline bool xr_win_drive_rooted(const wchar_t *wide, size_t count) {
+    return count >= 3 && ((wide[0] >= L'A' && wide[0] <= L'Z') ||
+        (wide[0] >= L'a' && wide[0] <= L'z')) && wide[1] == L':' &&
+        (wide[2] == L'\\' || wide[2] == L'/');
+}
+
+/* The server and share root are not DOS path components. */
+static inline bool xr_win_has_unc_root(const wchar_t *wide, size_t count) {
+    size_t position = 0;
+    for (unsigned n = 0; n < 2; ++n) {
+        size_t begin = position;
+        while (position < count && wide[position] != L'\\') {
+            if (wide[position] == L'/') return false;
+            ++position;
+        }
+        if (position == begin || (!n && position == count)) return false;
+        if (position < count) ++position;
+    }
+    return true;
+}
+
+/* The caller owns any scratch allocation even if Win32 cannot select a path. */
+static inline const wchar_t *xr_win_full_path(XrIoContext *io, const wchar_t *wide,
+    wchar_t local[MAX_PATH], wchar_t **scratch, DWORD *length, bool *platform_refusal) {
+    /* Only a successful absolute result is authoritative. An insufficient
+     * buffer may have observed a different process directory from the refill. */
+    wchar_t *absolute = local;
+    DWORD capacity = MAX_PATH;
+    DWORD count = GetFullPathNameW(wide, capacity, absolute, NULL);
+    if (count >= capacity && count <= 32768) {
+        capacity = 32768;
+        *scratch = io_alloc(io, (size_t)capacity * sizeof(**scratch));
+        if (*scratch) {
+            absolute = *scratch;
+            count = GetFullPathNameW(wide, capacity, absolute, NULL);
+        } else if (io->status == XR_OS_IO_OK) io_status(io, XR_OS_IO_BAD_ARGUMENT);
+    }
+    if (io->status == XR_OS_IO_OK && !count) {
+        DWORD error = GetLastError();
+        if (platform_refusal && xr_win_path_error_refused(error)) *platform_refusal = true;
+        io_status(io, io_windows_status(error));
+    } else if (io->status == XR_OS_IO_OK && count >= capacity) {
+        if (platform_refusal) *platform_refusal = true;
+        io_status(io, XR_OS_IO_OVERFLOW);
+    }
+    if (io->status == XR_OS_IO_OK && absolute[count])
+        io_status(io, XR_OS_IO_BAD_ARGUMENT);
+    if (io->status != XR_OS_IO_OK) return NULL;
+    if (length) *length = count;
+    return absolute;
+}
+
 /* The slot owns a policy allocation. Success may replace it; failure leaves
  * the original allocation intact for the caller's unconditional cleanup. */
 static inline XrOsIoStatus xr_win_path_locator_owned_classified(const XrOsIoPolicy *policy,
@@ -147,44 +199,55 @@ static inline XrOsIoStatus xr_win_path_locator_owned_classified(const XrOsIoPoli
         if (platform_refusal) *platform_refusal = true;
         return XR_OS_IO_OVERFLOW;
     }
-    if (count < MAX_PATH - 12) return XR_OS_IO_OK;
-    if (!((&io)->status == XR_OS_IO_OK)) return io.status;
-    if (wide[0] == L'\\' && wide[1] == L'\\' && (wide[2] == L'?' || wide[2] == L'.') && wide[3] == L'\\') {
-        return XR_OS_IO_OK;
-    }
-    if (!xr_win_path_components_classified(&io, wide, count, platform_refusal)) return io.status;
-    /* Resolve relative forms exactly once: the current directory is process
-     * global. Fixed scratch avoids a query/fill race and is caller-accounted. */
-    wchar_t *absolute = io_alloc(&io, 32768 * sizeof(wchar_t)), *locator = NULL;
+    if (!count || (count >= 4 && wide[0] == L'\\' && wide[1] == L'\\' &&
+        (wide[2] == L'?' || wide[2] == L'.') && wide[3] == L'\\')) return XR_OS_IO_OK;
+    bool rooted = (count >= 2 && (wide[0] == L'\\' || wide[0] == L'/') &&
+        (wide[1] == L'\\' || wide[1] == L'/')) ||
+        xr_win_drive_rooted(wide, count);
+    if (rooted && count < MAX_PATH - 12) return XR_OS_IO_OK;
+    if (count >= MAX_PATH - 12 && !xr_win_path_components_classified(&io, wide, count, platform_refusal))
+        return io.status;
+
+    wchar_t local[MAX_PATH], *scratch = NULL;
     DWORD length = 0;
-    if (absolute && ((&io)->status == XR_OS_IO_OK)) {
-        length = GetFullPathNameW(wide, 32768, absolute, NULL);
-        if (!length) {
-            DWORD error = GetLastError();
-            if (platform_refusal && xr_win_path_error_refused(error)) *platform_refusal = true;
-            io_status(&io, io_windows_status(error));
-        } else if (length >= 32768) {
-            if (platform_refusal) *platform_refusal = true;
-            io_status(&io, XR_OS_IO_OVERFLOW);
+    const wchar_t *absolute = xr_win_full_path(&io, wide, local, &scratch, &length, platform_refusal);
+
+    size_t skip = 0, prefix = 0;
+    if (io.status == XR_OS_IO_OK) {
+        bool double_slash = length >= 2 && absolute[0] == L'\\' && absolute[1] == L'\\';
+        bool namespace = double_slash && length >= 4 && absolute[3] == L'\\' &&
+            (absolute[2] == L'?' || absolute[2] == L'.');
+        if (namespace) {
+            /* Win32 already supplied this qualified spelling in its absolute
+             * result. Keep that namespace without applying another prefix. */
+            if (length == 4) io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+        } else {
+            bool drive = xr_win_drive_rooted(absolute, length) && absolute[2] == L'\\';
+            bool unc = double_slash && xr_win_has_unc_root(absolute + 2, length - 2);
+            if (!drive && !unc) {
+                if (platform_refusal) *platform_refusal = true;
+                io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+            } else if (rooted || length >= MAX_PATH - 12) {
+                if (count < MAX_PATH - 12)
+                    (void)xr_win_path_components_classified(&io, wide, count, platform_refusal);
+                (void)xr_win_path_components_classified(&io, absolute, length, platform_refusal);
+                skip = unc ? 2 : 0;
+                prefix = unc ? 8 : 4;
+            }
         }
     }
-    size_t skip = 0, prefix = 4;
-    if (io.status == XR_OS_IO_OK && ((&io)->status == XR_OS_IO_OK)) {
-        if (absolute[0] == L'\\' && absolute[1] == L'\\') { skip = 2; prefix = 8; }
-        else if (!((absolute[0] >= L'A' && absolute[0] <= L'Z') || (absolute[0] >= L'a' && absolute[0] <= L'z')) ||
-            absolute[1] != L':' || absolute[2] != L'\\') io_status(&io, XR_OS_IO_BAD_ARGUMENT);
-    }
-    if (io.status == XR_OS_IO_OK)
-        (void)xr_win_path_components_classified(&io, absolute, length, platform_refusal);
     size_t locator_length = prefix + length - skip;
     if (io.status == XR_OS_IO_OK && locator_length >= 32768) {
         if (platform_refusal) *platform_refusal = true;
         io_status(&io, XR_OS_IO_OVERFLOW);
     }
-    if (io.status == XR_OS_IO_OK) locator = io_alloc(&io, (locator_length + 1) * sizeof(wchar_t));
-    if (locator && io_copy(&io, locator, skip ? L"\\\\?\\UNC\\" : L"\\\\?\\", prefix * sizeof(wchar_t)))
+    wchar_t *locator = NULL;
+    if (io.status == XR_OS_IO_OK) locator = io_alloc(&io, (locator_length + 1) * sizeof(*locator));
+    if (!locator && io.status == XR_OS_IO_OK) io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+    if (locator && (!prefix || io_copy(&io, locator, skip ? L"\\\\?\\UNC\\" : L"\\\\?\\",
+            prefix * sizeof(wchar_t))))
         io_copy(&io, locator + prefix, absolute + skip, (length - skip + 1) * sizeof(wchar_t));
-    io_free(&io, absolute);
+    io_free(&io, scratch);
     if (io.status == XR_OS_IO_OK) { io_free(&io, wide); *slot = locator; }
     else io_free(&io, locator);
     return io.status;

@@ -50,3 +50,7 @@ set_tests_properties(test_module_owner PROPERTIES LABELS "unit;module;ownership;
 add_test(NAME test_module_owner_census COMMAND ${Python3_EXECUTABLE} -X utf8
     "${CMAKE_CURRENT_LIST_DIR}/test_module_owner.py" $<TARGET_FILE:test_module_owner> --l3-census)
 set_tests_properties(test_module_owner_census PROPERTIES LABELS "L3;unit;module;ownership;budget" TIMEOUT 240 RUN_SERIAL TRUE)
+
+if(COMMAND xray_prepend_windows_asan_runtime_to_directory_tests)
+    xray_prepend_windows_asan_runtime_to_directory_tests()
+endif()

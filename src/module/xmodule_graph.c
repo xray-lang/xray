@@ -572,7 +572,8 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_catalog_logical(XrModuleG
         if (work.status==XR_MODULE_OK && graph->resolver->config.stdlib_path) {
             XrOsIoPolicy policy=xr_compile_io_policy(graph->resources); char *physical=NULL;
             module_io(&work,xr_realpath_owned(&policy,graph->resolver->config.stdlib_path,&physical));
-            if (work.status==XR_MODULE_OK && !module_equal(&work,physical,selected->authority.physical_root))
+            if (work.status == XR_MODULE_OK &&
+                !module_checked_stdlib_root_equal(&work, physical, selected->authority.physical_root))
                 module_status(&work,XR_MODULE_INVALID);
             xr_compile_resources_free(physical);
         }

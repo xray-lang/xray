@@ -1,0 +1,2 @@
+import "std/time/catalog_count" as output
+print(output.count())

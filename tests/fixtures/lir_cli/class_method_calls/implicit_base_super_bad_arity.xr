@@ -1,0 +1,7 @@
+class Base { value: i64 = 2 }
+
+class Child extends Base {
+    init() { super(1) }
+}
+
+const value = Child()

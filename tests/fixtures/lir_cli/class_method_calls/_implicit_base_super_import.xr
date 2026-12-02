@@ -1,0 +1,5 @@
+fn defaultValue() -> i64 { return 6 }
+
+export class Base {
+    value: i64 = defaultValue()
+}

@@ -69,22 +69,19 @@ static XrOsIoStatus file_links_wide_text(XrIoContext *io,const wchar_t *wide,siz
     else io_free(io,text);
     return io->status;
 }
-static bool file_links_drive(const wchar_t *text,size_t units) {
-    return units>=3 && ((text[0]>=L'A'&&text[0]<=L'Z') || (text[0]>=L'a'&&text[0]<=L'z')) &&
-        text[1]==L':' && (text[2]==L'\\'||text[2]==L'/');
-}
 static bool file_links_target_directory(XrIoContext *io,const wchar_t *target,const wchar_t *link,
     bool (*current)(void *),bool *directory,bool *refused) {
     size_t count=wcslen(target),base_length=0,prefix=0;const wchar_t *base=link;
     bool relative=target[0]!=L'\\' && target[0]!=L'/' && !(count>=2&&target[1]==L':');
+    bool qualified_probe = false;
     if (relative) {
         size_t length=wcslen(link);
         if (length>=8 && !wcsncmp(link,L"\\\\?\\UNC\\",8)) {base=link+8;prefix=2;}
         else if (length>=4 && !wcsncmp(link,L"\\\\?\\",4)) {
-            if (!file_links_drive(link+4,length-4)) return io_status(io,XR_OS_IO_UNSUPPORTED);
-            base=link+4;
-        }
-        for (size_t i=0;base[i];++i) if (base[i]==L'\\'||base[i]==L'/') base_length=i+1;
+            if (xr_win_drive_rooted(link+4,length-4)) base=link+4;
+            else qualified_probe = true;
+        } else if (length>=4 && !wcsncmp(link,L"\\\\.\\",4)) qualified_probe = true;
+        for (size_t i=0;base[i];++i) if (base[i]==L'\\' || base[i]==L'/') base_length=i+1;
     }
     if (count>SIZE_MAX-base_length-prefix-1 || count+base_length+prefix+1>SIZE_MAX/sizeof(wchar_t))
         return io_status(io,XR_OS_IO_OVERFLOW);
@@ -94,10 +91,24 @@ static bool file_links_target_directory(XrIoContext *io,const wchar_t *target,co
     if (prefix) memcpy(query,L"\\\\",prefix*sizeof(*query));
     if (base_length) memcpy(query+prefix,base,base_length*sizeof(*query));
     memcpy(query+prefix+base_length,target,(count+1)*sizeof(*query));
-    XrOsIoStatus status=xr_win_path_locator_owned_classified(io->policy,&query,units,refused);
-    if (!*refused) io_status(io,status);
+    wchar_t local[MAX_PATH], *scratch = NULL;
+    const wchar_t *probe;
+    if (qualified_probe) {
+        /* Normalize the relative target in the link's namespace. Only the
+         * probe is resolved, so the symbolic link retains its target text. */
+        XrIoContext resolution = {io->policy, XR_OS_IO_OK};
+        if (units >= 32768) {
+            *refused = true;
+            probe = NULL;
+        } else probe = xr_win_full_path(&resolution, query, local, &scratch, NULL, refused);
+        if (!*refused) io_status(io, resolution.status);
+    } else {
+        XrOsIoStatus status=xr_win_path_locator_owned_classified(io->policy,&query,units,refused);
+        if (!*refused) io_status(io,status);
+        probe = query;
+    }
     if (io->status==XR_OS_IO_OK && !*refused && file_links_current(io->policy,current,io)) {
-        DWORD attributes=GetFileAttributesW(query);
+        DWORD attributes=GetFileAttributesW(probe);
         if (attributes!=INVALID_FILE_ATTRIBUTES) *directory=(attributes&FILE_ATTRIBUTE_DIRECTORY)!=0;
         else {
             DWORD error=GetLastError();
@@ -107,6 +118,7 @@ static bool file_links_target_directory(XrIoContext *io,const wchar_t *target,co
             }
         }
     }
+    io_free(io, scratch);
     io_free(io,query);return io->status==XR_OS_IO_OK;
 }
 XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,
@@ -186,7 +198,7 @@ static XrOsIoStatus file_links_reparse(XrIoContext *io,HANDLE handle,
                             /* Preserve the actual DOS substitute namespace;
                              * only its NT spelling changes to Win32 syntax. */
                             substitute[1]=L'\\';substitute[2]=L'?';
-                        } else if (!file_links_drive(substitute,units) &&
+                        } else if (!xr_win_drive_rooted(substitute,units) &&
                             !(units>=2&&substitute[0]==L'\\'&&substitute[1]==L'\\')) status=XR_OS_IO_UNSUPPORTED;
                     }
                     if (status==XR_OS_IO_OK) status=file_links_wide_text(io,substitute,units,current,output);

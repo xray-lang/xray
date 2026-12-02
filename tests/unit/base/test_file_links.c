@@ -94,6 +94,45 @@ static int links_reference_final(const wchar_t *name,const XrOsFileLinkText *tex
     CHECK(xr_win_utf8_to_utf16(text->text,text->length,actual,32768));
     CHECK(!wcscmp(reference,actual));return 1;
 }
+static int links_volume_relative_target(void) {
+    wchar_t previous[32768], directory[32768], volume[32768], link[32768];
+    DWORD length = GetCurrentDirectoryW(32768, previous);
+    CHECK(length && length < 32768);
+    CHECK(wide_join(directory, paths.root, L"volume-link-cwd"));
+    CHECK(wide_join(link, directory, L"child-link"));
+    CHECK(directory_operation(directory, true));
+    HANDLE handle = CreateFileW(directory, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    bool switched = false, created = false;
+    if (handle != INVALID_HANDLE_VALUE) {
+        length = GetFinalPathNameByHandleW(handle, volume, 32768, FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
+        switched = CloseHandle(handle) && length && length < 32768 && SetCurrentDirectoryW(volume);
+    }
+    int passed = 0;
+    if (switched) {
+        XrOsIoPolicy policy = test_policy();
+        XrOsFileMetadataOwner owner = {0};
+        XrOsFileLinkText text = {0};
+        const char target[] = "..\\.";
+        XrOsPathSpan name = links_span("child-link");
+        if (links_create_checked(&policy, target, name.text, &created)) {
+            bool original = xr_os_io_path_readlink(&policy, name, test_current, &owner, &text) == XR_OS_IO_OK &&
+                text.text && text.length == sizeof(target) - 1 && !memcmp(text.text, target, sizeof(target) - 1);
+            links_text_free(&policy, &text);
+            passed = original && xr_os_io_path_realpath(&policy, name, test_current, &owner, &text) == XR_OS_IO_OK &&
+                text.text && links_reference_final(paths.root, &text);
+            links_text_free(&policy, &text);
+        }
+        passed = SetCurrentDirectoryW(previous) && passed && !owner.handle && !kernel_handles;
+    }
+    bool link_removed = !created || RemoveDirectoryW(link);
+    bool directory_removed = directory_operation(directory, false);
+    CHECK(passed && link_removed && directory_removed && !metadata_memory.live && !metadata_memory.held);
+    puts("file links volume-relative target: original text and followed parent directory match");
+    return 1;
+}
+
 static int links_visible_results(void) {
     XrOsIoPolicy policy=test_policy();XrOsFileMetadataOwner owner={0};XrOsFileLinkText text={0};
     const wchar_t *base=wcsrchr(paths.file,L'\\');CHECK(base);++base;
@@ -270,7 +309,7 @@ int main(int argc,char **argv) {
     if (argc!=1&&!following&&!mount_point) return 2;
     reset_memory();int passed=setup_paths()&&links_setup();
     if (passed) passed=following?links_following_paths():mount_point?links_mount_point_readlink():
-        links_visible_results()&&links_faults();
+        links_visible_results()&&links_volume_relative_target()&&links_faults();
     links_cleanup();if(metadata_memory.live||metadata_memory.held||kernel_handles)return 1;
     return passed?0:1;
 }
