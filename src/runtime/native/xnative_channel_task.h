@@ -21,4 +21,11 @@ XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtSingleScheduler *, XrtManagedH
 XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtSingleScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, XrtChannelTaskWait *empty);
 XR_FUNC void xrt_channel_task_wait_drop(XrtChannelTaskWait *);
+typedef struct XrtChannelTaskWatch {
+    XrtChannelSelectWatch *registration;
+    XrtTaskId ready;
+} XrtChannelTaskWatch;
+XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtSingleScheduler *, XrtChannelSelection *,
+    XrtChannelTaskWatch *empty);
+XR_FUNC void xrt_channel_task_watch_drop(XrtChannelTaskWatch *);
 #endif

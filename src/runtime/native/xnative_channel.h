@@ -91,4 +91,13 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *, uint64_t
     bool due, XrtChannelWinner *);
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
+
+/* Register a one-shot wake after a pending poll. All queues are checked
+ * together with registration, so a producer arriving between poll and park
+ * cannot be lost. The scheduler polls again after wake (or timer expiry).
+ * Dropping this watch revokes every registration without another callback. */
+typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
+XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
+    XrtChannelSelectWatch **empty);
+XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
 #endif

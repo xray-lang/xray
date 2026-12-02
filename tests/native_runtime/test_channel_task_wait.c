@@ -15,15 +15,19 @@ typedef struct Exchange {
     XrtChannelPair pair;
     XrtValuePlan *element;
     unsigned stage;
-    bool cancel;
+    bool cancel, select;
 } Exchange;
 typedef struct ReceiveFrame {
     Exchange *exchange;
     XrtChannelTaskWait wait;
+    XrtChannelSelection *selection;
+    XrtChannelTaskWatch watch;
 } ReceiveFrame;
 
 static void frame_drop(void *owned) {
     ReceiveFrame *frame = owned;
+    xrt_channel_task_watch_drop(&frame->watch);
+    xrt_channel_select_drop(frame->selection);
     xrt_channel_task_wait_drop(&frame->wait);
     xrt_native_task_frame_free(frame);
 }
@@ -34,8 +38,15 @@ static XrtTaskStep receive_ready(void *owned, XrtTaskResult dependency) {
     bool ready = false;
     XrtChannelResult result;
     int64_t value = 0;
-    OK(xrt_channel_wait_take(frame->wait.operation, x->element, &value, &ready, &result));
-    CHECK(ready && result == (x->cancel ? XRT_CHANNEL_CLOSED : XRT_CHANNEL_VALUE));
+    if (x->select) {
+        XrtChannelWinner winner;
+        OK(xrt_channel_select_poll(frame->selection, 0, false, &winner));
+        CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == (x->cancel ? 1u : 0u));
+        if (!x->cancel) OK(xrt_channel_select_take(frame->selection, x->element, &value));
+    } else {
+        OK(xrt_channel_wait_take(frame->wait.operation, x->element, &value, &ready, &result));
+        CHECK(ready && result == (x->cancel ? XRT_CHANNEL_CLOSED : XRT_CHANNEL_VALUE));
+    }
     CHECK(value == (x->cancel ? 0 : 173));
     x->stage = 3;
     return (XrtTaskStep){.result = {.value = value}};
@@ -49,9 +60,22 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
         CHECK(x->stage == 0);
         ReceiveFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
         frame->exchange = x;
-        OK(xrt_channel_task_recv(scheduler, x->pair.receiver, x->element, &frame->wait));
+        XrtTaskId ready;
+        if (x->select) {
+            XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, x->pair.receiver, x->element, NULL},
+                {XRT_CHANNEL_ARM_CLOSED, x->pair.receiver, x->element, NULL}};
+            OK(xrt_channel_select_new(scheduler->billing, arms, 2, XRT_CHANNEL_WAIT, &frame->selection));
+            XrtChannelWinner winner;
+            OK(xrt_channel_select_poll(frame->selection, 0, false, &winner));
+            CHECK(winner.choice == XRT_CHANNEL_PENDING);
+            OK(xrt_channel_task_watch(scheduler, frame->selection, &frame->watch));
+            ready = frame->watch.ready;
+        } else {
+            OK(xrt_channel_task_recv(scheduler, x->pair.receiver, x->element, &frame->wait));
+            ready = frame->wait.ready;
+        }
         x->stage = 1;
-        return (XrtTaskStep){.wait_for=frame->wait.ready, .frame=frame, .drop_frame=frame_drop, .resume=receive_ready};
+        return (XrtTaskStep){.wait_for=ready, .frame=frame, .drop_frame=frame_drop, .resume=receive_ready};
     }
     CHECK(id == 2 && x->stage == 1 && scheduler->suspensions == 1);
     if (x->cancel) {
@@ -87,9 +111,9 @@ void channel_scheduler_cases(const XrtChannelTypes *types, XrtValuePlan *element
     XrtSourceLocation loc = {.path="wait.xr", .path_length=7, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&loc, 1, &locations) == XRT_LOCATION_OK);
-    for (unsigned i = 0; i < 2; ++i) {
-        Exchange x = {.element=element, .cancel=i != 0};
-        OK(xrt_channel_new(types, element, 0, &x.pair));
+    for (unsigned i = 0; i < 4; ++i) {
+        Exchange x = {.element=element, .cancel=(i & 1u) != 0, .select=i >= 2};
+        OK(xrt_channel_new(types, element, x.select ? 1 : 0, &x.pair));
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded(locations, &failure, run_exchange, &x) == XRT_EXECUTION_COMPLETED);
         xrt_managed_drop(x.pair.sender); xrt_managed_drop(x.pair.receiver);

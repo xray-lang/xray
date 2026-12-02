@@ -135,7 +135,56 @@ static void select_rendezvous(const XrtChannelTypes *types, XrtValuePlan *elemen
     xrt_managed_drop(p.receiver); xrt_managed_drop(p.sender);
 }
 
+static void select_watch_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
+    XrtChannelPair a = {0}, b = {0};
+    OK(xrt_channel_new(types, element, 1, &a));
+    OK(xrt_channel_new(types, element, 0, &b));
+    XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, a.receiver, element, NULL},
+        {XRT_CHANNEL_ARM_CLOSED, a.receiver, element, NULL}, {XRT_CHANNEL_ARM_RECEIVE, b.receiver, element, NULL}};
+    XrtChannelSelection *s = NULL;
+    OK(xrt_channel_select_new(types->billing, arms, 3, XRT_CHANNEL_WAIT, &s));
+    XrtChannelWinner winner;
+    OK(xrt_channel_select_poll(s, 0, false, &winner)); CHECK(winner.choice == XRT_CHANNEL_PENDING);
+    XrtChannelSelectWatch *watch = NULL;
+    Note event = {.endpoint=a.receiver};
+    XrtBillingStats baseline = xrt_billing_owner_stats(types->billing);
+    for (size_t allowance = 0; allowance < 5; ++allowance) {
+        xrt_billing_owner_fail_after(types->billing, allowance);
+        XrtManagedStatus status = xrt_channel_select_watch(s, observe(&event), &watch);
+        xrt_billing_owner_fail_after(types->billing, SIZE_MAX);
+        if (status == XRT_MANAGED_OK) { CHECK(allowance == 3); break; } /* group + two unique queues */
+        XrtBillingStats after = xrt_billing_owner_stats(types->billing);
+        CHECK(status == XRT_MANAGED_OOM && !watch && !event.references && !event.calls);
+        CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
+    }
+    CHECK(watch && event.references == 1 && !event.calls);
+    xrt_channel_select_watch_drop(watch);
+    CHECK(!event.references && !event.calls);
+    watch = NULL;
+    OK(xrt_channel_select_watch(s, observe(&event), &watch));
+    int64_t message = 17, received = 0;
+    XrtChannelWait *sender = NULL;
+    OK(xrt_channel_wait_send(b.sender, element, &message, (XrtChannelWake){0}, &sender));
+    CHECK(event.calls == 1);
+    OK(xrt_channel_close(a.sender)); /* two queues changed before the continuation runs */
+    CHECK(event.calls == 1);
+    xrt_channel_select_watch_drop(watch);
+    CHECK(!event.references);
+    watch = NULL;
+    OK(xrt_channel_select_watch(s, observe(&event), &watch)); /* already ready before registration */
+    CHECK(event.calls == 2);
+    xrt_channel_select_watch_drop(watch);
+    OK(xrt_channel_select_poll(s, 1, false, &winner));
+    CHECK(winner.arm == 2 && winner.result == XRT_CHANNEL_VALUE);
+    OK(xrt_channel_select_take(s, element, &received)); CHECK(received == message);
+    CHECK(take(sender, element, NULL) == XRT_CHANNEL_SENT);
+    xrt_channel_select_drop(s);
+    xrt_managed_drop(a.sender); xrt_managed_drop(a.receiver);
+    xrt_managed_drop(b.sender); xrt_managed_drop(b.receiver);
+}
+
 void channel_wait_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
+    select_watch_cases(types, element);
     exchange(types, element, false);
     exchange(types, element, true);
     cancellation_fifo(types, element, 0);
