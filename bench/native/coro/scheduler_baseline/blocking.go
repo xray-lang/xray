@@ -56,7 +56,10 @@ import (
 	"time"
 )
 
-func init() { workloads["mixed"] = mixed }
+func init() {
+	workloads["mixed"] = mixed
+	workloads["calibrate"] = calibrate
+}
 
 // Compute the same recurrence in logarithmic time to verify every task after
 // the timed interval, including both CPU segments around the blocking call.
@@ -73,18 +76,25 @@ func expectedWork(seed uint64, count int) uint64 {
 	return seed
 }
 
+func calibrate(n int) measurement {
+	start := time.Now()
+	v := recurrence(1, n)
+	elapsed := time.Since(start)
+	if v != expectedWork(1, n) || elapsed <= 0 {
+		panic("invalid CPU calibration")
+	}
+	return result(float64(n)/elapsed.Seconds()/1e6, "iterations/us", v)
+}
+
 func mixed(n int) measurement {
 	if n < 10 {
 		panic("mixed needs at least ten tasks")
 	}
-	const calibration = 2000000
-	start := time.Now()
-	v := recurrence(1, calibration)
-	elapsed := time.Since(start)
-	if v != expectedWork(1, calibration) || elapsed <= 0 {
-		panic("invalid CPU calibration")
+	loops, err := strconv.Atoi(os.Getenv("XRAY_BENCH_MIXED_ITERATIONS_PER_US"))
+	if err != nil || loops < 1 || loops > 1000000 {
+		panic("expected calibrated mixed iterations per us")
 	}
-	perUS := float64(calibration) / elapsed.Seconds() / 1e6
+	perUS := float64(loops)
 	rate := 120000
 	if value := os.Getenv("XRAY_BENCH_MIXED_RATE"); value != "" {
 		var err error
@@ -111,7 +121,7 @@ func mixed(n int) measurement {
 	var done sync.WaitGroup
 	done.Add(n)
 	cpuStart := float64(C.cpu_seconds())
-	start = time.Now()
+	start := time.Now()
 	for i := range tasks {
 		arrival := start.Add(time.Duration(int64(i) * 1000000000 / int64(rate)))
 		if left := time.Until(arrival); left > 0 {
@@ -133,7 +143,7 @@ func mixed(n int) measurement {
 		}(i, arrival)
 	}
 	done.Wait()
-	elapsed = time.Since(start)
+	elapsed := time.Since(start)
 	cpuEnd := float64(C.cpu_seconds())
 	if cpuStart < 0 || cpuEnd <= cpuStart {
 		panic("process CPU clock unavailable")

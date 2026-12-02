@@ -132,7 +132,9 @@ def sample(case, count, label, exe, options):
     env.pop("GOMAXPROCS", None)
     if case.procs is not None:
         env["GOMAXPROCS"] = str(case.procs)
-    env["XRAY_BENCH_MIXED_RATE"] = str(options.mixed_rate)
+    if case.work == "mixed":
+        env["XRAY_BENCH_MIXED_RATE"] = str(options.mixed_rate)
+        env["XRAY_BENCH_MIXED_ITERATIONS_PER_US"] = str(options.mixed_iterations_per_us)
     start = time.perf_counter_ns()
     output = run([exe, case.work, count], env=env, timeout=options.timeout)
     elapsed = time.perf_counter_ns() - start
@@ -165,7 +167,11 @@ def main():
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--mixed-rate", type=int, default=120000,
                         help="fixed mixed workload arrivals per second")
+    parser.add_argument("--mixed-iterations-per-us", type=int,
+                        help="reuse the CPU calibration from a comparison host run")
     options = parser.parse_args()
+    if options.mixed_iterations_per_us is not None and not 1 <= options.mixed_iterations_per_us <= 1_000_000:
+        parser.error("mixed work count must be in [1, 1000000]")
     samples = options.samples if options.samples is not None else (1 if options.quick else 5)
     if samples < (1 if options.quick else 5):
         parser.error("use at least five samples for timings, one for --quick")
@@ -185,6 +191,11 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="xray-scheduler-baseline-") as folder:
             bins, report["tools"] = prepare(options, names, Path(folder))
+            if "mixed" in names and options.mixed_iterations_per_us is None:
+                readings = [json.loads(run([bins["go"], "calibrate", 5_000_000],
+                                            timeout=options.timeout))["value"] for _ in range(5)]
+                report["mixed_calibration_iterations_per_us"] = readings
+                options.mixed_iterations_per_us = max(1, round(statistics.median(readings)))
             for iteration in range(samples):
                 for name in names:
                     case = CASES[name]
