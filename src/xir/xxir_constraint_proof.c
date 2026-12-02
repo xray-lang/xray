@@ -215,7 +215,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         }
         if (!node || (node->kind != XR_XIR_TYPE_FIXED_ARRAY && node->kind != XR_XIR_TYPE_ARRAY &&
                       node->kind != XR_XIR_TYPE_NULLABLE && node->kind != XR_XIR_TYPE_TASK &&
-                      node->kind != XR_XIR_TYPE_CHANNEL)) return XR_XIR_BAD_TYPE;
+                      !xr_xir_type_kind_is_channel_endpoint(node->kind))) return XR_XIR_BAD_TYPE;
         if ((uint32_t) node->element >= XR_XIR_CONSTRUCTED_TYPE_BASE &&
             (uint32_t) node->element < XR_XIR_CONSTRUCTED_TYPE_LIMIT && (uint32_t) node->element >= id)
             return XR_XIR_BAD_TYPE;
@@ -503,7 +503,7 @@ static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
         if (status == XR_XIR_OK && node->kind == XR_XIR_TYPE_TASK)
             status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_SENDABLE,proof->budget,proof->read);
         if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->element);
-    } else if (node->kind == XR_XIR_TYPE_CHANNEL) {
+    } else if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
         status = constraint_markers(&proof->environment, node->element, XR_XIR_CONSTRAINT_SENDABLE, proof->budget,proof->read);
         if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
     } else if (node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) {
@@ -513,7 +513,7 @@ static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
             status = proof_type_edge(proof, index, node->result);
     } else if (node->kind == XR_XIR_TYPE_FIXED_ARRAY || node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_NULLABLE ||
                node->kind == XR_XIR_TYPE_SLICE || node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR ||
-               (node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_ITERATOR || node->kind == XR_XIR_TYPE_CHANNEL))
+               node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_ITERATOR)
         status = proof_type_edge(proof,index,node->element);
     else if (node->kind == XR_XIR_TYPE_CALLABLE || node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind == XR_XIR_TYPE_DATA_UNION) {
         if (node->parameter_count && !node->parameters) return XR_XIR_BAD_STRUCTURE;

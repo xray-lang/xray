@@ -36,7 +36,7 @@ static inline bool xr_xir_task_result_shape(const XrXirTypes *types, XrXirType t
     }
     return node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET || node->kind == XR_XIR_TYPE_NULLABLE ||
         node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_ATOMIC ||
-        node->kind == XR_XIR_TYPE_TASK || node->kind == XR_XIR_TYPE_CHANNEL || (node->kind == XR_XIR_TYPE_NOMINAL &&
+        node->kind == XR_XIR_TYPE_TASK || xr_xir_type_kind_is_channel_endpoint(node->kind) || (node->kind == XR_XIR_TYPE_NOMINAL &&
         (xr_xir_type_is_enum(types,type) || xr_xir_type_is_struct(types,type)));
 }
 #endif // XXIR_TASK_SHAPES_H

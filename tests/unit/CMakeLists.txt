@@ -1581,6 +1581,7 @@ add_test(NAME test_callable52_wire_encoder
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/constraint_queue.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/type_access_scratch.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/xir/iterator_types.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/xir/channel_endpoints.cmake)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/xir/error_flow_scratch.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/xir/provenance_budget_release.cmake")

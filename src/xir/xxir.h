@@ -203,14 +203,22 @@ typedef enum XrXirTypeKind {
     XR_XIR_TYPE_SLICE = 11,
     XR_XIR_TYPE_MUT_SLICE = 12,
     XR_XIR_TYPE_ITERATOR = 13,
+    /* Reserved legacy single-handle encoding. Checked input rejects it. */
     XR_XIR_TYPE_CHANNEL = 14,
     XR_XIR_TYPE_UNION = 15,
     XR_XIR_TYPE_PTR = 16,
     XR_XIR_TYPE_MUT_PTR = 17,
     XR_XIR_TYPE_FIXED_ARRAY = 18,
     /* Finite ordinary values; XR_XIR_TYPE_UNION remains Error metadata only. */
-    XR_XIR_TYPE_DATA_UNION = 19
+    XR_XIR_TYPE_DATA_UNION = 19,
+    XR_XIR_TYPE_SENDER = 20,
+    XR_XIR_TYPE_RECEIVER = 21
 } XrXirTypeKind;
+
+static inline bool xr_xir_type_kind_is_channel_endpoint(uint32_t kind) {
+    return kind == XR_XIR_TYPE_SENDER || kind == XR_XIR_TYPE_RECEIVER;
+}
+
 typedef struct XrXirNominalType {
     uint32_t declaration;
     const XrXirType *arguments;
