@@ -65,6 +65,25 @@ static void reject_prepare(const XrRbcModule *module, uint32_t entry,
     xrt_locations_release(owner);
 }
 
+static void test_task_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+
+    emit(fixture.code, 3, XR_RBC_TASK_RELEASE, 0, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(fixture.code, 4, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(fixture.code, 3, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);  /* returning with a live owner */
+    emit(fixture.code, 4, XR_RBC_TASK_RELEASE, 0, 0, 0);
+    immediate(fixture.code, 1, XR_RBC_LOADI, 0, 1);
+    reject_prepare(&fixture.module, 0, NULL, 0);  /* scalar cannot construct a task */
+    immediate(fixture.code, 1, XR_RBC_TASK_SPAWN, 0, 9);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
 static void test_encoding(void) {
     uint32_t word = 0;
     CHECK(sizeof(word) == 4 && sizeof(uint64_t) == 8);
@@ -1641,6 +1660,7 @@ int main(int argc, char **argv) {
     test_literal_validation();
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
+    test_task_words();
     test_arithmetic();
     test_branches();
     test_call_windows();
