@@ -1,0 +1,19 @@
+fn first() -> i64 {
+    print("first")
+    return 5
+}
+
+fn last() -> i64 {
+    print("last")
+    return 2
+}
+
+fn use<T>(value: i64, callback: fn(i64) -> T, trailing: i64) -> T {
+    print(trailing)
+    return callback(value)
+}
+
+print(use(first(), (((number) => {
+    print("callback")
+    return number > 3
+})), last()))

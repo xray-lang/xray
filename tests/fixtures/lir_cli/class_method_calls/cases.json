@@ -34,6 +34,14 @@
     "stdout": "42\n",
     "stderr": ""
   },
+  "contextual_generic_callback": {
+    "exit": 0,
+    "stdout": "first\nlast\n2\ncallback\ntrue\n",
+    "stderr": ""
+  },
+  "contextual_generic_callback_unknown_input": {
+    "source_error": ":2:0: error: closure parameter requires an annotation or complete callable context"
+  },
   "method_type_arg_arity": {
     "source_error": ":9:14: error: call requires its exact explicit type arguments or an omitted list"
   },
