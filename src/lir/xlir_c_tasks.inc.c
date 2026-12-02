@@ -84,7 +84,8 @@ static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64) {
+        if (f->parameter_types[p] != XR_LIR_I64 &&
+            !(f->parameter_count == 1 && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
     if (f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64)) {
@@ -125,10 +126,14 @@ static void c_task_frame(LirC *c) {
         XrLirType type = f->values[id - 1].type;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
         bool local_only = !c->task_live[id].spilled && definition &&
-            (definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
+            (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
+             definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
         bool string = type == XR_LIR_STRING && (!c->task_live[id].spilled ||
             c_task_owned_string(c, id) || (c->homes && c->homes->values[id].literal_borrow));
-        if (!local_only && !string && type != XR_LIR_TASK_I64 && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
+        /* The standalone driver owns module state through the complete root
+         * step. GO signatures cannot transfer this execution capability. */
+        bool state = type == XR_LIR_STATE && f->parameter_count == 1 && id == f->parameters[0];
+        if (!local_only && !state && !string && type != XR_LIR_TASK_I64 && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -168,6 +173,15 @@ static void c_task_dispatch(LirC *c) {
 }
 
 static void c_task_worker(LirC *c, bool may_suspend) {
+    if (c->view.parameter_count == 1 && c->view.parameter_types[0] == XR_LIR_ARRAY) {
+        c_format(c, "static void xrl_drop_arg%" PRIu32 "(void *context) { xrt_managed_drop(context); }\n"
+            "static XrtTaskStep xrl_owned_start%" PRIu32 "(void *context) {\n"
+            "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=",
+            c->function.id, c->function.id);
+        c_function_name(c, c->function.id);
+        c_text(c, "(context)}};\n}\n");
+        return;
+    }
     c_format(c, "static %s %s%" PRIu32 "(const int64_t *args, uint32_t count) {\n"
         "    (void)args; (void)count;\n    return ", may_suspend ? "XrtTaskStep" : "XrtTaskResult",
         may_suspend ? "xrl_start" : "xrl_worker", c->function.id);
@@ -200,6 +214,14 @@ static void c_task_arguments(LirC *c, const XrLirInstructionView *v) {
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_GO) {
+        if (v->operand_count == 1 && c_value_type(c, v->operands[0]) == XR_LIR_ARRAY) {
+            c_text(c, "    { XrtManagedHeader *argument = ");
+            c_value(c, v->operands[0]);
+            c_format(c, ";\n      if (!xrt_managed_retain(argument)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
+                "      v%" PRIu32 " = xrt_native_task_spawn_owned(xrl_owned_start%" PRIu32
+                ", argument, xrl_drop_arg%" PRIu32 ", %" PRIu32 "); }\n", site, v->result, v->callee, v->callee, site);
+            return;
+        }
         bool step = v->bits == XR_LIR_GO_MAY_SUSPEND;
         c_format(c, "    v%" PRIu32 " = %s(%s%" PRIu32 ", ", v->result,
             step ? "xrt_native_task_spawn_step" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);

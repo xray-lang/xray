@@ -1,0 +1,4 @@
+fn worker(x: i64) -> i64 { return x }
+var handle = go worker(7)
+fn later() -> i64 { return await handle }
+print(later())

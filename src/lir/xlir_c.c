@@ -1012,11 +1012,14 @@ static void c_locations(LirC *c) {
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
+        bool state = c->view.parameter_count == 1 &&
+            c->view.parameter_types[0] == XR_LIR_STATE;
         c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
-            c->function.id, c->view.parameter_count ? ", const int64_t *args" : "", definition ? " {" : ";");
+            c->function.id, state ? ", XrtModuleState *p0" : c->view.parameter_count ? ", const int64_t *args" : "",
+            definition ? " {" : ";");
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n");
-            for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+            for (uint32_t p = 0; !state && p < c->view.parameter_count; ++p)
                 c_format(c, "    int64_t p%" PRIu32 " = args ? args[%" PRIu32 "] : 0; (void)p%" PRIu32 ";\n", p, p, p);
         }
         return;
@@ -1432,7 +1435,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "xrt_native_task_drive_step(");
         }
         c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
-        if (v->operand_count) { c_text(c, ", "); c_task_arguments(c, v); }
+        if (v->operand_count) {
+            c_text(c, ", ");
+            if (v->operand_count == 1 && c_value_type(c, v->operands[0]) == XR_LIR_STATE)
+                c_value(c, v->operands[0]);
+            else c_task_arguments(c, v);
+        }
         c_text(c, forward ? ");\n" : "), 0).value;\n");
         return;
     }

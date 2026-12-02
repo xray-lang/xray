@@ -128,7 +128,7 @@ typedef struct Lower {
     uint8_t *active_modules;
     uint32_t initialization_count;
     XrLirStateLayout state_layout;
-    uint32_t *state_slots, **module_cells;
+    uint32_t *state_slots, **module_cells, *initializer_tasks;
     uint8_t *state_required, *worker_modes;
     bool prints, string_prints, arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool strict_utf8, lossy_utf8;
@@ -966,7 +966,7 @@ static uint32_t lower_hidden_state(const Lower *c, uint32_t function) {
 /* Constructors retain their declaration identity until publication. Readers
  * use the actual reference produced at the source SLOT_LOAD instruction. */
 static uint32_t lower_module_cell(const Lower *c, uint32_t function, uint32_t value) {
-    if (!c->state_layout.slot_count) return UINT32_MAX;
+    if (!c->module_cells) return UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
         return UINT32_MAX;
@@ -993,6 +993,7 @@ static void lower_modules_free(Lower *c) {
             xr_free(c->module_cells[f]);
     xr_free(c->module_cells);
     xr_free(c->state_slots);
+    xr_free(c->initializer_tasks);
     xr_free((void *)c->state_layout.modules);
     xr_free((void *)c->state_layout.dependencies);
     xr_free((void *)c->state_layout.slots);
@@ -1052,6 +1053,13 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
+        if (physical.payload == XR_LIR_TASK_I64 && slot->module == d->root_module && slot->mutable) {
+            if (!c->initializer_tasks)
+                c->initializer_tasks = lower_alloc(c, d->slot_count, sizeof(*c->initializer_tasks));
+            if (!c->initializer_tasks) return false;
+            c->initializer_tasks[s] = UINT32_MAX;
+            continue;
+        }
         if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -1102,9 +1110,48 @@ static bool lower_state_layout(Lower *c) {
     return true;
 }
 
+/* A script-local Task cell can use its producing SSA owner only if the Closed
+ * program cannot observe the cell's identity or a later write. Check every
+ * physical slot reference, including references from unselected functions. */
+static bool lower_initializer_task_uses(Lower *c) {
+    if (!c->initializer_tasks) return true;
+    const XrXirDeclarations *d = c->source->declarations;
+    uint32_t init = d->modules[d->root_module].initializer;
+    for (uint32_t f = 0; f < c->source->function_count; ++f) {
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_SLOT_PLACE) {
+                if (c->initializer_tasks[op->immediate] && (f != init || op->op != XR_XIR_SLOT_LOAD)) {
+                    c->function = f;
+                    c->instruction = i;
+                    return lower_unsupported(c, "observable module task storage");
+                }
+            }
+            if (f != init || xr_xir_op_uses_owner_slots(op->op)) continue;
+            uint32_t count = xir_instruction_operand_count(body, op, c->source);
+            bool table = xr_xir_op_uses_operand_table(op->op);
+            bool phi = op->op == XR_XIR_PHI;
+            for (uint32_t a = phi ? 1 : 0; a < count; a += phi ? 2 : 1) {
+                uint32_t value = table ? body->operands[op->args[0] + a] : op->args[a];
+                uint32_t slot = lower_module_cell(c, f, value);
+                if (slot == UINT32_MAX || !c->initializer_tasks[slot]) continue;
+                const XrXirInstruction *cell = &body->instructions[value - body->parameter_count];
+                if (op->op == XR_XIR_SLOT_INIT && (uint32_t)op->immediate == slot &&
+                    cell->op == XR_XIR_CELL_NEW) continue;
+                if (op->op == XR_XIR_CELL_READ && cell->op == XR_XIR_SLOT_LOAD) continue;
+                c->function = f;
+                c->instruction = i;
+                return lower_unsupported(c, "escaping or writable module task cell");
+            }
+        }
+    }
+    return true;
+}
+
 static bool lower_state_constructors(Lower *c) {
     const XrXirDeclarations *d = c->source->declarations;
-    if (!c->state_layout.slot_count) return true;
+    if (!c->state_layout.slot_count && !c->initializer_tasks) return true;
     c->module_cells = lower_alloc(c, c->source->function_count, sizeof(*c->module_cells));
     uint8_t *published = lower_alloc(c, d->slot_count, 1);
     if (!c->module_cells || !published) { xr_free(published); return false; }
@@ -1159,15 +1206,24 @@ static bool lower_state_constructors(Lower *c) {
                     good = lower_unsupported(c, "module Cell publication without its direct constructor");
                     break;
                 }
+                if (c->initializer_tasks && c->initializer_tasks[slot]) {
+                    uint32_t task = constructor->args[0];
+                    if (group || task < function->parameter_count || task >= value ||
+                        function->instructions[task - function->parameter_count].op != XR_XIR_GO) {
+                        good = lower_unsupported(c, "module task without direct go owner");
+                        break;
+                    }
+                    c->initializer_tasks[slot] = function->parameter_count + i + 1;
+                }
                 constructors[at] = slot;
             }
         }
     }
     for (uint32_t s = 0; s < d->slot_count && good; ++s)
-        if (c->state_slots[s] != UINT32_MAX && !published[s])
+        if ((c->state_slots[s] != UINT32_MAX || (c->initializer_tasks && c->initializer_tasks[s])) && !published[s])
             good = lower_unsupported(c, "module slot without publication");
     xr_free(published);
-    return good && lower_storage_closures(c);
+    return good && lower_initializer_task_uses(c) && (!c->state_layout.slot_count || lower_storage_closures(c));
 }
 
 static const XrXirInstruction *lower_directory_cleanup_call(const Lower *, uint32_t function);
@@ -1656,8 +1712,16 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 suspend == XR_XIR_EFFECT_UNKNOWN) return lower_unsupported(c, "unresolved go worker suspension effect");
             c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_MAY ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC);
         }
-        for (uint32_t a = 0; a < worker->parameter_count; ++a)
-            if (worker->parameters[a] != XR_XIR_I64) return lower_unsupported(c, "go worker argument type");
+        for (uint32_t a = 0; a < worker->parameter_count; ++a) {
+            if (worker->parameters[a] == XR_XIR_I64) continue;
+            const XrXirInstruction *argument = lower_place_definition(f, f->operands[op->args[0] + a]);
+            if (worker->parameter_count != 1 || worker->consume_parameter_count || !argument ||
+                argument->op != XR_XIR_COPY ||
+                c->worker_modes[target] != 1 + XR_LIR_GO_SYNC ||
+                lower_array_element(c, worker->parameters[a]) != XR_LIR_I64 ||
+                argument->type != worker->parameters[a])
+                return lower_unsupported(c, "go worker argument type");
+        }
         return lower_direct_call_valid(c, target, false) && lower_mark(c, target);
     }
     if (op->op == XR_XIR_TASK_AWAIT)
@@ -1707,7 +1771,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         op->op == XR_XIR_SLOT_PLACE) {
         const XrXirDeclarations *d = c->source->declarations;
         if (op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count ||
-            !c->state_slots || c->state_slots[op->immediate] == UINT32_MAX)
+            !c->state_slots || (c->state_slots[op->immediate] == UINT32_MAX &&
+                !(c->initializer_tasks && c->initializer_tasks[op->immediate])))
             return lower_unsupported(c, "module slot ordinal");
         const XrXirSlot *slot = &d->slots[op->immediate];
         uint32_t reader = d->functions[c->function].module;
@@ -3467,6 +3532,17 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         op->op == XR_XIR_SLOT_PLACE) {
         *handled = true;
         const XrXirSlot *slot = &c->source->declarations->slots[op->immediate];
+        if (c->initializer_tasks && c->initializer_tasks[op->immediate]) {
+            if (op->op == XR_XIR_SLOT_INIT) {
+                const XrXirInstruction *cell = lower_place_definition(f->source, op->args[0]);
+                return cell && lower_value(f, cell->args[0], &f->values[result]);
+            }
+            uint32_t publication = c->initializer_tasks[op->immediate] - 1;
+            if (!f->values[publication].id)
+                return lower_unsupported(c, "module task access before publication");
+            f->values[result] = f->values[publication];
+            return true;
+        }
         uint32_t ordinal = c->state_slots[op->immediate];
         XrLirValue args[2] = {f->state, {0}};
         XrLirInstruction instruction = {.type = XR_LIR_UNIT, .operands = args,
@@ -3503,6 +3579,11 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     bool create = op->op == XR_XIR_CELL_NEW;
     if (!create && op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_WRITE) return true;
     uint32_t slot = lower_module_cell(c, c->function, create ? result : op->args[0]);
+    if (slot != UINT32_MAX && c->initializer_tasks && c->initializer_tasks[slot]) {
+        *handled = true;
+        if (create) return true;
+        return op->op == XR_XIR_CELL_READ && lower_value(f, op->args[0], &f->values[result]);
+    }
     bool managed = lower_managed_storage(f, op);
     if (slot == UINT32_MAX && !managed) return true;
     *handled = true;

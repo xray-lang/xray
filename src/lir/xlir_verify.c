@@ -899,9 +899,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
             worker->test_error_boundary || worker->error || worker->result != XR_LIR_I64 ||
             worker->parameter_count != v->operand_count || v->callee == m->startup_entry) goto invalid;
-        for (uint32_t a = 0; a < v->operand_count; ++a)
-            if (worker->parameter_types[a] != XR_LIR_I64 ||
-                f->values[v->operands[a] - 1].type != XR_LIR_I64) goto invalid;
+        for (uint32_t a = 0; a < v->operand_count; ++a) {
+            const XrLirValueData *actual = &f->values[v->operands[a] - 1];
+            if (worker->parameter_types[a] != actual->type) goto invalid;
+            if (actual->type == XR_LIR_I64) continue;
+            if (actual->type != XR_LIR_ARRAY || v->operand_count != 1 || v->bits != XR_LIR_GO_SYNC ||
+                actual->array_element != XR_LIR_I64 || worker->consumed_parameter_count ||
+                worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
+        }
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
