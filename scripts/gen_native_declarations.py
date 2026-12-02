@@ -1355,51 +1355,45 @@ def render_os_exec_pipe_close(declarations):
     ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE, NULL, &xr_native_os_exec_pipe_close, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
 
 
-def render_path_getcwd(declarations):
-    candidates = [r for r in declarations if r.module == 'path' and r.name == '__getcwd']
-    if len(candidates) != 1:
-        raise ValueError('Path query requires its sole governed declaration')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-            row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-            row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-            '(): string', '0', '', 'internal', '', '', 'fresh', 'system', '', '', False, '',
-            '', 'normal', '', '', 'value', False, None, (), ''):
-        raise ValueError('Path query differs from its complete source contract')
-    return [
-        'static const XrNativeMemberDeclaration xr_native_path_getcwd = {',
-        '    1, "__getcwd", "(): string", "string", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_STRING,',
-        '};',
-    ], ['    {XR_NATIVE_CALLABLE_PATH_GETCWD, NULL, &xr_native_path_getcwd, NULL, false, "path", "stdlib/defs/core.def", FINGERPRINT}']
-
-
-def render_path_host_facts(declarations):
-    """Project the Path host facts the module's exported constants call.
-    The flavour and the textual absolute form are read only by the real
-    standard Path module, so each row carries the same exact namespace and
-    signature authority as the current-directory query above it."""
-    lines, rows = [], []
+def path_host_fact_declarations(declarations):
+    """Validate the complete Path host contract at its fingerprinted source."""
+    source_path = 'stdlib/defs/core.def'
     contracts = (
-        ('__isWindows', 2, 'PATH_IS_WINDOWS', '(): bool', '0', '', 'no_heap', 'bool'),
-        ('__fullpath', 3, 'PATH_FULLPATH', '(raw: string): string', '1', 's', '', 'string'),
+        ('__getcwd', 1, 'PATH_GETCWD', '(): string', '0', '', '', 'string', ''),
+        ('__isWindows', 2, 'PATH_IS_WINDOWS', '(): bool', '0', '', 'no_heap', 'bool', 'os.Windows'),
+        ('__fullpath', 3, 'PATH_FULLPATH', '(raw: string): string', '1', 's', '', 'string', ''),
     )
-    for name, ordinal, identity, signature, count, arguments, allocation, result in contracts:
-        candidates = [r for r in declarations if r.module == 'path' and r.name == name]
+    path_rows = [row for row in declarations if row.module == 'path']
+    validated = []
+    for name, ordinal, identity, signature, count, arguments, allocation, result, target_fact in contracts:
+        candidates = [row for row in path_rows if row.name == name]
         if len(candidates) != 1:
             raise ValueError('Path host fact requires its sole governed declaration: ' + name)
         row = candidates[0]
+        if row.source_path != source_path:
+            raise ValueError(f'Path host fact {name} must originate in {source_path}, found {row.source_path}')
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
                 row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
                 row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind,
+                row.aot_enum, row.host_leaf, row.target_fact) != (
                 signature, count, arguments, 'internal', '', allocation, 'fresh' if result == 'string' else '',
                 'system', '', '', False, '', '', 'normal', '', '', 'value', False, None, (),
-                ''):
+                '', '', '', target_fact):
             raise ValueError('Path host fact differs from its complete source contract: ' + name)
-        symbol = 'xr_native_path_' + ('is_windows' if name == '__isWindows' else 'fullpath')
+        validated.append((row, ordinal, identity, result))
+    if len(path_rows) != len(validated):
+        known = {row.name for row, _, _, _ in validated}
+        extras = sorted(row.name for row in path_rows if row.name not in known)
+        raise ValueError('Path has ungoverned .def function declarations: ' + ', '.join(extras))
+    return validated
+
+
+def render_path_host_facts(declarations):
+    lines, rows = [], []
+    for row, ordinal, identity, result in path_host_fact_declarations(declarations):
+        name, signature, count, allocation = row.name, row.signature, row.argc, row.allocation
+        symbol = 'xr_native_path_' + ('is_windows' if name == '__isWindows' else name[2:])
         if name == '__fullpath':
             lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
                       '    {"raw", "string", XR_NATIVE_TERM_STRING, false, false, false},', '};']
@@ -1413,7 +1407,7 @@ def render_path_host_facts(declarations):
             '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + operand + ', XR_NATIVE_TERM_' + term + ',',
             '};',
         ]
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "path", "stdlib/defs/core.def", FINGERPRINT}']
+        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "path", ' + c_string(row.source_path) + ', FINGERPRINT}']
     return lines, rows
 
 
@@ -2071,9 +2065,6 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     runtime_lines, runtime_rows = render_runtime_counters(declarations)
     buffer_lines += runtime_lines
     buffer_rows += runtime_rows
-    path_lines, path_rows = render_path_getcwd(declarations)
-    buffer_lines += path_lines
-    buffer_rows += path_rows
     path_host_lines, path_host_rows = render_path_host_facts(declarations)
     buffer_lines += path_host_lines
     buffer_rows += path_host_rows

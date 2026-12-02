@@ -158,6 +158,7 @@ class StdlibEntry:
     provider_declaration: ProviderDeclaration | None = None
     target_fact: str = ""
     host_leaf: str = ""
+    source_path: str = ""
 
     @property
     def symbol(self) -> str:
@@ -1426,6 +1427,7 @@ def parse_def_metadata(
                     suspension_kind=suspension_kind,
                     target_fact=target_fact,
                     host_leaf=host_leaf,
+                    source_path=path.relative_to(root).as_posix(),
                 )
             )
         elif current_kind == "const":
@@ -1810,8 +1812,9 @@ def parse_def_metadata(
                 raise SystemExit(f"{path}:{line_no}: duplicate declaration property: {key}")
             props[key] = parse_scalar(value)
 
-    if current_module is not None or current_kind is not None:
-        raise SystemExit("unterminated stdlib .def block")
+        # The closing brace cannot assign a different file as the declaration source.
+        if current_module is not None or current_kind is not None:
+            raise SystemExit(f"{path}: unterminated stdlib .def block")
 
     # A member that declared no visibility of its own takes the visibility of
     # the class it hangs off, so marking a class internal is one line rather

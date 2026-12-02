@@ -1,0 +1,7 @@
+import path
+
+fn main() {
+    print(path.__isWindows())
+}
+
+main()

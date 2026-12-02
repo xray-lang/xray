@@ -24,6 +24,7 @@
     "skeleton_diff",
     "smoke",
     "stdlib_text_contract",
+    "stdlib_def_migration_residue",
     "stdlib_lsp_stdlib_sync",
     "test_lir_cli_effects",
     "test_lir_cli_json_scalar",

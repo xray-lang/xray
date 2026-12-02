@@ -1,0 +1,9 @@
+import path
+
+fn main() {
+    const relative = path.from("probe/leaf")
+    print(!path.isAbsolute(relative))
+    print(path.basename(relative) == "leaf")
+}
+
+main()

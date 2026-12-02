@@ -1,39 +1,48 @@
 #!/usr/bin/env python3
-"""Keep migrated pure-Xray stdlib modules out of stdlib/defs/*.def."""
+"""Check that migrated stdlib modules expose only Xray declarations."""
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
-from stdlib_manifest import load_manifest
-
-MODULE_RE = re.compile(r"\s*module\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*")
-
-
-def strip_comment(line: str) -> str:
-    return line.split("//", 1)[0].strip()
+from gen_native_declarations import path_host_fact_declarations
+from stdlib_manifest import load_manifest, load_stdlibgen
 
 
 def check_def_files(root: Path, migrated_modules: tuple[str, ...] | None = None) -> list[str]:
-    defs_dir = root / "stdlib" / "defs"
-    errors: list[str] = []
-    migrated = set(migrated_modules or load_manifest(root).def_migrated_modules)
-    for path in sorted(defs_dir.glob("*.def")):
-        for lineno, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            line = strip_comment(raw_line)
-            if not line:
-                continue
-            match = MODULE_RE.fullmatch(line)
-            if match and match.group(1) in migrated:
-                module = match.group(1)
-                errors.append(
-                    f"{path.relative_to(root)}:{lineno}: migrated module {module!r} "
-                    "must not be declared in stdlib/defs/*.def"
-                )
-    return errors
+    if migrated_modules is None:
+        migrated_modules = load_manifest(root).def_migrated_modules
+    migrated = set(migrated_modules)
+    stdlibgen = load_stdlibgen(root)
+    functions, *other_declarations = stdlibgen.parse_def_metadata(root)
+    migrated_declarations = [
+        entry
+        for group in (functions, *other_declarations)
+        for entry in group
+        if entry.module in migrated and getattr(entry, "semantic_authority", "stdlib_def") == "stdlib_def"
+    ]
+    public_errors = [
+        f"migrated module {entry.module!r} has public .def declaration {entry.name!r}"
+        for entry in migrated_declarations
+        if not entry.is_internal
+    ]
+    if public_errors:
+        return public_errors
+
+    approved = []
+    if "path" in migrated:
+        try:
+            approved = [row for row, _, _, _ in path_host_fact_declarations(functions)]
+        except ValueError as error:
+            return [str(error)]
+
+    return [
+        f"migrated module {entry.module!r} has ungoverned internal .def declaration {entry.name!r}"
+        for entry in migrated_declarations
+        if entry not in approved
+    ]
 
 
 def main() -> int:
@@ -56,7 +65,7 @@ def main() -> int:
         )
         return 1
 
-    print("OK: migrated pure-Xray stdlib modules are absent from stdlib/defs/*.def")
+    print("OK: migrated stdlib modules have no public or ungoverned .def declarations")
     return 0
 
 
