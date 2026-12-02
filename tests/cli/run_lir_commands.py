@@ -65,7 +65,7 @@ def main() -> None:
                     "generator_storable_cell", "hidden_fn_value_chain", "latent_capture_creation", "opaque_callback_pure",
                     "callback_entry_pure_chain", "callback_entry_scalar_cell", "late_cell_calls", "module_stored_callbacks",
                     "returned_environment_contract", "opaque_factory_contract",
-                    "cleanup_const_pure",
+                    "cleanup_const_pure", "cleanup_task_late",
                     "cleanup_cell_unchanged",
                     "cleanup_cell_write_before_registration",
                     "cleanup_explicit_snapshot_before_change",
@@ -74,6 +74,13 @@ def main() -> None:
                     "cleanup_snapshot_task_late", "cleanup_nested_restore", "cleanup_diamond_helper")
         for name in accepted:
             checked = run("nonescape-" + name, [binary, "check", source_root / (name + ".xr")], 0)
+            assert not checked.stdout and not checked.stderr, name
+        # These cleanup ports have independent VM/native stdout oracles in
+        # their cases.json. Exercise Source admission before exit lowering.
+        defer_root = fixtures / "invoke_defer" / "suspending"
+        for name in ("suspend", "suspend_indirect", "dynamic_call", "indirect_callable",
+                     "task_spawn", "task_spawn_indirect"):
+            checked = run("suspending-defer-" + name, [binary, "check", defer_root / (name + ".xr")], 0)
             assert not checked.stdout and not checked.stderr, name
         checked = run("nonescape-functional-demo", [binary, "check", root / "demos/04-functional/functional.xr"], 0)
         assert not checked.stdout and not checked.stderr
@@ -128,7 +135,7 @@ def main() -> None:
                      "cfn_signature", "cfn_reference", "cfn_indirect", "cfn_storable",
                      "root_generic_identity_pure", "root_generic_forward_pure",
                      "root_generic_array_pure", "root_generic_tuple_pure",
-                     "root_generic_scalar", "root_generic_generator", "defer_helper_pure",
+                     "root_generic_scalar", "root_generic_generator", "defer_helper_pure", "defer_helper_suspend", "generator_defer_pure",
                      "nosuspend_helper_pure", "cfn_helper_pure", "compress_bound_receivers",
                      "tuple_call_result", "tuple_module_binding",
                      "class_field_named_function", "class_field_escaping_parameter"):
@@ -201,7 +208,6 @@ def main() -> None:
             ("cfn_reject_ordinary", b"callback argument requires exact shape and an admitted advertised bound"),
             ("cfn_reject_ordinary_assignment", b"callable conversion may only weaken its outer execution contract"),
             ("cfn_reject_suspend", b"declared no_suspend function may suspend"),
-            ("defer_helper_suspend", b"via invoke parameter `callback`"),
             ("nosuspend_helper_suspend", b"via invoke parameter `callback`"),
             ("cfn_helper_suspend", b"via invoke parameter `callback`"),
             ("nosuspend_await", b"declared no_suspend function may suspend"),

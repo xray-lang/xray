@@ -1,0 +1,11 @@
+fn child() -> i64 { return 41 }
+
+fn owner() {
+    defer {
+        const task = go child()
+        print(await task)
+    }
+    print("body")
+}
+
+owner()

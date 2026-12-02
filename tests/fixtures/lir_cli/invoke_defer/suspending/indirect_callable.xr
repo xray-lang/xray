@@ -1,0 +1,18 @@
+fn cleanup() { print("cleanup") }
+
+fn runWithCleanup(action: fn()) {
+    defer { action() }
+    print("body")
+}
+
+runWithCleanup(cleanup)
+
+fn other() { print("other") }
+
+fn late(action: fn(), previous: fn()) {
+    var callback = previous
+    defer { callback() }
+    defer { callback = action }
+}
+
+late(cleanup, other)

@@ -403,10 +403,31 @@ def relative(path: Path) -> str:
     return _relative_path(path, ROOT)
 
 
+# The original concurrency corpus is a point-in-time census. Task 335
+# ports these seven ordinary defers into positive behavior fixtures.
+DEFER_ORIGINALS = {
+    ROOT / "tests/compile_errors/concurrency" / f"defer_{name}_rejected.xr"
+    for name in ("dynamic_call", "indirect_callable", "suspend", "suspend_indirect",
+                 "task_spawn", "task_spawn_indirect", "thread_spawn")
+}
+DEFER_INPUTS = DEFER_ORIGINALS | {Path(str(path) + ".expected") for path in DEFER_ORIGINALS}
+
+
+def historical_input(path: Path) -> Path:
+    if path not in DEFER_INPUTS:
+        return path
+    return HERE / "frozen_derivation_inputs" / (relative(path) + ".input")
+
+
+def historical_error_cases(errors):
+    return sorted(set(errors.collect_cases()) | DEFER_ORIGINALS)
+
+
 def file_record(path: Path) -> dict:
-    if not path.is_file():
+    snapshot = historical_input(path)
+    if not snapshot.is_file():
         return {"path": relative(path), "state": "MISSING"}
-    raw = path.read_bytes()
+    raw = snapshot.read_bytes()
     digest = sha(raw)
     normalized = raw.replace(b"\r\n", b"\n") if b"\r" in raw else raw
     return {"path": relative(path), "state": "PRESENT", "bytes": len(raw),
@@ -543,7 +564,7 @@ def validate_runner_routes(data: dict, responsibilities: dict, actual_entries: d
             actual_entries[relative(path)].append({"suite": "regression", "entry": "test" if reg.is_test_module(path) else "run"})
         for path in diff.collect_cases("", str(diff.SCRIPT_DIR / "coro_regression_cases.txt")):
             actual_entries[relative(path)].append({"suite": "differential", "entry": "run"})
-        for path in errors.collect_cases():
+        for path in historical_error_cases(errors):
             actual_entries[relative(path)].append({"suite": "compile_errors", "entry": "implicit_compile"})
     for row in rows:
         identity = row["case_id"]
@@ -636,8 +657,8 @@ def validate_runner_routes(data: dict, responsibilities: dict, actual_entries: d
             path, kind = errors.expected_path_for(source)
             if oracle["path"] != relative(path) or oracle["kind"] != kind:
                 raise ValueError("rejection oracle changed expectation kind")
-            if path.is_file():
-                assertions = [dataclasses.asdict(a) for a in errors.parse_expected(path)]
+            if historical_input(path).is_file():
+                assertions = [dataclasses.asdict(a) for a in errors.parse_expected(historical_input(path))]
                 if (oracle["state"] != "PRESENT" or oracle["lf_sha256"] != record(path)["lf_sha256"]
                         or oracle["assertions"] != assertions):
                     raise ValueError("rejection oracle lost original position, code or text")
@@ -824,12 +845,12 @@ def snapshot() -> dict:
                    original_regression_entry=next((r["entry"] for r in regression if r["case_id"] == relative(path)), None))
         differential.append(row)
     negative = []
-    for path in errors.collect_cases():
+    for path in historical_error_cases(errors):
         row = case_base(path, "implicit_compile")
         expected_path, kind = errors.expected_path_for(path)
         row.update(expectation=file_record(expected_path), expectation_kind=kind)
         try:
-            assertions = errors.parse_expected(expected_path)
+            assertions = errors.parse_expected(historical_input(expected_path))
             row.update(assertion_count=len(assertions),
                        diagnostic_position_gap=any(a.misplaced or a.where.degenerate for a in assertions),
                        expectation_parse="PARSED")
