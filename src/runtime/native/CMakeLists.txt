@@ -58,4 +58,4 @@ else()
     endif()
 endif()
 
-target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c)
+target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c)

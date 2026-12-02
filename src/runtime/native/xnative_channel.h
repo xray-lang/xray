@@ -18,7 +18,7 @@ typedef struct XrtChannelPair {
 
 typedef enum XrtChannelResult {
     XRT_CHANNEL_SENT, XRT_CHANNEL_VALUE, XRT_CHANNEL_FULL, XRT_CHANNEL_EMPTY,
-    XRT_CHANNEL_CLOSED, XRT_CHANNEL_NO_RECEIVERS
+    XRT_CHANNEL_CLOSED, XRT_CHANNEL_NO_RECEIVERS, XRT_CHANNEL_CANCELLED
 } XrtChannelResult;
 
 /* Prepare endpoint metadata once per execution. A pair owns two independent
@@ -37,6 +37,26 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender,
     const XrtValuePlan *element, const void *value, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver,
     const XrtValuePlan *element, void *empty, XrtChannelResult *);
+typedef struct XrtChannelWait XrtChannelWait;
+typedef struct XrtChannelWake {
+    void (*ready)(void *context);
+    XrtManagedLease lease;
+} XrtChannelWake;
+
+/* Owner-domain blocking operation. A pending wait owns its endpoint and
+ * message and never refers to a suspended frame. Wake runs outside queue
+ * locks after terminal publication. It may resolve a scheduler promise.
+ * Cancellation races delivery; exactly one terminal outcome is retained.
+ * The caller owns the returned token even when completion was immediate. */
+XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const XrtValuePlan *,
+    const void *message, XrtChannelWake, XrtChannelWait **empty);
+XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *,
+    XrtChannelWake, XrtChannelWait **empty);
+XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
+    void *empty, bool *ready, XrtChannelResult *);
+XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
+XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
+
 typedef enum XrtChannelArmKind {
     XRT_CHANNEL_ARM_RECEIVE, XRT_CHANNEL_ARM_SEND, XRT_CHANNEL_ARM_CLOSED
 } XrtChannelArmKind;

@@ -233,6 +233,9 @@ static void unit_and_failures(Fixture *f) {
     CHECK(false);
 }
 
+void channel_scheduler_cases(const XrtChannelTypes *, XrtValuePlan *);
+void channel_wait_cases(const XrtChannelTypes *, XrtValuePlan *);
+
 int main(void) {
     Fixture f = {0};
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &f.billing));
@@ -243,6 +246,8 @@ int main(void) {
     OK(xrt_value_plan_new(f.billing, &i64, &f.i64));
     OK(xrt_value_plan_new(f.billing, &unit, &f.unit));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);
+    channel_wait_cases(&f.types, f.i64); check_usage(&f, before);
     endpoints(&f); check_usage(&f, before);
     select_aliases(&f); check_usage(&f, before);
     select_closed(&f); check_usage(&f, before);
