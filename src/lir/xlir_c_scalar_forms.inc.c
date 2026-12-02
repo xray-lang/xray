@@ -167,7 +167,8 @@ static bool c_scalar_forms(LirC *c) {
         if (branch.op != XR_LIR_CONDBR || compare.op != XR_LIR_ICMP || branch.operands[0] != compare.result ||
             scan.uses[compare.result] != 1 || !c_plain_integer(c, compare.result) ||
             !c_plain_integer(c, compare.operands[0]) || !c_plain_integer(c, compare.operands[1])) continue;
-        XR_DCHECK(compare.predicate < sizeof(c_predicates) / sizeof(c_predicates[0]) && c_predicates[compare.predicate],
+        XR_DCHECK(compare.predicate >= XR_LIR_EQ &&
+            (size_t)compare.predicate < sizeof(c_predicates) / sizeof(c_predicates[0]) && c_predicates[compare.predicate],
             "an integer comparison has a C operator");
         c->fused[compare.result] = 1;
     }
