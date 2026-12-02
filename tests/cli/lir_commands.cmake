@@ -469,3 +469,25 @@ add_test(NAME test_lir_cli_enum_error_union
         --output ${PROJECT_BINARY_DIR}/lir-cli-enum-error-union)
 set_tests_properties(test_lir_cli_enum_error_union PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership;errors")
+
+add_test(NAME test_lir_cli_task_await
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
+if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
+    set(_task_probe_dir "${PROJECT_BINARY_DIR}/task-frame-probe/$<CONFIG>")
+    set(_task_probe_source "${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_await/ready.xr")
+    add_custom_command(OUTPUT "${_task_probe_dir}/task_ready_generated.inc"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_task_probe_dir}"
+        COMMAND $<TARGET_FILE:xray> build -c "${_task_probe_source}" -o "${_task_probe_dir}/task_ready_generated.inc"
+        DEPENDS xray "${_task_probe_source}" VERBATIM)
+    add_executable(test_native_task_frame_counts "${PROJECT_SOURCE_DIR}/tests/cli/task_frame_probe.c"
+        "${_task_probe_dir}/task_ready_generated.inc")
+    target_include_directories(test_native_task_frame_counts PRIVATE "${PROJECT_SOURCE_DIR}/include" "${_task_probe_dir}")
+    target_link_libraries(test_native_task_frame_counts PRIVATE xray_native_runtime)
+    add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
+    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+endif()

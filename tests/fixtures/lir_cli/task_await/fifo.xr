@@ -1,0 +1,15 @@
+fn worker(value: i64) -> i64 {
+    print(value)
+    return value + 10
+}
+
+fn observe() {
+    const first = go worker(1)
+    const second = go worker(2)
+    print(0)
+    print(await second)
+    print(await first)
+    print(await second)
+}
+
+observe()
