@@ -43,6 +43,7 @@ static void c_task_calls(LirC *c) {
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
                     if (!v->callee || !c_task_step(c, v->callee)) continue;
+                    if (v->op == XR_LIR_GO && v->bits == XR_LIR_GO_MAY_SUSPEND) continue;
                     if (v->op != XR_LIR_CALL) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
@@ -82,7 +83,11 @@ static bool c_task_owned_string(const LirC *c, uint32_t id) {
 static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
-    if (f->parameter_count || f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64)) {
+    for (uint32_t p = 0; p < f->parameter_count; ++p)
+        if (f->parameter_types[p] != XR_LIR_I64) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
+        }
+    if (f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");
         return;
     }
@@ -152,38 +157,53 @@ static void c_task_dispatch(LirC *c) {
         if (v->op != XR_LIR_TASK_AWAIT) continue;
         c_format(c, "        if (frame->pc == %" PRIu32 ") {\n", b + 1);
         for (uint32_t id = 1; id <= f->value_count; ++id)
-            if (c_task_spilled(c, id, b + 1) && f->values[id - 1].type != XR_LIR_STRING)
-                c_format(c, "            v%" PRIu32 " = frame->v%" PRIu32 ";\n", id, id);
+            if (c_task_spilled(c, id, b + 1) && f->values[id - 1].type != XR_LIR_STRING) {
+                c_text(c, "            ");
+                c_value(c, id);
+                c_format(c, " = frame->v%" PRIu32 ";\n", id);
+            }
         c_format(c, "            goto xrl_resume%" PRIu32 ";\n        }\n", b + 1);
     }
     c_text(c, "    }\n");
 }
 
-static void c_task_worker(LirC *c) {
-    c_format(c, "static XrtTaskResult xrl_worker%" PRIu32 "(const int64_t *args, uint32_t count) {\n"
-        "    (void)args; (void)count;\n    return (XrtTaskResult){.kind=XRT_TASK_VALUE, .value=", c->function.id);
+static void c_task_worker(LirC *c, bool may_suspend) {
+    c_format(c, "static %s %s%" PRIu32 "(const int64_t *args, uint32_t count) {\n"
+        "    (void)args; (void)count;\n    return ", may_suspend ? "XrtTaskStep" : "XrtTaskResult",
+        may_suspend ? "xrl_start" : "xrl_worker", c->function.id);
+    if (c_task_step(c, c->function.id)) {
+        c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}%s);\n}\n",
+            c->function.id, c->view.parameter_count ? ", args" : "");
+        return;
+    }
+    c_text(c, may_suspend ? "(XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=" :
+        "(XrtTaskResult){.kind=XRT_TASK_VALUE, .value=");
     c_function_name(c, c->function.id);
     c_text(c, "(");
     for (uint32_t a = 0; a < c->view.parameter_count; ++a) {
         if (a) c_text(c, ", ");
         c_format(c, "args[%" PRIu32 "]", a);
     }
-    c_text(c, ")};\n}\n");
+    c_text(c, may_suspend ? ")}};\n}\n" : ")};\n}\n");
+}
+
+static void c_task_arguments(LirC *c, const XrLirInstructionView *v) {
+    if (!v->operand_count) { c_text(c, "NULL"); return; }
+    c_text(c, "(const int64_t[]){");
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        if (a) c_text(c, ", ");
+        c_value(c, v->operands[a]);
+    }
+    c_text(c, "}");
 }
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_GO) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn(xrl_worker%" PRIu32 ", ", v->result, v->callee);
-        if (!v->operand_count) c_text(c, "NULL");
-        else {
-            c_text(c, "(const int64_t[]){");
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
-                if (a) c_text(c, ", ");
-                c_value(c, v->operands[a]);
-            }
-            c_text(c, "}");
-        }
+        bool step = v->bits == XR_LIR_GO_MAY_SUSPEND;
+        c_format(c, "    v%" PRIu32 " = %s(%s%" PRIu32 ", ", v->result,
+            step ? "xrt_native_task_spawn_step" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);
+        c_task_arguments(c, v);
         c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
         return;
     }
@@ -211,10 +231,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         }
     }
     c_values_leave(c, site);
-    c_format(c, "        return (XrtTaskStep){.wait_for=v%" PRIu32 ", .resume=xrl_f%" PRIu32
+    c_format(c, "        return (XrtTaskStep){.wait_for=v%" PRIu32 ", .resume=%s%" PRIu32
         ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "};\n    }\n    goto xrl_ready%" PRIu32 ";\n"
         "xrl_resume%" PRIu32 ": ;\n    xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
-        arg, c->function.id, c->function.id, c->block, c->block, site);
+        arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, c->block, c->block, site);
     /* try_ready has already propagated any panic. A scheduled resume checks
      * its terminal outcome before rebuilding ordinary activation storage. */
     bool restored_frame = false;

@@ -4,5 +4,7 @@
   "panic": {"exit": 1, "stdout": "7\n0\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "live_string": {"exit": 0, "stdout": "already printed\n11\n温州猫\n12\n温州猫\n12\n", "stderr": ""},
   "panic_string": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-  "string_alias": {"exit": 0, "stdout": "2\nweek\nweek\nseven\n", "stderr": ""}
+  "string_alias": {"exit": 0, "stdout": "2\nweek\nweek\nseven\n", "stderr": ""},
+  "nested": {"exit": 0, "stdout": "1\n2\n3\n40\n4\n42\n42\n", "stderr": ""},
+  "nested_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
 }

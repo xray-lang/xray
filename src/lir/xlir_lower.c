@@ -129,7 +129,7 @@ typedef struct Lower {
     uint32_t initialization_count;
     XrLirStateLayout state_layout;
     uint32_t *state_slots, **module_cells;
-    uint8_t *state_required;
+    uint8_t *state_required, *worker_modes;
     bool prints, string_prints, arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool strict_utf8, lossy_utf8;
     uint8_t clock_kinds;
@@ -997,6 +997,7 @@ static void lower_modules_free(Lower *c) {
     xr_free((void *)c->state_layout.dependencies);
     xr_free((void *)c->state_layout.slots);
     xr_free(c->state_required);
+    xr_free(c->worker_modes);
     xr_free(c->module_order);
     xr_free(c->active_modules);
     xr_free(c->initializer_owner);
@@ -1644,12 +1645,17 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             lower_type(c, op->type) != XR_LIR_TASK_I64) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
-        XrXirEffect suspend;
         if (!worker->block_count || lower_hidden_state(c, target) || worker->result != XR_XIR_I64 ||
-            worker->parameter_count != op->args[1] || !lower_empty_error(worker->error_type) ||
-            xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) != XR_XIR_OK ||
-            suspend != XR_XIR_EFFECT_NONE)
-            return lower_unsupported(c, "go requires a synchronous i64 worker without module state");
+            worker->parameter_count != op->args[1] || !lower_empty_error(worker->error_type))
+            return lower_unsupported(c, "go requires an i64 worker without module state");
+        if (!c->worker_modes) c->worker_modes = lower_alloc(c, c->source->function_count, 1);
+        if (!c->worker_modes) return false;
+        if (!c->worker_modes[target]) {
+            XrXirEffect suspend;
+            if (xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) != XR_XIR_OK ||
+                suspend == XR_XIR_EFFECT_UNKNOWN) return lower_unsupported(c, "unresolved go worker suspension effect");
+            c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_MAY ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC);
+        }
         for (uint32_t a = 0; a < worker->parameter_count; ++a)
             if (worker->parameters[a] != XR_XIR_I64) return lower_unsupported(c, "go worker argument type");
         return lower_direct_call_valid(c, target, false) && lower_mark(c, target);
@@ -3356,6 +3362,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     XrLirInstruction call = {
         .op = op->op == XR_XIR_GO ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
+        .bits = op->op == XR_XIR_GO ? (uint64_t)(c->worker_modes[callee_index] - 1) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,

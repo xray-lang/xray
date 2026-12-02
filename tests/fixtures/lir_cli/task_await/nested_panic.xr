@@ -1,0 +1,17 @@
+fn divide(value: i64) -> i64 { return 12 / value }
+
+fn middle(value: i64) -> i64 {
+    const label = "after " + "leaf"
+    const leaf = go divide(value)
+    const number = await leaf
+    print(label)
+    return number
+}
+
+fn observe() {
+    const task = go middle(0)
+    print(7)
+    print(await task)
+}
+
+observe()

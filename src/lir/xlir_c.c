@@ -43,7 +43,7 @@ typedef struct LirCConstructedType {
 } LirCConstructedType;
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
-    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u };
+    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -778,7 +778,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime = c->tasks = true;
             if (v->op == XR_LIR_GO) {
                 c_visit(c, v->callee);
-                c->seen[v->callee - 1] |= LIR_C_TASK_WORKER;
+                c->seen[v->callee - 1] |= v->bits == XR_LIR_GO_MAY_SUSPEND ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
             if (v->op == XR_LIR_TASK_AWAIT) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
@@ -1012,9 +1012,13 @@ static void c_locations(LirC *c) {
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
-        c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency)%s\n",
-            c->function.id, definition ? " {" : ";");
-        if (definition) c_text(c, "    (void)saved; (void)dependency;\n");
+        c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
+            c->function.id, c->view.parameter_count ? ", const int64_t *args" : "", definition ? " {" : ";");
+        if (definition) {
+            c_text(c, "    (void)saved; (void)dependency;\n");
+            for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+                c_format(c, "    int64_t p%" PRIu32 " = args ? args[%" PRIu32 "] : 0; (void)p%" PRIu32 ";\n", p, p, p);
+        }
         return;
     }
     if (c_values_signature(c, definition)) return;
@@ -1419,14 +1423,17 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) {
-        if (c_task_step(c, c->function.id))
-            c_format(c, "    return xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0});\n", v->callee);
+        bool forward = c_task_step(c, c->function.id);
+        c_text(c, "    ");
+        if (forward) c_text(c, "return ");
         else {
-            c_text(c, "    ");
             if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
             else c_text(c, "(void)");
-            c_format(c, "xrt_native_task_drive_step(xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}), 0).value;\n", v->callee);
+            c_text(c, "xrt_native_task_drive_step(");
         }
+        c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
+        if (v->operand_count) { c_text(c, ", "); c_task_arguments(c, v); }
+        c_text(c, forward ? ");\n" : "), 0).value;\n");
         return;
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
@@ -1789,7 +1796,12 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         }
         c_signature(c, false);
-        if (c->seen[c->function.id - 1] & LIR_C_TASK_WORKER) c_task_worker(c);
+        uint8_t roles = c->seen[c->function.id - 1];
+        if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
+        if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
+        if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
+            c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
+                "    return xrl_f%" PRIu32 "(frame, result, NULL);\n}\n", c->function.id, c->function.id);
     }
     c_callable_entries(c);
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
