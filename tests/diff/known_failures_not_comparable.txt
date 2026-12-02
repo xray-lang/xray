@@ -89,7 +89,6 @@ tests/diff/cases/semantics/concurrency/mutex_cross_coroutine.xr  # error: struct
 tests/diff/cases/semantics/concurrency/mutex_generic_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/once_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/rwlock_generic_compose.xr  # error: struct declaration contract is not admitted
-tests/diff/cases/semantics/condition/bool_nullable_explicit.xr  # instruction type or signature mismatch
 tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: unreachable match arm is not admitted
 tests/diff/cases/semantics/coro/await_array.xr  # error: await requires one Task without aggregation or timeout
 tests/diff/cases/semantics/coro/await_non_rethrowing_forms_observe.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
@@ -120,12 +119,10 @@ tests/diff/cases/semantics/coro/task_transfer_return_local.xr  # GO is not suppo
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: constructed XIR failed checking without a recorded position (status 3)
 tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: struct declaration contract is not admitted
-tests/diff/cases/semantics/default_params/explicit_null_does_not_use_default.xr  # instruction type or signature mismatch
 tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: integer member has no admitted value-operation contract
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: expression cannot satisfy its declared type
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: value mutation requires a mutable named root
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/diff/cases/semantics/exception/assertion_same_t_parity.xr  # instruction type or signature mismatch
 tests/diff/cases/semantics/exception/catch_panic.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/core_assertion_channels.xr  # error: cannot infer all declaration type arguments; supply an explicit list
 tests/diff/cases/semantics/exception/defer_nested_function_call.xr  # error: E0392: defer may suspend or create a task. Reason $cleanup4 via $cleanup4 parameter `cleanup` (unqualif
