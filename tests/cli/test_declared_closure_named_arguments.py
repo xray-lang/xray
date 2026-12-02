@@ -48,14 +48,13 @@ def main() -> None:
         for index, (text, expected) in enumerate(positives):
             source.write_text(text + "\n", encoding="utf-8")
             command([binary, "check", str(source)])
-            if index in (2, 4, 6, 9):
+            if index in (2, 4, 6):
                 # Passing a closure as another closure's environment is outside
                 # the current LIR carrier. The same positional inputs reject.
                 for action in ([binary, "run", str(source)], [binary, "build", str(source), "-o", str(native)]):
                     result = command(action, 1)
-                    boundary = "throwing or variadic callable ABI" if index == 9 else "FUNCTION_REF captured physical binding transport"
                     assert result.stderr.decode("utf-8").strip().endswith(
-                        boundary + " is not supported by LIR lowering yet")
+                        "FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet")
                 continue
             assert command([binary, "run", str(source)]).stdout.replace(b"\r\n", b"\n") == expected
             command([binary, "build", str(source), "-o", str(native)])
@@ -88,7 +87,7 @@ def main() -> None:
                 command([binary, "build", "--c-only", str(source), "-o", str(output)])
                 products.append(output.read_bytes())
             assert products[0] == products[1], "named closure arguments changed generated C"
-    print("Declared closure names: thirteen checked declarations, six VM/native products, four existing LIR boundaries, seven exact diagnostics and three byte-identical C pairs PASS")
+    print("Declared closure names: thirteen checked declarations, seven VM/native products, three existing LIR boundaries, seven exact diagnostics and three byte-identical C pairs PASS")
 
 
 if __name__ == "__main__":

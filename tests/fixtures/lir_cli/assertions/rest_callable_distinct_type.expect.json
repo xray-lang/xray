@@ -1,0 +1,4 @@
+{
+  "first": ":5:45: error: callable conversion may only weaken its outer execution contract",
+  "native_refusal": true
+}

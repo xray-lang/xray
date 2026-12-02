@@ -1,8 +1,8 @@
 """First-use regressions of the public CLI: default stdlib discovery and BOM sources.
 
 The executable under test is the build-tree binary. With --source-tree-stdlib it
-is an uninstalled build that falls back to that checkout stdlib; without it the
-same relocated layout must fail and name every location it tried."""
+is an uninstalled build that can use the checkout stdlib. A relocated package
+build uses the embedded standard library when filesystem candidates are absent."""
 from __future__ import annotations
 
 import argparse
@@ -43,8 +43,7 @@ def main() -> int:
         passed += 1
         return result
 
-    # A relocated copy has neither <exe>/../stdlib nor <exe>/../lib/xray/stdlib,
-    # and its working directory has no stdlib: only the last candidate remains.
+    # Exercise default discovery with no standard library next to the executable or cwd.
     home = output / 'relocated'
     (home / 'bin').mkdir(parents=True)
     work = home / 'work'
@@ -53,25 +52,29 @@ def main() -> int:
     shutil.copyfile(binary, relocated)
     hello = work / 'hello.xr'
     hello.write_bytes(b'print("hello")\n')
-    tried = [home / 'stdlib', home / 'lib' / 'xray' / 'stdlib', work / 'stdlib']
+    candidates = [home / 'stdlib', home / 'lib' / 'xray' / 'stdlib', work / 'stdlib']
+    assert not any(candidate.exists() for candidate in candidates), candidates
     if args.source_tree_stdlib:
-        run('default-stdlib-run', [relocated, 'run', hello], work, base_env, (0, b'hello\n', b''))
-        published = work / 'hello.c'
-        run('default-stdlib-build-c', [relocated, 'build', '-c', hello, '-o', published], work, base_env,
-            (0, f'Generated: {published}\n'.encode(), b''))
-        assert published.stat().st_size > 0
+        scenario, source, stdout = 'default-stdlib', hello, b'hello\n'
     else:
-        listing = b''.join(b'    ' + str(path).encode() + b'\n' for path in tried)
-        run('default-stdlib-missing', [relocated, 'run', hello], work, base_env,
-            (1, b'', b'XR_RUN_6001: source path lookup failed (stage=4 status=not-found io=2)\n'
-                     b'  standard library locations tried:\n' + listing + HINT))
+        source = work / 'embedded.xr'
+        source.write_bytes(b'import math\nprint(math.sqrt(16.0))\n')
+        scenario, stdout = 'default-stdlib-embedded', b'4.0\n'
+    run(scenario + '-run', [relocated, 'run', source], work, base_env, (0, stdout, b''))
+    published = source.with_suffix('.c')
+    run(scenario + '-build-c', [relocated, 'build', '-c', source, '-o', published], work, base_env,
+        (0, f'Generated: {published}\n'.encode(), b''))
+    assert published.stat().st_size > 0
     # An explicit override is mandatory: it is the only location named.
     missing = home / 'missing-stdlib'
-    run('override-missing', [relocated, 'build', '-c', hello, '-o', work / 'unused.c'], work,
-        dict(base_env, XRAY_STDLIB_PATH=str(missing)),
-        (1, b'', b'XR_BUILD_6003: source path lookup failed (stage=4 status=not-found io=2)\n'
-                 b'  standard library locations tried:\n    ' + str(missing).encode() + b'\n' + HINT))
-    assert not (work / 'unused.c').exists()
+    missing_env = dict(base_env, XRAY_STDLIB_PATH=str(missing))
+    expected_error = (b'source path lookup failed (stage=4 status=not-found io=2)\n'
+                      b'  standard library locations tried:\n    ' + str(missing).encode() + b'\n' + HINT)
+    run('override-missing-run', [relocated, 'run', hello], work, missing_env, (1, b'', expected_error))
+    unused = work / 'unused.c'
+    run('override-missing', [relocated, 'build', '-c', hello, '-o', unused], work, missing_env,
+        (1, b'', expected_error))
+    assert not unused.exists()
 
     # A leading UTF-8 BOM is skipped by run and by build -c; columns exclude it.
     bom = output / 'bom'

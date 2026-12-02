@@ -13,7 +13,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     }
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (c->constructed_types[index]) return true;
-    if (node->element != XR_XIR_NEVER || (node->flags & XR_XIR_CALLABLE_REST))
+    if (node->element != XR_XIR_NEVER)
         return lower_unsupported(c, "throwing or variadic callable ABI");
     const XrXirTypeNode *result = xr_xir_type_node(c->source->types, node->result);
     if (result && result->kind == XR_XIR_TYPE_CALLABLE)
@@ -27,6 +27,8 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         return lower_unsupported(c, "nullable Array callable requires the Xray ABI");
     XrLirCallableParameter *parameters = lower_alloc(c, node->parameter_count, sizeof(*parameters));
     if (node->parameter_count && !parameters) return false;
+    /* Checked keeps rest types distinct and packs each call's tail into a final read Array.
+     * Lower that parameter through the same physical signature as other read Arrays. */
     bool good = true;
     for (uint32_t p = 0; p < node->parameter_count && good; ++p) {
         XrXirCallableParameter source = node->parameters[p];
