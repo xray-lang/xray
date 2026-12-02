@@ -209,7 +209,7 @@ static bool publication_parent(XtcXirPublication *owner, size_t *parent_units) {
     wchar_t filesystem[16];
     if (!GetVolumeInformationByHandleW(owner->parent_handle, NULL, 0, NULL, NULL, NULL, filesystem, 16))
         return publication_windows_error(owner, GetLastError());
-    if (memcmp(filesystem, L"NTFS", sizeof(L"NTFS"))) {
+    if (!xtc_xir_local_filesystem(filesystem)) {
         publication_fail(owner, XTC_XIR_PUBLICATION_UNSUPPORTED, 0); return false;
     }
     size_t name_bytes = (prefix + owner->leaf_units) * sizeof(wchar_t);

@@ -10,6 +10,7 @@
 #ifndef XTC_XIR_FILE_LEASE_H
 #define XTC_XIR_FILE_LEASE_H
 #include "xtc_xir_target.h"
+#include <stdbool.h>
 #include <wchar.h>
 
 typedef struct XtcXirFileLease XtcXirFileLease;
@@ -44,4 +45,11 @@ XR_FUNC const XtcXirDirectoryFacts *xtc_xir_file_lease_directory_facts(const Xtc
 XR_FUNC XrXirTargetStatus xtc_xir_file_lease_read(XtcXirFileLease *lease, size_t limit,
     void **owned_bytes, size_t *length);
 XR_FUNC void xtc_xir_file_lease_free(XtcXirFileLease *lease);
+/* Output publication and build workspaces rely on replace-by-rename, 128-bit
+ * file identity and extended directory enumeration on a local volume. NTFS
+ * and ReFS, which also backs Windows Dev Drives, provide all three. `name` is
+ * the file system name GetVolumeInformationByHandleW reports. */
+static inline bool xtc_xir_local_filesystem(const wchar_t *name) {
+    return !wcscmp(name, L"NTFS") || !wcscmp(name, L"ReFS");
+}
 #endif // XTC_XIR_FILE_LEASE_H

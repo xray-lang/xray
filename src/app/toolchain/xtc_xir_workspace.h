@@ -36,12 +36,12 @@ typedef struct XtcXirWorkspaceDiagnostic {
 
 /* Copies and preallocates through the supplied memory owner without disk I/O.
  * Output must be NULL and remains unchanged on failure. Calls are serial.
- * Limits include the root in depth; enum_bytes must hold one NTFS name.
+ * Limits include the root in depth; enum_bytes must hold one NTFS or ReFS name.
  * Windows requires a drive-absolute parent; POSIX requires an absolute one. */
 XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_new(XrCompileResources *resources,
     const XtcXirWorkspaceRequest *request, XtcXirWorkspace **output);
 /* Creates root/input/output exactly once. Any failure keeps this owner and
- * every partial creation for close. Windows: local drive-absolute NTFS only.
+ * every partial creation for close. Windows: local drive-absolute NTFS or ReFS only.
  * POSIX: mkdirat under the identity-checked parent descriptor, mode 0700. */
 XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create(XtcXirWorkspace *owner);
 /* Description only: paths can describe a partial failed create. */

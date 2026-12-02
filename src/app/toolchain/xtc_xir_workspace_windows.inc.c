@@ -113,7 +113,7 @@ static XtcXirWorkspaceStatus workspace_create_windows(XtcXirWorkspace *owner) {
     wchar_t filesystem[16] = {0};
     if (!GetVolumeInformationByHandleW(owner->parent_handle, NULL, 0, NULL, NULL, NULL, filesystem, 16))
         return workspace_error(owner, GetLastError());
-    if (memcmp(filesystem, L"NTFS", 5 * sizeof(wchar_t))) return workspace_fail(owner, XTC_XIR_WORKSPACE_UNSUPPORTED, 0);
+    if (!xtc_xir_local_filesystem(filesystem)) return workspace_fail(owner, XTC_XIR_WORKSPACE_UNSUPPORTED, 0);
     for (uint32_t attempt = 0; attempt < 16; ++attempt) {
         uint8_t nonce[16]; WorkspaceNode *node = &owner->nodes[0];
         NTSTATUS random = BCryptGenRandom(NULL, nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
