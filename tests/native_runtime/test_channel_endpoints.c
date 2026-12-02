@@ -32,7 +32,7 @@ static void drop_pair(XrtChannelPair p) {
     xrt_managed_drop(p.sender);
     xrt_managed_drop(p.receiver);
 }
-static XrtChannelResult send(Fixture *f, XrtManagedHeader *tx, int64_t message) {
+static XrtChannelResult fixture_send(Fixture *f, XrtManagedHeader *tx, int64_t message) {
     XrtChannelResult result;
     OK(xrt_channel_try_send(tx, f->i64, &message, &result));
     return result;
@@ -54,11 +54,11 @@ static void endpoints(Fixture *f) {
     CHECK(xrt_channel_try_recv(pair.sender, f->i64, &value, &state) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_channel_try_send(pair.sender, f->unit, &value, &state) == XRT_MANAGED_ARGUMENT);
     CHECK(receive(f, pair.receiver, &value) == XRT_CHANNEL_EMPTY);
-    CHECK(send(f, pair.sender, 7) == XRT_CHANNEL_SENT);
-    CHECK(send(f, pair.sender, 11) == XRT_CHANNEL_SENT);
-    CHECK(send(f, pair.sender, 12) == XRT_CHANNEL_FULL);
+    CHECK(fixture_send(f, pair.sender, 7) == XRT_CHANNEL_SENT);
+    CHECK(fixture_send(f, pair.sender, 11) == XRT_CHANNEL_SENT);
+    CHECK(fixture_send(f, pair.sender, 12) == XRT_CHANNEL_FULL);
     CHECK(receive(f, pair.receiver, &value) == XRT_CHANNEL_VALUE && value == 7);
-    CHECK(send(f, pair.sender, 13) == XRT_CHANNEL_SENT);
+    CHECK(fixture_send(f, pair.sender, 13) == XRT_CHANNEL_SENT);
     CHECK(xrt_managed_retain(pair.sender));
     xrt_managed_drop(pair.sender);
     OK(xrt_channel_is_closed(pair.receiver, &closed)); CHECK(!closed);
@@ -70,14 +70,14 @@ static void endpoints(Fixture *f) {
     xrt_managed_drop(pair.receiver);
 
     pair = make_pair(f, f->i64, 1);
-    CHECK(send(f, pair.sender, 2) == XRT_CHANNEL_SENT);
+    CHECK(fixture_send(f, pair.sender, 2) == XRT_CHANNEL_SENT);
     OK(xrt_channel_close(pair.receiver));
     OK(xrt_channel_close(pair.receiver));
     CHECK(receive(f, pair.receiver, &value) == XRT_CHANNEL_CLOSED);
     xrt_managed_drop(pair.receiver);
-    CHECK(send(f, pair.sender, 4) == XRT_CHANNEL_NO_RECEIVERS);
+    CHECK(fixture_send(f, pair.sender, 4) == XRT_CHANNEL_NO_RECEIVERS);
     OK(xrt_channel_close(pair.sender)); OK(xrt_channel_close(pair.sender));
-    CHECK(send(f, pair.sender, 4) == XRT_CHANNEL_CLOSED);
+    CHECK(fixture_send(f, pair.sender, 4) == XRT_CHANNEL_CLOSED);
     xrt_managed_drop(pair.sender);
 }
 
@@ -86,7 +86,7 @@ static XrtChannelSelection *prepare(Fixture *f, XrtChannelArm *arms, uint32_t co
     OK(xrt_channel_select_new(f->billing, arms, count, mode, &selection));
     return selection;
 }
-static XrtChannelWinner poll(XrtChannelSelection *s, uint64_t entropy, bool due) {
+static XrtChannelWinner fixture_select_poll(XrtChannelSelection *s, uint64_t entropy, bool due) {
     XrtChannelWinner winner;
     OK(xrt_channel_select_poll(s, entropy, due, &winner));
     return winner;
@@ -95,15 +95,15 @@ static XrtChannelWinner poll(XrtChannelSelection *s, uint64_t entropy, bool due)
 static void select_aliases(Fixture *f) {
     for (uint32_t pick = 0; pick < 3; ++pick) {
         XrtChannelPair first = make_pair(f, f->i64, 1), second = make_pair(f, f->i64, 1);
-        CHECK(send(f, first.sender, 11) == XRT_CHANNEL_SENT);
-        CHECK(send(f, second.sender, 17) == XRT_CHANNEL_SENT);
+        CHECK(fixture_send(f, first.sender, 11) == XRT_CHANNEL_SENT);
+        CHECK(fixture_send(f, second.sender, 17) == XRT_CHANNEL_SENT);
         XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, first.receiver, f->i64, NULL},
             {XRT_CHANNEL_ARM_RECEIVE, first.receiver, f->i64, NULL},
             {XRT_CHANNEL_ARM_RECEIVE, second.receiver, f->i64, NULL}};
         XrtChannelSelection *s = prepare(f, arms, 3, XRT_CHANNEL_WAIT);
         drop_pair(first); drop_pair(second);
-        CHECK(poll(s, 0, false).choice == XRT_CHANNEL_REROLL);
-        XrtChannelWinner winner = poll(s, pick + 3, false);
+        CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_REROLL);
+        XrtChannelWinner winner = fixture_select_poll(s, pick + 3, false);
         CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == pick && winner.result == XRT_CHANNEL_VALUE);
         int64_t output = 0;
         OK(xrt_channel_select_take(s, f->i64, &output));
@@ -118,27 +118,27 @@ static void select_closed(Fixture *f) {
     XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_CLOSED, p.receiver, f->i64, NULL},
         {XRT_CHANNEL_ARM_RECEIVE, p.receiver, f->i64, NULL}};
     XrtChannelSelection *s = prepare(f, arms, 2, XRT_CHANNEL_OTHERWISE);
-    CHECK(poll(s, 0, false).choice == XRT_CHANNEL_DEFAULT);
+    CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_DEFAULT);
     xrt_channel_select_drop(s);
     s = prepare(f, arms, 2, XRT_CHANNEL_WAIT);
-    CHECK(poll(s, 0, false).choice == XRT_CHANNEL_PENDING);
-    CHECK(send(f, p.sender, 61) == XRT_CHANNEL_SENT);
+    CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_PENDING);
+    CHECK(fixture_send(f, p.sender, 61) == XRT_CHANNEL_SENT);
     xrt_managed_drop(p.sender);
-    XrtChannelWinner winner = poll(s, 0, false);
+    XrtChannelWinner winner = fixture_select_poll(s, 0, false);
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == 1 && winner.result == XRT_CHANNEL_VALUE);
     int64_t value = 0;
     OK(xrt_channel_select_take(s, f->i64, &value)); CHECK(value == 61);
     xrt_channel_select_drop(s);
     s = prepare(f, arms, 2, XRT_CHANNEL_WAIT);
-    winner = poll(s, 0, false);
+    winner = fixture_select_poll(s, 0, false);
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == 0 && winner.result == XRT_CHANNEL_CLOSED);
     xrt_channel_select_drop(s);
     s = prepare(f, arms + 1, 1, XRT_CHANNEL_WAIT);
-    CHECK(poll(s, 0, false).choice == XRT_CHANNEL_IMPOSSIBLE);
+    CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_IMPOSSIBLE);
     xrt_channel_select_drop(s);
     s = prepare(f, arms + 1, 1, XRT_CHANNEL_AFTER);
-    CHECK(poll(s, 0, false).choice == XRT_CHANNEL_PENDING);
-    CHECK(poll(s, 0, true).choice == XRT_CHANNEL_TIMEOUT);
+    CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_PENDING);
+    CHECK(fixture_select_poll(s, 0, true).choice == XRT_CHANNEL_TIMEOUT);
     xrt_channel_select_drop(s);
     xrt_managed_drop(p.receiver);
 }
@@ -149,16 +149,16 @@ static void select_send(Fixture *f) {
     XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, p.sender, f->i64, &message};
     XrtChannelSelection *s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
     message = 18;
-    CHECK(poll(s, 0, false).result == XRT_CHANNEL_SENT);
+    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_SENT);
     CHECK(receive(f, p.receiver, &value) == XRT_CHANNEL_VALUE && value == 9);
     xrt_channel_select_drop(s);
     s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
     xrt_managed_drop(p.receiver);
-    CHECK(poll(s, 0, false).result == XRT_CHANNEL_NO_RECEIVERS);
+    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_NO_RECEIVERS);
     xrt_channel_select_drop(s);
     s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
     OK(xrt_channel_close(p.sender));
-    CHECK(poll(s, 0, false).result == XRT_CHANNEL_CLOSED);
+    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_CLOSED);
     xrt_channel_select_drop(s);
     xrt_managed_drop(p.sender);
 }
@@ -193,12 +193,12 @@ static void owned_payload(Fixture *f) {
     }
     CHECK(s != NULL);
     OK(xrt_managed_root_destroy(&root)); /* selection has the only string reference */
-    CHECK(poll(s, 0, false).result == XRT_CHANNEL_SENT);
+    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_SENT);
     xrt_channel_select_drop(s); /* FIFO now has the only string reference */
     XrtChannelArm recv_arm = {XRT_CHANNEL_ARM_RECEIVE, p.receiver, plan, NULL};
     s = prepare(f, &recv_arm, 1, XRT_CHANNEL_WAIT);
     drop_pair(p);
-    CHECK(poll(s, 0, false).result == XRT_CHANNEL_VALUE);
+    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_VALUE);
     text = NULL;
     OK(xrt_channel_select_take(s, plan, &text));
     xrt_channel_select_drop(s);
