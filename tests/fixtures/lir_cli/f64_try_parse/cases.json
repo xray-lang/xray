@@ -14,5 +14,13 @@
   },
   "reject_nullable": {
     "source_error": ":1:25: error: expression cannot satisfy its declared type"
+  },
+  "optional_scalar_equality": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\n2\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\n",
+    "stderr": ""
+  },
+  "reject_optional_scalar_equality": {
+    "source_error": ":2:17: error: equality requires the same declared operand type"
   }
 }

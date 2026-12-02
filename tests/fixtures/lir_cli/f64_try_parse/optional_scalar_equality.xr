@@ -1,0 +1,47 @@
+print(f64.tryParse("3.5") == 3.5)
+print(0.0 == f64.tryParse("-0.0"))
+print(f64.tryParse("bad") != 3.5)
+print(i64.tryParse("42") == 42)
+print(bool.tryParse("false") == false)
+
+fn compare(left: f64?, right: f64?) {
+    print(left == right)
+    print(left != right)
+}
+
+compare(null, null)
+compare(null, 3.5)
+compare(3.5, null)
+compare(3.5, 3.5)
+compare(3.5, 3.25)
+
+fn unordered(value: f64) {
+    const nan: f64? = value - value
+    print(nan == nan)
+    print(nan != nan)
+}
+unordered(f64.tryParse("1e400") ?? 0.0)
+
+fn withView(data: Slice<u8>, left: i64?, right: i64?) {
+    print(len(data))
+    print(left == right)
+}
+
+fn viewExample() {
+    const text = "ab"
+    withView(text.bytes(), 42, 42)
+}
+viewExample()
+
+fn compareText(left: string?, right: string?) {
+    print(left == right)
+    print(left != right)
+}
+compareText(null, "same")
+compareText("same", "same")
+
+fn compareNarrow(left: i8?, right: i8?) -> bool {
+    return left == right
+}
+print(compareNarrow(-128, -128))
+print(compareNarrow(-128, 127))

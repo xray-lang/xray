@@ -1,0 +1,4 @@
+fn equal(left: f64?, right: string?) -> bool {
+    return left == right
+}
+print(equal(2.0, "2"))
