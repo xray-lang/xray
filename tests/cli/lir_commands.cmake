@@ -1,3 +1,7 @@
+add_test(NAME test_cli_channel_endpoint_types
+    COMMAND $<TARGET_FILE:xray> check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/channel_endpoints.xr)
+set_tests_properties(test_cli_channel_endpoint_types PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")
+
 add_test(NAME test_lir_cli_commands
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_commands.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

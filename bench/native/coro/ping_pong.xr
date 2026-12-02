@@ -1,8 +1,7 @@
 fn receive(input: Receiver<i64>) -> i64 {
-    return match (input.recv()) {
-        Recv.Value { value } => value,
-        _ => panic("unexpected channel close"),
-    }
+    const value = input.recvOr(-1)
+    assert(value >= 0)
+    return value
 }
 
 fn respond(requests: Receiver<i64>, replies: Sender<i64>, count: i64) {

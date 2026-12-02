@@ -27,5 +27,5 @@ static bool source_channel_timed_call(SourceContext *ctx,AstNode *node,SourceVal
     if (!source_plan_expression(ctx,call->arguments[count-1],(SourceExpectedType){true,XR_XIR_I64,false,false},&operands[physical])) return false;
     if (operands[physical].type!=XR_XIR_I64) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel timeout requires i64 milliseconds");
     return source_recipe_group(ctx,(XrXirInstruction){.op=send ? XR_XIR_CHANNEL_SEND_TIMEOUT : XR_XIR_CHANNEL_RECV_TIMEOUT,.type=result},
-        operands,physical+1,value) && source_channel_member_reference(ctx,node,member);
+        operands,physical+1,value) && source_channel_member_reference(ctx,node,receiver.type,member);
 }

@@ -1,0 +1,1 @@
+fn wrong(input: Receiver<i64>) -> Sender<i64> { return input }

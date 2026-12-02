@@ -1,0 +1,2 @@
+const (tx, rx) = Channel<i64>(1)
+tx.recv()
