@@ -1,0 +1,63 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ */
+#ifndef XRAY_NATIVE_TASK_H
+#define XRAY_NATIVE_TASK_H
+#include "xray_export.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef uint32_t XrtTaskId;
+typedef enum XrtTaskResultKind {
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED
+} XrtTaskResultKind;
+struct XrtExecutionFailure;
+typedef struct XrtTaskResult {
+    XrtTaskResultKind kind;
+    int64_t value;
+    uint32_t source_id;
+    /* When present, borrowed for the lifetime of the observed task handle. */
+    const struct XrtExecutionFailure *failure;
+} XrtTaskResult;
+typedef struct XrtTaskStep XrtTaskStep;
+typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
+typedef void (*XrtTaskFrameDrop)(void *frame);
+struct XrtTaskStep {
+    /* A zero wait_for completes the task. Otherwise the scheduler owns the
+     * continuation, awaits the dependency, and resumes it on a later turn.
+     * Returning the same frame and destructor transfers it to the next wait. */
+    XrtTaskResult result;
+    XrtTaskId wait_for;
+    XrtTaskResume resume;
+    void *frame;
+    XrtTaskFrameDrop drop_frame;
+};
+typedef XrtTaskResult (*XrtNativeTaskWorker)(const int64_t *arguments, uint32_t argument_count);
+typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t argument_count);
+
+/* Spawn returns one owned reference. Arguments are copied at submission.
+ * Every additional language owner retains and releases its own reference. */
+XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
+XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
+/* Probe has no scheduling side effects. A pending probe preserves output.
+ * Only the outermost root may drive work with await. Both entries rethrow a
+ * stored execution failure with its original payload and source location. */
+XRAY_API void *xrt_native_task_frame_allocate(size_t size, uint32_t source_id);
+XRAY_API void xrt_native_task_frame_free(void *frame);
+XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
+XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
+XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
+XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId, uint32_t source_id);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

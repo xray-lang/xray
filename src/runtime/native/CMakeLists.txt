@@ -7,7 +7,7 @@ if(WIN32)
     set(native_filesystem_platform win)
 endif()
 add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_locations.c xnative_status.c
-    xnative_execution.c xnative_float.c xnative_module_state.c
+    xnative_execution.c xnative_task.c xnative_float.c xnative_module_state.c
     xnative_managed.c xnative_managed_root.c xnative_place.c
     xnative_backing_types.c xnative_string_backing.c xnative_string_backing_ops.c xnative_values.c
     xnative_array_backing.c xnative_array_ops.c xnative_array_slice.c xnative_map_backing.c xnative_set_backing.c xnative_value_plan.c xnative_value_image.c xnative_capture_backing.c

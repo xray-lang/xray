@@ -11,6 +11,7 @@
  *   changes across recovery, so no changed automatic owner is lost to a jump.
  */
 #include "xnative_execution.h"
+#include "xnative_task.h"
 #include "xnative_host_io.h"
 #include "xnative_module_state.h"
 #include "xnative_status.h"
@@ -36,9 +37,40 @@ typedef struct XrtExecutionBinding {
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
+    XrtSingleScheduler *tasks;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
+
+XR_FUNC XrtSingleScheduler *xrt_execution_tasks(void) {
+    return current_execution ? current_execution->tasks : NULL;
+}
+
+XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
+    if (!current_execution) {
+        run(context);
+        return true;
+    }
+    jmp_buf target;
+    XrtExecutionBinding step = *current_execution;
+    step.previous = current_execution;
+    step.failure = failure;
+    step.target = &target;
+    current_execution = &step;
+    bool completed = false;
+    if (setjmp(target) == 0) { run(context); completed = true; }
+    current_execution = step.previous;
+    return completed;
+}
+
+XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->target && owned && owned != binding->failure,
+        "Rethrow transfers an owned failure into the active execution");
+    *binding->failure = *owned;
+    *owned = (XrtExecutionFailure){0};
+    longjmp(*binding->target,1);
+}
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;
@@ -54,6 +86,7 @@ typedef struct XrtErrorField {
 } XrtErrorField;
 
 struct XrtErrorSnapshot {
+    atomic_size_t references;
     XrtBillingOwner *billing;
     size_t allocation;
     XrtSourceLocation location;
@@ -263,6 +296,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         .name=(const char *)copy+(name-(const char *)metadata),.name_size=name_size,
         .variant=(const char *)copy+(variant-(const char *)metadata),.variant_size=variant_size,
         .selected=selected,.fields=active_fields,.metadata=copy,.metadata_size=metadata_size,.values=values};
+    atomic_init(&failure->references,1);
     memcpy(copy,metadata,metadata_size);
     if (location) {
         char *path=(char *)(copy+metadata_size);
@@ -335,6 +369,23 @@ XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
 }
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
+XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {
+    if (!source || !empty || empty == source) return false;
+    XrtErrorSnapshot *error = source->kind == XRT_FAILURE_TRY_ASSERT ? source->detail.assertion :
+        source->kind == XRT_FAILURE_UNCAUGHT_ERROR ? source->detail.error : NULL;
+    if (error) {
+        size_t refs = atomic_load_explicit(&error->references,memory_order_relaxed);
+        do {
+            if (!refs || refs == SIZE_MAX) return false;
+        } while (!atomic_compare_exchange_weak_explicit(&error->references,&refs,refs+1,
+            memory_order_relaxed,memory_order_relaxed));
+    }
+    if (source->kind == XRT_FAILURE_MESSAGE_PANIC && !xrt_managed_retain(source->detail.message.message))
+        return false;
+    *empty = *source;
+    return true;
+}
+
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (!failure) return;
     XrtManagedHeader *message = failure->kind == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
@@ -343,7 +394,7 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (failure->kind == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
     *failure = (XrtExecutionFailure){0};
     xrt_managed_drop(message);
-    if (error) {
+    if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing=error->billing;
         xrt_managed_metadata_free(billing,error,error->allocation);
         xrt_billing_owner_drop(billing);
@@ -416,19 +467,25 @@ typedef struct XrtExecutionHooks {
 } XrtExecutionHooks;
 
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
-static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
-    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
+static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtSingleScheduler *tasks) {
     jmp_buf target;
     const XrtExecutionBinding binding = {.map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
-        .host_control = hooks.control, .temp = hooks.temp};
+        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
     current_execution = &binding;
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
     XrtExecutionStatus result;
     if (setjmp(target) == 0) {
         root(context);
+        if (tasks->first) {
+            XrtManagedStatus drained=xrt_single_drain(tasks);
+            if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
+        }
+        if (tasks->live) xrt_single_report_shutdown(tasks);
         result = XRT_EXECUTION_COMPLETED;
     } else result = XRT_EXECUTION_FAILURE;
+    xrt_single_dispose(tasks);
     if (hooks.retirement && hooks.retirement->retiring)
         hooks.retirement->retiring(hooks.retirement->context);
     XrOsIoStatus retired = xrt_value_root_drain_with(strings, hooks.close_metadata);
@@ -440,6 +497,12 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
         return XRT_EXECUTION_FAILURE;
     }
     return result;
+}
+
+static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
+    XrtSingleScheduler tasks = {.values=strings,.sources=map};
+    return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 
 static bool source_map_valid(const XrtSourceMap *map) {
