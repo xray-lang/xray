@@ -43,9 +43,6 @@ typedef struct XrLirSourceRequest {
     XrXirTarget target;
     /* Passed to lowering; see XrLirLowerRequest.inline_calls. */
     bool inline_calls;
-    /* Optional output on reaching Closed, even if backend lowering rejects an
-     * instruction later. Counts Closed instances before backend reachability. */
-    XrLirSuspendReport *suspend_report;
 } XrLirSourceRequest;
 
 typedef struct XrXirBuiltinStdlibModule XrXirBuiltinStdlibModule;
@@ -70,6 +67,11 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_source(const XrLirSourceRequest *reques
 /* Optional producer archive borrowed for this same source compilation. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRequest *,
     const XrXirBuiltinStdlibModule *, XrLirLowered *, XrLirSourceFailure *);
+
+/* Collect Checked suspend counts for Closed instances before backend reachability.
+ * The report remains available if a later backend stage rejects the program. */
+XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *,
+    const XrXirBuiltinStdlibModule *, XrLirSuspendReport *, XrLirLowered *, XrLirSourceFailure *);
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
     const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure);
