@@ -140,6 +140,57 @@ static void fanout(void *context) {
     xrt_native_task_release(shared.child,1);
     CHECK(!s->live);
 }
+static XrtTaskStep resolver(void *context,uint32_t worker_id,const int64_t *args,uint32_t count) {
+    (void)worker_id;
+    (void)args;
+    CHECK(count==0);
+    SharedWait *shared=context;
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    CHECK(shared->visits==2 && s->suspensions==2);
+    CHECK(xrt_single_resolve(s,shared->child,(XrtTaskResult){.value=30})==XRT_MANAGED_OK);
+    CHECK(xrt_single_resolve(s,shared->child,(XrtTaskResult){.value=10})==XRT_MANAGED_ARGUMENT);
+    return (XrtTaskStep){0};
+}
+static XrtTaskStep observed_cancel(void *unused,XrtTaskResult dep) {
+    (void)unused;
+    CHECK(dep.kind==XRT_TASK_CANCELLED);
+    return (XrtTaskStep){.result={.value=91}};
+}
+static XrtTaskStep wait_or_abandon(void *context,uint32_t worker_id,const int64_t *args,uint32_t count) {
+    (void)args;
+    CHECK(count==0);
+    XrtTaskId id=*(XrtTaskId *)context;
+    if (worker_id==1) return (XrtTaskStep){.wait_for=id,.resume=observed_cancel};
+    CHECK(xrt_single_release(xrt_execution_tasks(),id)==XRT_MANAGED_OK);
+    return (XrtTaskStep){0};
+}
+static void promise_fanout(void *context) {
+    (void)context;
+    SharedWait shared={0};
+    XrtTaskId first=0,second=0,signal=0;
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    CHECK(xrt_single_promise(s,&shared.child)==XRT_MANAGED_OK && !s->first);
+    CHECK(xrt_single_spawn(s,waiter,&shared,7,NULL,0,&first)==XRT_MANAGED_OK);
+    CHECK(xrt_single_spawn(s,waiter,&shared,7,NULL,0,&second)==XRT_MANAGED_OK);
+    CHECK(xrt_single_spawn(s,resolver,&shared,9,NULL,0,&signal)==XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(second,1).value==31 && xrt_native_task_await(first,1).value==31);
+    CHECK(xrt_native_task_await(shared.child,1).value==30);
+    xrt_native_task_release(shared.child,1);
+    xrt_native_task_release(first,1);
+    xrt_native_task_release(second,1);
+    xrt_native_task_release(signal,1);
+    CHECK(!s->live && !s->frames);
+    XrtTaskId abandoned=0;
+    CHECK(xrt_single_promise(s,&abandoned)==XRT_MANAGED_OK);
+    first=second=0;
+    CHECK(xrt_single_spawn(s,wait_or_abandon,&abandoned,1,NULL,0,&first)==XRT_MANAGED_OK);
+    CHECK(xrt_single_spawn(s,wait_or_abandon,&abandoned,2,NULL,0,&second)==XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(first,1).value==91);
+    xrt_native_task_release(first,1);
+    xrt_native_task_release(second,1);
+    CHECK(!s->live);
+    CHECK(xrt_single_resolve(s,abandoned,(XrtTaskResult){0})==XRT_MANAGED_ARGUMENT);
+}
 static XrtTaskResult cancelled(const int64_t *args,uint32_t count) {
     (void)args;
     CHECK(!count);
@@ -179,6 +230,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,promise_fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,panic_task,NULL)==XRT_EXECUTION_FAILURE);
     CHECK(failure.kind==XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code==420 && failure.detail.panic.source_id==1);
     xrt_execution_failure_drop(&failure);

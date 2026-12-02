@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_DONE } TaskState;
+typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PROMISE, TASK_DONE } TaskState;
 typedef struct TaskStart {
     XrtSingleWorker worker;
     XrtNativeTaskWorker leaf;
@@ -86,9 +86,9 @@ static void enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
     else s->first=t;
     s->last=t;
 }
-static XrtManagedStatus spawn(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
+static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
     uint32_t count, XrtTaskId *empty) {
-    if (!s || !empty || *empty || (count && !arguments) || (!start.worker && !start.leaf && !start.native))
+    if (!s || !empty || *empty || (count && !arguments))
         return XRT_MANAGED_ARGUMENT;
     if (s->last_id==UINT32_MAX || (count && sizeof(int64_t)>(SIZE_MAX-sizeof(XrtSingleTask))/count))
         return XRT_MANAGED_OVERFLOW;
@@ -106,7 +106,8 @@ static XrtManagedStatus spawn(XrtSingleScheduler *s, TaskStart start, const int6
     t->hash_next=s->buckets[slot];
     s->buckets[slot]=t;
     ++s->live;
-    enqueue(s,t);
+    if (start.worker || start.leaf || start.native) enqueue(s,t);
+    else t->state=TASK_PROMISE;
     *empty=t->id;
     return XRT_MANAGED_OK;
 }
@@ -116,7 +117,8 @@ XR_FUNC XrtManagedStatus xrt_single_spawn(XrtSingleScheduler *s, XrtSingleWorker
 }
 XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *s, XrtSingleWorker worker, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *empty) {
-    return spawn(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},arguments,count,empty);
+    if (!worker) return XRT_MANAGED_ARGUMENT;
+    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},arguments,count,empty);
 }
 
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
@@ -180,12 +182,16 @@ XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *s, XrtTaskId id) 
     ++t->owners;
     return XRT_MANAGED_OK;
 }
+static void finish(XrtSingleScheduler *, XrtSingleTask *);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
     if (s && s->disposing) return XRT_MANAGED_OK;
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
     --t->owners;
-    retire(s,t);
+    if (!t->owners && t->state==TASK_PROMISE) {
+        t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
+        finish(s,t);
+    } else retire(s,t);
     raise_unobserved(s);
     return XRT_MANAGED_OK;
 }
@@ -251,6 +257,21 @@ static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->waiting_first=t->waiting_last=NULL;
     --t->pins;
     retire(s,t);
+}
+XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *s, XrtTaskId *empty) {
+    return submit(s,(TaskStart){0},NULL,0,empty);
+}
+XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners || t->state!=TASK_PROMISE || (unsigned)result.kind>XRT_TASK_CANCELLED)
+        return XRT_MANAGED_ARGUMENT;
+    if (result.failure) {
+        if (!xrt_execution_failure_copy(result.failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
+        result.failure=&t->failure;
+    }
+    t->step.result=result;
+    finish(s,t);
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus run_one(XrtSingleScheduler *s) {
     XrtSingleTask *t=s->first;
@@ -368,7 +389,8 @@ static void check_status(XrtManagedStatus status,uint32_t source) {
 }
 static XrtTaskId native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source) {
     XrtTaskId id=0;
-    check_status(spawn(xrt_execution_tasks(),start,args,count,&id),source);
+    if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    check_status(submit(xrt_execution_tasks(),start,args,count,&id),source);
     return id;
 }
 XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
