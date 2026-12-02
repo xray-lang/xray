@@ -15,7 +15,11 @@ struct XrtChannelSelection {
     size_t bytes;
     uint32_t count, unique, received;
     XrtChannelFallback fallback;
-    bool done;
+    unsigned references;
+    uint64_t entropy;
+    XrtChannelWinner foreign_winner;
+    bool done, has_foreign_winner, polled;
+
 };
 
 _Static_assert(sizeof(XrtChannelSelection) % alignof(OwnedArm) == 0, "selection tail aligns owned arms");
@@ -33,7 +37,7 @@ static int queue_order(const void *left, const void *right) {
 }
 
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *selection) {
-    if (!selection) return;
+    if (!selection || --selection->references) return;
     for (uint32_t i = 0; i < selection->count; ++i) {
         OwnedArm *arm = selection_arms(selection) + i;
         if (!arm->endpoint) continue;
@@ -86,7 +90,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *billing, const 
     }
     memset(block, 0, bytes);
     XrtChannelSelection *s = block;
-    s->billing = billing; s->bytes = bytes; s->count = count; s->received = UINT32_MAX; s->fallback = fallback;
+    s->references = 1; s->billing = billing; s->bytes = bytes; s->count = count; s->received = UINT32_MAX; s->fallback = fallback;
     for (uint32_t i = 0; i < count; ++i) {
         status = selection_arm_prepare(s, inputs + i, i);
         if (status != XRT_MANAGED_OK) {
@@ -103,26 +107,34 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *billing, const 
 }
 
 typedef enum ArmReadiness { ARM_WAITING, ARM_READY, ARM_IMPOSSIBLE } ArmReadiness;
-static ArmReadiness arm_readiness(const OwnedArm *arm) {
+static ArmReadiness arm_readiness(const OwnedArm *arm, XrtChannelSelection *exclude) {
     ChannelQueue *q = arm->endpoint->queue;
     bool closed = q->sender_closed || q->receiver_closed;
     if (arm->kind == XRT_CHANNEL_ARM_SEND)
-        return closed || q->receivers.head || q->ring.count < q->ring.capacity ? ARM_READY : ARM_WAITING;
+        return closed || channel_peer(&q->receivers, exclude, false) || q->ring.count < q->ring.capacity ? ARM_READY : ARM_WAITING;
     if (arm->kind == XRT_CHANNEL_ARM_CLOSED)
         return closed && !q->ring.count ? ARM_READY : ARM_WAITING;
-    return q->ring.count || q->senders.head ? ARM_READY : closed ? ARM_IMPOSSIBLE : ARM_WAITING;
+    return q->ring.count || channel_peer(&q->senders, exclude, false) ? ARM_READY : closed ? ARM_IMPOSSIBLE : ARM_WAITING;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_t entropy,
     bool due, XrtChannelWinner *winner) {
-    if (!s || s->done || !winner || (due && s->fallback != XRT_CHANNEL_AFTER)) return XRT_MANAGED_ARGUMENT;
+    if (!s || !winner || (due && s->fallback != XRT_CHANNEL_AFTER)) return XRT_MANAGED_ARGUMENT;
+    if (s->has_foreign_winner) {
+        *winner = s->foreign_winner;
+        s->has_foreign_winner = false;
+        return XRT_MANAGED_OK;
+    }
+    if (s->done) return XRT_MANAGED_ARGUMENT;
+    s->entropy = entropy;
+    s->polled = true;
     XrtChannelWait *notify = NULL;
     ChannelEndpoint **order = selection_order(s);
     for (uint32_t i = 0; i < s->unique; ++i) channel_lock(order[i]->queue);
     uint64_t ready = 0;
     bool possible = false;
     for (uint32_t i = 0; i < s->count; ++i) {
-        ArmReadiness state = arm_readiness(selection_arms(s) + i);
+        ArmReadiness state = arm_readiness(selection_arms(s) + i, s);
         if (state == ARM_READY) ++ready;
         if (state != ARM_IMPOSSIBLE) possible = true;
     }
@@ -137,17 +149,20 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
             current.choice = XRT_CHANNEL_TIMEOUT;
         } else for (uint32_t i = 0; i < s->count; ++i) {
             OwnedArm *arm = selection_arms(s) + i;
-            if (arm_readiness(arm) != ARM_READY || pick--) continue;
+            if (arm_readiness(arm, s) != ARM_READY || pick--) continue;
             current.choice = XRT_CHANNEL_SELECTED;
             current.arm = i;
             ChannelQueue *q = arm->endpoint->queue;
             switch (arm->kind) {
             case XRT_CHANNEL_ARM_RECEIVE:
-                status = channel_recv_locked(q, arm->value, &current.result, &notify);
-                if (status == XRT_MANAGED_OK) { arm->initialized = true; s->received = i; }
+                status = channel_recv_locked(q, arm->value, &current.result, &notify, s);
+                if (status == XRT_MANAGED_OK && current.result == XRT_CHANNEL_VALUE) {
+                    arm->initialized = true; s->received = i;
+                } else if (status == XRT_MANAGED_OK) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_SEND:
-                status = channel_send_locked(q, arm->value, &current.result, &notify);
+                status = channel_send_locked(q, arm->value, &current.result, &notify, s);
+                if (status == XRT_MANAGED_OK && current.result == XRT_CHANNEL_FULL) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_CLOSED:
                 current.result = XRT_CHANNEL_CLOSED;
@@ -170,7 +185,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const XrtValuePlan *plan, void *empty) {
-    if (!s || !s->done || s->received == UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+    if (!s || !s->done || s->has_foreign_winner || s->received == UINT32_MAX) return XRT_MANAGED_ARGUMENT;
     OwnedArm *arm = selection_arms(s) + s->received;
     ChannelQueue *q = arm->endpoint->queue;
     if (q->element != plan || !arm->initialized || (q->stride && !empty)) return XRT_MANAGED_ARGUMENT;
@@ -182,10 +197,11 @@ XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const X
 struct XrtChannelSelectWatch {
     XrtBillingOwner *billing;
     XrtChannelWake wake;
+    XrtChannelSelection *selection;
     size_t bytes;
     uint32_t count;
     _Atomic(unsigned) refs;
-    _Atomic(bool) fired;
+    _Atomic(bool) fired, claimed;
 };
 _Static_assert(sizeof(XrtChannelSelectWatch) % alignof(XrtChannelWait *) == 0, "watch tail aligns registration pointers");
 static XrtChannelWait **watch_nodes(XrtChannelSelectWatch *watch) {
@@ -196,6 +212,7 @@ static void watch_release(void *context) {
     if (atomic_fetch_sub_explicit(&watch->refs, 1, memory_order_acq_rel) != 1) return;
     XrtBillingOwner *billing = watch->billing;
     if (watch->wake.lease.drop) watch->wake.lease.drop(watch->wake.lease.context);
+    xrt_channel_select_drop(watch->selection);
     xrt_managed_metadata_free(billing, watch, watch->bytes);
     xrt_billing_owner_drop(billing);
 }
@@ -205,6 +222,28 @@ static void watch_fire(void *context) {
         watch->wake.ready(watch->wake.lease.context);
 }
 
+/* SINGLE owns selection state. The first genuine peer to claim any of the
+ * parked selection's offers invalidates every other offer. Payload movement
+ * and both winner identities are committed before either continuation runs. */
+static XrtChannelWait *channel_peer(ChannelWaitList *list, XrtChannelSelection *exclude, bool claim) {
+    for (XrtChannelWait *peer = list->head; peer; peer = peer->next) {
+        XrtChannelSelectWatch *watch = peer->offer;
+        if (!watch) return peer;
+        if (watch->selection == exclude || watch->selection->done ||
+            atomic_load_explicit(&watch->fired, memory_order_acquire) ||
+            atomic_load_explicit(&watch->claimed, memory_order_acquire)) continue;
+        if (!claim || !atomic_exchange_explicit(&watch->claimed, true, memory_order_acq_rel)) return peer;
+    }
+    return NULL;
+}
+static void offer_delivery(XrtChannelWait *peer, XrtChannelResult result) {
+    XrtChannelSelection *s = peer->offer->selection;
+    OwnedArm *arm = selection_arms(s) + peer->ordinal;
+    arm->initialized = result == XRT_CHANNEL_VALUE;
+    if (arm->initialized) s->received = peer->ordinal;
+    s->foreign_winner = (XrtChannelWinner){XRT_CHANNEL_SELECTED, peer->ordinal, result};
+    s->done = true; s->has_foreign_winner = true;
+}
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *watch) {
     if (!watch) return;
     atomic_store_explicit(&watch->fired, true, memory_order_release);
@@ -214,24 +253,34 @@ XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *watch) {
 
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtChannelWake wake,
     XrtChannelSelectWatch **empty) {
-    if (!s || s->done || !empty || *empty || !wake.ready ||
+    if (!s || s->done || !s->polled || !empty || *empty || !wake.ready ||
         ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
-    size_t bytes = sizeof(XrtChannelSelectWatch) + sizeof(XrtChannelWait *) * s->unique;
+    uint32_t offers = 0;
+    for (uint32_t i = 0; i < s->count; ++i) {
+        OwnedArm *arm = selection_arms(s) + i;
+        if (!arm->endpoint->queue->capacity && arm->kind != XRT_CHANNEL_ARM_CLOSED) ++offers;
+    }
+    if (s->references == UINT_MAX) return XRT_MANAGED_REFCOUNT;
+    size_t bytes = sizeof(XrtChannelSelectWatch) + sizeof(XrtChannelWait *) * (s->unique + offers);
     if (!xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing, bytes, &block);
     if (status != XRT_MANAGED_OK) { xrt_billing_owner_drop(s->billing); return status; }
     XrtChannelSelectWatch *watch = block;
-    *watch = (XrtChannelSelectWatch){.billing=s->billing, .bytes=bytes};
+    *watch = (XrtChannelSelectWatch){.billing=s->billing, .bytes=bytes, .selection=s};
+    ++s->references;
     atomic_init(&watch->refs, 1);
     atomic_init(&watch->fired, false);
+    atomic_init(&watch->claimed, false);
     if (wake.lease.retain && !wake.lease.retain(wake.lease.context)) {
         watch_release(watch);
         return XRT_MANAGED_REFCOUNT;
     }
     watch->wake = wake;
-    for (uint32_t i = 0; i < s->unique; ++i) {
-        ChannelEndpoint *end = selection_order(s)[i];
+    for (uint32_t i = 0; i < s->unique + s->count; ++i) {
+        OwnedArm *arm = i >= s->unique ? selection_arms(s) + (i - s->unique) : NULL;
+        if (arm && (arm->endpoint->queue->capacity || arm->kind == XRT_CHANNEL_ARM_CLOSED)) continue;
+        ChannelEndpoint *end = arm ? arm->endpoint : selection_order(s)[i];
         void *node = NULL;
         status = xrt_managed_metadata_allocate(end->queue->billing, sizeof(XrtChannelWait), &node);
         if (status != XRT_MANAGED_OK) break;
@@ -240,26 +289,43 @@ XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtCha
             status = XRT_MANAGED_REFCOUNT; break;
         }
         XrtChannelWait *w = node;
-        *w = (XrtChannelWait){.endpoint=end, .watching=true,
+        *w = (XrtChannelWait){.endpoint=end, .watching=!arm,
             .wake={.ready=watch_fire, .lease={.context=watch, .drop=watch_release}}};
+        if (arm) {
+            w->offer = watch; w->ordinal = i - s->unique; w->value = arm->value;
+        }
         atomic_init(&w->refs, 1);
         atomic_fetch_add_explicit(&watch->refs, 1, memory_order_relaxed);
         watch_nodes(watch)[watch->count++] = w;
     }
     if (status != XRT_MANAGED_OK) { xrt_channel_select_watch_drop(watch); return status; }
 
+    /* A pending selection's duplicate arms still compete independently.
+     * Shuffle its offers before registration so aliases gain no source-order preference. */
+    uint64_t seed = s->entropy;
+    for (uint32_t n = offers; n > 1; --n) {
+        uint64_t draw;
+        do {
+            seed += UINT64_C(0x9e3779b97f4a7c15);
+            draw = xr_hash_core_mix_u64(seed);
+        } while (draw < (UINT64_C(0) - n) % n);
+        XrtChannelWait **offered = watch_nodes(watch) + s->unique;
+        uint32_t pick = (uint32_t)(draw % n);
+        XrtChannelWait *swap = offered[n-1]; offered[n-1] = offered[pick]; offered[pick] = swap;
+    }
     ChannelEndpoint **order = selection_order(s);
     for (uint32_t i = 0; i < s->unique; ++i) channel_lock(order[i]->queue);
     bool ready = s->fallback == XRT_CHANNEL_OTHERWISE, possible = false;
     for (uint32_t i = 0; i < s->count; ++i) {
-        ArmReadiness state = arm_readiness(selection_arms(s) + i);
+        ArmReadiness state = arm_readiness(selection_arms(s) + i, s);
         if (state == ARM_READY) ready = true;
         if (state != ARM_IMPOSSIBLE) possible = true;
     }
     ready |= !possible && s->fallback == XRT_CHANNEL_WAIT;
     if (!ready) for (uint32_t i = 0; i < watch->count; ++i) {
         XrtChannelWait *w = watch_nodes(watch)[i];
-        ChannelWaitList *list = &w->endpoint->queue->watchers;
+        ChannelQueue *q = w->endpoint->queue;
+        ChannelWaitList *list = w->watching ? &q->watchers : w->endpoint->sender ? &q->senders : &q->receivers;
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
         w->state = WAIT_LINKED; w->prev = list->tail;
         if (list->tail) list->tail->next = w; else list->head = w;

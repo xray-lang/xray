@@ -15,7 +15,7 @@ typedef struct Exchange {
     XrtChannelPair pair;
     XrtValuePlan *element;
     unsigned stage;
-    bool cancel, select;
+    bool cancel, select, send_select;
 } Exchange;
 typedef struct ReceiveFrame {
     Exchange *exchange;
@@ -80,6 +80,15 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
     CHECK(id == 2 && x->stage == 1 && scheduler->suspensions == 1);
     if (x->cancel) {
         OK(xrt_channel_close(x->pair.sender));
+    } else if (x->send_select) {
+        int64_t value = 173;
+        XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, x->pair.sender, x->element, &value};
+        XrtChannelSelection *sending = NULL;
+        OK(xrt_channel_select_new(scheduler->billing, &arm, 1, XRT_CHANNEL_WAIT, &sending));
+        XrtChannelWinner winner;
+        OK(xrt_channel_select_poll(sending, 0, false, &winner));
+        CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.result == XRT_CHANNEL_SENT);
+        xrt_channel_select_drop(sending);
     } else {
         int64_t value = 173;
         XrtChannelTaskWait sent = {0};
@@ -111,9 +120,9 @@ void channel_scheduler_cases(const XrtChannelTypes *types, XrtValuePlan *element
     XrtSourceLocation loc = {.path="wait.xr", .path_length=7, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&loc, 1, &locations) == XRT_LOCATION_OK);
-    for (unsigned i = 0; i < 4; ++i) {
-        Exchange x = {.element=element, .cancel=(i & 1u) != 0, .select=i >= 2};
-        OK(xrt_channel_new(types, element, x.select ? 1 : 0, &x.pair));
+    for (unsigned i = 0; i < 5; ++i) {
+        Exchange x = {.element=element, .cancel=(i & 1u) != 0, .select=i >= 2, .send_select=i==4};
+        OK(xrt_channel_new(types, element, x.select && !x.send_select ? 1 : 0, &x.pair));
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded(locations, &failure, run_exchange, &x) == XRT_EXECUTION_COMPLETED);
         xrt_managed_drop(x.pair.sender); xrt_managed_drop(x.pair.receiver);

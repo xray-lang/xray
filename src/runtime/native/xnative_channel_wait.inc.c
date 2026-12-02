@@ -7,7 +7,7 @@ static void wait_release(XrtChannelWait *w) {
     if (atomic_fetch_sub_explicit(&w->refs, 1, memory_order_acq_rel) != 1) return;
     ChannelEndpoint *end = w->endpoint;
     ChannelQueue *q = end->queue;
-    if (w->value) {
+    if (w->value && !w->offer) {
         if (w->owns_value) xrt_value_drop(q->element, w->value);
         xrt_managed_metadata_free_aligned(q->billing, w->value, q->stride, q->alignment);
     }
@@ -61,8 +61,8 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
 
     XrtChannelWait *notify = NULL;
     channel_lock(q);
-    status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify) :
-        channel_recv_locked(q, w->value, &w->result, &notify);
+    status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL) :
+        channel_recv_locked(q, w->value, &w->result, &notify, NULL);
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
         if (w->result == XRT_CHANNEL_FULL || w->result == XRT_CHANNEL_EMPTY) {

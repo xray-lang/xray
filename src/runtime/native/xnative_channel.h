@@ -21,7 +21,8 @@ typedef enum XrtChannelResult {
     XRT_CHANNEL_CLOSED, XRT_CHANNEL_NO_RECEIVERS, XRT_CHANNEL_CANCELLED
 } XrtChannelResult;
 
-/* Prepare endpoint metadata once per execution. A pair owns two independent
+/* SINGLE execution owns these values, selections and callbacks.
+ * Prepare endpoint metadata once per execution. A pair owns two independent
  * managed references; ordinary managed copies/drops implement endpoint aliasing. */
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *, XrtChannelTypes *empty);
 XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
@@ -94,7 +95,11 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
 /* Register a one-shot wake after a pending poll. All queues are checked
  * together with registration, so a producer arriving between poll and park
- * cannot be lost. The scheduler polls again after wake (or timer expiry).
+ * cannot be lost. On an unbuffered channel, send and receive arms offer
+ * a rendezvous to ordinary peers or another selection. Matching one offer
+ * commits both participants and invalidates its siblings; a selection
+ * cannot rendezvous with itself. The scheduler polls again after wake or
+ * timer expiry to receive the winning tag.
  * Dropping this watch revokes every registration without another callback. */
 typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
