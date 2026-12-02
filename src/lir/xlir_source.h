@@ -28,6 +28,11 @@ typedef enum XrLirSourceStatus {
     XR_LIR_SOURCE_TEST_SELECTION_FAILED
 } XrLirSourceStatus;
 
+typedef struct XrLirSuspendReport {
+    uint32_t synchronous, may_suspend, unresolved, unavailable;
+    bool collected;
+} XrLirSuspendReport;
+
 typedef struct XrLirSourceRequest {
     XrCompileResources *resources;
     const char *entry_path;
@@ -38,6 +43,9 @@ typedef struct XrLirSourceRequest {
     XrXirTarget target;
     /* Passed to lowering; see XrLirLowerRequest.inline_calls. */
     bool inline_calls;
+    /* Optional output on reaching Closed, even if backend lowering rejects an
+     * instruction later. Counts Closed instances before backend reachability. */
+    XrLirSuspendReport *suspend_report;
 } XrLirSourceRequest;
 
 typedef struct XrXirBuiltinStdlibModule XrXirBuiltinStdlibModule;

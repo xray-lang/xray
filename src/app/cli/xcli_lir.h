@@ -16,6 +16,8 @@
 /* Both outputs must be empty. Success transfers independent owners. */
 XR_FUNC int xr_cli_lir_compile(const char *input, XrCompileResources **resources,
     XrLirLowered *output);
+XR_FUNC int xr_cli_lir_compile_with_report(const char *input, XrCompileResources **resources,
+    XrLirLowered *output, XrLirSuspendReport *report);
 typedef struct XrCliTestCompileFailure {
     XrCompileResources *resources;
     XrSourceCompileStatus status;

@@ -101,6 +101,23 @@ def main() -> None:
             assert destination.read_bytes() == sentinel, name
 
     def verify_effects():
+        source = fixtures / "suspend_report" / "instances.xr"
+        executable = work / ("suspend-report.exe" if os.name == "nt" else "suspend-report")
+        report = run("suspend-report-build",
+                     [binary, "build", "--native", "-v", source, "-o", executable], 0)
+        counts = re.search(rb"potentially_suspending=(\d+)/(\d+) synchronous=(\d+) "
+                           rb"may_suspend=(\d+) unresolved=(\d+) unavailable=(\d+)\n", report.stderr)
+        assert counts, report.stderr
+        potential, total, synchronous, may, unresolved, missing = map(int, counts.groups())
+        # Both concrete instances call a stored function parameter. The unused
+        # await is a known suspension point in the pre-reachability report.
+        assert (potential, may, unresolved, missing) == (3, 1, 2, 0), counts.groups()
+        assert total == synchronous + potential and synchronous > 0, counts.groups()
+        vm = run("suspend-report-vm", [binary, "run", source], 0)
+        native = run("suspend-report-native", [executable], 0)
+        assert vm.stdout == native.stdout == b"42\ntrue\n"
+        assert not vm.stderr and not native.stderr
+
         verify_nonescape()
         effects = fixtures / "effects"
         for name in ("pure_recursive_import", "pure_import_go", "pure_scoped_go", "generic_stringable", "nosuspend_literal",

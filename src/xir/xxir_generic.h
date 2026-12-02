@@ -11,7 +11,7 @@
  */
 #ifndef XXIR_GENERIC_H
 #define XXIR_GENERIC_H
-#include "xxir.h"
+#include "xxir_effects.h"
 XR_FUNC XrXirStatus xr_xir_compile_specialize(const XrXirArtifact *checked, XrXirArtifact **output, XrXirDiagnostic *diagnostic, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xr_xir_check_instance_alignments(const XrXirArtifact *checked,
     uint32_t *declaration, XrCompileRequestControl *control);
@@ -20,6 +20,11 @@ XR_FUNC XrXirStatus xr_xir_check_instance_alignments(const XrXirArtifact *checke
  * metadata correspondence, not permission to execute or specialize a body. */
 XR_FUNC XrXirStatus xr_xir_compile_specialization_origin(const XrXirArtifact *artifact,
     uint32_t function, uint32_t *output);
+/* Read the source declaration's conservative suspension fact for a Closed
+ * function, including a generic instance. UNKNOWN stays distinct from NONE.
+ * The result describes the function, not every site in its body. */
+XR_FUNC XrXirStatus xr_xir_compile_specialization_suspend(const XrXirArtifact *artifact,
+    uint32_t function, XrXirEffect *output);
 XR_FUNC XrXirStatus xr_xir_compile_generics_structure_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_binders_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_argument(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, XrXirType type);

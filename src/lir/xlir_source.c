@@ -285,6 +285,23 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
     return selected;
 }
 
+static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendReport *output) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
+    XrLirSuspendReport report = {.collected = true};
+    for (uint32_t i = 0; i < module->function_count; ++i) {
+        XrXirEffect suspend;
+        if (xr_xir_compile_specialization_suspend(closed, i, &suspend) != XR_XIR_OK)
+            ++report.unavailable;
+        else if (suspend == XR_XIR_EFFECT_NONE)
+            ++report.synchronous;
+        else if (suspend == XR_XIR_EFFECT_MAY)
+            ++report.may_suspend;
+        else
+            ++report.unresolved;
+    }
+    *output = report;
+}
+
 static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
     const XrXirBuiltinStdlibModule *archive,
     XrLirLowered *output, XrLirTestPlan **plan_output, const SourceRoleFilter *filter,
@@ -296,6 +313,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         !xr_xir_compile_source_failure_empty(&failure->source_failure))
         return XR_LIR_SOURCE_BAD_ARGUMENT;
 
+    if (request->suspend_report) *request->suspend_report = (XrLirSuspendReport){0};
     XrCompilerSession *session = NULL;
     XrModuleIdentityAuthority authority = {0};
     char *root = NULL;
@@ -362,6 +380,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
             &specialization, NULL);
     }
     if (failure->specialization_status != XR_XIR_OK) goto cleanup;
+    if (request->suspend_report) source_suspend_report(closed, request->suspend_report);
 
     status = XR_LIR_SOURCE_LOWER_FAILED;
     XrLirLowerRequest lower_request = {closed, source.snapshot, false, request->inline_calls};
