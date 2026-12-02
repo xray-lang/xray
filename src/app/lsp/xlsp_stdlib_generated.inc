@@ -654,9 +654,9 @@ static const XlspSymbolInfo g_xlsp_stdlib_text_symbols[] = {
     {"trimStart", XLSP_SYM_FUNCTION, "fn(value: string): string", "", NULL, 0},
     {"trimEnd", XLSP_SYM_FUNCTION, "fn(value: string): string", "", NULL, 0},
     {"trim", XLSP_SYM_FUNCTION, "fn(value: string): string", "", NULL, 0},
-    {"reverseRunes", XLSP_SYM_FUNCTION, "fn(value: string): string", "", NULL, 0},
     {"padStart", XLSP_SYM_FUNCTION, "fn(value: string, targetLength: i64, padding?: string): string", "", NULL, 0},
     {"padEnd", XLSP_SYM_FUNCTION, "fn(value: string, targetLength: i64, padding?: string): string", "", NULL, 0},
+    {"reverseRunes", XLSP_SYM_FUNCTION, "fn(value: string): string", "", NULL, 0},
     {"translate", XLSP_SYM_FUNCTION, "fn(value: string, table: Map<string, string>): string", "", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_TEXT_SYMBOL_COUNT 9
