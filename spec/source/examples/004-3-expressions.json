@@ -198,7 +198,7 @@
   },
   "expr-new": {
     "fence": "xray @id=expr-new",
-    "code": "var p = Point(1.0, 2.0)\nvar arr = Array<i64>()\nconst ch = Channel<i64>(10)\nvar m = Map<string, i64>()"
+    "code": "var p = Point(1.0, 2.0)\nvar arr = Array<i64>()\nconst (tx, rx) = Channel<i64>(10)\nvar m = Map<string, i64>()"
   },
   "expr-literal-constructor-relation": {
     "fence": "xray @id=expr-literal-constructor-relation @check",

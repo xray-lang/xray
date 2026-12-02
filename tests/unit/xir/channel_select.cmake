@@ -8,3 +8,9 @@ endif()
 add_test(NAME test_xir_channel_select COMMAND test_xir_channel_select)
 set_tests_properties(test_xir_channel_select PROPERTIES
     LABELS "unit;xir;channel;ownership;runtime;faults" TIMEOUT 60)
+
+add_executable(test_xir_select_arm_types xir/test_xir_select_arm_types.c)
+target_include_directories(test_xir_select_arm_types PRIVATE ${XRAY_COMMON_INCLUDES})
+target_link_libraries(test_xir_select_arm_types PRIVATE xray_xir_source)
+add_test(NAME test_xir_select_arm_types COMMAND test_xir_select_arm_types)
+set_tests_properties(test_xir_select_arm_types PROPERTIES LABELS "unit;xir;channel;checked" TIMEOUT 30)

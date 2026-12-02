@@ -1080,8 +1080,9 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             return true;
         case AST_SELECT_CASE:
             sig_name(s, "var", n->as.select_case.var_name);
-            sig_add(s, " send=%d default=%d timeout=%d", n->as.select_case.is_send ? 1 : 0,
-                    n->as.select_case.is_default ? 1 : 0, n->as.select_case.is_timeout ? 1 : 0);
+            sig_add(s, " send=%d default=%d timeout=%d", n->as.select_case.kind == XR_SELECT_SEND,
+                    n->as.select_case.kind == XR_SELECT_DEFAULT, n->as.select_case.kind == XR_SELECT_TIMEOUT);
+            if (n->as.select_case.kind == XR_SELECT_CLOSED) sig_add(s, " closed");
             return true;
         case AST_SCOPE_BLOCK:
             sig_add(s, " mode=%u", (unsigned) n->as.scope_block.scope_mode);

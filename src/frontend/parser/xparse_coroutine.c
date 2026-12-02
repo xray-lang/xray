@@ -435,278 +435,135 @@ AstNode *xr_parse_defer_statement(Parser *parser) {
     return body ? xr_ast_defer_stmt(parser->compiler_session, body, line) : NULL;
 }
 
-/*
- * Parse select statement
- * select { msg from ch => ..., value to ch => ..., _ => ... }
- */
-AstNode *xr_parse_select_statement(Parser *parser) {
-    if (!xr_parser_healthy(parser)) return NULL;
-    XR_DCHECK(parser != NULL, "parse_select_statement: NULL parser");
-    int line = parser->previous.line;  // select keyword already consumed
-    int column = parser->previous.column;
+static bool select_direction_word(Parser *parser, const Token *token) {
+    return token->type == TK_NAME &&
+        ((token->length == 2 && !xr_parser_compare_bytes(parser, token->start, "to", 2)) ||
+         (token->length == 4 && !xr_parser_compare_bytes(parser, token->start, "from", 4)));
+}
 
-    // Expect '{'
-    if (!xr_parser_match(parser, TK_LBRACE)) {
-        do {
-            xr_parser_error(parser, "expected '{' after select");
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return NULL;
+static bool select_starts_closed_arm(Parser *parser) {
+    if (!xr_parser_check_name(parser, "closed")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner, sizeof(lookahead)) !=
+        XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    Token token = xr_scanner_scan(&lookahead);
+    if (select_direction_word(parser, &token)) {
+        // Both "closed from rx" and "closed from => ..." are legal if a
+        // receive binding is named closed or an endpoint is named from.
+        token = xr_scanner_scan(&lookahead);
+        return token.type == TK_FAT_ARROW || token.type == TK_ARROW;
+    }
+    if (token.type != TK_LPAREN && token.type != TK_LBRACKET)
+        return token.type != TK_DOT && token.type != TK_QUESTION_DOT &&
+            token.type != TK_QUESTION_LBRACKET && token.type != TK_LT;
+
+    // A parenthesized receiver and a call to a function named closed have
+    // the same prefix. A top-level direction word selects the send/recv form.
+    unsigned depth = 1;
+    XrTokenType previous = token.type;
+    while (xr_parser_healthy(parser)) {
+        token = xr_scanner_scan(&lookahead);
+        if (token.type == TK_ERROR || token.type == TK_EOF) break;
+        if (!depth && (token.type == TK_FAT_ARROW || token.type == TK_ARROW ||
+                       token.type == TK_COMMA || token.type == TK_RBRACE)) break;
+        if (!depth && previous != TK_DOT && previous != TK_QUESTION_DOT &&
+            select_direction_word(parser, &token)) return false;
+        if (token.type == TK_LPAREN || token.type == TK_LBRACKET ||
+            token.type == TK_QUESTION_LBRACKET || token.type == TK_LBRACE) ++depth;
+        if (token.type == TK_RPAREN || token.type == TK_RBRACKET || token.type == TK_RBRACE) {
+            if (!depth) break;
+            --depth;
+        }
+        previous = token.type;
+    }
+    return true;
+}
+
+static AstNode *parse_select_arm(Parser *parser) {
+    int line = parser->current.line;
+    int column = parser->current.column;
+    XrSelectArmKind kind;
+    AstNode *channel = NULL, *value = NULL;
+    const char *name = NULL;
+    const char *arrow_error = "expected '=>' after channel";
+    if (xr_parser_match(parser, TK_UNDERSCORE)) {
+        kind = XR_SELECT_DEFAULT;
+        arrow_error = "expected '=>' after _";
+    } else if (select_starts_closed_arm(parser)) {
+        kind = XR_SELECT_CLOSED;
+        xr_parser_advance(parser);
+        if (xr_parser_check_value_arrow(parser) || xr_parser_check(parser, TK_RBRACE)) {
+            xr_parser_error_at_current(parser, "expected receiver expression after 'closed'");
+            return NULL;
+        }
+    } else {
+        AstNode *head = xr_parse_precedence(parser, PREC_CALL);
+        if (!head || !xr_parser_healthy(parser)) return NULL;
+        if (xr_parser_check_name(parser, "from")) {
+            if (head->type != AST_VARIABLE) {
+                xr_parser_error(parser, "expected variable name before 'from'");
+                return NULL;
+            }
+            kind = XR_SELECT_RECV;
+            name = head->as.variable.name;
+            xr_parser_advance(parser);
+        } else if (xr_parser_check_name(parser, "to")) {
+            kind = XR_SELECT_SEND;
+            value = head;
+            xr_parser_advance(parser);
+        } else if (head->type == AST_VARIABLE &&
+                   !xr_parser_compare_string(parser, head->as.variable.name, "after")) {
+            kind = XR_SELECT_TIMEOUT;
+            if (xr_parser_check_value_arrow(parser)) {
+                xr_parser_error(parser, "after requires timeout expression, format: after 1000 => ...");
+                return NULL;
+            }
+            value = xr_parse_precedence(parser, PREC_CALL);
+            if (!value) return NULL;
+            arrow_error = "expected '=>' after timeout expression";
+        } else {
+            xr_parser_error(parser, "expected 'from', 'to', 'closed' or 'after' in select case");
+            return NULL;
+        }
     }
 
-    // Parse case list
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (kind == XR_SELECT_RECV || kind == XR_SELECT_SEND || kind == XR_SELECT_CLOSED) {
+        int saved_depth = parser->select_operand_depth;
+        parser->select_operand_depth = parser->recursion_depth + 1;
+        channel = xr_parse_precedence(parser, PREC_CALL);
+        parser->select_operand_depth = saved_depth;
+        if (!channel || !xr_parser_healthy(parser)) return NULL;
+    }
+    if (!xr_parser_match_arrow(parser, true)) {
+        xr_parser_error_at_current(parser, arrow_error);
+        return NULL;
+    }
+    AstNode *body = xr_parser_match(parser, TK_LBRACE) ? xr_parse_block(parser) : xr_parse_expression(parser);
+    if (!body || !xr_parser_healthy(parser)) return NULL;
+    AstNode *arm = xr_ast_select_case(parser->compiler_session, name, channel, value, body, kind, line);
+    if (arm) arm->column = column;
+    return arm;
+}
+
+/* Parse an ordered list of channel, closed, timeout and fallback arms. */
+AstNode *xr_parse_select_statement(Parser *parser) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    int line = parser->previous.line;
+    int column = parser->previous.column;
+    if (!xr_parser_match(parser, TK_LBRACE)) {
+        xr_parser_error_at_current(parser, "expected '{' after select");
+        return NULL;
+    }
     AstNode **cases = NULL;
-    int case_count = 0;
-    int case_capacity = 8;
-    do {
-        cases = (AstNode **) ast_alloc_array(parser->compiler_session, sizeof(AstNode *),
-                                         (size_t) case_capacity);
+    int case_count = 0, case_capacity = 0;
+    while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) &&
+           !xr_parser_check(parser, TK_EOF)) {
+        AstNode *arm = parse_select_arm(parser);
+        if (!arm) return NULL;
+        XR_PARSE_PUSH(parser, cases, case_count, case_capacity, arm);
         if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
-
-    while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
-        AstNode *case_node = NULL;
-        int case_line = parser->current.line;
-
-        // Check if wildcard fallback case (_ => ...)
-        if (xr_parser_match(parser, TK_UNDERSCORE)) {
-            // Wildcard fallback case
-            if (!xr_parser_match_arrow(parser, true)) {
-                do {
-                    xr_parser_error(parser, "expected '=>' after _");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-            }
-
-            // Parse case body: { } block or expression
-            AstNode *body;
-            if (xr_parser_check(parser, TK_LBRACE)) {
-                do {
-                    xr_parser_advance(parser);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                do {
-                    body = xr_parse_block(parser);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-            } else {
-                do {
-                    body = xr_parse_expression(parser);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-            }
-            do {
-                case_node = xr_ast_select_case(parser->compiler_session, NULL, NULL, NULL, body, false,
-                                           true, false, case_line);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-        } else {
-            // Parse expression, then check if from or to
-            // var from ch => ... (recv) or val to ch => ... (send)
-            AstNode *first_expr = xr_parse_precedence(parser, PREC_CALL);
-            if (!xr_parser_healthy(parser)) return NULL;
-            if (!first_expr) {
-                do {
-                    xr_parser_error(parser, "expected select case expression");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-            }
-
-            if (xr_parser_check_name(parser, "from")) {
-                // recv case: var from ch => ...
-                do {
-                    xr_parser_advance(parser);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);  // Consume 'from'
-
-                // first_expr should be variable name
-                if (first_expr->type != AST_VARIABLE) {
-                    do {
-                        xr_parser_error(parser, "expected variable name before 'from'");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-                char *var_name = first_expr->as.variable.name;
-
-                // Parse channel expression
-                AstNode *channel = xr_parse_precedence(parser, PREC_CALL);
-                if (!xr_parser_healthy(parser)) return NULL;
-                if (!channel) {
-                    do {
-                        xr_parser_error(parser, "expected channel expression");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Expect '=>'
-                if (!xr_parser_match_arrow(parser, true)) {
-                    do {
-                        xr_parser_error(parser, "expected '=>' after channel");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Parse case body
-                AstNode *body;
-                if (xr_parser_check(parser, TK_LBRACE)) {
-                    do {
-                        xr_parser_advance(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    do {
-                        body = xr_parse_block(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                } else {
-                    do {
-                        body = xr_parse_expression(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-                do {
-                    case_node = xr_ast_select_case(parser->compiler_session, var_name, channel, NULL,
-                                               body, false, false, false, case_line);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-
-            } else if (xr_parser_check_name(parser, "to")) {
-                // send case: val to ch => ...
-                do {
-                    xr_parser_advance(parser);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);  // Consume 'to'
-
-                AstNode *value = first_expr;  // Value to send
-
-                // Parse channel expression
-                AstNode *channel = xr_parse_precedence(parser, PREC_CALL);
-                if (!xr_parser_healthy(parser)) return NULL;
-                if (!channel) {
-                    do {
-                        xr_parser_error(parser, "expected channel expression");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Expect '=>'
-                if (!xr_parser_match_arrow(parser, true)) {
-                    do {
-                        xr_parser_error(parser, "expected '=>' after channel");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Parse case body
-                AstNode *body;
-                if (xr_parser_check(parser, TK_LBRACE)) {
-                    do {
-                        xr_parser_advance(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    do {
-                        body = xr_parse_block(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                } else {
-                    do {
-                        body = xr_parse_expression(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-                do {
-                    case_node = xr_ast_select_case(parser->compiler_session, NULL, channel, value, body,
-                                               true, false, false, case_line);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-
-            } else if (xr_parser_check_value_arrow(parser)) {
-                // Check if after case: after ms => ...
-                if (first_expr->type == AST_VARIABLE &&
-                    xr_parser_compare_string(parser, first_expr->as.variable.name, "after") == 0) {
-                    do {
-                        xr_parser_error(parser,
-                                    "after requires timeout expression, format: after 1000 => ...");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-                // Possibly after ms => ... form, first_expr is number
-                do {
-                    xr_parser_error(parser, "expected 'from' or 'to' in select case");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-
-            } else if (first_expr->type == AST_VARIABLE &&
-                       xr_parser_compare_string(parser, first_expr->as.variable.name, "after") == 0) {
-                // after case: after ms => ...
-                // Parse timeout expression (milliseconds)
-                AstNode *timeout_expr = xr_parse_precedence(parser, PREC_CALL);
-                if (!xr_parser_healthy(parser)) return NULL;
-                if (!timeout_expr) {
-                    do {
-                        xr_parser_error(parser, "expected timeout expression after 'after'");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Expect '=>'
-                if (!xr_parser_match_arrow(parser, true)) {
-                    do {
-                        xr_parser_error(parser, "expected '=>' after timeout expression");
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    return NULL;
-                }
-
-                // Parse case body
-                AstNode *body;
-                if (xr_parser_check(parser, TK_LBRACE)) {
-                    do {
-                        xr_parser_advance(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                    do {
-                        body = xr_parse_block(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                } else {
-                    do {
-                        body = xr_parse_expression(parser);
-                        if (!xr_parser_healthy(parser)) return NULL;
-                    } while (0);
-                }
-                // is_timeout = true, value = timeout_expr
-                do {
-                    case_node = xr_ast_select_case(parser->compiler_session, NULL, NULL, timeout_expr,
-                                               body, false, false, true, case_line);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-
-            } else {
-                do {
-                    xr_parser_error(parser, "expected 'from', 'to' or 'after' in select case");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-            }
-        }
-
-        if (case_node) {
-            do {
-                XR_PARSE_PUSH(parser, cases, case_count, case_capacity, case_node);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-        }
-
         // Optional comma separator
         do {
             xr_parser_match(parser, TK_COMMA);

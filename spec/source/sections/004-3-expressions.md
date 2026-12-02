@@ -739,7 +739,7 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 ```xray @id=expr-new
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
-const ch = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 var m = Map<string, i64>()
 ```
 <!-- /xr-source -->
@@ -1540,7 +1540,7 @@ Construction has the same form as a function call: `TypeName(args)`. `new` is re
 ```xray @id=expr-new
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
-const ch = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 var m = Map<string, i64>()
 ```
 <!-- /xr-source -->

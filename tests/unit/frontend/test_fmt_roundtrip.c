@@ -1091,6 +1091,7 @@ TEST(select_branch_arrows_default_aligned) {
                       "    select {\n"
                       "        v from ch1 => { print(v) }\n"
                       "        100 to ch2 => { print(\"sent\") }\n"
+                      "        closed ch1 => { print(\"closed\") }\n"
                       "        after 10 => { print(\"timeout\") }\n"
                       "        _ => { print(\"default\") }\n"
                       "    }\n"
@@ -1101,6 +1102,11 @@ TEST(select_branch_arrows_default_aligned) {
     ASSERT_TRUE(contains(out, "100 to ch2 => {"));
     ASSERT_TRUE(contains(out, "after 10   => {"));
     ASSERT_TRUE(contains(out, "_          => {"));
+    ASSERT_TRUE(contains(out, "closed ch1 => {"));
+    char *again = format_with_config(out, NULL);
+    ASSERT_NOT_NULL(again);
+    ASSERT_STR_EQ(out, again);
+    xr_compile_resources_free(again);
     xr_compile_resources_free(out);
     teardown();
 }

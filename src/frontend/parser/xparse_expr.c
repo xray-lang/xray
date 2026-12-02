@@ -1044,6 +1044,8 @@ AstNode *xr_parse_grouping(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_grouping: NULL parser");
     int line = parser->previous.line;
+    bool select_operand = parser->select_operand_depth != 0 &&
+                          parser->select_operand_depth == parser->recursion_depth;
 
     // Case 1: `() => expr` no-param arrow function, or `()` unit literal.
     // Arrow lambdas never have a return-type position.
@@ -1059,7 +1061,7 @@ AstNode *xr_parse_grouping(Parser *parser) {
             } while (0);
             return NULL;
         }
-        if (xr_parser_match_arrow(parser, true)) {
+        if (!select_operand && xr_parser_match_arrow(parser, true)) {
             if (xr_arrow_removed_return_type_before_block(parser)) {
                 do {
                     xr_parser_error(parser, XR_ARROW_RETURN_TYPE_DIAGNOSTIC);
@@ -1078,7 +1080,7 @@ AstNode *xr_parse_grouping(Parser *parser) {
     //
     // The lookahead also recognises the two removed annotation positions so
     // they cannot fall through to unrelated grouping/type-cast diagnostics.
-    XrArrowHeadLookahead arrow = xr_scan_arrow_head(parser);
+    XrArrowHeadLookahead arrow = select_operand ? (XrArrowHeadLookahead){0} : xr_scan_arrow_head(parser);
     if (!xr_parser_healthy(parser)) return NULL;
     if (arrow.has_return_type_position) {
         do {

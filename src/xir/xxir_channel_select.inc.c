@@ -68,8 +68,11 @@ static XrXirValueStatus channel_select_arm_prepare(XrXirChannelSelect *select,
     const XrXirValue *value,uint32_t index,XrXirValueAdmission *admission) {
     ChannelSelectArm *arm=&select->arms[index];
     const XrXirTypes *types=xr_xir_compile_type_arena_types(admission->arena);
-    if(xir_channel_select_operand_type(types,(XrXirType)value->type,&arm->sending)==XR_XIR_UNIT)
+    XirChannelSelectOperandKind kind;
+    if(xir_channel_select_operand_type(types,(XrXirType)value->type,&kind)==XR_XIR_UNIT)
         return XR_XIR_VALUE_BAD_ARGUMENT;
+    if(kind==XIR_SELECT_OPERAND_CLOSED)return XR_XIR_VALUE_UNSUPPORTED;
+    arm->sending=kind==XIR_SELECT_OPERAND_SEND;
     XrXirValueStatus status=arm->sending ? xr_xir_tuple_get(value,0,&arm->channel) :
         xr_xir_value_copy(value,&arm->channel);
     if(status==XR_XIR_VALUE_OK&&arm->sending)status=xr_xir_tuple_get(value,1,&arm->message);

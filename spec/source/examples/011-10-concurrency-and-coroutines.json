@@ -40,28 +40,28 @@
   },
   "channel-decl-variants": {
     "fence": "xray @id=channel-decl-variants",
-    "code": "const ch  = Channel<i64>(10)    // 有缓冲，capacity = 10\nconst ch0 = Channel<i64>(0)     // 无缓冲（同步握手）\nconst cha: Channel<i64> = Channel(3)   // 元素类型由类型上下文给出",
+    "code": "const (tx, rx) = Channel<i64>(10)    // 有缓冲，capacity = 10\nconst (tx0, rx0) = Channel<i64>(0)     // 无缓冲（同步握手）\nconst pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型上下文给出",
     "trivia": {
       "en": {
-        "10": "    // buffered, capacity = 10\n",
-        "20": "     // unbuffered (synchronous handshake)\n",
-        "32": "   // element type from the type context"
+        "14": "    // buffered, capacity = 10\n",
+        "28": "     // unbuffered (synchronous handshake)\n",
+        "47": "   // element type from the type context"
       }
     }
   },
   "channel-param-type": {
     "fence": "xray @id=channel-param-type",
-    "code": "fn producer(ch: Channel<i64>) {\n    ch.send(42)\n}"
+    "code": "fn producer(tx: Sender<i64>) {\n    tx.send(42)\n}"
   },
   "coro-select": {
     "fence": "xray @id=coro-select @fragment",
-    "code": "const ch1 = Channel<i64>(2)\nconst ch2 = Channel<i64>(2)\n\nselect {\n    msg from ch1 => { print(\"got from ch1:\", msg) }      // 接收分支\n    msg from ch2 => { print(\"got from ch2:\", msg) }      // 接收分支\n    100  to   ch1 => { print(\"sent 100 to ch1\") }        // 发送分支\n    _ => { print(\"no channel ready\") }                   // 默认分支（非阻塞）\n}",
+    "code": "const (tx1, rx1) = Channel<i64>(2)\nconst (tx2, rx2) = Channel<i64>(2)\n\nselect {\n    msg from rx1 => { print(\"got from rx1:\", msg) }      // 接收分支\n    msg from rx2 => { print(\"got from rx2:\", msg) }      // 接收分支\n    100  to   tx1 => { print(\"sent 100 to tx1\") }        // 发送分支\n    closed rx1 => { print(\"rx1 closed\") }\n    _ => { print(\"no channel ready\") }                   // 默认分支（非阻塞）\n}",
     "trivia": {
       "en": {
-        "34": "      // receive arm\n    ",
-        "46": "      // receive arm\n    ",
-        "56": "        // send arm\n    ",
-        "64": "                   // default arm (non-blocking)\n"
+        "42": "      // receive arm\n    ",
+        "54": "      // receive arm\n    ",
+        "64": "        // send arm\n    ",
+        "81": "                   // default arm (non-blocking)\n"
       }
     }
   },
@@ -98,5 +98,9 @@
         "19": "                // explicit safepoint, lets other coroutines run\n"
       }
     }
+  },
+  "coro-produce-worker-pool": {
+    "fence": "xray @id=coro-produce-worker-pool @fragment",
+    "code": "fn jobs(n: i64) -> Iterator<i64> {\n    for (i in 0..n) { yield i }\n}\nfn worker(id: i64, jobs: Receiver<i64>) {\n    for (job in jobs) { print(\"worker-${id}: ${job}\") }\n}\nconst queue = produce(10, jobs(9))\nscope {\n    for (id in 1..4) { go worker(id, queue) }\n}"
   }
 }

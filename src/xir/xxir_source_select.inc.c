@@ -29,22 +29,23 @@ static bool source_select_prepare(SourceContext *ctx,AstNode *node,SourceSelectP
         if(!arm_node||arm_node->type!=AST_SELECT_CASE)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"select arm has no syntax owner");
         SelectCaseNode *arm=&arm_node->as.select_case;
-        if(!arm->body||arm->body->type!=AST_BLOCK||
-            (arm->is_default&&arm->is_timeout))
+        if(!arm->body||arm->body->type!=AST_BLOCK)
             return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select arm requires a real block");
-        if(arm->is_default||arm->is_timeout) {
-            if(plan->mode||arm->channel||arm->var_name||(!arm->value!=!arm->is_timeout))
+        if(arm->kind == XR_SELECT_DEFAULT || arm->kind == XR_SELECT_TIMEOUT) {
+            if(plan->mode||arm->channel||arm->var_name||((arm->value != NULL) != (arm->kind == XR_SELECT_TIMEOUT)))
                 return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select requires at most one exact fallback");
-            plan->mode=arm->is_timeout?2u:1u;
+            plan->mode=arm->kind == XR_SELECT_TIMEOUT?2u:1u;
         } else {
-            if(!arm->channel||(arm->is_send ? (!arm->value||arm->var_name) : (!arm->var_name||arm->value)))
+            if (!arm->channel || (arm->kind != XR_SELECT_SEND && arm->kind != XR_SELECT_RECV &&
+                arm->kind != XR_SELECT_CLOSED) || (arm->value != NULL) != (arm->kind == XR_SELECT_SEND) ||
+                (arm->var_name != NULL) != (arm->kind == XR_SELECT_RECV))
                 return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select arm requires its channel and exact payload syntax");
             ++plan->channels;
         }
         plan->arms[a].node=arm_node;
     }
     if(!plan->channels||plan->channels>=65536u)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"select requires at least one supported receive arm");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"select requires at least one channel arm");
     plan->operands=source_alloc(ctx,plan->channels+1,sizeof(*plan->operands));
     XrXirCallableParameter *fields=source_alloc(ctx,plan->channels+1,sizeof(*fields));
     if(!plan->operands||!fields)return false;
@@ -53,28 +54,35 @@ static bool source_select_prepare(SourceContext *ctx,AstNode *node,SourceSelectP
     for(uint32_t a=0;a<plan->count;++a) {
         if(!(a%64u)&&!source_request_poll(ctx,node))return false;
         SelectCaseNode *arm=&plan->arms[a].node->as.select_case;
-        if(arm->is_default||arm->is_timeout) {
+        if(arm->kind == XR_SELECT_DEFAULT||arm->kind == XR_SELECT_TIMEOUT) {
             plan->arms[a].tag=plan->channels;
-            if(arm->is_timeout&&!source_plan_expression(ctx,arm->value,
+            if(arm->kind == XR_SELECT_TIMEOUT&&!source_plan_expression(ctx,arm->value,
                 (SourceExpectedType){true,XR_XIR_I64,false,false},plan->operands+plan->channels))return false;
-            if(arm->is_timeout&&plan->operands[plan->channels].type!=XR_XIR_I64)
+            if(arm->kind == XR_SELECT_TIMEOUT&&plan->operands[plan->channels].type!=XR_XIR_I64)
                 return source_fail(ctx,arm->value,XR_XIR_BAD_TYPE,"select timeout requires i64 milliseconds");
         } else {
             SourceValue *value=plan->operands+channel;
             if(!expression(ctx,arm->channel,value))return false;
-            if(!xr_xir_type_is_channel(&ctx->types,value->type))
-                return source_fail(ctx,arm->channel,XR_XIR_BAD_TYPE,"select receive requires an actual Channel value");
+            if (arm->kind == XR_SELECT_SEND) {
+                if (!xr_xir_type_is_sender(&ctx->types, value->type))
+                    return source_fail(ctx,arm->channel,XR_XIR_BAD_TYPE,"select send requires Sender<T>");
+            } else if (!xr_xir_type_is_receiver(&ctx->types, value->type)) {
+                return source_fail(ctx,arm->channel,XR_XIR_BAD_TYPE,arm->kind == XR_SELECT_CLOSED ?
+                    "select closed requires Receiver<T>" : "select receive requires Receiver<T>");
+            }
             XrXirType element=xr_xir_channel_element(&ctx->types,value->type),nullable;
             if(!source_nullable_type(ctx,element,&nullable))return false;
-            if(arm->is_send) {
-                SourceValue payload[2]={*value};XrXirType pair;
-                XrXirCallableParameter *members=source_alloc(ctx,2,sizeof(*members));
-                if(!members)return false;
-                members[0]=(XrXirCallableParameter){value->type,XR_PARAM_READ,0};
-                members[1]=(XrXirCallableParameter){element,XR_PARAM_READ,0};
-                if(!source_plan_expression(ctx,arm->value,(SourceExpectedType){true,element,false,false},payload+1)||
-                    !source_hir_tuple_type(ctx,members,2,&pair)||
-                    !source_tuple_construct(ctx,plan->arms[a].node,pair,payload,2,NULL,value))return false;
+            if (arm->kind != XR_SELECT_RECV) {
+                SourceValue payload[2] = {*value};
+                XrXirCallableParameter members[2] = {
+                    {value->type, XR_PARAM_READ, 0}, {element, XR_PARAM_READ, 0}
+                };
+                uint32_t count = arm->kind == XR_SELECT_SEND ? 2u : 1u;
+                if (arm->kind == XR_SELECT_SEND && !source_plan_expression(ctx,arm->value,
+                    (SourceExpectedType){true,element,false,false},payload+1)) return false;
+                XrXirType tuple;
+                if (!source_hir_tuple_type(ctx,members,count,&tuple) ||
+                    !source_tuple_construct(ctx,plan->arms[a].node,tuple,payload,count,NULL,value)) return false;
             }
             fields[channel+1]=(XrXirCallableParameter){nullable,XR_PARAM_READ,0};
             plan->arms[a].tag=channel++;
@@ -88,7 +96,7 @@ static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,
     SourceName *saved=ctx->locals,*saved_scope=ctx->scope;XrHirBodyScope typed={0};
     if(!source_hir_scope_enter(ctx,node,&typed))return false;
     ctx->scope=saved;bool ok=true;
-    if(!arm->is_default&&!arm->is_timeout&&!arm->is_send) {
+    if(arm->kind == XR_SELECT_RECV) {
         SourceValue nullable={0},value={0};
         ok=source_tuple_projection(ctx,node,result,planned->tag+1,&nullable)&&
             source_unwrap_value(ctx,node,nullable,&value);

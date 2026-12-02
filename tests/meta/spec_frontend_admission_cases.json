@@ -2791,10 +2791,6 @@
       "role": "PARSE",
       "mode": "parse",
       "required_for_task342": true,
-      "source": {
-        "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
-        "fence_id": "coro-select"
-      },
       "body_sha256": "e734ee536832f05c2aa5a9d057534b83719311b2ad6e9f17b6617f8cba0a166b",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
@@ -2816,6 +2812,31 @@
           "body_sha256": "e734ee536832f05c2aa5a9d057534b83719311b2ad6e9f17b6617f8cba0a166b",
           "observed_mode": "parse",
           "receipt_id": "cn:fb0b05e1bf9c87739be637359ad5dd8222da57a5af032ff7bbedeb17a31f0485"
+        }
+      ],
+      "snapshot": "tests/meta/spec_frontend_admission/cn/011-coro-select-before-endpoints.xr"
+    },
+    {
+      "id": "cn:011-10-concurrency-and-coroutines:coro-select-endpoints",
+      "language": "cn",
+      "role": "CHECK",
+      "mode": "check",
+      "required_for_task342": true,
+      "source": {
+        "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
+        "fence_id": "coro-select"
+      },
+      "body_sha256": "03b4b3b83e32f78abe5dac46981f0a1ad2dcba8ea7cf702bbd71548be1448f43",
+      "responsibility": "Check receive, send, closed and default arms with directional endpoint operands",
+      "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
+      "expected": {
+        "exit": 0
+      },
+      "receipts": [
+        {
+          "kind": "M3_DIRECTIONAL_SELECT_FRONTEND",
+          "body_sha256": "03b4b3b83e32f78abe5dac46981f0a1ad2dcba8ea7cf702bbd71548be1448f43",
+          "receipt_id": "cn:8558e4cbbd919e06691bfea49c34552c3c35c4a05ecfc1dc3146456f8f1caaf0"
         }
       ]
     },
@@ -5575,10 +5596,6 @@
       "role": "PARSE",
       "mode": "parse",
       "required_for_task342": true,
-      "source": {
-        "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
-        "fence_id": "coro-select"
-      },
       "body_sha256": "6f4339377d1947c14bf1cddd07242b6faace7e152a9b9cfc386509efdb7342eb",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
@@ -5600,6 +5617,31 @@
           "body_sha256": "6f4339377d1947c14bf1cddd07242b6faace7e152a9b9cfc386509efdb7342eb",
           "observed_mode": "parse",
           "receipt_id": "en:7180141fe49ee387dc2267d10f35e879a73b0a6fc3212da2730380d0d3fb3e72"
+        }
+      ],
+      "snapshot": "tests/meta/spec_frontend_admission/en/011-coro-select-before-endpoints.xr"
+    },
+    {
+      "id": "en:011-10-concurrency-and-coroutines:coro-select-endpoints",
+      "language": "en",
+      "role": "CHECK",
+      "mode": "check",
+      "required_for_task342": true,
+      "source": {
+        "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
+        "fence_id": "coro-select"
+      },
+      "body_sha256": "f75b6e8e7d9b04866729d7a09fa5dcb1829deb0b8063ffe4ae93f4182b7faab8",
+      "responsibility": "Check receive, send, closed and default arms with directional endpoint operands",
+      "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
+      "expected": {
+        "exit": 0
+      },
+      "receipts": [
+        {
+          "kind": "M3_DIRECTIONAL_SELECT_FRONTEND",
+          "body_sha256": "f75b6e8e7d9b04866729d7a09fa5dcb1829deb0b8063ffe4ae93f4182b7faab8",
+          "receipt_id": "en:8ca3b35233a4db9c20d5b4f0d19918687155d7534ff3658591179b5aaaf40751"
         }
       ]
     },
@@ -6438,7 +6480,8 @@
       "cn:9b54353e256580e64bb4139a7e1cf9950ac61d86923696b4ec1ce05af43454fe",
       "cn:0afedfd5c70a681fac89408ce13fdff2062545c0e87ffbc4e4407dbac5c2ac9f",
       "cn:fd259699b32638dcaeed92efa9f9935af7a506b69a0ac8467b7be7d60ed4902e",
-      "cn:ad080bacd9e6fceb03f8f7cb450bc7144f540ee4992ab72500f3affc5a06b538"
+      "cn:ad080bacd9e6fceb03f8f7cb450bc7144f540ee4992ab72500f3affc5a06b538",
+      "cn:8558e4cbbd919e06691bfea49c34552c3c35c4a05ecfc1dc3146456f8f1caaf0"
     ],
     "en": [
       "en:6379be5958d7d31617e24e4c0b9074e2c4d6e51887420782e537eaa8c94cf04f",
@@ -6596,7 +6639,8 @@
       "en:95025fe96a80d0eedbe12aeed036d4b5b16c52bfcf8fb85d2cdd66afe641b0db",
       "en:436fb9b06828bb939b6219851ba712060da8791ea4cb0b21866a3b7c0de7340b",
       "en:6c10fe2c03a8437519461144eb248f04dabfca6a9f0a413675b034a8a8de25e0",
-      "en:7942f5559c59b54306ac365472b76bf0637cc6632eada38459ea9019b1e1f127"
+      "en:7942f5559c59b54306ac365472b76bf0637cc6632eada38459ea9019b1e1f127",
+      "en:8ca3b35233a4db9c20d5b4f0d19918687155d7534ff3658591179b5aaaf40751"
     ]
   }
 }
