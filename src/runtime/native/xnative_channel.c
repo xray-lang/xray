@@ -258,11 +258,15 @@ struct XrtChannelSelection {
     uint32_t count, unique, received;
     XrtChannelFallback fallback;
     bool done;
-    OwnedArm arms[];
 };
 
+_Static_assert(sizeof(XrtChannelSelection) % alignof(OwnedArm) == 0, "selection tail aligns owned arms");
+_Static_assert(sizeof(OwnedArm) % alignof(ChannelQueue *) == 0, "arm tail aligns the queue order");
+static OwnedArm *selection_arms(XrtChannelSelection *selection) {
+    return (OwnedArm *)(selection + 1);
+}
 static ChannelQueue **selection_order(XrtChannelSelection *selection) {
-    return (ChannelQueue **)(selection->arms + selection->count);
+    return (ChannelQueue **)(selection_arms(selection) + selection->count);
 }
 static int queue_order(const void *left, const void *right) {
     uintptr_t a = (uintptr_t)*(ChannelQueue *const *)left;
@@ -273,7 +277,7 @@ static int queue_order(const void *left, const void *right) {
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *selection) {
     if (!selection) return;
     for (uint32_t i = 0; i < selection->count; ++i) {
-        OwnedArm *arm = &selection->arms[i];
+        OwnedArm *arm = selection_arms(selection) + i;
         if (!arm->endpoint) continue;
         ChannelQueue *q = arm->endpoint->queue;
         if (arm->value) {
@@ -294,7 +298,7 @@ static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtC
         (!end->sender && input->message) || (end->sender && end->queue->stride && !input->message))
         return XRT_MANAGED_ARGUMENT;
     if (!xrt_managed_retain(&end->header)) return XRT_MANAGED_REFCOUNT;
-    OwnedArm *arm = &s->arms[i];
+    OwnedArm *arm = selection_arms(s) + i;
     arm->endpoint = end;
     arm->kind = input->kind;
     ChannelQueue *q = end->queue;
@@ -359,7 +363,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
     uint64_t ready = 0;
     bool possible = false;
     for (uint32_t i = 0; i < s->count; ++i) {
-        ArmReadiness state = arm_readiness(s->arms + i);
+        ArmReadiness state = arm_readiness(selection_arms(s) + i);
         if (state == ARM_READY) ++ready;
         if (state != ARM_IMPOSSIBLE) possible = true;
     }
@@ -373,7 +377,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
         if (pick == ready) {
             current.choice = XRT_CHANNEL_TIMEOUT;
         } else for (uint32_t i = 0; i < s->count; ++i) {
-            OwnedArm *arm = &s->arms[i];
+            OwnedArm *arm = selection_arms(s) + i;
             if (arm_readiness(arm) != ARM_READY || pick--) continue;
             current.choice = XRT_CHANNEL_SELECTED;
             current.arm = i;
@@ -407,7 +411,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
 
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const XrtValuePlan *plan, void *empty) {
     if (!s || !s->done || s->received == UINT32_MAX) return XRT_MANAGED_ARGUMENT;
-    OwnedArm *arm = &s->arms[s->received];
+    OwnedArm *arm = selection_arms(s) + s->received;
     ChannelQueue *q = arm->endpoint->queue;
     if (q->element != plan || !arm->initialized || (q->stride && !empty)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = q->stride ? xrt_value_move_empty(plan, arm->value, empty) : XRT_MANAGED_OK;
