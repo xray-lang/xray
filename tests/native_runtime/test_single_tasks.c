@@ -211,6 +211,39 @@ static void detached_failure(void *context) {
     if (strcmp(mode,"retained")!=0) xrt_native_task_release(id,1);
 }
 
+typedef struct OwnedArgument {
+    unsigned started, released;
+    bool panic;
+} OwnedArgument;
+
+static void drop_argument(void *context) {
+    OwnedArgument *argument=context;
+    CHECK(argument->released++==0);
+}
+static XrtTaskStep start_argument(void *context) {
+    OwnedArgument *argument=context;
+    CHECK(!argument->released && argument->started++==0);
+    if (argument->panic) xrt_arithmetic_panic(420,1);
+    return (XrtTaskStep){.result={.value=27}};
+}
+static void submit_argument(void *context) {
+    OwnedArgument *argument=context;
+    XrtTaskId task=xrt_native_task_spawn_owned(start_argument,argument,drop_argument,1);
+    CHECK(!argument->started && !argument->released);
+    XrtTaskResult result={0};
+    CHECK(xrt_single_await(xrt_execution_tasks(),task,&result)==XRT_MANAGED_OK);
+    CHECK(result.kind==(argument->panic ? XRT_TASK_PANIC : XRT_TASK_VALUE));
+    CHECK(result.value==(argument->panic ? 420 : 27));
+    CHECK(argument->started==1 && argument->released==1);
+    xrt_native_task_release(task,1);
+}
+static void discard_queue(void *context) {
+    XrtSingleScheduler queue={.values=xrt_execution_tasks()->values};
+    XrtTaskId task=0;
+    CHECK(xrt_single_spawn_owned(&queue,start_argument,context,drop_argument,0,1,&task)==XRT_MANAGED_OK);
+    xrt_single_dispose(&queue);
+}
+
 static void deny_alloc(void *context) {
     (void)context;
     int64_t arg=0;
@@ -242,6 +275,15 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,deny_alloc,NULL,&limited)==XRT_EXECUTION_FAILURE);
     CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_MEMORY_LIMIT);
     CHECK(failure.detail.value.source_id==1 && xrt_value_root_empty(&limited));
+    xrt_execution_failure_drop(&failure);
+    OwnedArgument success={0}, panic={.panic=true}, queued={0}, denied={0};
+    CHECK(xrt_run_embedded(locations,&failure,submit_argument,&success)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,submit_argument,&panic)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,discard_queue,&queued)==XRT_EXECUTION_COMPLETED);
+    CHECK(!queued.started && queued.released==1);
+    CHECK(xrt_run_embedded_owned(locations,&failure,submit_argument,&denied,&limited)==XRT_EXECUTION_FAILURE);
+    CHECK(!denied.started && denied.released==1);
+    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_MEMORY_LIMIT);
     xrt_execution_failure_drop(&failure);
     xrt_locations_release(locations);
     return 0;

@@ -41,10 +41,17 @@ struct XrtTaskStep {
 typedef XrtTaskResult (*XrtNativeTaskWorker)(const int64_t *arguments, uint32_t argument_count);
 typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t argument_count);
 
+typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
+
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference. */
 XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
+/* Take ownership at the call boundary, including failure to enqueue. The start
+ * callback borrows its context for the first turn. A parked continuation must
+ * own any captured values it needs after that callback returns. */
+XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void *context,
+    XrtTaskFrameDrop, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
