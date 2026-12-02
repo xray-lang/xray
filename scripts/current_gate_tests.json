@@ -24,6 +24,7 @@
     "skeleton_diff",
     "smoke",
     "stdlib_text_contract",
+    "stdlib_lsp_stdlib_sync",
     "test_lir_cli_effects",
     "lir_assertion",
     "test_lir_cli_assertions",
