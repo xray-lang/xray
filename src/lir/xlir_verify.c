@@ -1462,25 +1462,25 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
  * family, reads borrow that owner and every normal exit consumes it once.
  * A scalar, borrowed parameter or alias cannot stand in for a published ID. */
 static XrLirStatus lir_task_owners(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
-    uint8_t *live, XrLirDiagnostic *d) {
+    uint8_t *task_refs, XrLirDiagnostic *d) {
     bool tasks = false;
     for (uint32_t id = 0; id < f->value_count; ++id) tasks |= f->values[id].type == XR_LIR_TASK_I64;
     if (!tasks) return XR_LIR_OK;
-    memset(live, 0, f->value_count);
+    memset(task_refs, 0, f->value_count);
     uint32_t owners = 0;
     for (uint32_t n = 0; n < g->count; ++n) {
         uint32_t b = g->order[n];
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
-            if (v->op == XR_LIR_GO) { live[v->result - 1] = 1; ++owners; }
+            if (v->op == XR_LIR_GO) { task_refs[v->result - 1] = 1; ++owners; }
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
                 if (f->values[id].type != XR_LIR_TASK_I64) continue;
-                if (!live[id] || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE))
+                if (!task_refs[id] || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE))
                     return xr_lir_internal_error(d, "task read requires its live local owner",
                         function, b + 1, i + 1, &v->source);
-                if (v->op == XR_LIR_TASK_RELEASE) { live[id] = 0; --owners; }
+                if (v->op == XR_LIR_TASK_RELEASE) { task_refs[id] = 0; --owners; }
             }
             for (uint32_t e = 0; e < v->edge_count; ++e) {
                 if (v->edge_count != 1 || n + 1 == g->count || v->edges[e].target != g->order[n + 1] + 1)
