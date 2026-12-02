@@ -209,7 +209,6 @@ tests/diff/cases/semantics/json/json_derive_decode.xr  # error: class declaratio
 tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_typed_error_path.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_value_invalid_panic.xr  # error: name is not an initialized value
