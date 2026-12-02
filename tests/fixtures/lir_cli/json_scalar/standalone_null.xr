@@ -1,0 +1,5 @@
+fn main() {
+    const n: JSON.Value = null
+    print(n)
+}
+main()

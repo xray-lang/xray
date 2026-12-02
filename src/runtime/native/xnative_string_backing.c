@@ -10,6 +10,7 @@
  *   Replacement is published only after its checked bytes and rune count exist.
  */
 #include "xnative_string_backing.h"
+#include "xnative_value_image.h"
 #include "base/xchecks.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_utf8_core.h"
@@ -212,5 +213,30 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(XrtManagedFr
         image->types[type_id - 1].kind != XRT_VALUE_TUPLE)
         return XRT_MANAGED_ARGUMENT;
     XrValueFormatReader reader = {image, tuple_format_read, tuple_format_child};
+    return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){bytes, type_id});
+}
+
+static int json_scalar_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
+    const XrtValueImage *image = context;
+    const XrtValueImageType *type = &image->types[node.type - 1];
+    const uint8_t *bytes = node.value;
+    const uint8_t tag = bytes[type->sum_tag];
+    if (tag > XR_XIR_JSON_F64_ARM) return 0;
+
+    XrValueFormatNode payload = {NULL, node.type};
+    if (tag != XR_XIR_JSON_NULL_ARM) {
+        const XrtValueImageVariant *variant = &image->variants[type->first_variant + tag];
+        const XrtValueImageSlot *field = &image->slots[type->first_field + variant->first_field];
+        payload = (XrValueFormatNode){bytes + field->offset, field->type};
+    }
+    return tuple_format_read(image, payload, view);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_json_scalar_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes) {
+    if (!bytes || !image || !image->types || !type_id || type_id > image->type_count ||
+        !xrt_value_image_json_scalar(&image->types[type_id - 1]))
+        return XRT_MANAGED_ARGUMENT;
+    const XrValueFormatReader reader = {image, json_scalar_format_read, NULL};
     return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){bytes, type_id});
 }

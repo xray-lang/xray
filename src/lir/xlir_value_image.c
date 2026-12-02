@@ -148,10 +148,17 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
         image_child(builder, spec->entry.signature, id, &row->entry_signature) &&
         image_child(builder, spec->element, id, &row->element) &&
         image_child(builder, spec->class_parent, id, &row->class_parent);
-    const XrtValueImage view = {.types=builder->types, .slots=builder->slots};
-    if (complete && xrt_value_image_inline_display_shape(&view, id - 1))
+    if (!complete) return false;
+    const XrtValueImage view = {.types = builder->types, .type_count = id,
+        .slots = builder->slots, .slot_count = builder->used.slots,
+        .variants = builder->variants, .variant_count = builder->used.variants};
+    if (spec->json_scalar) {
         row->flags |= XRT_VALUE_INLINE_DISPLAY;
-    return complete;
+        return xrt_value_image_inline_display_shape(&view, id - 1);
+    }
+    if (row->kind != XRT_VALUE_SUM && xrt_value_image_inline_display_shape(&view, id - 1))
+        row->flags |= XRT_VALUE_INLINE_DISPLAY;
+    return true;
 }
 static XrLirValueLayoutStatus image_build(XrtBillingOwner *billing, ImageInventory inventory, XrLirValueImage **output) {
     uint32_t count = inventory.count; ImageCounts counts = inventory.counts;

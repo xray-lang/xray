@@ -273,6 +273,41 @@ def main() -> None:
         native = run(name + "-native", [executable], 0)
         assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr), name
 
+    json_fixtures = fixtures / "json_scalar"
+    original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
+    json_cases = [(original, original.with_suffix(".xr.expected"))]
+    for name in ("scalar_contract", "joins", "standalone_null", "shadow_class"):
+        source = json_fixtures / (name + ".xr")
+        json_cases.append((source, source.with_suffix(".out")))
+    for source, oracle in json_cases:
+        name = "json-" + source.stem
+        executable = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "-vm", [binary, "run", source], 0)
+        run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+        native = run(name + "-native", [executable], 0)
+        assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
+
+    optional = json_fixtures / "checked_optional_layers.xr"
+    checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
+    assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+    for case, diagnostic in (
+        ("bad_mode_ref", b"JSON.value requires one READ value and at most one type argument"),
+        ("partial_string", b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
+        ("partial_global", b"module slot payload type is not supported by LIR lowering yet"),
+        ("checked_optional_layers", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
+    ):
+        source = json_fixtures / (case + ".xr")
+        name = "json-" + case
+        executable = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "-vm", [binary, "run", source], 1)
+        refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
+        assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
+        assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)
+        diagnostics = vm.stderr.splitlines()
+        assert diagnostics and diagnostics[0].endswith(diagnostic), (name, vm.stderr)
+        assert not executable.exists(), executable
+
     source = fixtures / "panic.xr"
     vm = run("panic-vm", [binary, "run", source], 1)
     executable = work / ("panic.exe" if os.name == "nt" else "panic")

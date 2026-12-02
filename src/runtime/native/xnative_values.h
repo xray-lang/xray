@@ -47,4 +47,7 @@ XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFram
  * drains: an observer that expects billing to return to an earlier point
  * between calls discounts what the calls added here. */
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
+/* Generated C borrows the executing image until the String is published. */
+XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
 #endif // XNATIVE_VALUES_H

@@ -1,0 +1,2 @@
+fn main() { print(JSON.value("string")) }
+main()

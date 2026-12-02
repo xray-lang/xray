@@ -33,6 +33,8 @@ static inline XrXirStatus xir_display_enqueue(XirDisplayTypes *walk,XrXirType ty
 static inline XrXirStatus xir_display_type(const XrXirCompileContext *compile,const XrXirTypes *types,
     XrXirType type,XrCompileRequestControl *control) {
     if (type==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
+    /* The standalone JSON display does not qualify enclosing containers. */
+    if (type==XR_XIR_JSON_VALUE) return XR_XIR_OK;
     if (type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
         xr_xir_type_is_number(type)) return XR_XIR_OK;
     if (!compile || !compile->resources || !types || !types->nodes || !types->count) return XR_XIR_BAD_TYPE;

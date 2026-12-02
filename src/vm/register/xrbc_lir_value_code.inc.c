@@ -268,7 +268,7 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
 }
 static bool rbc_lir_value_display(RbcLirCompiler *c,const XrLirInstructionView *i,XrRbcValueAccess *access) {
     XrLirType type=rbc_lir_value_type(c,i->operands[0]);
-    if (xr_lir_tuple_display_type(c->input, type)) {
+    if (xr_lir_tuple_display_type(c->input, type) || xr_lir_json_scalar_type(c->input, type)) {
         access->operation = XR_RBC_VALUE_DISPLAY;
         return true;
     }

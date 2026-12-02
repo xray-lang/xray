@@ -289,6 +289,7 @@ static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLi
 }
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
+XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return xr_lir_internal_optional_i64_field(m, type) ||

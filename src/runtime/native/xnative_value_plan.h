@@ -15,6 +15,7 @@
 #include "xnative_managed.h"
 #include "shared/xr_param_mode.h"
 #include "xray_native_value_image.h"
+#include "shared/xr_json_arms.h"
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtValueSlotSpec {
@@ -93,7 +94,18 @@ typedef struct XrtValuePlanSpec {
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
+    /* Only the compiler-authorized owner-free JSON scalar sum sets this bit. */
+    bool json_scalar;
 } XrtValuePlanSpec;
+
+static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
+    switch (arm) {
+    case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
+    case XR_XIR_JSON_I64_ARM: return XRT_VALUE_I64;
+    case XR_XIR_JSON_F64_ARM: return XRT_VALUE_F64;
+    default: return XRT_VALUE_UNIT;
+    }
+}
 
 /* Earlier plans are independent immutable runtime owners, never compiler pool
  * rows. The constructor copies all vectors and name bytes, retains every plan

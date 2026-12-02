@@ -444,6 +444,9 @@ static bool rbc_value_display_valid(const XrRbcModule *module,const XrRbcValueCo
         if (row->kind == XRT_VALUE_TUPLE)
             return !access.index && (row->flags & XRT_VALUE_INLINE_DISPLAY) &&
                 rbc_value_inline(module, code, access.source, false);
+        if (row->kind == XRT_VALUE_SUM)
+            return !access.index && xrt_value_image_json_scalar(row) && !home->owner_count &&
+                rbc_value_inline(module, code, access.source, false);
     }
     if (access.index>=code->display_count || !code->displays) return false;
     const XrtPodDisplay *display=&code->displays[access.index];

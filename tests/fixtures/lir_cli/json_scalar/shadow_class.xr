@@ -1,0 +1,8 @@
+class JSON {
+    static value(n: i64) -> i64 { return n + 1 }
+}
+fn main() {
+    const ordinary: i64 = JSON.value(41)
+    print(ordinary)
+}
+main()

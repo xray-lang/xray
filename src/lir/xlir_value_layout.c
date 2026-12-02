@@ -367,6 +367,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         }
         if (maximum > SIZE_MAX - (alignment - 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
         spec->kind = XRT_VALUE_SUM;
+        spec->json_scalar = xr_lir_json_scalar_type(module, type);
         spec->size = xrt_value_sum_size(maximum, alignment);
         spec->alignment = alignment;
         spec->field_count = field_count;

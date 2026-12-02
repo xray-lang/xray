@@ -106,6 +106,12 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         return true;
     }
     if (!member || member->type!=AST_MEMBER_ACCESS) return true;
+    if (call && source_json_value_receiver(ctx, member)) {
+        if (!source_json_value_arguments(ctx, node)) return false;
+        *output = (SourceExpectedType){.present = true, .type = XR_XIR_JSON_VALUE};
+        return true;
+    }
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (call && source_pointer_namespace(ctx,member->as.member_access.object)) {
         if (!source_pointer_namespace_type(ctx,member->as.member_access.object,&output->type)) return false;
         output->present=true;return true;

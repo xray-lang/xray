@@ -191,7 +191,7 @@ static void c_values_prepare(LirC *c) {
     bool dynamic_values = false;
     for (size_t i = 0; c->value_types->rows && i < c->value_types->count && c_request_poll(c); ++i)
         dynamic_values |= c->value_types->rows[i].spec.dynamic_owners;
-    if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || class_values ||
+    if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
         c->error_metadata || dynamic_values) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         if (c->state && c_request_poll(c)) c_value_layout_status(c, xr_lir_state_projection_create(module, c->value_layouts,

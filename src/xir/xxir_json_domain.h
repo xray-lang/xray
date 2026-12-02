@@ -3,12 +3,8 @@
  */
 #ifndef XXIR_JSON_DOMAIN_H
 #define XXIR_JSON_DOMAIN_H
+#include "../shared/xr_json_arms.h"
 #include "xxir_types.h"
-typedef enum XrXirJsonArm {
-    XR_XIR_JSON_NULL_ARM, XR_XIR_JSON_BOOL_ARM, XR_XIR_JSON_I64_ARM,
-    XR_XIR_JSON_F64_ARM, XR_XIR_JSON_STRING_ARM, XR_XIR_JSON_ARRAY_ARM,
-    XR_XIR_JSON_OBJECT_ARM, XR_XIR_JSON_ARM_COUNT
-} XrXirJsonArm;
 /* The recursive edge is the unique builtin atom. Ordinary ARRAY/MAP nodes
  * point to it; no arbitrary cyclic descriptor graph is admitted. */
 static inline bool xr_xir_json_object_type(const XrXirTypes *types,XrXirType type) {

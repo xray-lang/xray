@@ -60,4 +60,7 @@ XR_FUNC XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *, siz
  * and all active String leaves stay live and stable through allocation. */
 XR_FUNC XrtManagedStatus xrt_string_backing_tuple_display_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes);
+/* Borrow a JSON scalar whose marked image row was validated at reception. */
+XR_FUNC XrtManagedStatus xrt_string_backing_json_scalar_display_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes);
 #endif // XNATIVE_STRING_BACKING_H

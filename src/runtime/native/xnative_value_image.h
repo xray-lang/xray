@@ -14,20 +14,63 @@
 #define XNATIVE_VALUE_IMAGE_H
 #include "xnative_value_plan.h"
 
+static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {
+    return type->kind == XRT_VALUE_SUM && type->flags == XRT_VALUE_INLINE_DISPLAY;
+}
+
+/* Both image receivers use the same exact marked Sum shape before admitting it.
+ * In particular, the register VM's general image path does not read variants. */
+static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    const size_t alignment = _Alignof(uint64_t);
+    const size_t payload = alignment;
+    if (!xrt_value_image_json_scalar(row) || !xrt_value_image_type_owner_free(row) ||
+        row->variant_count != XR_XIR_JSON_F64_ARM + 1u || row->sum_tag || row->sum_tag_size != 1 ||
+        row->sum_payload != payload || row->alignment != alignment ||
+        row->size != xrt_value_sum_size(payload + sizeof(uint64_t), alignment) ||
+        row->field_count != XR_XIR_JSON_F64_ARM || !image->variants || !image->slots ||
+        row->first_variant > image->variant_count || row->variant_count > image->variant_count - row->first_variant ||
+        row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field)
+        return false;
+    const XrtValueImageVariant *variants = image->variants + row->first_variant;
+    if (variants[XR_XIR_JSON_NULL_ARM].first_field || variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
+    for (uint32_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+        uint32_t field = arm - XR_XIR_JSON_BOOL_ARM;
+        const XrtValueImageSlot *slot = &image->slots[row->first_field + field];
+        if (variants[arm].first_field != field || variants[arm].field_count != 1 ||
+            !slot->type || slot->type > index || slot->offset != payload ||
+            slot->flags || slot->name_offset || slot->name_length) return false;
+        const XrtValueImageType *child = &image->types[slot->type - 1];
+        const bool boolean = arm == XR_XIR_JSON_BOOL_ARM;
+        if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm) ||
+            !xrt_value_image_type_owner_free(child) ||
+            child->size != (boolean ? sizeof(uint8_t) : sizeof(uint64_t)) ||
+            child->alignment != (boolean ? _Alignof(uint8_t) : alignment)) return false;
+    }
+    return true;
+}
+
+static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
+    return xrt_value_kind_is_display_leaf(type->kind) ||
+        ((type->kind == XRT_VALUE_TUPLE || type->kind == XRT_VALUE_NULLABLE) &&
+            (type->flags & XRT_VALUE_INLINE_DISPLAY));
+}
+
 /* Call after verifying the row's vector spans and its earlier dependencies. */
 static inline bool xrt_value_image_inline_display_shape(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
+    if (row->kind == XRT_VALUE_SUM) return xrt_value_image_json_scalar_shape(image, index);
     if (row->kind == XRT_VALUE_NULLABLE) {
         if (!row->nullable_element || row->nullable_element > index) return false;
         const XrtValueImageType *child = &image->types[row->nullable_element - 1];
-        return xrt_value_kind_is_display_leaf(child->kind) || (child->flags & XRT_VALUE_INLINE_DISPLAY);
+        return xrt_value_image_nested_display(child);
     }
     if (row->kind != XRT_VALUE_TUPLE) return false;
     for (uint32_t field = 0; field < row->field_count; ++field) {
         uint32_t type = image->slots[row->first_field + field].type;
         if (!type || type > index) return false;
         const XrtValueImageType *child = &image->types[type - 1];
-        if (!xrt_value_kind_is_display_leaf(child->kind) && !(child->flags & XRT_VALUE_INLINE_DISPLAY)) return false;
+        if (!xrt_value_image_nested_display(child)) return false;
     }
     return true;
 }

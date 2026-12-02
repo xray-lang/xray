@@ -1,0 +1,12 @@
+fn choose(flag: bool) {
+    var value = JSON.value(7)
+    if (flag) {
+        value = JSON.value(false)
+    } else {
+        value = JSON.value(2.5)
+    }
+    print(value)
+}
+
+choose(true)
+choose(false)

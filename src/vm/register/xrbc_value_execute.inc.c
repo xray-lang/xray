@@ -1928,8 +1928,12 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
     if (status==XRT_MANAGED_OK) {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtValueImage *image = activation->image;
-        if (home && home->type && image->types[home->type - 1].kind == XRT_VALUE_TUPLE)
+        const XrtValueImageType *row = home && home->type ? &image->types[home->type - 1] : NULL;
+        if (row && row->kind == XRT_VALUE_TUPLE)
             status = xrt_string_backing_tuple_display_create(activation->frame,
+                result->temporary_first_owner, types, image, home->type, payload.address);
+        else if (row && row->kind == XRT_VALUE_SUM)
+            status = xrt_string_backing_json_scalar_display_create(activation->frame,
                 result->temporary_first_owner, types, image, home->type, payload.address);
         else status=xrt_string_backing_pod_display_create(activation->frame,result->temporary_first_owner,
             types,&activation->code->displays[access.index],payload.address);

@@ -1,0 +1,7 @@
+fn shape(value: JSON.Value) {
+    var some: JSON.Value? = value
+    var none: JSON.Value? = null
+    var nested: JSON.Value?? = some
+}
+fn main() { shape(JSON.value<JSON.Value>(null)) }
+main()

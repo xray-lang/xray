@@ -27,6 +27,7 @@
 #include "../xir/xxir_intrinsic.h"
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
+#include "../xir/xxir_json_domain.h"
 #include "../xir/xxir_type_description.h"
 #include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
@@ -110,7 +111,7 @@ typedef struct Lower {
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
     uint8_t *cleanup_leaves;
-    XrLirType owned_i64_cell, owned_map_cell;
+    XrLirType owned_i64_cell, owned_map_cell, json_scalar;
     XrLirFunction *functions, print, print_string, clocks[4];
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
@@ -253,6 +254,7 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
     return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
 }
 static XrLirType lower_type(const Lower *c, XrXirType type) {
+    if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     XrLirType owned = lower_constructed_type(c, type);
     if (owned) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
@@ -630,6 +632,8 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
+    if (type == XR_XIR_JSON_VALUE)
+        return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
@@ -761,6 +765,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
         case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
+        case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
         case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
         case XR_XIR_ARRAY_NEW: case XR_XIR_STRING_COPY_BYTES:
         case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
@@ -1617,6 +1622,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
+    if (op->op == XR_XIR_JSON_VALUE_INJECT &&
+        xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f, op->args[0])) > XR_XIR_JSON_F64_ARM)
+        return lower_unsupported(c, "JSON.Value injection outside the scalar carrier");
     if (op->op==XR_XIR_PHI && op->type==XR_XIR_ERROR) {
         if (lower_optional_error_join(c,c->block)) return true;
         XrXirType exact = lower_catch_type(c,f,f->parameter_count + c->instruction);
@@ -2830,6 +2838,16 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         c->owned_bindings[c->function][f->source->parameter_count + i])
         return lower_value(f, op->args[0], &f->values[f->source->parameter_count + i]);
     uint32_t result = f->source->parameter_count + i;
+    if (op->op == XR_XIR_JSON_NULL || op->op == XR_XIR_JSON_VALUE_INJECT) {
+        bool inject = op->op == XR_XIR_JSON_VALUE_INJECT;
+        XrLirValue payload = {0};
+        if (inject && !lower_value(f, op->args[0], &payload)) return false;
+        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types,
+            xr_xir_operand_type(f->source, op->args[0])) : XR_XIR_JSON_NULL_ARM;
+        XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,
+            .operands = inject ? &payload : NULL, .operand_count = inject, .source = lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &f->values[result]));
+    }
     if (op->op == XR_XIR_ENUM_NEW) {
         XrXirType enum_type = op->type;
         if (!lower_receive_type(c, enum_type)) return false;

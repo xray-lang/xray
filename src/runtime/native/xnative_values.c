@@ -1325,9 +1325,10 @@ XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *frame, size_t slot,
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_pod_display_create(frame, slot, types, description, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
+static void native_inline_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *bytes, XrtValueKind kind, uint32_t source_id) {
     if (!image || !image->types || !type || type > image->type_count ||
+        image->types[type - 1].kind != kind ||
         !(image->types[type - 1].flags & XRT_VALUE_INLINE_DISPLAY))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
     struct XrtNativeValues *values = native_values(source_id);
@@ -1338,8 +1339,20 @@ XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slo
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
+        status = kind == XRT_VALUE_SUM
+            ? xrt_string_backing_json_scalar_display_create(frame, slot, types, image, type, bytes)
+            : xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+
+XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
+    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_TUPLE, source_id);
+}
+
+XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
+    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
 }
 
 static void native_values_retire_managed(struct XrtNativeValues *values) {

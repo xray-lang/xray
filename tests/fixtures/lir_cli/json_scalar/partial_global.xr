@@ -1,0 +1,3 @@
+var payload: JSON.Value = JSON.value(7)
+fn main() { print(payload) }
+main()

@@ -892,6 +892,75 @@ static void dynamic_sum_image(void) {
     fixture_done(&f);
     puts("dynamic sum image rows bind, and a missing or malformed flag is rejected");
 }
+
+static void json_scalar_image(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_BOOL, .size=1, .alignment=1},
+        {.kind=XRT_VALUE_I64, .size=8, .alignment=8},
+        {.kind=XRT_VALUE_F64, .size=8, .alignment=8},
+        {.kind=XRT_VALUE_SUM, .size=16, .alignment=8, .field_count=3,
+            .flags=XRT_VALUE_INLINE_DISPLAY, .sum_tag_size=1, .sum_payload=8, .variant_count=4}
+    };
+    XrtValueImageSlot slots[] = {{.type=1, .offset=8}, {.type=2, .offset=8}, {.type=3, .offset=8}};
+    XrtValueImageVariant variants[] = {{0,0}, {0,1}, {1,1}, {2,1}};
+    XrtValueImage image = {.types=types, .type_count=4, .slots=slots, .slot_count=3,
+        .variants=variants, .variant_count=4};
+
+    XrtValueImagePlans *set = NULL;
+    OK(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set));
+    const XrtValuePlan *plan = NULL;
+    OK(xrt_value_image_get(set, 4, &plan));
+    XrtValuePlanSpec view;
+    OK(xrt_value_plan_view(plan, &view));
+    CHECK(view.json_scalar && xrt_value_spec_owner_free(&view));
+    alignas(8) unsigned char value[16] = {XR_XIR_JSON_BOOL_ARM};
+    value[8] = 1;
+    OK(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value));
+    const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+
+    value[8] = 2;
+    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+        XRT_MANAGED_ARGUMENT);
+    value[0] = XR_XIR_JSON_STRING_ARM;
+    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+        XRT_MANAGED_ARGUMENT);
+    value[0] = XR_XIR_JSON_NULL_ARM;
+    xrt_billing_owner_fail_after(f.billing, 0);
+    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+    same_bill(&f, before);
+
+    XrtManagedHeader *kept = NULL;
+    OK(xrt_managed_slot_take(f.frame, 0, &kept));
+    const XrtStringBacking *text = (const XrtStringBacking *)kept;
+    CHECK(text && text->length == 4 && !memcmp(text->bytes, "true", 4));
+    xrt_managed_drop(kept);
+    xrt_value_image_drop(&set);
+
+    types[3].flags = 0;
+    OK(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set));
+    plan = NULL;
+    OK(xrt_value_image_get(set, 4, &plan));
+    OK(xrt_value_plan_view(plan, &view));
+    CHECK(!view.json_scalar);
+    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+        XRT_MANAGED_ARGUMENT);
+    xrt_value_image_drop(&set);
+
+    types[3].flags = XRT_VALUE_INLINE_DISPLAY;
+    variants[XR_XIR_JSON_I64_ARM].field_count = 0;
+    STATUS(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set), XRT_MANAGED_ARGUMENT);
+    CHECK(!set);
+    variants[XR_XIR_JSON_I64_ARM].field_count = 1;
+    slots[2].type = 2;
+    STATUS(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set), XRT_MANAGED_ARGUMENT);
+    CHECK(!set);
+    fixture_done(&f);
+    puts("JSON scalar image and failure-atomic display passed");
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -899,6 +968,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); nested_dynamic_sums(); dynamic_sum_image();
+    json_scalar_image();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

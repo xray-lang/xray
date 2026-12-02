@@ -11,16 +11,18 @@ static bool c_display_point(LirC *c, const XrLirInstructionView *v) {
 }
 static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     XrLirType type = c_value_type(c, v->operands[0]);
-    if (xr_lir_tuple_display_type(c->request->module, type)) {
+    bool json_scalar = xr_lir_json_scalar_type(c->request->module, type);
+    if (json_scalar || xr_lir_tuple_display_type(c->request->module, type)) {
         const XrLirValueHome *input = &c->homes->values[v->operands[0]];
         const XrLirValueImage *owner = c->value_image;
         const XrtValueImage *image = xr_lir_value_image_view(owner);
         XR_CHECK(image && input->type && input->type <= image->type_count &&
                  (image->types[input->type - 1].flags & XRT_VALUE_INLINE_DISPLAY),
-            "a verified Tuple display uses its exact common physical type");
+            "a verified inline display uses its exact common physical type");
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_tuple_display_create(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), &",
-            c->homes->values[v->result].temporary_first_owner, input->type);
+        const char *helper = json_scalar ? "xrt_native_json_scalar_display_create" : "xrt_native_tuple_display_create";
+        c_format(c, "    %s(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), &",
+            helper, c->homes->values[v->result].temporary_first_owner, input->type);
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_values_publish_leaf(c, v->result, source);

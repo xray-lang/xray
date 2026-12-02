@@ -355,10 +355,24 @@ static bool fixed_int_valid(const XrtValuePlanSpec *spec) {
         element.size && element.size <= 8 &&
         spec->size == spec->count * element.size && spec->alignment == element.alignment;
 }
+static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
+    const XrtValueSumSpec *sum = &spec->sum;
+    if (sum->variant_count != XR_XIR_JSON_F64_ARM + 1u || sum->tag_size != 1 ||
+        spec->field_count != XR_XIR_JSON_F64_ARM || !xrt_value_spec_owner_free(spec) ||
+        sum->variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
+    for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+        size_t field = arm - XR_XIR_JSON_BOOL_ARM;
+        if (sum->variants[arm].field_begin != field || sum->variants[arm].field_count != 1 ||
+            spec->fields[field].type->view.kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm))
+            return false;
+    }
+    return true;
+}
+
 static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
-        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM) ||
+        ((spec->dynamic_owners || spec->json_scalar) && spec->kind != XRT_VALUE_SUM) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -380,7 +394,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         !spec->element->view.size ||
         !xrt_value_inline_array_element_supported(spec->element->view.kind, spec->element->view.class_storage))) return false;
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
-    if (spec->kind == XRT_VALUE_SUM) return sum_valid(spec);
+    if (spec->kind == XRT_VALUE_SUM)
+        return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));
     if (pointer_kind(spec->kind))
         return spec->size == sizeof(XrtManagedHeader *) && spec->alignment == alignof(XrtManagedHeader *) &&
             spec->owned_count == 1 && !spec->owned_offsets[0] &&

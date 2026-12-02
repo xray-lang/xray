@@ -83,7 +83,7 @@ typedef struct LirC {
     uint8_t *fused;
     XrLirSource source;
     uint32_t location_count, location_cursor;
-    bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, maps, sets, i64_refs;
+    bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, cells, header_edges, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory;
     XrLirStateLayout state_layout;
@@ -632,7 +632,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (c_display_point(c, v)) {
         c->displays = true;
-        c->tuple_displays |= xr_lir_tuple_display_type(c->request->module, c_value_type(c, v->operands[0]));
+        XrLirType type = c_value_type(c, v->operands[0]);
+        c->tuple_displays |= xr_lir_tuple_display_type(c->request->module, type);
+        c->json_displays |= xr_lir_json_scalar_type(c->request->module, type);
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) return;
@@ -1711,6 +1713,9 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->host_path_pair)
         c_text(c, "extern bool xrt_native_host_path_pair_bool(uint32_t, "
             "const XrtStringBacking *, const XrtStringBacking *, uint32_t);\n\n");
+    if (c->json_displays)
+        c_text(c, "extern void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t, "
+            "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
     c_constructed_types(c);
     c_values_landing_types(c);
     c_callable_types(c);

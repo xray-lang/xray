@@ -1,0 +1,22 @@
+var calls: i64 = 0
+
+fn next() -> i64 {
+    calls += 1
+    return 9007199254740993
+}
+
+fn passthrough(value: JSON.Value) -> JSON.Value {
+    return value
+}
+
+fn main() {
+    var encoded = JSON.value(next())
+    print(passthrough(encoded))
+    print(JSON.value<i64>(value: -9223372036854775808))
+    print(JSON.value<f64>(1.0000000000000002))
+    print(JSON.value<JSON.Value>(null))
+    print(JSON.value(value: true))
+    print(calls)
+}
+
+main()

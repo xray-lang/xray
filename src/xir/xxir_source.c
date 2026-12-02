@@ -1522,6 +1522,26 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_from_utf8.inc.c"
 #include "xxir_source_from_utf8_lossy.inc.c"
 #include "xxir_source_task_aggregate.inc.c"
+static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
+    if (!source_json_value_arguments(ctx, node)) return false;
+    const CallExprNode *call = &node->as.call_expr;
+    SourceExpectedType parameter = {0};
+    if (call->type_arg_count) {
+        parameter.present = true;
+        if (!source_type(ctx, call->type_args[0], &parameter.type)) return false;
+    }
+    AstNode *argument = call->arguments[0];
+    SourceValue input;
+    if (!source_plan_expression(ctx, argument, parameter, &input)) return false;
+    if (input.type != XR_XIR_JSON_VALUE && !xr_xir_json_implicit_scalar(input.type))
+        return source_fail(ctx, argument, XR_XIR_UNSUPPORTED, "JSON.value encoding for this argument type is not implemented");
+    XrHirConversion conversion;
+    const SourceExpectedType result = {.present = true, .type = XR_XIR_JSON_VALUE};
+    if (!source_conversion_plan(ctx, argument, input.type, result, &conversion) ||
+        !source_conversion_emit(ctx, &conversion, &input)) return false;
+    *value = input;
+    return true;
+}
 static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType result_context, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     if (call->arg_count < 0 || call->arg_count > 65536 || call->type_arg_count < 0 ||
@@ -1585,6 +1605,9 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (callee->type == AST_MEMBER_ACCESS) {
         MemberAccessNode *member = &callee->as.member_access;
+        if (source_json_value_receiver(ctx, callee))
+            return source_json_value_call(ctx, node, value);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
         if (source_from_utf8_receiver(ctx,callee))
             return source_from_utf8_call(ctx,node,value);

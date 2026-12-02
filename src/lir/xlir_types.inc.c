@@ -12,6 +12,7 @@
  */
 #include "xlir_map.h"
 #include "xlir_pod.h"
+#include "shared/xr_json_arms.h"
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
 
@@ -293,7 +294,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.count ||
-        shape.element >= XR_LIR_TYPE_COUNT + ordinal) return false;
+        shape.element >= XR_LIR_TYPE_COUNT + ordinal || xr_lir_json_scalar_type(m, shape.element)) return false;
     if (shape.element >= XR_LIR_TYPE_COUNT) {
         XrLirTypeData child = m->types[shape.element - XR_LIR_TYPE_COUNT];
         if (!child.layout.size && xr_lir_inline_aggregate_type(m, shape.element)) {
@@ -339,7 +340,46 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     return true;
 }
 
-enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2 };
+enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2, LIR_SUM_JSON_SCALAR = 1u << 3 };
+
+static const XrLirRecordIdentity lir_json_scalar_identity = {
+    .module = "builtin:json", .module_length = sizeof("builtin:json") - 1,
+    .name = "JSON.Value", .name_length = sizeof("JSON.Value") - 1, .flags = LIR_SUM_JSON_SCALAR};
+static const XrLirRecordField lir_json_scalar_fields[] = {
+    {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64},
+};
+static const XrLirSumVariant lir_json_scalar_variants[] = {
+    [XR_XIR_JSON_NULL_ARM] = {.name = "Null", .name_length = sizeof("Null") - 1},
+    [XR_XIR_JSON_BOOL_ARM] = {.name = "Bool", .name_length = sizeof("Bool") - 1, .field_count = 1},
+    [XR_XIR_JSON_I64_ARM] = {.name = "I64", .name_length = sizeof("I64") - 1, .field_begin = 1, .field_count = 1},
+    [XR_XIR_JSON_F64_ARM] = {.name = "F64", .name_length = sizeof("F64") - 1, .field_begin = 2, .field_count = 1},
+};
+_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == 4,
+    "the JSON scalar carrier has four governed arms");
+
+static bool lir_json_scalar_key(const XrLirRecordIdentity *identity) {
+    return identity && identity->module && identity->name &&
+        lir_record_declaration_equal(&lir_json_scalar_identity, identity);
+}
+
+static bool lir_json_scalar_valid(XrLirTypeView shape, const XrLirRecordIdentity *identity,
+    const XrLirRecordField *fields, const XrLirSumVariant *variants) {
+    if (!lir_json_scalar_key(identity) || identity->native_id || identity->exported ||
+        identity->argument_count || identity->arguments ||
+        shape.count != sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants)) return false;
+    for (uint32_t v = 0; v < shape.count; ++v) {
+        const XrLirSumVariant *expected = &lir_json_scalar_variants[v];
+        XrLirSumVariant actual = variants[v];
+        if (actual.field_begin != expected->field_begin || actual.field_count != expected->field_count ||
+            actual.name_length != expected->name_length || !actual.name ||
+            !lir_name_bytes_equal(actual.name, expected->name, expected->name_length)) return false;
+        if (!actual.field_count) continue;
+        const XrLirRecordField *field = &fields[actual.field_begin];
+        if (field->name || !lir_record_schema_equal(field, &lir_json_scalar_fields[actual.field_begin], 1, true))
+            return false;
+    }
+    return true;
+}
 
 /* An error union's identity arguments are its member error enums, one per
  * unnamed single-field variant in the same order, so the member list alone
@@ -368,6 +408,10 @@ static bool lir_error_union_valid(const XrLirModule *m, XrLirTypeView shape, con
 static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t earlier) {
     bool nominal = identity && identity->name;
+    if (identity && identity->flags == LIR_SUM_JSON_SCALAR)
+        return lir_json_scalar_valid(shape, identity, fields, variants);
+    /* A regular named sum cannot acquire the compiler's private identity. */
+    if (lir_json_scalar_key(identity)) return false;
     if (nominal && identity->flags == LIR_SUM_ERROR_UNION)
         return lir_error_union_valid(m, shape, identity, fields, variants, earlier);
     bool payloadless = nominal && identity->flags == LIR_SUM_PAYLOADLESS_ENUM;
@@ -673,6 +717,15 @@ XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *m, const 
     XrLirRecordIdentity key = *identity;
     key.flags = LIR_SUM_PAYLOADLESS_ENUM;
     return lir_sum_type(m, &key, NULL, 0, variants, variant_count, output);
+}
+XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *m, XrLirType *output) {
+    return lir_sum_type(m, &lir_json_scalar_identity, lir_json_scalar_fields,
+        sizeof(lir_json_scalar_fields) / sizeof(*lir_json_scalar_fields), lir_json_scalar_variants,
+        sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants), output);
+}
+XR_FUNC bool xr_lir_json_scalar_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.flags == LIR_SUM_JSON_SCALAR;
 }
 XR_FUNC bool xr_lir_error_sum_identity(const XrLirModule *m, XrLirType type, XrLirRecordIdentity *output) {
     if (!output || type < XR_LIR_TYPE_COUNT || !xr_lir_internal_type_valid(m,type,true)) return false;
