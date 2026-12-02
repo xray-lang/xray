@@ -26,10 +26,10 @@ are outside the timed interval.
 | Stored callable | 200 million indirect calls with a captured integer | Elapsed time ≤ 1.15 × ordinary C. Target ≤ 1.05 ×. |
 | Rare call in a hot loop | 1,024 scans of 65,536 seeded array elements; call on values divisible by 4,096 | Same C bounds as the stored callable. |
 
-A separate object before the C workload adds 0, 16, 32, or 48 bytes of no-op
+A separate object before the C workload adds 0, 80, 160, or 240 bytes of no-op
 instructions. Its function runs once before timing. The runner checks the entry
 offset of the measured workload in each executable, requires four distinct
-offsets, and saves them in the report. Compilation uses the host C optimizer
+offsets for both the timed entry and the recursive kernel or loop function, and saves them in the report. Compilation uses the host C optimizer
 with ordinary inlining. All four layouts and the Go control rotate through five
 rounds. For each layout, divide the candidate's median time by the control's
 median time. The reported ratio is the median of these four ratios.

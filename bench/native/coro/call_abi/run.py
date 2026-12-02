@@ -14,7 +14,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 ABIS = ("plain", "status-out", "context-flag", "struct-return")
-OFFSETS = (0, 16, 32, 48)
+# Stride exceeds routine function alignment and changes phase within a 64-byte line.
+OFFSETS = (0, 80, 160, 240)
 SIZES = {"fib": 38, "stored": 200_000_000, "rare": 1024}
 QUICK_SIZES = {"fib": 18, "stored": 100_000, "rare": 2}
 MASK = (1 << 64) - 1

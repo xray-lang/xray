@@ -49,7 +49,13 @@ typedef struct {
     bool pending;
 } Context;
 
-static void save(Context *ctx, unsigned pc, uint64_t index, uint64_t partial) {
+#ifdef _MSC_VER
+#define COLD_SAVE __declspec(noinline)
+#else
+#define COLD_SAVE __attribute__((noinline, cold))
+#endif
+
+static COLD_SAVE void save(Context *ctx, unsigned pc, uint64_t index, uint64_t partial) {
     Frame *f = malloc(sizeof(*f));
     if (!f)
         abort();
