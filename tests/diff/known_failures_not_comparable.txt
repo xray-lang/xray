@@ -7,7 +7,6 @@
 tests/diff/cases/basic/arrays.xr  # error: indexed view assignment requires an admitted MutSlice
 tests/diff/cases/basic/ranges.xr  # INDEX_CHECK is not supported by LIR lowering yet
 tests/diff/cases/basic/strings.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/control/labeled_break_continue.xr  # error: for-in requires an unlabelled single or direct pair binding without annotation
 tests/diff/cases/limits/print_args_over_16.xr  # print other than one supported value is not supported by LIR lowering yet
 tests/diff/cases/limits/select_cases_over_32.xr  # CHANNEL_NEW is not supported by LIR lowering yet
 tests/diff/cases/match/adt_enum_nonpayload_variant.xr  # module slot payload type is not supported by LIR lowering yet
@@ -265,8 +264,6 @@ tests/diff/cases/semantics/oop/repr_c_struct_aggregate_param.xr  # error: source
 tests/diff/cases/semantics/oop/repr_packed_aligned_struct_aggregate_param.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/oop/union_fixed_array_overlay.xr  # error: this statement syntax is not yet supported by the compiler
 tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this statement syntax is not yet supported by the compiler
-tests/diff/cases/semantics/optimizer/break_labeled_outer_induction_bound.xr  # error: labelled loops are not admitted
-tests/diff/cases/semantics/optimizer/continue_labeled_outer.xr  # error: labelled loops are not admitted
 tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: Array member has no admitted value-operation contract
