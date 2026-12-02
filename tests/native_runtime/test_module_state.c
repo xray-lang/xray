@@ -724,7 +724,7 @@ static void payloadless_sum_state(void) {
     };
     XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,slots,2,4,2};
     Audit audit = {0};
-    XrtBillingOwner *billing = billing_new(&audit, 0);
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
     OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
