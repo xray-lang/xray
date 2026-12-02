@@ -57,7 +57,6 @@ add_subdirectory(shared/bits_wide)
 add_subdirectory(shared/core_intrinsic_owner)
 
 
-add_subdirectory(module/declaration_owner)
 add_subdirectory(module/stdlib_source_owner)
 if(WIN32)
     add_subdirectory(os/thread_join_owner)
@@ -138,32 +137,15 @@ if(WIN32)
         target_compile_options(test_file_read_windows PRIVATE /experimental:c11atomics)
     endif()
     target_include_directories(test_file_read_windows PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    add_executable(test_declaration_file_windows base/test_declaration_file_windows.c
-        ${CMAKE_SOURCE_DIR}/src/base/xio_policy.c
-        ${CMAKE_SOURCE_DIR}/src/base/xtoml.c
-        ${CMAKE_SOURCE_DIR}/src/os/win/file_read_win.c
-        ${CMAKE_SOURCE_DIR}/src/module/xdeclaration_manifest.c
-        ${CMAKE_SOURCE_DIR}/src/module/xdeclaration_load.c)
-    if(MSVC AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-        target_compile_options(test_declaration_file_windows PRIVATE /experimental:c11atomics)
+    if(MSVC)
+        target_compile_options(test_file_read_windows PRIVATE /W4 /WX)
+    else()
+        target_compile_options(test_file_read_windows PRIVATE -Wall -Wextra -Werror)
     endif()
-    target_include_directories(test_declaration_file_windows PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    foreach(file_test test_file_read_windows test_declaration_file_windows)
-        if(MSVC)
-            target_compile_options(${file_test} PRIVATE /W4 /WX)
-        else()
-            target_compile_options(${file_test} PRIVATE -Wall -Wextra -Werror)
-        endif()
-    endforeach()
     add_test(NAME test_file_read_windows
         COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/base/test_file_read_windows.py
             $<TARGET_FILE:test_file_read_windows>)
     set_tests_properties(test_file_read_windows PROPERTIES LABELS "unit;metadata;ownership;windows")
-    add_test(NAME test_declaration_file_windows
-        COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/base/test_declaration_file_windows.py
-            $<TARGET_FILE:test_declaration_file_windows>)
-    set_tests_properties(test_declaration_file_windows PROPERTIES LABELS "unit;metadata;ownership;windows")
-
     add_executable(test_random_windows stdlib/test_random_windows.c
         ${CMAKE_SOURCE_DIR}/src/os/win/random_win.c)
     target_include_directories(test_random_windows PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -219,22 +201,6 @@ set_tests_properties(test_xtoml_allocations PROPERTIES LABELS "unit;metadata;own
 add_test(NAME test_xtoml COMMAND test_xtoml)
 set_tests_properties(test_xtoml PROPERTIES LABELS "unit;metadata;ownership")
 
-add_executable(test_declaration_manifest module/test_declaration_manifest.c
-    ${CMAKE_SOURCE_DIR}/src/base/xio_policy.c
-    ${CMAKE_SOURCE_DIR}/src/base/xtoml.c
-    ${CMAKE_SOURCE_DIR}/src/module/xdeclaration_manifest.c)
-if(MSVC AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(test_declaration_manifest PRIVATE /experimental:c11atomics)
-endif()
-target_include_directories(test_declaration_manifest PRIVATE ${CMAKE_SOURCE_DIR}/src)
-if(MSVC)
-    target_compile_options(test_declaration_manifest PRIVATE /W4 /WX)
-else()
-    target_compile_options(test_declaration_manifest PRIVATE -Wall -Wextra -Werror)
-endif()
-add_test(NAME test_declaration_manifest COMMAND test_declaration_manifest)
-set_tests_properties(test_declaration_manifest PROPERTIES LABELS "unit;metadata;ownership")
-
 # ============================================================================
 # value/ — Value system
 # ============================================================================
@@ -272,6 +238,7 @@ add_executable(test_xir_checked xir/test_xir_checked.c)
 target_link_libraries(test_xir_checked PRIVATE xray_xir)
 add_executable(test_xir_checked_allocations xir/test_xir_checked_allocations.c
     ${CMAKE_SOURCE_DIR}/src/base/xsha256.c
+    ${CMAKE_SOURCE_DIR}/src/module/xmodule_identity_view.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_declaration.c
     ${CMAKE_SOURCE_DIR}/src/hir/xhir_escape.c
     ${CMAKE_SOURCE_DIR}/src/xir/xxir_storage_flow.c)

@@ -703,6 +703,7 @@ AstNode *xr_parse_export_declaration(Parser *parser) {
         case TK_TYPE_ALIAS:
             break;
         default:
+            if (xr_parser_check_nosuspend_fn(parser)) break;
             do {
                 xr_parser_error_at_current(
                 parser, "expected a function, type, or const declaration after 'export'");

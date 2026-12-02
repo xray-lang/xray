@@ -1,0 +1,9 @@
+nosuspend fn leaf(value: i64) -> i64 { return value + 1 }
+fn adaptForC() {
+    const c: CFn<fn(i64) -> i64> = leaf
+}
+fn exercise() {
+    const x: nosuspend fn(i64) -> i64 = leaf
+    print(x(7))
+}
+exercise()

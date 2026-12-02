@@ -33,7 +33,8 @@ static bool current_can_start_top_level_after_recovery(Parser *parser) {
            xr_parser_check(parser, TK_VAR) || xr_parser_check(parser, TK_CONST) ||
            xr_parser_check(parser, TK_COMPTIME) || xr_parser_check(parser, TK_TYPE_ALIAS) ||
            xr_parser_check(parser, TK_IMPORT) || xr_parser_check(parser, TK_EXPORT) ||
-           xr_parser_check_name(parser, "asm") || xr_parser_check_name(parser, "extern");
+           xr_parser_check_name(parser, "asm") || xr_parser_check_name(parser, "extern") ||
+           (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser));
 }
 
 static bool current_starts_removed_binding_declaration(Parser *parser, const char *spelling) {
@@ -51,6 +52,14 @@ static bool current_starts_removed_binding_declaration(Parser *parser, const cha
 }
 
 /* ========== Function Parsing ========== */
+
+static bool parse_function_prefix(Parser *parser, XrNosuspendDeclSyntax *syntax) {
+    if (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser)) {
+        *syntax = xr_parser_take_nosuspend_fn(parser);
+        return xr_parser_healthy(parser);
+    }
+    return xr_parser_match(parser, TK_FN);
+}
 
 // Extract the content of the just-consumed string-literal token (quotes
 // stripped) into an arena-allocated, NUL-terminated string. Used for
@@ -661,7 +670,8 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     }
 
     // Function/test metadata.
-    if (xr_parser_match(parser, TK_FN)) {
+    XrNosuspendDeclSyntax nosuspend = {0};
+    if (parse_function_prefix(parser, &nosuspend)) {
         if (!validate_attribute_target(parser, attributes, attr_count, XR_ATTR_TARGET_FUNCTION))
             return NULL;
         if (derive_flags != 0) {
@@ -677,6 +687,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
             return NULL;
         func->as.function_decl.attributes = attributes;
         func->as.function_decl.attr_count = attr_count;
+        func->as.function_decl.nosuspend = nosuspend;
         return mark_direct_visibility(func, is_exported);
     }
 
@@ -2192,9 +2203,11 @@ AstNode *xr_parse_declaration(Parser *parser) {
         return xr_parse_attributed_declaration(parser);
     }
 
-    // Function declaration: only fn keyword supported
-    if (xr_parser_match(parser, TK_FN)) {
-        return xr_parse_function_declaration(parser);
+    XrNosuspendDeclSyntax nosuspend = {0};
+    if (parse_function_prefix(parser, &nosuspend)) {
+        AstNode *function = xr_parse_function_declaration(parser);
+        if (function) function->as.function_decl.nosuspend = nosuspend;
+        return function;
     }
 
     // A contextual identifier remains usable; the retired modifier does not.

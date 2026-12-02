@@ -230,6 +230,63 @@ def main() -> None:
                 assert not refused.stdout and diagnostic in refused.stderr, (name, command)
             assert destination.read_bytes() == sentinel, name
 
+        verify_nosuspend_declarations(effects)
+
+    def verify_nosuspend_declarations(effects):
+        def require(entry, result, status, output):
+            if result.returncode != status or result.stdout != output:
+                raise AssertionError((entry, result.returncode, result.stdout, result.stderr))
+
+        for name in ("nosuspend_decl_fixed_bounds", "nosuspend_decl_default_values",
+                     "nosuspend_decl_cfn_explicit", "nosuspend_decl_requirement_pure"):
+            source = effects / (name + ".xr")
+            checked = run(name + "-check", [binary, "check", source], 0)
+            require(name, checked, 0, b"")
+            if checked.stderr:
+                raise AssertionError((name, checked.stderr))
+
+        for name, output in (("nosuspend_decl_fixed_bounds", b"7\n"),
+                             ("nosuspend_decl_cfn_explicit", b"8\n"),
+                             ("nosuspend_decl_requirement_pure", b"42\n43\n")):
+            source = effects / (name + ".xr")
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            interpreted = run(name + "-vm", [binary, "run", source], 0)
+            run(name + "-build-native", [binary, "build", "--native", source, "-o", executable], 0)
+            compiled = run(name + "-native", [executable], 0)
+            for result in (interpreted, compiled):
+                require(name, result, 0, output)
+                if result.stderr:
+                    raise AssertionError((name, result.stderr))
+
+        promise_failure = b"declared no_suspend function may suspend"
+        rejected = (
+            ("nosuspend_decl_unused_await", 2, promise_failure, b"unused (suspending operation)"),
+            ("nosuspend_decl_requirement_suspends", 6, promise_failure, b"sample (suspending operation)"),
+            ("nosuspend_decl_requirement_unpromised", 8, promise_failure, b"read (unqualified callable)"),
+            ("nosuspend_decl_unqualified_callback", 1, promise_failure, b"parameter `f` (unqualified callable)"),
+            ("nosuspend_decl_erased_alias", 8, b"callable conversion may only weaken its outer execution contract"),
+            ("nosuspend_decl_default_unqualified", 2, b"qualified reference requires an explicit target promise"),
+            ("nosuspend_decl_cfn_before_bound", 4, b"qualified reference requires an explicit target promise"),
+            ("nosuspend_decl_bound_before_cfn", 3, b"qualified reference requires an explicit target promise"),
+            ("nosuspend_decl_default_suspends", 2, promise_failure, b"(suspending operation)"),
+            ("nosuspend_decl_default_evaluation", 10, promise_failure, b"$argument_default", b"defaultCondition"),
+        )
+        for name, line, *diagnostics in rejected:
+            source = effects / (name + ".xr")
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            for command, options in (("check", ()), ("run", ()),
+                                     ("build", ("--native", "-o", executable))):
+                denied = run(name + "-" + command, [binary, command, source, *options], 1)
+                require(name, denied, 1, b"")
+                first = denied.stderr.splitlines()[:1]
+                prefix = f"{source}:{line}:".encode()
+                if not first or not first[0].startswith(prefix) or any(
+                    diagnostic not in first[0] for diagnostic in diagnostics
+                ):
+                    raise AssertionError((name, command, first, diagnostics))
+            if executable.exists():
+                raise AssertionError((name, "rejected source published native output"))
+
     def verify_json_scalar():
         json_fixtures = fixtures / "json_scalar"
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"

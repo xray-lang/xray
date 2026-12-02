@@ -1,0 +1,8 @@
+fn leaf(value: i64) -> i64 { return value + 1 }
+fn exercise() {
+    const x: nosuspend fn(i64) -> i64 = leaf
+    const c: CFn<fn(i64) -> i64> = leaf
+    print(c(6))
+    print(x(7))
+}
+exercise()

@@ -1,0 +1,2 @@
+fn unpromisedPure() -> i64 { return 7 }
+fn rejectDefaultName(f: nosuspend fn() -> i64 = unpromisedPure) -> i64 { return f() }

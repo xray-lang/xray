@@ -204,7 +204,7 @@ static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output
     received.binding_readers=ctx->binding_readers;
     received.interactive=ctx->interactive;received.type_query=ctx->type_query;received.repl_tail=ctx->repl_tail;
     received.history_input=ctx->history_input;received.self_unit=ctx->self_unit;
-    received.manifests=ctx->manifests;received.prelude_module=ctx->prelude_module;received.core_factory=ctx->core_factory;
+    received.prelude_module=ctx->prelude_module;received.core_factory=ctx->core_factory;
     received.remaining_blocks=ctx->remaining_blocks;received.remaining_instructions=ctx->remaining_instructions;
     received.comptime_input=ctx->comptime_sites;
     /* Both Source owners stay live for this synchronous receiving pass. */

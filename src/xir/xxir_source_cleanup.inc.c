@@ -46,7 +46,7 @@ static bool source_defer(SourceContext *ctx, AstNode *node) {
     ctx->functions[index] = (XrXirFunction){name, (uint32_t)source_text_size(ctx, name), body->parameters,
         scan.count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
     ctx->identities[index] = ctx->identities[outer];
-    ctx->identities[index].promises &= ~XR_XIR_FUNCTION_GENERATOR;
+    ctx->identities[index].promises &= ~(XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
     ctx->identities[index].test_role = XR_XIR_TEST_ROLE_NONE;
     ctx->identities[index].test_timeout_milliseconds = 0;
     ctx->identities[index].method_kind = ctx->identities[index].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;

@@ -1,0 +1,3 @@
+import { Base, invoke } from "fixture/dispatch"
+
+print(invoke(Base()))

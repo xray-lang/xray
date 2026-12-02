@@ -9,6 +9,7 @@
 #include "xmodule_identity_internal.h"
 #include <ctype.h>
 #include <stdint.h>
+#include <string.h>
 
 XR_FUNC bool xr_module_identity_length(XrModuleIdentityScan *work, const char *text, size_t *output) {
     if (!text) return false;
@@ -88,82 +89,84 @@ XR_FUNC bool xr_module_identity_logical_walk(XrModuleIdentityScan *work, const c
     return true;
 }
 
-static bool prefix_matches(XrModuleIdentityScan *work, const char *text, const char *prefix, size_t *matched) {
-    size_t i = 0;
-    for (;;) {
-        if (!((work)->status == XR_MODULE_OK)) return false;
-        if (!prefix[i]) { if (matched) *matched = i; return true; }
-        if (text[i] != prefix[i]) return false;
-        ++i;
-    }
+static bool identity_prefix(const char *text, size_t length, const char *prefix) {
+    size_t prefix_length = strlen(prefix);
+    return length >= prefix_length && !memcmp(text, prefix, prefix_length);
 }
-static bool framed_component(XrModuleIdentityScan *work, const char **cursor, const char *prefix,
+
+static bool framed_component(const char **cursor, size_t *remaining, const char *prefix,
     const char **value, size_t *size) {
-    size_t prefix_length;
     const char *text = *cursor;
-    if (!prefix_matches(work,text,prefix,&prefix_length)) return false;
+    if (!identity_prefix(text, *remaining, prefix)) return false;
+    size_t prefix_length = strlen(prefix);
     text += prefix_length;
-    if (!((work)->status == XR_MODULE_OK) || !isdigit((unsigned char)text[0]) ||
-        (text[0] == '0' && isdigit((unsigned char)text[1]))) return false;
-    size_t length = 0;
-    for (;;) {
-        if (!((work)->status == XR_MODULE_OK)) return false;
-        if (!isdigit((unsigned char)*text)) break;
-        unsigned digit = (unsigned)(*text-'0');
-        if (length > (SIZE_MAX-digit)/10) return false;
-        length = length*10+digit; ++text;
+    size_t available = *remaining - prefix_length;
+    size_t digits = 0, length = 0;
+    while (digits < available && (unsigned char)text[digits] >= '0' &&
+        (unsigned char)text[digits] <= '9') {
+        unsigned digit = (unsigned)(text[digits++] - '0');
+        if (length > (SIZE_MAX - digit) / 10) return false;
+        length = length * 10 + digit;
     }
-    if (*text++ != ':') return false;
-    for (size_t i = 0; i < length; ++i) {
-        if (!((work)->status == XR_MODULE_OK) || !text[i]) return false;
-    }
-    *value = text; *size = length; *cursor = text+length; return true;
+    if (!digits || digits == available || (digits > 1 && text[0] == '0') ||
+        text[digits++] != ':' || length > available - digits ||
+        memchr(text + digits, 0, length)) return false;
+    *value = text + digits;
+    *size = length;
+    *cursor = text + digits + length;
+    *remaining = available - digits - length;
+    return true;
 }
-typedef struct IdentityView {
-    XrModuleIdentityKind kind;
-    const char *namespace_id;
-    size_t namespace_length;
-} IdentityView;
-static bool exact_text(XrModuleIdentityScan *work, const char *text, size_t length, const char *expected) {
-    size_t count;
-    return xr_module_identity_length(work,expected,&count) && count == length && prefix_matches(work,text,expected,NULL);
+
+static bool exact_text(const char *text, size_t length, const char *expected) {
+    return strlen(expected) == length && !memcmp(text, expected, length);
 }
-static bool identity_walk(XrModuleIdentityScan *work, const char *identity, IdentityView *view) {
-    if (!identity || !((work)->status == XR_MODULE_OK) || !identity[0]) return false;
+
+XR_FUNC bool xr_module_identity_origin_view(const char *identity, size_t length,
+    XrModuleIdentityOriginView *view) {
+    if (!identity || !length || !view) return false;
+    XrModuleIdentityScan work = {XR_MODULE_OK};
     const char *cursor = identity, *first = NULL, *second = NULL, *third = NULL;
-    size_t a = 0, b = 0, c = 0;
+    size_t a = 0, b = 0, c = 0, remaining = length;
     XrModuleIdentityKind kind;
-    if (prefix_matches(work,identity,"memory-module-v1:",NULL)) {
-        if (!framed_component(work,&cursor,"memory-module-v1:id=",&first,&a) || *cursor ||
-            !namespace_value(work,XR_MODULE_IDENTITY_MEMORY,first,a)) return false;
-        kind = XR_MODULE_IDENTITY_MEMORY; second = first; b = a;
-    } else if (prefix_matches(work,identity,"stdlib-module-v1:",NULL)) {
-        if (!framed_component(work,&cursor,"stdlib-module-v1:module=",&first,&a) ||
-            !framed_component(work,&cursor,":path=",&second,&b) || *cursor ||
-            !namespace_value(work,XR_MODULE_IDENTITY_STDLIB,first,a) ||
-            !xr_module_identity_logical_walk(work,second,b)) return false;
-        kind = XR_MODULE_IDENTITY_STDLIB; second = first; b = a;
+    if (identity_prefix(identity, length, "memory-module-v1:")) {
+        if (!framed_component(&cursor, &remaining, "memory-module-v1:id=", &first, &a) ||
+            remaining || !namespace_value(&work, XR_MODULE_IDENTITY_MEMORY, first, a)) return false;
+        kind = XR_MODULE_IDENTITY_MEMORY;
+        second = first;
+        b = a;
+    } else if (identity_prefix(identity, length, "stdlib-module-v1:")) {
+        if (!framed_component(&cursor, &remaining, "stdlib-module-v1:module=", &first, &a) ||
+            !framed_component(&cursor, &remaining, ":path=", &second, &b) || remaining ||
+            !namespace_value(&work, XR_MODULE_IDENTITY_STDLIB, first, a) ||
+            !xr_module_identity_logical_walk(&work, second, b)) return false;
+        kind = XR_MODULE_IDENTITY_STDLIB;
+        second = first;
+        b = a;
     } else {
-        if (!framed_component(work,&cursor,"module-id-v1:kind=",&first,&a) ||
-            !framed_component(work,&cursor,":namespace=",&second,&b) ||
-            !framed_component(work,&cursor,":path=",&third,&c) || *cursor) return false;
-        if (exact_text(work,first,a,"project")) kind = XR_MODULE_IDENTITY_PROJECT;
-        else if (exact_text(work,first,a,"script")) kind = XR_MODULE_IDENTITY_SCRIPT;
-        else if (exact_text(work,first,a,"package")) kind = XR_MODULE_IDENTITY_PACKAGE;
+        if (!framed_component(&cursor, &remaining, "module-id-v1:kind=", &first, &a) ||
+            !framed_component(&cursor, &remaining, ":namespace=", &second, &b) ||
+            !framed_component(&cursor, &remaining, ":path=", &third, &c) || remaining) return false;
+        if (exact_text(first, a, "project")) kind = XR_MODULE_IDENTITY_PROJECT;
+        else if (exact_text(first, a, "script")) kind = XR_MODULE_IDENTITY_SCRIPT;
+        else if (exact_text(first, a, "package")) kind = XR_MODULE_IDENTITY_PACKAGE;
         else return false;
-        if (!namespace_value(work,kind,second,b) || !xr_module_identity_logical_walk(work,third,c)) return false;
+        if (!namespace_value(&work, kind, second, b) ||
+            !xr_module_identity_logical_walk(&work, third, c)) return false;
     }
-    if (work->status != XR_MODULE_OK) return false;
-    *view = (IdentityView){kind,second,b}; return true;
+    if (work.status != XR_MODULE_OK) return false;
+    *view = (XrModuleIdentityOriginView){kind, second, b};
+    return true;
 }
+
 XR_FUNC bool xr_module_identity_authority_valid(const XrModuleIdentityAuthority *authority) {
     XrModuleIdentityScan work = {XR_MODULE_OK};
     return xr_module_identity_authority_walk(&work,authority);
 }
 XR_FUNC bool xr_module_identity_valid(const char *identity, XrModuleIdentityKind *kind_out) {
     if (kind_out) *kind_out = 0;
-    XrModuleIdentityScan work = {XR_MODULE_OK}; IdentityView view;
-    if (!identity_walk(&work,identity,&view)) return false;
+    XrModuleIdentityOriginView view;
+    if (!identity || !xr_module_identity_origin_view(identity, strlen(identity), &view)) return false;
     if (kind_out) *kind_out = view.kind;
     return true;
 }
@@ -171,7 +174,8 @@ XR_FUNC bool xr_module_identity_stdlib_namespace(const char *identity, const cha
     if (namespace_out) *namespace_out = NULL;
     if (length_out) *length_out = 0;
     if (!namespace_out || !length_out) return false;
-    XrModuleIdentityScan work = {XR_MODULE_OK}; IdentityView view;
-    if (!identity_walk(&work,identity,&view) || view.kind != XR_MODULE_IDENTITY_STDLIB) return false;
+    XrModuleIdentityOriginView view;
+    if (!identity || !xr_module_identity_origin_view(identity, strlen(identity), &view) ||
+        view.kind != XR_MODULE_IDENTITY_STDLIB) return false;
     *namespace_out = view.namespace_id; *length_out = view.namespace_length; return true;
 }

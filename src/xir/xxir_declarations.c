@@ -27,6 +27,7 @@
 #include "xxir_constant_key.h"
 #include "xxir_hashable_internal.h"
 #include "../base/xmalloc.h"
+#include "../module/xmodule_identity_internal.h"
 #include "../shared/xr_utf8_core.h"
 #include <limits.h>
 
@@ -107,6 +108,20 @@ static int module_name_compare(const XrXirSourceModule *a, const XrXirSourceModu
     int order = count ? memcmp(a->name, b->name, count) : 0;
     return order ? order : a->name_length < b->name_length ? -1 : a->name_length != b->name_length;
 }
+XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
+    uint32_t origin, uint32_t target) {
+    if (!declarations || !declarations->modules || origin >= declarations->module_count ||
+        target >= declarations->module_count || origin == target) return false;
+    const XrXirSourceModule *a = &declarations->modules[origin];
+    const XrXirSourceModule *b = &declarations->modules[target];
+    XrModuleIdentityOriginView left = {0}, right = {0};
+    if (!xr_module_identity_origin_view(a->name, a->name_length, &left) ||
+        !xr_module_identity_origin_view(b->name, b->name_length, &right)) return false;
+    if (left.kind == XR_MODULE_IDENTITY_MEMORY || right.kind == XR_MODULE_IDENTITY_MEMORY) return false;
+    return left.kind != right.kind || left.namespace_length != right.namespace_length ||
+        memcmp(left.namespace_id, right.namespace_id, left.namespace_length);
+}
+
 XR_FUNC bool xr_xir_module_same_scope(const XrXirDeclarations *d, uint32_t from, uint32_t target) {
     if (!d || !d->modules || from >= d->module_count || target >= d->module_count) return false;
     uint32_t a = d->modules[from].lexical_scope, b = d->modules[target].lexical_scope;
@@ -369,7 +384,14 @@ XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compil
             d->functions[i].test_timeout_milliseconds > INT_MAX ||
             (d->functions[i].test_role && (d->functions[i].nominal_owner || d->functions[i].cleanup_owner)) ||
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
-            (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE)) ||
+            (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |
+                XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
+            ((d->functions[i].promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) &&
+             (!(d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND) || d->functions[i].cleanup_owner ||
+              d->functions[i].native_callable ||
+              (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
+               d->functions[i].method_kind != XR_XIR_READ_METHOD &&
+               d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_REST) &&
              ((d->functions[i].method_kind != XR_XIR_NON_MEMBER && d->functions[i].method_kind != XR_XIR_MEMBER_HELPER) ||
               d->functions[i].cleanup_owner || d->functions[i].native_callable ||

@@ -104,7 +104,13 @@ static bool source_class_method_reference(SourceContext *ctx,AstNode *node,Sourc
         xr_xir_function_parameter_escaping(&function,p+1)};
     XrXirType signature;
     if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
-    if(ctx->identities[method->index].promises&XR_XIR_FUNCTION_NO_SUSPEND) {
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    bool promised = false;
+    XrXirStatus status = xir_compile_class_method_declared_no_suspend(&module, method->index, &promised, ctx->request);
+    if (status != XR_XIR_OK)
+        return source_fail(ctx, node, status, "class dispatch promise does not match its declaration");
+    if (promised) {
         XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_NO_SUSPEND;
         if(!source_intern_type(ctx,declared,&signature))return false;
     }
@@ -170,8 +176,9 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its declaration owner");
         SourceDirectRequest direct={method->index,{0},&receiver,result_context,false,reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
+        /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
-            !source_class_method_reference(ctx,node->as.call_expr.callee,prepared.values[0],method,&bound))return false;
+            !source_class_method_reference(ctx,node->as.call_expr.callee,receiver,method,&bound))return false;
         XrXirStatus status=xr_hir_body_call_method(ctx->typed_body,prepared.signature,bound.type,bound.id,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"method dispatch lost its declared argument owner");
         uint32_t reference_before=ctx->query.reference_count;
@@ -357,6 +364,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (!node || node->type != AST_METHOD_DECL)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             MethodDeclNode *method = &node->as.method_decl;
+            if (method->nosuspend.span.line && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
             if (method->is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
@@ -392,6 +401,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             ctx->identities[index] = (XrXirFunctionIdentity) {owner->module,
                 access ? 0 : ctx->nominals.declarations[d].exported, d + 1, access, 0,
                 method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0};
+            if (method->nosuspend.span.line)
+                ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
             if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;

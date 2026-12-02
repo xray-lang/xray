@@ -20,3 +20,16 @@ set_tests_properties(test_xir_module_effect_export PROPERTIES TIMEOUT 30 RUN_SER
     LABELS "unit;xir;metadata;ownership;compiler-fault")
 set_tests_properties(test_xir_control_summary_owner test_xir_source_storage_owner test_xir_entry_footprint_owner PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE PROCESSORS 1
     LABELS "unit;xir;metadata;ownership;compiler-fault")
+
+add_executable(test_xir_nosuspend_cold ${CMAKE_CURRENT_LIST_DIR}/test_xir_nosuspend_cold.c)
+target_include_directories(test_xir_nosuspend_cold PRIVATE ${XRAY_COMMON_INCLUDES})
+target_link_libraries(test_xir_nosuspend_cold PRIVATE xray_xir_source)
+if(MSVC)
+    target_compile_options(test_xir_nosuspend_cold PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(test_xir_nosuspend_cold PRIVATE -Wall -Wextra -Werror)
+endif()
+set(nosuspend_cold_root "${CMAKE_CURRENT_BINARY_DIR}/nosuspend_cold")
+file(MAKE_DIRECTORY "${nosuspend_cold_root}/time")
+add_test(NAME test_xir_nosuspend_cold COMMAND test_xir_nosuspend_cold "${nosuspend_cold_root}")
+set_tests_properties(test_xir_nosuspend_cold PROPERTIES TIMEOUT 30 LABELS "unit;xir;checked;source;ownership")

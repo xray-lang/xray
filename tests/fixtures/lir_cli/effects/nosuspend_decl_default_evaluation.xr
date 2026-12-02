@@ -1,0 +1,10 @@
+fn worker() -> bool { return true }
+fn defaultCondition() -> bool { return await go worker() }
+
+fn effectDefault(f: nosuspend fn() -> i64 = defaultCondition()
+    ? fn() -> i64 { return 7 }
+    : fn() -> i64 { return 0 }) -> i64 {
+    return f()
+}
+
+nosuspend fn effectDefaultUse() -> i64 { return effectDefault() }

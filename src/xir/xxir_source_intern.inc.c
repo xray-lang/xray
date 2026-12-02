@@ -264,9 +264,17 @@ static bool source_reference_promise(SourceContext *ctx, AstNode *node,
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
         return true;
     }
-    if (!context || !(context->flags & XR_XIR_CALLABLE_NO_SUSPEND)) return true;
-    if (!(ctx->identities[function].promises & XR_XIR_FUNCTION_NO_SUSPEND))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "qualified reference requires an explicit target promise");
+    const XrXirFunctionIdentity *identity = &ctx->identities[function];
+    if (context) {
+        if (!(context->flags & XR_XIR_CALLABLE_NO_SUSPEND)) return true;
+        /* CFn adaptation checks its target without qualifying other uses of a module function. */
+        const uint32_t required = identity->nominal_owner ? XR_XIR_FUNCTION_NO_SUSPEND :
+            XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
+        if (!(identity->promises & required))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "qualified reference requires an explicit target promise");
+    } else if (!(identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) {
+        return true;
+    }
     XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
     signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);

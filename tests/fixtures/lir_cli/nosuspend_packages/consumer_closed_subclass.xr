@@ -1,0 +1,10 @@
+import { Base } from "fixture/dispatch"
+
+class Child extends Base {
+    init() { super() }
+}
+
+nosuspend fn call(receiver: Child) -> i64 {
+    return receiver.value()
+}
+print(call(Child()))

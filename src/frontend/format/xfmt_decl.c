@@ -183,6 +183,13 @@ static void xfmt_emit_borrow_origins(XrFmtContext *ctx, XrBorrowOriginSyntaxStat
     }
 }
 
+static void xfmt_emit_nosuspend(XrFmtContext *ctx, XrNosuspendDeclSyntax syntax) {
+    if (!syntax.span.line) return;
+    xfmt_write_str(ctx, "nosuspend");
+    xfmt_write_inline_block_comments(ctx, syntax.comments);
+    xfmt_write_str(ctx, " fn ");
+}
+
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     FunctionDeclNode *fn = &node->as.function_decl;
@@ -203,7 +210,8 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
 
-    xfmt_write_str(ctx, "fn ");
+    if (fn->nosuspend.span.line) xfmt_emit_nosuspend(ctx, fn->nosuspend);
+    else xfmt_write_str(ctx, "fn ");
     xfmt_write_str(ctx, fn->name);
     xfmt_emit_generic_params(ctx, fn->type_params, fn->type_param_count);
 
@@ -492,6 +500,7 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "ref ");
         else if (!m->is_constructor && m->receiver_mode == XR_PARAM_MOVE)
             xfmt_write_str(ctx, "move ");
+        xfmt_emit_nosuspend(ctx, m->nosuspend);
         if (m->is_constructor || m->is_static_constructor) {
             xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
         } else if (m->is_operator && m->op_type == OPTYPE_LEN) {
@@ -625,6 +634,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "ref ");
         else if (m->receiver_mode == XR_PARAM_MOVE)
             xfmt_write_str(ctx, "move ");
+        xfmt_emit_nosuspend(ctx, m->nosuspend);
         xfmt_write_str(ctx, m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');

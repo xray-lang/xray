@@ -10,6 +10,8 @@
  *   Defaults and access modes belong to the static method declaration. The
  *   physical indirect call omits only the receiver held by its real producer.
  */
+#include "../xir/xxir_class_hierarchy_internal.h"
+
 static bool body_class_call_bound(const HirBodySignature *call) {
     return call->declaration.family==XR_HIR_CALL_FUNCTION&&call->declaration.receiver_count==1&&
         call->declaration.parameter_offset==1&&call->declaration.callable!=XR_XIR_UNIT;
@@ -35,7 +37,7 @@ XR_FUNC XrXirStatus xr_hir_body_call_method(XrHirBody *body,XrHirBodySignature s
         !xr_xir_type_is_class(body->types,call.parameters[0].type)||call.parameters[0].mode!=XR_PARAM_READ||
         !type||(type->flags&XR_XIR_CALLABLE_REST)||type->parameter_count!=call.argument_count-1||
         (type->parameter_count&&!type->parameters)||type->result!=function->result||type->element!=function->error_type||
-        !!(type->flags&XR_XIR_CALLABLE_NO_SUSPEND)!=!!(identity->promises&XR_XIR_FUNCTION_NO_SUSPEND))
+        ((type->flags&XR_XIR_CALLABLE_NO_SUSPEND)&&!(identity->promises&XR_XIR_FUNCTION_NO_SUSPEND)))
         return XR_XIR_BAD_TYPE;
     for(uint32_t p=0;p<type->parameter_count;++p) {
         if(!(p%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
@@ -49,9 +51,23 @@ XR_FUNC XrXirStatus xr_hir_body_call_method(XrHirBody *body,XrHirBodySignature s
     HirBodySignature *owned=&((HirBodySignature *)body->signatures.items)[signature.index];
     owned->declaration.callable=callable;owned->declaration.callee_value=callee;return XR_XIR_OK;
 }
+/* A typed upcast prepares the declared receiver argument. The method
+ * reference still names the source receiver used for dispatch. */
+static bool body_class_receiver_matches(const XrHirBody *body, const XrXirFunction *function,
+    uint32_t actual, uint32_t prepared, XrXirType formal) {
+    if (actual == prepared) return true;
+    if (actual >= prepared || prepared < function->parameter_count ||
+        prepared - function->parameter_count >= function->instruction_count) return false;
+    const XrXirInstruction *conversion = &function->instructions[prepared - function->parameter_count];
+    if (conversion->op != XR_XIR_COPY || conversion->args[0] != actual || conversion->args[1] ||
+        conversion->type != formal || conversion->targets[0] || conversion->targets[1] ||
+        conversion->immediate || conversion->type_arguments[0] || conversion->type_arguments[1]) return false;
+    XrXirType source = xr_xir_operand_type(function, actual);
+    return source != formal && xr_xir_class_is_subtype(body->types, source, formal);
+}
 static XrXirStatus body_class_call_project(const XrHirBody *body,const HirBodySignature *call,
     const XrHirBodyProjection *projection,XrCompileRequestControl *control) {
-    if(!projection->source_value_map||call->declaration.callee_value>=projection->source_value_count||
+    if(!call->parameters||!projection->source_value_map||call->declaration.callee_value>=projection->source_value_count||
         call->first_argument>=body->count||!body->declarations.functions||!*body->declarations.functions||
         projection->function>=*body->declarations.function_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *function=&(*body->declarations.functions)[projection->function];
@@ -62,7 +78,9 @@ static XrXirStatus body_class_call_project(const XrHirBody *body,const HirBodySi
     uint32_t receiver=body->uses[call->first_argument].source_value;
     if(receiver>=projection->source_value_count||producer->op!=XR_XIR_CLASS_METHOD_REF||
         producer->immediate!=(int64_t)call->declaration.function||producer->type!=call->declaration.callable||
-        producer->args[0]!=projection->source_value_map[receiver]||producer->args[1]||
+        producer->args[0]>=value||producer->args[1]||
+        !body_class_receiver_matches(body,function,producer->args[0],
+            projection->source_value_map[receiver],call->parameters[0].type)||
         producer->targets[0]||producer->targets[1]||producer->type_arguments[0]||producer->type_arguments[1])
         return XR_XIR_BAD_STRUCTURE;
     return body_poll(control);

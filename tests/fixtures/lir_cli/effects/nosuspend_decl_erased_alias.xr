@@ -1,0 +1,11 @@
+type Qualified = nosuspend fn() -> i64
+nosuspend fn pure() -> i64 { return 7 }
+
+fn run() {
+    const inferred = pure
+    const promised: Qualified = inferred
+    const erased: fn() -> i64 = promised
+    const recovered: Qualified = erased
+}
+
+run()

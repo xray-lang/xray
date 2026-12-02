@@ -66,7 +66,6 @@
 #include "../module/xlockfile.h"
 #include "../toolchain/xcompiler_session.h"
 #include "../toolchain/xcompiler_arena_backing.h"
-#include "../module/xdeclaration_load.h"
 #include "../os/os_file_read.h"
 #include "../frontend/parser/xast.h"
 #include "../frontend/parser/xast_walk.h"
@@ -79,11 +78,6 @@
 #include "xxir_construction.h"
 
 typedef struct SourceMemory { struct SourceMemory *next; struct SourceMemory **previous; } SourceMemory;
-typedef struct SourceManifest {
-    struct SourceManifest *next;
-    XrModuleIdentityAuthority authority;
-    XrDeclarationManifest *declarations;
-} SourceManifest;
 typedef enum SourceKind { SOURCE_SLOT, SOURCE_UNIT_SLOT, SOURCE_FUNCTION, SOURCE_MODULE, SOURCE_IMPORT, SOURCE_LOCAL, SOURCE_UNIT_LOCAL, SOURCE_NOMINAL, SOURCE_INTERFACE, SOURCE_PENDING } SourceKind;
 typedef struct SourceFact SourceFact;
 typedef struct SourceEpoch SourceEpoch;
@@ -2659,6 +2653,8 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
         decl->borrow_origin_count || !decl->body || decl->param_count > 65536 || decl->param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = node->is_exported};
+    if (decl->nosuspend.span.line)
+        identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
     if (!source_test_role(ctx, node, &identity)) return false;
     SourceName *symbol = add_module_name(ctx, ctx->module, decl->name, node);
     if (!symbol) return false;
@@ -3026,54 +3022,6 @@ static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint
     ctx->function = function; ctx->module = body->module;
     return source_query_parameters(ctx, body->declaration);
 }
-typedef struct SourceDeclarationSelector {
-    XrXirLiteral module, function, owner;
-} SourceDeclarationSelector;
-typedef struct SourceDeclarationTarget {
-    bool requirement;
-    uint32_t function, interface, member;
-} SourceDeclarationTarget;
-static bool source_declaration_target(SourceContext *ctx, const SourceDeclarationSelector *item,
-    SourceDeclarationTarget *output) {
-    if (!item->module.bytes || !item->module.length || !item->function.bytes ||
-        !item->function.length || (item->owner.length && !item->owner.bytes))
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"unsupported source declaration promise");
-    uint32_t matches = 0;
-    for (uint32_t f = 0; f < ctx->function_count; ++f) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        AstNode *node = ctx->bodies[f].node;
-        if (!node || ctx->bodies[f].default_expression) continue;
-        uint32_t owner = ctx->identities[f].nominal_owner;
-        if (item->owner.length) {
-            if (node->type != AST_METHOD_DECL || node->as.method_decl.is_constructor || !owner) continue;
-            const XrXirLiteral *name = &ctx->nominals.declarations[owner - 1].name;
-            if (name->length != item->owner.length || !source_span_same(ctx, NULL, name->bytes, item->owner.bytes, name->length)) continue;
-        } else if (node->type != AST_FUNCTION_DECL || owner) continue;
-        const XrXirFunction *function = &ctx->functions[f];
-        uint32_t module = ctx->identities[f].module;
-        if (ctx->modules[module].name_length != item->module.length ||
-            !source_span_same(ctx, NULL, ctx->modules[module].name, item->module.bytes, item->module.length) ||
-            item->function.length != function->name_length ||
-            !source_span_same(ctx, NULL, function->name, item->function.bytes, function->name_length)) continue;
-        *output = (SourceDeclarationTarget){false,f,0,0}; ++matches;
-    }
-    for (uint32_t d = 0; item->owner.length && d < ctx->interfaces.count; ++d) {
-        const XrXirInterfaceDeclaration *declaration = &ctx->interfaces.declarations[d];
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (declaration->module.length != item->module.length || declaration->name.length != item->owner.length ||
-            !source_span_same(ctx, NULL, declaration->module.bytes, item->module.bytes, item->module.length) ||
-            !source_span_same(ctx, NULL, declaration->name.bytes, item->owner.bytes, item->owner.length)) continue;
-        for (uint32_t m = 0; m < declaration->method_count; ++m) {
-            const XrXirLiteral *name = &declaration->methods[m].name;
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (name->length != item->function.length || !source_span_same(ctx, NULL, name->bytes, item->function.bytes, name->length)) continue;
-            *output = (SourceDeclarationTarget){true,0,d,m}; ++matches;
-        }
-    }
-    return matches == 1 || source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,
-        matches ? "ambiguous source declaration promise" : "source declaration promise target is missing");
-}
-#include "xxir_source_manifest.inc.c"
 #include "xxir_source_hashable.inc.c"
 #include "xxir_source_implements.inc.c"
 static bool finish_body(SourceContext *ctx) {

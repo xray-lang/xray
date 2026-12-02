@@ -97,8 +97,6 @@ static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {
     source_release_retired_arrays(ctx);
     xr_xir_compile_construction_free(ctx->construction);
     ctx->construction=NULL;
-    for (SourceManifest *manifest=ctx->manifests;manifest;manifest=manifest->next)
-        xr_compile_declaration_manifest_free(manifest->declarations);
     while (ctx->memory) {
         SourceMemory *next=ctx->memory->next;
         xr_compile_resources_free(ctx->memory); ctx->memory=next;
@@ -402,9 +400,8 @@ static bool source_core_load(SourceContext *ctx, AstNode *site) {
             source_module_fail(&core,NULL,status,error ? error : "core source graph is invalid");
         else if (core.graph->has_cycle)
             source_fail(&core,NULL,XR_XIR_BAD_STRUCTURE,"core source graph contains a cycle");
-        else if (source_manifests_load(&core)) {
+        else
             source_construct(&core,&result);
-        }
     }
     bool ok=core.diagnostic.status==XR_XIR_OK && result.checked && source_core_install(ctx,&core,result.checked);
     if (!ok && ctx->diagnostic.status==XR_XIR_OK)

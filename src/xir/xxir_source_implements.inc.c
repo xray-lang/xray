@@ -180,7 +180,7 @@ static bool source_implementations_bind(SourceContext *ctx) {
      * their reserved rows before the common checker admits the full module. */
     module.function_count = ctx->first_closure;
     for (uint32_t f = 0; f < module.function_count; ++f) {
-        const XrXirFunctionIdentity *identity = &ctx->identities[f];
+        XrXirFunctionIdentity *identity = &ctx->identities[f];
         if (!(identity->promises & XR_XIR_FUNCTION_OVERRIDE) || !identity->nominal_owner) continue;
         uint32_t parent = ctx->nominals.declarations[identity->nominal_owner - 1].parent;
         SourceName *base = NULL;
@@ -190,6 +190,11 @@ static bool source_implementations_bind(SourceContext *ctx) {
         const char *reason = NULL;
         status = xr_hir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
         if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status, reason);
+        bool declared = false;
+        status = xir_compile_class_method_declared_no_suspend(&module, f, &declared, ctx->request);
+        if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status,
+            "class inheritance declaration contract is not admitted");
+        if (declared) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }
     XrXirDiagnostic class_location={.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
     status=xir_compile_class_declarations_verify(&module,&class_location,ctx->request);

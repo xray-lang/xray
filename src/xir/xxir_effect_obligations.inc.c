@@ -10,6 +10,8 @@
  *   Known escaping errors and uncertain suspension are separate obligations.
  */
 #include "xxir_constraints.h"
+#include "xxir_class_method_internal.h"
+#include "xxir_implementation.h"
 #include "xxir_callable_root_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
@@ -24,6 +26,104 @@ static bool declaration_view_access_needed(const XrXirModule *module) {
             kind==XR_XIR_TYPE_PTR || kind==XR_XIR_TYPE_MUT_PTR) return true;
     }
     return false;
+}
+
+static XrXirStatus declaration_function_suspend_verify(const XrXirModule *module,
+    const XrXirCompileContext *remaining, const XrXirEffects *facts, uint32_t f, XrXirDiagnostic *diagnostic) {
+    bool cleanup = module->declarations->functions[f].cleanup_owner != 0;
+    if (!cleanup && !(module->declarations->functions[f].promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
+    XrXirEffect task=XR_XIR_EFFECT_UNKNOWN;
+    XrXirEffectFacts fact_read=xir_effects_declaration_read(remaining,facts,f,&task);
+    if (fact_read.status!=XR_XIR_OK) return fact_read.status;
+    if (cleanup && task != XR_XIR_EFFECT_NONE) {
+        *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX,
+            XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND};
+        return XR_XIR_BAD_TYPE;
+    }
+    const XrXirFunctionEffects *fact = &fact_read.control;
+    XrXirStatus status = XR_XIR_OK;
+    if ((cleanup && fact->throws == XR_XIR_EFFECT_MAY) || fact->suspend != XR_XIR_EFFECT_NONE) {
+        *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+        diagnostic->reason = !cleanup ? XR_XIR_DIAGNOSTIC_NO_SUSPEND :
+            fact->throws == XR_XIR_EFFECT_MAY ? XR_XIR_DIAGNOSTIC_CLEANUP_THROW : XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
+        status = XR_XIR_BAD_TYPE;
+        if (diagnostic->reason != XR_XIR_DIAGNOSTIC_CLEANUP_THROW) {
+            XrXirEffectFacts witness_read=fact_read;
+            const XrXirEffectWitness *witness=(witness_read.status==XR_XIR_OK && witness_read.suspend_witness.cause!=0?&witness_read.suspend_witness:NULL);
+            if (!witness) return XR_XIR_BAD_STRUCTURE;
+            diagnostic->instruction = witness->instruction;
+            const XrXirFunction *function = &module->functions[f];
+            for (uint32_t b = 0; b < function->block_count; ++b) {
+                XrXirBlock block = function->blocks[b];
+                if (witness->instruction >= block.first && witness->instruction - block.first < block.count) {
+                    diagnostic->block = b; break;
+                }
+            }
+        }
+    }
+    uint32_t origin, instruction;
+    if (status == XR_XIR_OK && !cleanup &&
+        xir_effects_declaration_open_dispatch(facts, f, &origin, &instruction)) {
+        uint32_t block = UINT32_MAX;
+        if (origin < module->function_count) {
+            const XrXirFunction *body = &module->functions[origin];
+            for (uint32_t b = 0; b < body->block_count; ++b)
+                if (instruction >= body->blocks[b].first &&
+                    instruction - body->blocks[b].first < body->blocks[b].count) {
+                    block = b;
+                    break;
+                }
+        }
+        status = XR_XIR_BAD_TYPE;
+        *diagnostic = (XrXirDiagnostic){status, origin, block, instruction,
+            XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH};
+    }
+    return status;
+}
+
+typedef struct DeclarationDispatchTrace {
+    XirEffectInput input;
+    const XrXirCompileContext *remaining;
+    const XrXirEffects *facts;
+    XrXirDiagnostic *diagnostic;
+    uint32_t progress;
+} DeclarationDispatchTrace;
+
+/* Follow the selected effect cause and preserve the order of independent failures. */
+static XrXirStatus declaration_dispatch_trace(void *opaque, const XirSuspendCauseStep *step) {
+    DeclarationDispatchTrace *trace = opaque;
+    const XrXirModule *module = trace->input.module;
+    const XrXirDeclarations *declarations = module->declarations;
+    uint32_t function = step->callee;
+    XrXirStatus status = xir_receive_step(trace->input.control, &trace->progress);
+    if (status != XR_XIR_OK || function >= module->function_count) return status;
+    const XrXirFunctionIdentity *identity = &declarations->functions[function];
+    if (!identity->nominal_owner || !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
+
+    bool declared = (identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) != 0;
+    if (!declared && (identity->promises & XR_XIR_FUNCTION_OVERRIDE)) {
+        status = xir_compile_class_method_declared_no_suspend(module, function, &declared, trace->input.control);
+        if (status != XR_XIR_OK) return status;
+    }
+    const XrXirImplementationTable *implementations = declarations->implementations;
+    const XrXirInterfaceTable *interfaces = module->types->interfaces;
+    for (uint32_t r = 0; !declared && implementations && r < implementations->count; ++r) {
+        status = xir_receive_step(trace->input.control, &trace->progress);
+        if (status != XR_XIR_OK) return status;
+        const XrXirImplementation *implementation = &implementations->records[r];
+        for (uint32_t b = 0; !declared && b < implementation->binding_count; ++b) {
+            status = xir_receive_step(trace->input.control, &trace->progress);
+            if (status != XR_XIR_OK) return status;
+            const XrXirImplementationBinding *binding = &implementation->bindings[b];
+            if (binding->function != function) continue;
+            const XrXirInterfaceDeclaration *interface = &interfaces->declarations[binding->requirement.declaration];
+            const XrXirTypeNode *signature = xr_xir_callable_signature(module->types,
+                interface->methods[binding->member].signature);
+            declared = signature && (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
+        }
+    }
+    return declared ? declaration_function_suspend_verify(module, trace->remaining, trace->facts,
+        function, trace->diagnostic) : XR_XIR_OK;
 }
 
 static XrXirStatus declaration_effects_verify(XirEffectInput input,
@@ -102,38 +202,20 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
             if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};
         }
     }
-    for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
-
-        bool cleanup = module->declarations->functions[f].cleanup_owner != 0;
-        if (!cleanup && !(module->declarations->functions[f].promises & XR_XIR_FUNCTION_NO_SUSPEND)) continue;
-        XrXirEffect task=XR_XIR_EFFECT_UNKNOWN;
-        XrXirEffectFacts fact_read=xir_effects_declaration_read(remaining,facts,f,&task);
-        if (fact_read.status!=XR_XIR_OK) return fact_read.status;
-        if (cleanup && task != XR_XIR_EFFECT_NONE) {
-            *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX,
-                XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND};
-            status = XR_XIR_BAD_TYPE; break;
-        }
-        const XrXirFunctionEffects *fact=(fact_read.status==XR_XIR_OK?&fact_read.control:NULL);
-        if (!fact) { status=fact_read.status;break; }
-        if ((cleanup && fact->throws == XR_XIR_EFFECT_MAY) || fact->suspend != XR_XIR_EFFECT_NONE) {
-            *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
-            diagnostic->reason = !cleanup ? XR_XIR_DIAGNOSTIC_NO_SUSPEND :
-                fact->throws == XR_XIR_EFFECT_MAY ? XR_XIR_DIAGNOSTIC_CLEANUP_THROW : XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
-            status = XR_XIR_BAD_TYPE;
-            if (diagnostic->reason != XR_XIR_DIAGNOSTIC_CLEANUP_THROW) {
-                XrXirEffectFacts witness_read=fact_read;
-                const XrXirEffectWitness *witness=(witness_read.status==XR_XIR_OK && witness_read.suspend_witness.cause!=0?&witness_read.suspend_witness:NULL);
-                if (!witness) { status = XR_XIR_BAD_STRUCTURE; break; }
-                diagnostic->instruction = witness->instruction;
-                const XrXirFunction *function = &module->functions[f];
-                for (uint32_t b = 0; b < function->block_count; ++b) {
-
-                    XrXirBlock block = function->blocks[b];
-                    if (witness->instruction >= block.first && witness->instruction - block.first < block.count) {
-                        diagnostic->block = b; break;
-                    }
-                }
+    for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f)
+        status = declaration_function_suspend_verify(module, remaining, facts, f, diagnostic);
+    if (status == XR_XIR_BAD_TYPE && diagnostic->reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND) {
+        XrXirEffectFacts failed = xir_effects_declaration_read(remaining, facts, diagnostic->function, NULL);
+        if (failed.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL) {
+            XrXirDiagnostic implementation = {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+                XR_XIR_DIAGNOSTIC_NONE};
+            DeclarationDispatchTrace trace = {input, remaining, facts, &implementation, 0};
+            XrXirStatus obligation = xir_effects_suspend_trace(facts, diagnostic->function,
+                declaration_dispatch_trace, &trace, input.control);
+            if (obligation != XR_XIR_OK) {
+                status = obligation;
+                if (implementation.status != XR_XIR_OK) *diagnostic = implementation;
+                else diagnostic->status = obligation;
             }
         }
     }

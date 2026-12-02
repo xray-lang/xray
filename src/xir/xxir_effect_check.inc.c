@@ -49,6 +49,7 @@ typedef enum EffectCheckConversionKind {
 typedef struct EffectCheckNode {
     uint32_t function, dependencies, consumers, aliases, calls, last_call, bindings, elements;
     uint32_t component, reason[2], parameter_seed, suspend_parameter_seed, suspend_seed_instruction[2];
+    uint32_t package_dispatch_seed, package_dispatch;
     XrXirType type;
     uint32_t block, mode, cleanup_call, cleanup_parent, cleanup_handler, cleanup_panic_frontier;
     bool cell, escaping, weaken, erased, callable_opaque, callable_input, storable_value, module_cell;
@@ -86,7 +87,7 @@ typedef struct EffectCheckDependency {
 
 typedef struct EffectCheckAlias {
     uint32_t source, next, instruction;
-    bool suspension, root, callable_origin;
+    bool suspension, root, callable_origin, dispatch_legality;
     uint8_t module_transfer;
 } EffectCheckAlias;
 
@@ -387,10 +388,12 @@ static bool effect_check_alias(EffectCheckBuild *build, uint32_t target, uint32_
         roots->alias = values;
     }
     uint32_t index = roots->aliases++;
-    roots->alias[index] = (EffectCheckAlias){source, roots->node[target].aliases, UINT32_MAX,
-        target != roots->function[roots->node[target].function].root, true, true,
-        target != roots->function[roots->node[target].function].root ? 3u :
-            roots->node[source].cell ? 4u : roots->node[source].cleanup_call != UINT32_MAX ? 1u : 0u};
+    bool root = target == roots->function[roots->node[target].function].root;
+    roots->alias[index] = (EffectCheckAlias){
+        .source=source, .next=roots->node[target].aliases, .instruction=UINT32_MAX,
+        .suspension=!root, .root=true, .callable_origin=true,
+        .module_transfer=!root ? 3u : roots->node[source].cell ? 4u :
+            roots->node[source].cleanup_call != UINT32_MAX ? 1u : 0u};
     roots->node[target].aliases = index;
     return effect_check_dependency(build, source, target);
 }
@@ -1467,6 +1470,7 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             roots->alias[roots->node[output].aliases].root = roots->alias[a].root;
             roots->alias[roots->node[output].aliases].instruction = roots->alias[a].instruction;
             roots->alias[roots->node[output].aliases].callable_origin = roots->alias[a].callable_origin;
+            roots->alias[roots->node[output].aliases].dispatch_legality = roots->alias[a].dispatch_legality;
             roots->alias[roots->node[output].aliases].module_transfer = roots->alias[a].module_transfer;
         }
         for (uint32_t s = original.module_seeds; s != UINT32_MAX;) {
@@ -2074,6 +2078,44 @@ static bool effect_check_link_tuple(EffectCheckBuild *build, EffectCheckPending 
     return true;
 }
 
+static bool effect_check_package_dispatch_seed(EffectCheckBuild *build,
+    const EffectCheckPending *pending, const EffectCheckDispatch *dispatch) {
+    const XrXirModule *module = build->module;
+    bool promised = false;
+    build->status = xir_compile_class_method_declared_no_suspend(module, pending->selector,
+        &promised, build->control);
+    if (build->status != XR_XIR_OK) return false;
+    if (promised) return true;
+
+    bool open = false;
+    build->status = xir_compile_class_dispatch_externally_open(module, pending->receiver_type,
+        &open, build->control);
+    if (build->status != XR_XIR_OK) return false;
+    EffectCheckedRoots *roots = build->roots;
+    const XrXirDeclarations *declarations = module->declarations;
+    uint32_t slot_module = declarations->functions[pending->selector].module;
+    if (dispatch) for (uint32_t n = 0; !open && n < dispatch->count; ++n) {
+        if (!effect_check_poll(build)) return false;
+        uint32_t target = roots->dispatch_target[dispatch->first + n].function;
+        open = target != pending->selector &&
+            xir_compile_module_known_foreign_package(declarations, slot_module,
+                declarations->functions[target].module);
+    }
+    if (open) roots->node[pending->node].package_dispatch_seed = (uint32_t)(pending - roots->pending) + 1;
+    return true;
+}
+
+static bool effect_check_dispatch_legality_alias(EffectCheckBuild *build,
+    const EffectCheckPending *pending) {
+    if (!effect_check_alias(build, pending->node, pending->receiver)) return false;
+    EffectCheckedRoots *roots = build->roots;
+    EffectCheckAlias *alias = &roots->alias[roots->node[pending->node].aliases];
+    alias->root = alias->suspension = alias->callable_origin = false;
+    alias->module_transfer = 0;
+    alias->dispatch_legality = true;
+    return true;
+}
+
 static XrXirStatus effect_check_link(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     bool higher_order = false;
@@ -2084,6 +2126,9 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
             if (!effect_check_poll(build)) return build->status;
             EffectCheckPending *pending = &roots->pending[function.pending_first + p];
             if (pending->kind == EFFECT_CHECK_HIGHER_ORDER || pending->kind == EFFECT_CHECK_TUPLE_FIELD) {
+                if (pending->kind == EFFECT_CHECK_HIGHER_ORDER &&
+                    !effect_check_dispatch_legality_alias(build, pending))
+                    return effect_check_failure_site(build, f, pending->instruction, build->status);
                 higher_order = true;
                 continue;
             }
@@ -2092,10 +2137,16 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
                     return effect_check_failure_site(build,f,pending->instruction,build->status);
                 continue;
             }
-            if (build->module->linkage_kind != XR_XIR_PROGRAM) continue;
+            if (build->module->linkage_kind != XR_XIR_PROGRAM) {
+                if (!effect_check_package_dispatch_seed(build, pending, NULL))
+                    return effect_check_failure_site(build, f, pending->instruction, build->status);
+                continue;
+            }
             uint32_t index = effect_check_dispatch(build, pending);
             if (index == UINT32_MAX) return effect_check_failure_site(build,f,pending->instruction,build->status);
             EffectCheckDispatch row = roots->dispatch[index];
+            if (!effect_check_package_dispatch_seed(build, pending, &row))
+                return effect_check_failure_site(build, f, pending->instruction, build->status);
             for (uint32_t t = 0; t < row.count; ++t)
                 if (!effect_check_link_target(build, pending, roots->dispatch_target[row.first + t].function, 1))
                     return effect_check_failure_site(build,f,pending->instruction,build->status);
@@ -2284,6 +2335,17 @@ static bool effect_check_suspend_reason(EffectCheckedRoots *roots, uint32_t targ
     return true;
 }
 
+/* The declaration rule neither changes the inferred suspension bits nor
+ * uses their witnesses to reclassify a closed Program. */
+static bool effect_check_package_dispatch_merge(EffectCheckedRoots *roots, uint32_t target,
+    uint32_t source) {
+    uint32_t witness = roots->node[source].package_dispatch;
+    uint32_t previous = roots->node[target].package_dispatch;
+    if (!witness || (previous && previous <= witness)) return false;
+    roots->node[target].package_dispatch = witness;
+    return true;
+}
+
 static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t target,
     uint32_t source, uint32_t call, uint32_t parameter, uint32_t instruction, bool formula) {
     const EffectCheckFunction *function = &roots->function[roots->node[target].function];
@@ -2291,6 +2353,7 @@ static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t targe
     const uint64_t *from = effect_check_suspend_bits(roots, source);
     bool changed = false;
     uint32_t words = formula ? function->words : 1;
+    changed |= effect_check_package_dispatch_merge(roots, target, source);
     for (uint32_t w = 0; w < words; ++w) {
         uint64_t value = from[w];
         if (!formula) value &= 3u;
@@ -2364,9 +2427,15 @@ static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t outpu
 
 static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     bool changed = false;
-    for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next)
-        if (roots->alias[a].suspension)
-            changed |= effect_check_suspend_merge(roots, node, roots->alias[a].source, UINT32_MAX, UINT32_MAX, roots->alias[a].instruction, true);
+    uint32_t root = roots->function[roots->node[node].function].root;
+    for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
+        const EffectCheckAlias *alias = &roots->alias[a];
+        if (alias->suspension)
+            changed |= effect_check_suspend_merge(roots, node, alias->source, UINT32_MAX,
+                UINT32_MAX, alias->instruction, true);
+        else if (alias->dispatch_legality || (node != root && alias->callable_origin))
+            changed |= effect_check_package_dispatch_merge(roots, node, alias->source);
+    }
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
         changed |= effect_check_suspend_apply(roots, node, c);
     for (uint32_t e = roots->node[node].aliases; e != UINT32_MAX; e = roots->alias[e].next)
@@ -2376,7 +2445,6 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     uint8_t mask = roots->node[node].closed | (uint8_t)(effect_check_bits(roots, node)[0] & 3u);
     bool blocked = roots->node[node].worker_blocked;
     bool access_denied = roots->node[node].access_denied;
-    uint32_t root = roots->function[roots->node[node].function].root;
     if (roots->node[node].deferred) mask |= 2;
     for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
         if (!roots->alias[a].root) continue;
@@ -2477,7 +2545,10 @@ static XrXirStatus effect_check_close(EffectCheckBuild *build) {
     effect_module_reset(roots);
     /* Every close schedules the current dependency graph, including edges
      * appended by argument refinement. Previous SCC membership is retired. */
-    for (uint32_t n = 0; n < count; ++n) roots->node[n].component = UINT32_MAX;
+    for (uint32_t n = 0; n < count; ++n) {
+        roots->node[n].component = UINT32_MAX;
+        roots->node[n].package_dispatch = roots->node[n].package_dispatch_seed;
+    }
     uint32_t next = 0, components = 0, stacked = 0;
     for (uint32_t start = 0; start < count && build->status == XR_XIR_OK; ++start) {
         if (index[start]) continue;

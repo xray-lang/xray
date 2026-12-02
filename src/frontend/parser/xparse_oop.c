@@ -346,7 +346,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
         bool is_method = false;
         XrTrivia *leading_trivia = parser->current.leading_trivia;
         parser->current.leading_trivia = NULL;
-        AstNode *member = xr_parse_field_declaration(parser, &is_method);
+        AstNode *member = xr_parse_field_declaration(parser, true, &is_method);
         if (!xr_parser_healthy(parser)) return NULL;
         if (!member) {
             attach_leading_trivia_to_member(NULL, leading_trivia);
@@ -578,7 +578,7 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
         }
 
         bool is_method = false;
-        AstNode *member = xr_parse_field_declaration(parser, &is_method);
+        AstNode *member = xr_parse_field_declaration(parser, false, &is_method);
         if (!xr_parser_healthy(parser)) return NULL;
         if (!member)
             continue;
@@ -813,7 +813,7 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
 //   Field: name: string or private age: int = 0
 //   Method: greet() { ... } or constructor(name) { ... }
 // @param is_method_out output parameter, true for method, false for field
-AstNode *xr_parse_field_declaration(Parser *parser, bool *is_method_out) {
+AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_method_out) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_field_declaration: NULL parser");
 
@@ -931,6 +931,17 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool *is_method_out) {
                                               "'final' applies only to class declarations");
     }
 
+    XrNosuspendDeclSyntax nosuspend = {0};
+    if (class_member && xr_parser_check_nosuspend_fn(parser)) {
+        nosuspend = xr_parser_take_nosuspend_fn(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (receiver_mode != XR_PARAM_READ || !xr_parser_check(parser, TK_NAME) ||
+            xr_parser_check_name(parser, XR_INIT_MEMBER_NAME)) {
+            xr_parser_error_at_current(parser, "nosuspend fn requires a named class method");
+            return NULL;
+        }
+    }
+
     // `const` marks an immutable field (assignable only in the constructor).
     if (xr_parser_match(parser, TK_CONST)) {
         is_const = true;
@@ -1023,7 +1034,12 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool *is_method_out) {
     }
 
     // Distinguish field and method: methods have a parameter list, generic params, or constructor.
-    if (xr_parser_check(parser, TK_LPAREN) || xr_parser_check(parser, TK_LT) || is_constructor) {
+    bool method_start = xr_parser_check(parser, TK_LPAREN) || xr_parser_check(parser, TK_LT) || is_constructor;
+    if (nosuspend.span.line && !method_start) {
+        xr_parser_error_at_current(parser, "nosuspend fn requires a method parameter list");
+        return NULL;
+    }
+    if (method_start) {
         // Method: has parameter list or generic type params.
         *is_method_out = true;
         if (is_const) {
@@ -1046,6 +1062,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool *is_method_out) {
             method->as.method_decl.receiver_mode_span = receiver_mode_span;
             method->as.method_decl.is_override = is_override;
             method->as.method_decl.is_protected = is_protected;
+            method->as.method_decl.nosuspend = nosuspend;
             if (method->as.method_decl.is_constructor && attr_count > 0) {
                 do {
                     xr_parser_error(parser, "method attributes cannot annotate a constructor");
@@ -2274,6 +2291,16 @@ AstNode *xr_parse_interface_member(Parser *parser) {
         receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
     }
 
+    XrNosuspendDeclSyntax nosuspend = {0};
+    if (xr_parser_check_nosuspend_fn(parser)) {
+        nosuspend = xr_parser_take_nosuspend_fn(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (!xr_parser_check(parser, TK_NAME)) {
+            xr_parser_error_at_current(parser, "nosuspend fn requires a named interface method");
+            return NULL;
+        }
+    }
+
     if (xr_parser_match(parser, TK_OPERATOR)) {
         int member_line = parser->previous.line;
         do {
@@ -2474,6 +2501,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     method->as.interface_method.attr_count = attr_count;
     method->as.interface_method.type_params = type_params;
     method->as.interface_method.type_param_count = type_param_count;
+    method->as.interface_method.nosuspend = nosuspend;
     method->as.interface_method.receiver_mode = receiver_mode;
 
         method->as.interface_method.receiver_mode_span = receiver_mode_span;

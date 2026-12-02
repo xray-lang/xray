@@ -1,0 +1,1 @@
+nosuspend fn dynamic(f: fn() -> i64) -> i64 { return f() }

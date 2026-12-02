@@ -223,7 +223,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
     }
     if (!source_include_corpus(&ctx, input, &error)) goto done;
     if (input.prelude_factory) ctx.prelude_module=(uint32_t)ctx.graph->entry_index+1;
-    if (!source_manifests_load(&ctx) || !source_history_input(&ctx)) goto done;
+    if (!source_history_input(&ctx)) goto done;
     if (!input.prelude_factory && (!source_path_discover(&ctx)||!source_prelude_discover(&ctx))) goto done;
     module_status = xr_compile_module_graph_topological_sort(ctx.graph);
     if (module_status != XR_MODULE_OK) {
@@ -299,8 +299,6 @@ done:
     if(failure){failure->report=report;report=NULL;}
     xr_frontend_report_free(report);xr_hir_items_free(ctx.items);ctx.items=NULL;
     xr_compile_resources_free(error);
-    for (SourceManifest *manifest = ctx.manifests; manifest; manifest = manifest->next)
-        xr_compile_declaration_manifest_free(manifest->declarations);
     xr_xir_compile_construction_free(ctx.construction);
     xr_hir_body_free(ctx.typed_body);ctx.typed_body=NULL;
     xr_xir_compile_effects_free(ctx.semantic_prepare);ctx.semantic_prepare=NULL;

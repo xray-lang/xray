@@ -39,13 +39,13 @@ static void entry_suspend_parameter_ownership(void) {
     uint32_t count = 0;
     EffectSuspendParameterTrace walk = {entry_suspend_parameter_step, &count, 0, false};
     attempts = 0; injected = false;
-    CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk) == XR_XIR_OK && count == 1 && walk.emitted);
+    CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk,NULL) == XR_XIR_OK && count == 1 && walk.emitted);
     size_t sites = attempts;
     effect_mark_check(baseline);
     for (size_t site = 0; site < sites; ++site) {
         attempts = 0; injected = false; fail_at = site;
         walk.emitted = false;
-        CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk) == XR_XIR_OUT_OF_MEMORY && injected);
+        CHECK(effect_checked_suspend_parameter_trace(&roots,1,0,&walk,NULL) == XR_XIR_OUT_OF_MEMORY && injected);
         fail_at = SIZE_MAX;
         effect_mark_check(baseline);
     }

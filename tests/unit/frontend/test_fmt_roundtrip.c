@@ -967,6 +967,37 @@ TEST(parameter_modes_comments_roundtrip) {
     teardown();
 }
 
+TEST(nosuspend_declarations_roundtrip) {
+    setup();
+    const char *source =
+        "export nosuspend /* one */ /* two */ fn read() -> i64 { return 1 }\n"
+        "class Base {\n"
+        "    nosuspend /* member */ fn value() -> i64 { return 2 }\n"
+        "    nosuspend() {}\n"
+        "}\n"
+        "class Child extends Base {\n"
+        "    override nosuspend fn value() -> i64 { return 3 }\n"
+        "}\n"
+        "interface Readable {\n"
+        "    nosuspend /* requirement */ fn value() -> i64\n"
+        "    ordinary() -> i64\n"
+        "}\n";
+    char *first = parse_and_format(source, "<test>");
+    ASSERT_NOT_NULL(first);
+    ASSERT_TRUE(contains(first, "export nosuspend /* one */ /* two */ fn read()"));
+    ASSERT_TRUE(contains(first, "nosuspend /* member */ fn value()"));
+    ASSERT_TRUE(contains(first, "override nosuspend fn value()"));
+    ASSERT_TRUE(contains(first, "nosuspend /* requirement */ fn value()"));
+    ASSERT_TRUE(contains(first, "ordinary() -> i64"));
+    ASSERT_FALSE(contains(first, "fn ordinary()"));
+    char *second = parse_and_format(first, "<test>");
+    ASSERT_NOT_NULL(second);
+    ASSERT_STR_EQ(first, second);
+    xr_compile_resources_free(first);
+    xr_compile_resources_free(second);
+    teardown();
+}
+
 /* ====================================================================== */
 /* Match/select branch arrow alignment                                     */
 /* ====================================================================== */
@@ -1409,6 +1440,7 @@ RUN_TEST(unknown_effect_attribute_rejected);
 RUN_TEST(extern_block_roundtrip);
 RUN_TEST(optional_chain_implicit_link_roundtrip);
 RUN_TEST(parameter_modes_comments_roundtrip);
+RUN_TEST(nosuspend_declarations_roundtrip);
 
 RUN_TEST(branch_arrows_default_aligned);
 RUN_TEST(branch_arrows_can_disable_alignment);

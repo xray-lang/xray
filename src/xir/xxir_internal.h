@@ -244,6 +244,8 @@ XR_FUNC const XirExecutionOwner *xir_effects_prepared_execution(const XrXirEffec
 XR_FUNC struct XirStorageFlow *xir_effects_prepared_storage(const XrXirEffects *);
 XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXirEffects *,
     const XrXirDiagnostic *);
+XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
+    uint32_t *origin, uint32_t *instruction);
 XR_FUNC XrXirEffectFacts xir_effects_declaration_read(const XrXirCompileContext *,
     const XrXirEffects *, uint32_t, XrXirEffect *);
 XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext *,

@@ -1452,7 +1452,7 @@ var f: Mapper2<i64, string> = (n) => string(n)
 
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
-函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 只在类型位置、紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺；不新增函数声明自身的效应注解。
+函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
 
 **函数参数的调用期限**
 
@@ -3196,7 +3196,8 @@ var (q, r) = divmod(17, 5)
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -3543,7 +3544,7 @@ header = true
 
 #### 5.2.11 错误签名与目标产物验证
 
-不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`；`xray.toml` 的 `[declarations]` 也不声明错误集合或不抛错承诺。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
+不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
 
 `xray verify` 只检查目标产物的形状要求，不代替函数体的语言检查，也不授予优化许可。例如：
 
@@ -3563,38 +3564,15 @@ forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
 allow = []
 ```
 
-运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与其他能力的规则独立于错误签名；`no_suspend` 的源码表面由执行模型定义。
+运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与错误签名相互独立。
 
-#### 包拥有的声明承诺（实现待接通）
+#### 源码上的不挂起承诺
 
-项目或包可在其根目录的 `xray.toml` 中声明稳定的函数接口义务。该区与 `xray verify` 要求及 native provider 公理分开：每条 Xray 承诺必须在定义处由同一 Checked 检查器证明，不能从某次特化或被选函数的推导结果反向取得。
-
-```toml
-[declarations]
-version = 1
-
-[[declarations.function]]
-module = "src/worker.xr"
-name = "apply"
-no_suspend = true
-no_suspend_parameters = ["callback"]
-
-[[declarations.function]]
-module = "src/box.xr"
-owner = "Box"
-name = "get"
-no_suspend = true
-```
-
-没有 `declarations` 区表示没有此载体提供的显式承诺；存在时，必须包含整数 `version = 1` 和非空 `function` 记录数组。该区及记录中的未知字段、未知版本或错误类型均拒绝，不默默忽略。每条记录必须有非空 `module` 和 `name`；`owner` 省略表示顶层函数，出现时必须为非空且精确的声明名。`no_suspend` 只接受布尔 `true`；`no_suspend_parameters` 出现时必须为非空、无重复的显式参数名数组。每条记录至少提供函数自身义务或参数义务；同一 module/owner/name 只能有一条记录。
-
-`module` 是所属 authority 根内的、使用 `/` 的 `.xr` 逻辑文件路径，不是 import alias 或 canonical identity。绝对路径、反斜杠、空路径段、`.`、`..`、另一包的 namespace 及物理解析后越出根的路径均拒绝。参数名在定义处绑定，排除 instance receiver；缺失、歧义、非 callable 参数拒绝。当前新 XIR 载体支持顶层函数、精确名义 owner 下的普通 instance/static 方法，以及精确接口 owner 下已准入的普通 read 方法要求。接口选择器绑定要求签名，全部 manifest 签名承诺先于显式实现映射检查完成；实现方法必须在定义处证明对应义务。构造器、清理器和合成辅助函数不能由外部选择器命名。尚未准入的声明族及嵌套/返回 callable 限定不因本子集从语言目标中删除。
-
-每份 manifest 只约束它所属项目或包，消费者不能加强导入包的承诺，不向父目录搜索或继承另一份声明区。选择不给予私有访问、字段或构造权限，也不改变泛型定义处约束。全部显式记录都必须解析到实际定义并检查，包括未调用或未被当前入口 import 的目标；但额外的包级检查不能增加入口运行图中的初始化模块或副作用。Checked 发布身份保留已证明的义务，特化和生成内容复验不可以增删承诺。该公开载体尚未接通产品入口，不能把示例视为现有 CLI 已支持的配置。
+模块级函数、class 方法和接口方法要求用 `nosuspend fn` 声明不挂起承诺。函数自身的承诺和参数的 callable 类型由各自的源位置表达。参数写作 `callback: nosuspend fn(T) -> R`。接口见证与 class 覆写的定义检查、跨包派发规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)。
 
 #### 完整可运行示例
 
-当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；该规则不添加函数声明自身的效应注解，不把 `verify` 性能要求当作声明，也不允许将已构造的普通函数值按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
+当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；已构造的普通函数值不能按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
 
 默认参数表达式采用参数声明的相同期望类型，并在定义处检查，即使没有调用省略该参数。返回受限 callable 不意味着默认值计算过程也承诺不挂起；省略参数时，默认值计算的效应仍属于调用方。
 
@@ -3645,10 +3623,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
@@ -3886,7 +3866,8 @@ struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -3998,7 +3979,7 @@ xray 接口实现是**显式声明的**（与 Go 的隐式实现不同）：类 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -5853,14 +5834,14 @@ xray 的并发是**协程 (goroutine 风格) + Channel + 强静态约束**。设
 
 | 维度 | 语言保证 |
 |--|--|
-| 函数着色 | 无。普通函数不写 `async` / `suspend`；编译器推导每个函数是否可能挂起。普通调用的合法性不依赖这个推导，只有显式要求不挂起的位置（`nosuspend fn` 类型的函数字面量、`defer` 体等）才检查它 |
+| 函数着色 | 无。普通函数不写 `async` / `suspend`；编译器推导每个函数是否可能挂起。普通调用的合法性不依赖这个推导，只在要求不挂起的上下文检查它，适用位置和跨包派发规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) |
 | 调度 | 协作式：只在挂起点（`await`、Channel、`select`、`Task.yieldNow()`、sleep、IO）切换；不保证抢占，循环后向跳转既不是让出点也不是取消检查点 |
 | 并行 | 协程可能在多个 OS 线程上并行运行（M:N），也可能在两个挂起点之间换到另一个线程；程序不得依赖单线程执行顺序 |
 | 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调必须是 `nosuspend`（§2.8） |
 
 未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
 
-经接口值或可被覆写的方法发生的调用，按程序中全部可能的实现推导是否挂起：任一实现可能挂起，该调用就可能挂起。因此新增一个会挂起的实现，可能让远处原本合法的 `nosuspend` 上下文报错，诊断会指出是哪个实现。接口要求或类方法带有包级 `no_suspend` 声明承诺（§5.2.11）时，每个实现都必须在自己的定义处证明不挂起，经该要求的调用不会挂起。实现集合不闭合的情形（动态库导出的接口、可替换入口、外部实现）一律按可能挂起处理。
+经接口值或可覆写方法的调用使用执行模型的候选集推导挂起。没有 `nosuspend fn` 源码承诺而候选不闭合时，按可能挂起处理。接口要求或 class 方法声明承诺时，见证和覆写都在自己的定义处证明不挂起，经承诺的调用不挂起。若实现可能来自声明所在包之外，`nosuspend` 上下文只能经带此承诺的要求或方法派发。[执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
 ### 10.2 `go` — 启动协程
 
@@ -9140,7 +9121,8 @@ Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
 ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
@@ -9160,19 +9142,22 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'

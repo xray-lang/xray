@@ -157,6 +157,9 @@ XR_FUNC void xr_parser_observe_arrow(Parser *parser, const Token *token, bool va
 
 // Soft-keyword helpers: TK_NAME tokens whose lexeme equals the given string.
 XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
+XR_FUNC bool xr_parser_check_nosuspend_fn(Parser *parser);
+/* Consume a previously confirmed adjacent declaration prefix. */
+XR_FUNC XrNosuspendDeclSyntax xr_parser_take_nosuspend_fn(Parser *parser);
 XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 
 /* ========== Error Helpers ========== */
@@ -286,7 +289,7 @@ XR_FUNC AstNode *xr_parse_union_declaration(Parser *parser);
 XR_FUNC AstNode *xr_parse_interface_declaration(Parser *parser);
 // Parse one interface body entry (method signature or property signature).
 XR_FUNC AstNode *xr_parse_interface_member(Parser *parser);
-XR_FUNC AstNode *xr_parse_field_declaration(Parser *parser, bool *is_method_out);
+XR_FUNC AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_method_out);
 XR_FUNC AstNode *xr_parse_method_declaration(Parser *parser, const char *name, int name_line,
                                              int name_column, bool is_private, bool is_static);
 XR_FUNC AstNode *xr_parse_operator_method(Parser *parser, bool is_private, bool is_static);

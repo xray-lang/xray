@@ -12,6 +12,14 @@
 typedef struct XrModuleIdentityScan {
     XrModuleStatus status;
 } XrModuleIdentityScan;
+typedef struct XrModuleIdentityOriginView {
+    XrModuleIdentityKind kind;
+    const char *namespace_id;
+    size_t namespace_length;
+} XrModuleIdentityOriginView;
+/* Reads a complete canonical identity from a caller-owned bounded span. */
+XR_FUNC bool xr_module_identity_origin_view(const char *identity, size_t length,
+    XrModuleIdentityOriginView *view);
 XR_FUNC bool xr_module_identity_length(XrModuleIdentityScan *work, const char *text, size_t *output);
 XR_FUNC bool xr_module_identity_absolute(XrModuleIdentityScan *work, const char *path);
 XR_FUNC bool xr_module_identity_authority_walk(XrModuleIdentityScan *work, const XrModuleIdentityAuthority *authority);

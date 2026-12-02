@@ -156,8 +156,11 @@
     "StaticBlock",
     "FieldDecl",
     "MethodDecl",
+    "NosuspendMethodDecl",
+    "MethodSignature",
     "InitDecl",
     "StructDecl",
+    "StructMember",
     "InterfaceDecl",
     "InterfaceMember",
     "EnumDecl",
@@ -356,11 +359,14 @@
     "StaticBlock",
     "FieldDecl",
     "MethodDecl",
+    "NosuspendMethodDecl",
+    "MethodSignature",
     "InitDecl",
     "Modifier"
   ],
   "006-5-declarations-grammar-04": [
-    "StructDecl"
+    "StructDecl",
+    "StructMember"
   ],
   "006-5-declarations-grammar-05": [
     "InterfaceDecl",

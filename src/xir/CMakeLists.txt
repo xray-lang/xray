@@ -1,6 +1,6 @@
 # The XIR compiler core is independent of legacy executors and stdlib bootstrap.
 include("${CMAKE_CURRENT_LIST_DIR}/../toolchain/xcompiler_producer.cmake")
-add_library(xray_xir_admission STATIC xxir.c xxir_verify.c xxir_defaults.c xxir_effects.c xxir_storage_flow.c xxir_layout.c xxir_checked.c xxir_generic.c ../base/xsha256.c xxir_input_owned.c ../hir/xhir_escape.c)
+add_library(xray_xir_admission STATIC xxir.c xxir_verify.c xxir_defaults.c xxir_effects.c xxir_storage_flow.c xxir_layout.c xxir_checked.c xxir_generic.c ../base/xsha256.c xxir_input_owned.c ../hir/xhir_escape.c ../module/xmodule_identity_view.c)
 add_library(xray_xir STATIC xxir_specialize.c xxir_class_cycles.c)
 add_library(xray_xir_declarations STATIC xxir_declarations.c xxir_hashable.c xxir_types.c xxir_view_affine.c xxir_constraints.c xxir_constraint_proof.c xxir_interface.c xxir_interface_members.c xxir_implementation.c xxir_implementation_verify.c xxir_type_layout.c ../shared/xnative_declaration.c)
 add_dependencies(xray_xir_declarations gen-native-type-defs gen-semantic-owners gen-target-query-registry gen-core-spec)
@@ -34,8 +34,7 @@ add_library(xray_xir_source STATIC xxir_source.c xxir_source_query.c xxir_source
     ../hir/xhir_body.c ../hir/xhir_items.c ../hir/xhir_diagnostics.c ../hir/xhir_literal.c ../hir/xhir_collection.c ../hir/xhir_conversion.c ../hir/xhir_binary.c ../hir/xhir_unary.c ../hir/xhir_boolean.c ../hir/xhir_cast.c ../hir/xhir_nullable.c)
 target_sources(xray_xir_source PRIVATE
     ../module/xmodule_graph.c ../module/xmodule_position.c ../module/xmodule_resolver.c ../module/xmodule_identity.c ../module/xmodule_overlay.c
-    ../module/xmodule_identity_view.c ../module/xmodule_fingerprint.c
-    ../module/xdeclaration_manifest.c ../module/xdeclaration_load.c
+    ../module/xmodule_fingerprint.c
     ../module/xlockfile.c ../module/xsemver.c ../module/stdlib_embedded.c
     ../base/xhashmap.c ../base/xfileio.c ../base/xio_policy.c ../base/xtoml.c
     ../shared/xr_core_intrinsic_registry.c)

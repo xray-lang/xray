@@ -1480,7 +1480,7 @@ matching the expression side and §2.7 — a comma makes a tuple, `(T)` groups �
 a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
-A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized only in type position immediately before `fn`, without crossing an ungrouped statement line boundary, and remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise. This adds no own-function declaration effect annotation.
+A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
 
 **Function parameter invocation lifetime**
 
@@ -3226,7 +3226,8 @@ The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -3566,7 +3567,7 @@ The Xray target must resolve uniquely to a module-level function with a body; me
 
 #### 5.2.11 Error Signatures and Target Artifact Verification
 
-Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`, and `xray.toml` `[declarations]` does not declare error sets or non-throwing promises. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
+Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
 
 `xray verify` checks only target artifact shape requirements. It neither replaces language checking of function bodies nor grants optimization permission. For example:
 
@@ -3586,38 +3587,15 @@ forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
 allow = []
 ```
 
-Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and other capabilities are independent of error signatures; the execution model defines the source surface for `no_suspend`.
+Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and error signatures are independent.
 
-#### Package-owned declaration promises (implementation pending)
+#### Source Declarations of Non-Suspension
 
-A project or package may declare stable function interface obligations in its root `xray.toml`. This section is distinct from `xray verify` requirements and native-provider axioms: the same Checked checker must prove every Xray promise at its definition, without obtaining it from a particular specialization or inferred properties of a selected implementation.
-
-```toml
-[declarations]
-version = 1
-
-[[declarations.function]]
-module = "src/worker.xr"
-name = "apply"
-no_suspend = true
-no_suspend_parameters = ["callback"]
-
-[[declarations.function]]
-module = "src/box.xr"
-owner = "Box"
-name = "get"
-no_suspend = true
-```
-
-An absent `declarations` section supplies no explicit promises through this carrier. A present section requires integer `version = 1` and a nonempty `function` record array. Unknown fields in the section or records, unknown versions, and incorrect types reject rather than being ignored. Every record requires nonempty `module` and `name` strings. Omitting `owner` selects a top-level function; a supplied owner must be a nonempty exact declaration name. `no_suspend` accepts only boolean `true`; a supplied `no_suspend_parameters` must be a nonempty array of distinct explicit parameter names. Each record supplies at least a function obligation or a parameter obligation. A module/owner/name selection may occur only once.
-
-`module` is a `/`-separated logical `.xr` file path inside the owning authority root, not an import alias or canonical identity. Absolute paths, backslashes, empty segments, `.` and `..`, another package namespace, and physical paths resolving outside the root reject. Parameter names bind at the definition, excluding an instance receiver; missing, ambiguous, or non-callable parameters reject. The current new-XIR carrier selects top-level functions, ordinary instance/static methods of an exact nominal owner, and admitted ordinary read-method requirements of an exact interface owner. Interface selectors bind requirement signatures. All manifest signature promises are bound before explicit implementation mappings are checked, and implementation methods must prove the corresponding obligations at definition time. Constructors, cleanup functions, and synthetic helpers cannot be named by external selectors. This subset does not remove remaining declaration families or nested/result callable qualifiers from the language objective.
-
-Each manifest constrains only its owning project or package. A consumer cannot strengthen an imported package's promises, and the loader must not search parents or inherit another declaration section. Selection grants no private access, field or construction permission, and changes no generic definition-context constraints. All explicit records must resolve to actual definitions and be checked, including unused targets and modules not imported by the current entry. Additional package checking must not add initialized modules or effects to the entry's execution graph. Published Checked identities retain proved obligations; specialization and generated-content rechecking cannot add or remove promises. This public carrier is not yet connected to product entry points; the examples do not claim existing CLI configuration support.
+Write `nosuspend fn` on a module-level function, class method or interface method requirement to promise non-suspension. A function's own promise and a callable parameter's type appear at their respective source locations. Write the parameter as `callback: nosuspend fn(T) -> R`. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for definition-time checks on witnesses and overrides and for dispatch across packages.
 
 #### Worked Examples
 
-A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. This rule adds no own-function declaration effect annotation, does not turn performance `verify` requirements into declarations, and cannot strengthen an already constructed ordinary function value from inferred body effects. Without a restricted context, a function literal remains an ordinary callable.
+A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
 
 A default argument expression uses the parameter's declared expected type and is checked at its definition, even if no call omits that argument. Returning a restricted callable does not promise that computing the default cannot suspend; default evaluation effects still belong to the caller when an argument is omitted.
 
@@ -3668,10 +3646,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
@@ -3909,7 +3889,8 @@ A struct / enum method that mutates its own value-semantic components explicitly
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -4021,7 +4002,7 @@ xray's interface implementation is **explicit** (unlike Go's structural implemen
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -5902,14 +5883,14 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 
 | Dimension | Language guarantee |
 |--|--|
-| Function colouring | None. Ordinary functions carry no `async` / `suspend` marker; the compiler infers whether each function may suspend. Ordinary calls never depend on that inference for legality; only places that explicitly require non-suspension (function literals of a `nosuspend fn` type, `defer` bodies, and so on) check it |
+| Function colouring | None. Ordinary functions carry no `async` / `suspend` marker; the compiler infers whether each function may suspend. Ordinary calls never depend on that inference for legality; only contexts requiring non-suspension check it. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for those contexts and the package dispatch rule |
 | Scheduling | Cooperative: switches happen only at suspension points (`await`, channel operations, `select`, `Task.yieldNow()`, sleep, IO). Preemption is not guaranteed; a loop backedge is neither a yield point nor a cancellation checkpoint |
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
 | Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
 
 A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
-A call through an interface value or an overridable method may suspend if any implementation the program can reach there may suspend. Adding one suspending implementation can therefore make a distant, previously valid `nosuspend` context fail, and the diagnostic names that implementation. When an interface requirement or class method carries a package-level `no_suspend` declaration promise (§5.2.11), every implementation must prove at its own definition that it does not suspend, and calls through that requirement never suspend. Where the set of implementations is open (interfaces exported from dynamic libraries, replaceable entries, external implementations), the call is treated as possibly suspending.
+Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
 ### 10.2 `go` — start a coroutine
 
@@ -9367,7 +9348,8 @@ Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
 ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
@@ -9387,19 +9369,22 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'

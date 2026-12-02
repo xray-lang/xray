@@ -1,0 +1,11 @@
+import { Base } from "fixture/dispatch"
+
+fn worker() -> i64 { return 2 }
+
+class Child extends Base {
+    init() { super() }
+    override value() -> i64 { return await go worker() } // rejected override
+}
+
+const receiver: Base = Child()
+print(receiver.value())

@@ -66,7 +66,7 @@ static bool source_generator_named_factory(SourceContext *ctx,SourceName *method
     ctx->functions[producer].name=name;ctx->functions[producer].name_length=(uint32_t)source_text_size(ctx,name);
     ctx->identities[producer].exported=0;
     ctx->identities[producer].method_kind=ctx->identities[producer].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;
-    ctx->identities[producer].promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
+    ctx->identities[producer].promises &= ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
     if(!source_generator_method_defaults(ctx,producer,factory) ||
         !source_generator_method_witnesses(ctx,producer,factory)) return false;
     method->index=factory;

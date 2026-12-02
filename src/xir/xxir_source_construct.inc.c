@@ -503,7 +503,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     uint32_t function = location->function;
     if (cleanup) {
         bool parameter = false;
-        XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_has_parameter, &parameter);
+        XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_has_parameter, &parameter, ctx->request);
         if (status != XR_XIR_OK || !parameter) return;
     }
     ctx->module = ctx->bodies[function].module;
@@ -511,7 +511,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         "E0392: defer may suspend or create a task. Reason " :
         "declared no_suspend function may suspend or call an unqualified callable. Reason ");
     SourceSuspendExplanation walk = {ctx, module, strlen(ctx->diagnostic.message), UINT32_MAX, false};
-    XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_explain_step, &walk);
+    XrXirStatus status = xir_effects_suspend_trace(effects, function, source_suspend_explain_step, &walk, ctx->request);
     if (status != XR_XIR_OK) {
         ctx->diagnostic.status = status;
         memcpy(ctx->diagnostic.message, "invalid numeric suspension cause", sizeof("invalid numeric suspension cause"));
@@ -542,6 +542,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target requires the current instance root execution" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
         "GO target lacks proof for worker execution" :
+        location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
+        "dispatch may cross a package and requires a nosuspend method declaration" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
         "declared no_suspend function may suspend or call an unqualified callable" :
         location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_THROW ?
@@ -573,7 +575,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     source_fail(ctx, site, status, cause);
     bool task_transfer=location.reason==XR_XIR_DIAGNOSTIC_TASK_SENDABLE ||
         location.reason==XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE;
-    if (task_transfer && location.function<ctx->function_count &&
+    if ((task_transfer || location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH) &&
+        location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
         ctx->bodies[location.function].debug_points) {
         XrXirSourceRange range=ctx->bodies[location.function].debug_points[location.instruction].range;
@@ -627,7 +630,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     ctx->declarations_building = true;
     bool declarations_ready = source_query_modules(ctx) && source_items_prepare(ctx) && collect_declarations(ctx);
     ctx->declarations_building = false;
-    if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) && source_manifests_bind(ctx) &&
+    if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
         source_implementations_bind(ctx) && source_generator_named_factories(ctx) && build_bodies(ctx) && source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_class_carriers(ctx) && source_local_errors_finish(ctx) && source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL)) {

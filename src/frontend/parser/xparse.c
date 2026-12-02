@@ -349,6 +349,34 @@ void xr_parser_stream_restore(Parser *parser, const XrParserStreamState *saved) 
     parser->bracket_depth = saved->bracket_depth;
 }
 
+bool xr_parser_check_nosuspend_fn(Parser *parser) {
+    if (!xr_parser_check_name(parser, "nosuspend")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    Token next = xr_scanner_scan(&lookahead);
+    return next.type == TK_FN && next.line == parser->current.line;
+}
+
+XrNosuspendDeclSyntax xr_parser_take_nosuspend_fn(Parser *parser) {
+    XrNosuspendDeclSyntax syntax = {
+        .span = {parser->current.line, parser->current.column},
+        .comments = parser->current.trailing_trivia,
+    };
+    parser->current.trailing_trivia = NULL;
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return (XrNosuspendDeclSyntax){0};
+    XR_DCHECK(xr_parser_check(parser, TK_FN), "take nosuspend requires the confirmed fn token");
+    if (syntax.comments)
+        syntax.comments->next = parser->current.leading_trivia;
+    else
+        syntax.comments = parser->current.leading_trivia;
+    parser->current.leading_trivia = NULL;
+    xr_parser_advance(parser);
+    return syntax;
+}
+
 // Advance to next token
 void xr_parser_advance(Parser *parser) {
     if (!xr_parser_healthy(parser)) return;
@@ -743,6 +771,7 @@ void xr_parser_synchronize(Parser *parser) {
 
         // Only sync at statement-starting keywords if at top level (no nested brackets)
         if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0) {
+            if (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser)) return;
             switch (parser->current.type) {
                 // Declaration keywords
                 case TK_CLASS:

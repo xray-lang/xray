@@ -1,0 +1,17 @@
+export interface Measure {
+    nosuspend fn sample() -> i64
+}
+class Counter implements Measure {
+    init() {}
+    sample() -> i64 { return 42 }
+}
+nosuspend fn read<T: Measure>(value: T) -> i64 { return value.sample() }
+class Child extends Counter {
+    init() { super() }
+    override sample() -> i64 { return 43 }
+}
+
+fn call(value: Counter) -> i64 { return value.sample() }
+
+print(read(Counter()))
+print(call(Child()))

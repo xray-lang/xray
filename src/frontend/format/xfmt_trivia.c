@@ -42,6 +42,14 @@ static void xfmt_write_trivia_body(XrFmtContext *ctx, XrTrivia *trivia) {
     }
 }
 
+XR_FUNC void xfmt_write_inline_block_comments(XrFmtContext *ctx, XrTrivia *trivia) {
+    for (; xfmt_healthy(ctx) && trivia; trivia = trivia->next) {
+        XR_DCHECK(trivia->type == TRIVIA_BLOCK_COMMENT, "inline declaration comments must be blocks");
+        xfmt_write_space(ctx);
+        xfmt_write_trivia_body(ctx, trivia);
+    }
+}
+
 XR_FUNC void xfmt_write_leading_comments(XrFmtContext *ctx, XrTrivia *trivia) {
     if (!xfmt_healthy(ctx)) return;
     while ( xfmt_healthy(ctx) && (trivia)) {

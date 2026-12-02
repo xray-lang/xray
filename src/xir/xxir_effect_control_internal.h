@@ -24,8 +24,8 @@ typedef struct XirSuspendCauseStep {
     bool terminal, parameter_dependency, suspending;
 } XirSuspendCauseStep;
 typedef XrXirStatus (*XirSuspendCauseVisitor)(void *, const XirSuspendCauseStep *);
-/* Presentation borrows the immutable numeric owner only during this call. */
+/* Consumers borrow the immutable numeric owner only during this call. */
 XR_FUNC XrXirStatus xir_effects_suspend_trace(const struct XrXirEffects *effects,
-    uint32_t function, XirSuspendCauseVisitor visit, void *context);
+    uint32_t function, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control);
 
 #endif // XXIR_EFFECT_CONTROL_INTERNAL_H

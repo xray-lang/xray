@@ -1,0 +1,11 @@
+nosuspend fn pure() -> i64 { return 7 }
+
+nosuspend fn dynamic(f: nosuspend fn() -> i64) -> i64 { return f() }
+
+fn literalDefault(f: nosuspend fn() -> i64 = fn() -> i64 { return 7 }) -> i64 {
+    return dynamic(f)
+}
+
+fn namedDefault(f: nosuspend fn() -> i64 = pure) -> i64 { return dynamic(f) }
+
+fn use() -> i64 { return literalDefault() + namedDefault() }

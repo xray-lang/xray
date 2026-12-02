@@ -44,6 +44,12 @@ typedef struct XrParamNode {
 
 /* ========== Function Declarations ========== */
 
+/* A written modifier carries its own location, separate from the declaration name. */
+typedef struct XrNosuspendDeclSyntax {
+    XrNameSpan span;
+    struct XrTrivia *comments;
+} XrNosuspendDeclSyntax;
+
 typedef struct FunctionDeclNode {
     char *name;
     XrParamNode **params;
@@ -63,6 +69,7 @@ typedef struct FunctionDeclNode {
     int type_param_count;
     uint32_t symbol_id;        // Unique ID from analyzer; 0 = unresolved / anonymous
     XrThrowsClause throws_clause;
+    XrNosuspendDeclSyntax nosuspend;
 } FunctionDeclNode;
 
 /* ========== OOP: class / struct / interface / methods ========== */
@@ -116,6 +123,7 @@ typedef struct InterfaceMethodNode {
     int type_param_count;
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;  // read / ref / move receiver contract
+    XrNosuspendDeclSyntax nosuspend;
 } InterfaceMethodNode;
 
 // Property signature inside an interface body, e.g. `length: int` or
@@ -191,6 +199,7 @@ typedef struct MethodDeclNode {
     int type_param_count;
     XrGenericParam **conditions;  // Declaration-owned requirements on enclosing or own parameters
     int condition_count;
+    XrNosuspendDeclSyntax nosuspend;
 } MethodDeclNode;
 
 // new expression node

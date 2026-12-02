@@ -77,6 +77,8 @@ typedef struct XrXirFunctionIdentity {
 #define XR_XIR_FUNCTION_GENERATOR 2u
 #define XR_XIR_FUNCTION_REST 4u
 #define XR_XIR_FUNCTION_OVERRIDE 8u
+/* An effective obligation can also come from an interface witness or a C callback. */
+#define XR_XIR_FUNCTION_DECLARED_NO_SUSPEND 16u
 typedef struct XrXirSlot {
     uint32_t module;
     XrXirType type;
@@ -144,4 +146,8 @@ static inline const XrXirParameterNames *xr_xir_parameter_names_find(
     }
     return NULL;
 }
+/* Anonymous and structurally valid non-module identities do not prove a foreign package. */
+XR_FUNC bool xir_compile_module_known_foreign_package(const XrXirDeclarations *declarations,
+    uint32_t origin, uint32_t target);
+
 #endif // XXIR_DECLARATIONS_H

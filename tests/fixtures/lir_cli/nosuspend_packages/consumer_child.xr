@@ -1,0 +1,8 @@
+import { Base, invoke } from "fixture/dispatch"
+
+class Child extends Base {
+    init() { super() }
+    override value() -> i64 { return 2 }
+}
+
+print(invoke(Child()))

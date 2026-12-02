@@ -93,6 +93,7 @@ XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snap);
 // ---------------------------------------------------------------------------
 
 XR_FUNC void xfmt_write_leading_comments(XrFmtContext *ctx, XrTrivia *trivia);
+XR_FUNC void xfmt_write_inline_block_comments(XrFmtContext *ctx, XrTrivia *trivia);
 
 // L-06: emit a single inline trailing comment by rewinding the
 // just-written terminating newline and re-emitting it after the

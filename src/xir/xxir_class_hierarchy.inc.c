@@ -10,19 +10,45 @@
  * KEY CONCEPT:
  *   A Base view preserves the actual object and all Derived field obligations.
  */
+static bool class_extensible_header(XrXirNominalIdentity base) {
+    return base.kind == XR_XIR_NOMINAL_CLASS && !base.arity && !base.native.native_id &&
+        !(base.flags & (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE));
+}
+
+static bool class_extensible_field(XrXirNominalFieldIdentity field) {
+    return !(field.flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED));
+}
+
+XR_FUNC XrXirStatus xir_compile_class_declaration_extensible(const XrXirNominalTable *table,
+    uint32_t declaration, bool *output, XrCompileRequestControl *control) {
+    if (!table || (!table->declarations && !table->identities) ||
+        declaration >= table->count || !output) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_receive_poll(control);
+    if (status != XR_XIR_OK) return status;
+    XrXirNominalIdentity base = nominal_identity_header(table, declaration);
+    bool extensible = class_extensible_header(base);
+    uint32_t steps = 0;
+    for (uint32_t field = 0; extensible && field < base.field_count; ++field) {
+        status = xir_receive_step(control, &steps);
+        if (status != XR_XIR_OK) return status;
+        XrXirNominalFieldIdentity item = nominal_identity_field(table, declaration, field);
+        extensible = class_extensible_field(item);
+    }
+    *output = extensible;
+    return XR_XIR_OK;
+}
+
 static XrXirStatus class_hierarchy_prefix(const XrXirNominalTable *table,
     uint32_t child,uint32_t parent,XrCompileRequestControl *control,uint32_t *steps) {
     XrXirNominalIdentity derived=nominal_identity_header(table,child);
     XrXirNominalIdentity base=nominal_identity_header(table,parent);
-    if (derived.kind!=XR_XIR_NOMINAL_CLASS || base.kind!=XR_XIR_NOMINAL_CLASS ||
-        derived.arity || base.arity || derived.native.native_id || base.native.native_id ||
-        (base.flags&(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE)) ||
-        derived.field_count<base.field_count) return XR_XIR_BAD_TYPE;
+    if (derived.kind!=XR_XIR_NOMINAL_CLASS || derived.arity || derived.native.native_id ||
+        !class_extensible_header(base) || derived.field_count<base.field_count) return XR_XIR_BAD_TYPE;
     for(uint32_t f=0;f<base.field_count;++f) {
         XrXirStatus status=xir_receive_step(control,steps);if(status!=XR_XIR_OK)return status;
         XrXirNominalFieldIdentity a=nominal_identity_field(table,child,f);
         XrXirNominalFieldIdentity b=nominal_identity_field(table,parent,f);
-        if (b.flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)) return XR_XIR_BAD_TYPE;
+        if (!class_extensible_field(b)) return XR_XIR_BAD_TYPE;
         if (a.flags!=b.flags || a.name.length!=b.name.length ||
             memcmp(a.name.bytes,b.name.bytes,a.name.length)) return XR_XIR_BAD_STRUCTURE;
         if(table->declarations && table->declarations[child].fields[f].type!=

@@ -173,6 +173,11 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     if (!source_type(ctx, method->return_type, &result) ||
         !source_error_clause_type(ctx,node,&method->throws_clause,&error) ||
         !source_signature(ctx, parameters, count, result, error, &signature)) return false;
+    if (method->nosuspend.span.line) {
+        XrXirTypeNode declared = *xr_xir_callable_signature(&ctx->types, signature);
+        declared.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+        if (!source_intern_type(ctx, declared, &signature)) return false;
+    }
     *output = (XrXirInterfaceMethod){{method->name,(uint32_t)source_text_size(ctx, method->name)},signature,0,own,constraints};
     return source_interface_method_query(ctx, owner, member, output);
 }

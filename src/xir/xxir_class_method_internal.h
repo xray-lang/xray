@@ -47,6 +47,10 @@ XR_FUNC XrXirStatus xir_compile_class_method_index_target(const XirClassMethodIn
 XR_FUNC void xir_compile_class_method_index_free(XirClassMethodIndex *);
 
 
+XR_FUNC XrXirStatus xir_compile_class_method_declared_no_suspend(const XrXirModule *module,
+    uint32_t slot, bool *output, XrCompileRequestControl *control);
+XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule *module,
+    XrXirType static_receiver, bool *output, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *module,
     XrXirDiagnostic *location,XrCompileRequestControl *control);
 

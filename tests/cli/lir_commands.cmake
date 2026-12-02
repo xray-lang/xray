@@ -115,6 +115,14 @@ add_test(NAME test_lir_cli_assertions
 set_tests_properties(test_lir_cli_assertions PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_nosuspend_packages
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_nosuspend_packages.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --output ${PROJECT_BINARY_DIR}/lir-cli-commands/nosuspend-packages
+        --compiler "${CMAKE_C_COMPILER}")
+set_tests_properties(test_lir_cli_nosuspend_packages PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;packages")
+
 add_test(NAME test_lir_cli_invoke_try_assert
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

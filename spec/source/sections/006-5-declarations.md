@@ -98,7 +98,8 @@ var (q, r) = divmod(17, 5)
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -445,7 +446,7 @@ header = true
 
 #### 5.2.11 错误签名与目标产物验证
 
-不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`；`xray.toml` 的 `[declarations]` 也不声明错误集合或不抛错承诺。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
+不抛错由源码签名表达：省略 `throws` 或写 `throws(Never)`。`xray verify` 不再接受 `no_throw`。错误接口不能由源码之外的配置加强，泛型高阶函数应使用 `E: Error` 与 `throws(E)`。
 
 `xray verify` 只检查目标产物的形状要求，不代替函数体的语言检查，也不授予优化许可。例如：
 
@@ -465,38 +466,15 @@ forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
 allow = []
 ```
 
-运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与其他能力的规则独立于错误签名；`no_suspend` 的源码表面由执行模型定义。
+运行 `xray verify --contract perf-contracts.toml`。缺失 symbol、未知产物形状或无法判断的要求都拒绝，不能空真地通过。挂起与错误签名相互独立。
 
-#### 包拥有的声明承诺（实现待接通）
+#### 源码上的不挂起承诺
 
-项目或包可在其根目录的 `xray.toml` 中声明稳定的函数接口义务。该区与 `xray verify` 要求及 native provider 公理分开：每条 Xray 承诺必须在定义处由同一 Checked 检查器证明，不能从某次特化或被选函数的推导结果反向取得。
-
-```toml
-[declarations]
-version = 1
-
-[[declarations.function]]
-module = "src/worker.xr"
-name = "apply"
-no_suspend = true
-no_suspend_parameters = ["callback"]
-
-[[declarations.function]]
-module = "src/box.xr"
-owner = "Box"
-name = "get"
-no_suspend = true
-```
-
-没有 `declarations` 区表示没有此载体提供的显式承诺；存在时，必须包含整数 `version = 1` 和非空 `function` 记录数组。该区及记录中的未知字段、未知版本或错误类型均拒绝，不默默忽略。每条记录必须有非空 `module` 和 `name`；`owner` 省略表示顶层函数，出现时必须为非空且精确的声明名。`no_suspend` 只接受布尔 `true`；`no_suspend_parameters` 出现时必须为非空、无重复的显式参数名数组。每条记录至少提供函数自身义务或参数义务；同一 module/owner/name 只能有一条记录。
-
-`module` 是所属 authority 根内的、使用 `/` 的 `.xr` 逻辑文件路径，不是 import alias 或 canonical identity。绝对路径、反斜杠、空路径段、`.`、`..`、另一包的 namespace 及物理解析后越出根的路径均拒绝。参数名在定义处绑定，排除 instance receiver；缺失、歧义、非 callable 参数拒绝。当前新 XIR 载体支持顶层函数、精确名义 owner 下的普通 instance/static 方法，以及精确接口 owner 下已准入的普通 read 方法要求。接口选择器绑定要求签名，全部 manifest 签名承诺先于显式实现映射检查完成；实现方法必须在定义处证明对应义务。构造器、清理器和合成辅助函数不能由外部选择器命名。尚未准入的声明族及嵌套/返回 callable 限定不因本子集从语言目标中删除。
-
-每份 manifest 只约束它所属项目或包，消费者不能加强导入包的承诺，不向父目录搜索或继承另一份声明区。选择不给予私有访问、字段或构造权限，也不改变泛型定义处约束。全部显式记录都必须解析到实际定义并检查，包括未调用或未被当前入口 import 的目标；但额外的包级检查不能增加入口运行图中的初始化模块或副作用。Checked 发布身份保留已证明的义务，特化和生成内容复验不可以增删承诺。该公开载体尚未接通产品入口，不能把示例视为现有 CLI 已支持的配置。
+模块级函数、class 方法和接口方法要求用 `nosuspend fn` 声明不挂起承诺。函数自身的承诺和参数的 callable 类型由各自的源位置表达。参数写作 `callback: nosuspend fn(T) -> R`。接口见证与 class 覆写的定义检查、跨包派发规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)。
 
 #### 完整可运行示例
 
-当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；该规则不添加函数声明自身的效应注解，不把 `verify` 性能要求当作声明，也不允许将已构造的普通函数值按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
+当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；已构造的普通函数值不能按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
 
 默认参数表达式采用参数声明的相同期望类型，并在定义处检查，即使没有调用省略该参数。返回受限 callable 不意味着默认值计算过程也承诺不挂起；省略参数时，默认值计算的效应仍属于调用方。
 
@@ -547,10 +525,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
@@ -788,7 +768,8 @@ struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -900,7 +881,7 @@ xray 接口实现是**显式声明的**（与 Go 的隐式实现不同）：类 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -1431,7 +1412,8 @@ The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The nosuspend modifier is allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -1771,7 +1753,7 @@ The Xray target must resolve uniquely to a module-level function with a body; me
 
 #### 5.2.11 Error Signatures and Target Artifact Verification
 
-Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`, and `xray.toml` `[declarations]` does not declare error sets or non-throwing promises. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
+Source signatures express non-throwing behavior by omitting `throws` or writing `throws(Never)`. `xray verify` no longer accepts `no_throw`. External configuration cannot strengthen an error interface; generic higher-order functions use `E: Error` with `throws(E)`.
 
 `xray verify` checks only target artifact shape requirements. It neither replaces language checking of function bodies nor grants optimization permission. For example:
 
@@ -1791,38 +1773,15 @@ forbid = ["runtime_dispatch", "box", "bounds_in_loop", "lane_spill"]
 allow = []
 ```
 
-Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and other capabilities are independent of error signatures; the execution model defines the source surface for `no_suspend`.
+Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artifact shapes, and undecidable requirements reject rather than pass vacuously. Suspension and error signatures are independent.
 
-#### Package-owned declaration promises (implementation pending)
+#### Source Declarations of Non-Suspension
 
-A project or package may declare stable function interface obligations in its root `xray.toml`. This section is distinct from `xray verify` requirements and native-provider axioms: the same Checked checker must prove every Xray promise at its definition, without obtaining it from a particular specialization or inferred properties of a selected implementation.
-
-```toml
-[declarations]
-version = 1
-
-[[declarations.function]]
-module = "src/worker.xr"
-name = "apply"
-no_suspend = true
-no_suspend_parameters = ["callback"]
-
-[[declarations.function]]
-module = "src/box.xr"
-owner = "Box"
-name = "get"
-no_suspend = true
-```
-
-An absent `declarations` section supplies no explicit promises through this carrier. A present section requires integer `version = 1` and a nonempty `function` record array. Unknown fields in the section or records, unknown versions, and incorrect types reject rather than being ignored. Every record requires nonempty `module` and `name` strings. Omitting `owner` selects a top-level function; a supplied owner must be a nonempty exact declaration name. `no_suspend` accepts only boolean `true`; a supplied `no_suspend_parameters` must be a nonempty array of distinct explicit parameter names. Each record supplies at least a function obligation or a parameter obligation. A module/owner/name selection may occur only once.
-
-`module` is a `/`-separated logical `.xr` file path inside the owning authority root, not an import alias or canonical identity. Absolute paths, backslashes, empty segments, `.` and `..`, another package namespace, and physical paths resolving outside the root reject. Parameter names bind at the definition, excluding an instance receiver; missing, ambiguous, or non-callable parameters reject. The current new-XIR carrier selects top-level functions, ordinary instance/static methods of an exact nominal owner, and admitted ordinary read-method requirements of an exact interface owner. Interface selectors bind requirement signatures. All manifest signature promises are bound before explicit implementation mappings are checked, and implementation methods must prove the corresponding obligations at definition time. Constructors, cleanup functions, and synthetic helpers cannot be named by external selectors. This subset does not remove remaining declaration families or nested/result callable qualifiers from the language objective.
-
-Each manifest constrains only its owning project or package. A consumer cannot strengthen an imported package's promises, and the loader must not search parents or inherit another declaration section. Selection grants no private access, field or construction permission, and changes no generic definition-context constraints. All explicit records must resolve to actual definitions and be checked, including unused targets and modules not imported by the current entry. Additional package checking must not add initialized modules or effects to the entry's execution graph. Published Checked identities retain proved obligations; specialization and generated-content rechecking cannot add or remove promises. This public carrier is not yet connected to product entry points; the examples do not claim existing CLI configuration support.
+Write `nosuspend fn` on a module-level function, class method or interface method requirement to promise non-suspension. A function's own promise and a callable parameter's type appear at their respective source locations. Write the parameter as `callback: nosuspend fn(T) -> R`. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for definition-time checks on witnesses and overrides and for dispatch across packages.
 
 #### Worked Examples
 
-A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. This rule adds no own-function declaration effect annotation, does not turn performance `verify` requirements into declarations, and cannot strengthen an already constructed ordinary function value from inferred body effects. Without a restricted context, a function literal remains an ordinary callable.
+A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
 
 A default argument expression uses the parameter's declared expected type and is checked at its definition, even if no call omits that argument. Returning a restricted callable does not promise that computing the default cannot suspend; default evaluation effects still belong to the caller when an argument is omitted.
 
@@ -1873,10 +1832,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
-MethodDecl ::= Modifier* Identifier '(' ParamList? ')' ThrowsClause? ReturnType? Block
+MethodDecl ::= Modifier* MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
@@ -2114,7 +2075,8 @@ A struct / enum method that mutates its own value-semantic components explicitly
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
-               '{' ClassMember* '}'
+               '{' StructMember* '}'
+StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -2226,7 +2188,7 @@ xray's interface implementation is **explicit** (unlike Go's structural implemen
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
