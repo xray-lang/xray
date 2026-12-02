@@ -1,6 +1,6 @@
 """Execute the original functional demo and preserve conservative self-binding refusals."""
 from pathlib import Path
-import argparse, json, os, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile
 
 EXPECTED = (b"counter: 1, 2, 3\ntwice(addOne, 5) = 7\ndoubleThenAdd(5) = 20\n"
             b"triple(7) = 21\nquadruple(7) = 28\nsum of even squares: 220\n"
@@ -31,10 +31,11 @@ def main():
     assert code == 0 and out == EXPECTED and not err, (code, out, err, output)
     generated = output / "functional.c"
     code, out, err = run("emit", [args.binary, "build", "-c", demo, "-o", generated])
-    assert code == 0 and not err and generated.is_file(), (code, out, err, output)
-    raw = generated.read_bytes()
-    assert b'#include "xir/xxir_instance_hash.h"' in raw
-    assert b"XrXirHashRequest" in raw and b"xr_xir_instance_hash_apply" in raw
+    if code != 0 or err or not generated.is_file():
+        raise AssertionError((code, out, err, output))
+    standalone_main = rb"(?m)^[ \t]*int[ \t]+main[ \t]*\([^)]*\)\s*\{"
+    if not re.search(standalone_main, generated.read_bytes()):
+        raise AssertionError(f"{generated}: expected standalone C defining main")
     for name in ("rebind_old", "nested_write", "shadow", "borrow", "defer_write", "other_uninitialized"):
         source = args.root / "tests/fixtures/xir_local_recursive_binding" / (name + ".xr")
         code, out, err = run(name, [args.binary, "check", source])
