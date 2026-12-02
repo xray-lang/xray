@@ -1,10 +1,28 @@
 import unittest
+from collections import Counter
 
-from run import RATIO_LIMITS, layout_wall_seconds
+from run import CASES, RATIO_LIMITS, ROUNDS, layout_wall_seconds, measurement_blocks
 from array_access_benchmark import NATIVE_LIMITS, balanced_block_ratios, lower_quartile
 
 
 class LayoutRatioTests(unittest.TestCase):
+    def test_map_variants_share_each_measurement_period(self):
+        map_cases = ("map", "map-take", "map-typed-drop")
+        blocks = list(measurement_blocks())
+        expected_rounds = list(range(0, ROUNDS, 2))
+        for case in CASES:
+            self.assertEqual([start for name, start in blocks if name == case], expected_rounds)
+
+        map_blocks = [(case, start) for case, start in blocks if case in map_cases]
+        positions = Counter()
+        for start in expected_rounds:
+            group = map_blocks[:len(map_cases)]
+            del map_blocks[:len(map_cases)]
+            self.assertCountEqual(group, [(case, start) for case in map_cases])
+            positions.update((case, position) for position, (case, _) in enumerate(group))
+        self.assertEqual(positions, Counter({(case, position): ROUNDS // (2 * len(map_cases))
+                                            for case in map_cases for position in range(len(map_cases))}))
+
     def test_windows_lifetime_excludes_a_delayed_observer(self):
         sample = {"processWallSeconds": 0.187,
                   "windowsProcess": {"times100ns": {"created": 10_000_000, "exited": 10_600_000}}}

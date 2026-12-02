@@ -36,6 +36,20 @@ PREPARE_TIMEOUT = 300
 LAYOUT_TIMING_METHOD = "windows-root-process-lifetime-v1" if os.name == "nt" else evidence.TIMING_METHOD
 
 
+def measurement_blocks():
+    map_cases = ("map", *(case for case, raw in RAW_CASES.items() if raw == "map"))
+    for case in CASES:
+        if case in map_cases[1:]:
+            continue
+        group = map_cases if case == "map" else (case,)
+        for block in range(ROUNDS // 2):
+            # Keep each AB/BA block adjacent and rotate the Map cases that
+            # invoke the same raw control through the same measuring period.
+            offset = block % len(group)
+            for variant in group[offset:] + group[:offset]:
+                yield variant, 2 * block
+
+
 def layout_wall_seconds(row: dict, windows: bool) -> float | None:
     if not windows:
         observed = row.get("processWallSeconds", 0)
@@ -166,8 +180,8 @@ def measure(args) -> int:
                           "sanitizer qualification. Record may fold and has no heap-allocation ratio gate. "
                           "One build per provider is not formal multi-layout qualification."}
     try:
-        for case in CASES:
-            for round_index in range(ROUNDS):
+        for case, first_round in measurement_blocks():
+            for round_index in range(first_round, first_round + 2):
                 for engine in evidence.measurement_order(("managed", "raw"), round_index):
                     mode = RAW_CASES.get(case, case) if engine == "raw" else case
                     row = evidence.execute([prepared["products"][engine], mode], args.work,
