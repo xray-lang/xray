@@ -624,14 +624,66 @@ static bool source_typed_body_finish(SourceContext *ctx) {
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
 }
 
+/* Ordinary and closure IDs are settled. Add one private companion for each
+ * owned implicit base actually needed by a staged child. */
+static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint32_t *end) {
+    *begin=*end=ctx->function_count;
+    uint8_t *needed=NULL;
+    uint32_t count=0;
+    for(uint32_t d=0;d<ctx->nominals.count;++d) {
+        if(!(d%64) && !source_request_poll(ctx,NULL))return false;
+        uint32_t parent=ctx->nominals.declarations[d].parent;
+        if(!parent)continue;
+        SourceName *child=ctx->nominal_sources[d],*base=ctx->nominal_sources[parent-1];
+        if(child->checked_library || base->checked_library || (needed && needed[parent-1]))continue;
+        if(!source_request_poll(ctx,child->node))return false;
+        uint32_t constructor=source_hir_nominal_defaults(ctx,d).constructor;
+        if(!constructor || !ctx->bodies[constructor].constructor_stage)continue;
+        XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,parent-1);
+        if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+        if(!defaults.implicit_initializer || ctx->bodies[defaults.implicit_initializer].constructor_stage)continue;
+        if(!needed) {
+            needed=source_alloc(ctx,ctx->nominals.count,sizeof(*needed));
+            if(!needed)return false;
+        }
+        needed[parent-1]=1;++count;
+    }
+    if(!count)return ctx->diagnostic.status==XR_XIR_OK;
+    uint32_t limit=ctx->compile.limits.functions;
+    if(ctx->function_count>limit || count>limit-ctx->function_count)
+        return source_fail(ctx,NULL,XR_XIR_BUDGET,"implicit class field helper inventory exhausted");
+    uint32_t additional=limit-ctx->function_capacity;
+    if(additional>count)additional=count;
+    if(!source_materialization_storage(ctx,ctx->function_capacity+additional))return false;
+    for(uint32_t d=0;d<ctx->nominals.count;++d) {
+        if(!(d%64) && !source_request_poll(ctx,NULL))return false;
+        if(!needed[d])continue;
+        SourceName *owner=ctx->nominal_sources[d];
+        uint32_t constructor=source_hir_nominal_defaults(ctx,d).implicit_initializer;
+        if(!source_request_poll(ctx,owner->node) || !constructor)return false;
+        uint32_t helper=ctx->function_count++;
+        if(!source_class_stage_declare(ctx,owner,constructor,helper,true))return false;
+    }
+    source_release_private(needed);
+    *end=ctx->function_count;return true;
+}
+static bool source_class_implicit_stages_prepare(SourceContext *ctx,uint32_t begin,uint32_t end) {
+    for(uint32_t f=begin;f<end;++f)
+        if(!source_initialization_prepare(ctx,f))return false;
+    return true;
+}
 static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     if(!source_hir_body_begin(ctx))return;
     ctx->query_ready = true;
     ctx->declarations_building = true;
     bool declarations_ready = source_query_modules(ctx) && source_items_prepare(ctx) && collect_declarations(ctx);
     ctx->declarations_building = false;
+    uint32_t first_implicit_stage,last_implicit_stage;
     if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
-        source_implementations_bind(ctx) && source_generator_named_factories(ctx) && build_bodies(ctx) && source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
+        source_implementations_bind(ctx) && source_generator_named_factories(ctx) &&
+        source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
+        source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
+        source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_class_carriers(ctx) && source_local_errors_finish(ctx) && source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL)) {
         source_release_retired_arrays(ctx);

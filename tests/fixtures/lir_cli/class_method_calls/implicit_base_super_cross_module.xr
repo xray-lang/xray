@@ -1,0 +1,8 @@
+import { Base } from "./_implicit_base_super_import"
+class Child extends Base {
+    c: i64 = 9
+    init() { super() }
+}
+const result = Child()
+print(result.value)
+print(result.c)

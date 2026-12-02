@@ -76,7 +76,9 @@ static bool source_default_value(SourceContext *ctx,AstNode *node,XrXirType type
     XrXirStatus status=xr_hir_body_nominal_default(ctx->typed_body,&input,ctx->request,&action,&reason);
     return source_hir_nominal_status(ctx,node,status,reason)&&source_hir_nominal_emit(ctx,node,&action,value);
 }
+static bool source_class_stage_wrapper(SourceContext *ctx);
 static bool source_struct_constructor_body(SourceContext *ctx) {
+    if(ctx->bodies[ctx->function].constructor_stage)return source_class_stage_wrapper(ctx);
     uint32_t d=ctx->identities[ctx->function].nominal_owner-1;SourceName *symbol=ctx->nominal_sources[d];
     ClassDeclNode *source=symbol->node->type==AST_CLASS_DECL?&symbol->node->as.class_decl:&symbol->node->as.struct_decl;
     XrHirNominalShape shape={0};XrHirNominalInfo info={0};
@@ -93,7 +95,11 @@ static bool source_struct_constructor_body(SourceContext *ctx) {
         }
     }
     SourceValue value;
-    if(!source_hir_nominal_construct(ctx,symbol->node,&(SourceNominalEmission){symbol->type,0,fields,info.count},&value)||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.id,0},{0},0,{0}},NULL))return false;
+    if(ctx->identities[ctx->function].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
+        if(!source_tuple_construct(ctx,symbol->node,ctx->functions[ctx->function].result,
+            fields,info.count,NULL,&value))return false;
+    } else if(!source_hir_nominal_construct(ctx,symbol->node,
+        &(SourceNominalEmission){symbol->type,0,fields,info.count},&value))return false;
+    if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.id,0},{0},0,{0}},NULL))return false;
     ctx->returned=true;return true;
 }
