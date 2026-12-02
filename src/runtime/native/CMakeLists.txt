@@ -57,3 +57,5 @@ else()
         target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/base/xfileio.c")
     endif()
 endif()
+
+target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c)

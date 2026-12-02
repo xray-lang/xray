@@ -411,3 +411,9 @@ set_tests_properties(native_single_tasks PROPERTIES TIMEOUT 30 LABELS "unit;nati
 add_test(NAME native_single_task_exit COMMAND "${XRAY_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_single_task_exit.py"
     "$<TARGET_FILE:test_native_single_tasks>")
 set_tests_properties(native_single_task_exit PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+
+add_executable(test_native_channel_endpoints test_channel_endpoints.c)
+target_include_directories(test_native_channel_endpoints PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(test_native_channel_endpoints PRIVATE xray_native_runtime)
+add_test(NAME native_channel_endpoints COMMAND test_native_channel_endpoints)
+set_tests_properties(native_channel_endpoints PROPERTIES LABELS "unit;native-runtime;channel;ownership" TIMEOUT 30)
