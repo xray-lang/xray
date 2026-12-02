@@ -32,7 +32,7 @@ static void probe_free(void *frame) {
 #define xrt_native_task_frame_allocate probe_allocate
 #define xrt_native_task_frame_free probe_free
 #define main task_program_main
-#include "task_ready_generated.inc"
+#include "task_program.inc"
 #undef main
 
 int main(int argc, char **argv) {

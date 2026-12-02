@@ -1,0 +1,12 @@
+fn plus(n: i64) -> i64 { return n + 1 }
+fn observe() {
+    const first = "we" + "ek"
+    const same = first
+    const literal = "seven"
+    const one = go plus(1)
+    print(await one)
+    print(same)
+    print(first)
+    print(literal)
+}
+observe()

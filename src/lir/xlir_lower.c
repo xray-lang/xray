@@ -1330,26 +1330,35 @@ static uint8_t *lower_literal_uses(Lower *c, const XrXirFunction *f) {
 #include "../xir/xxir_ops.def"
 #undef XR_XIR_OP
     };
-    for (uint32_t i = 0; i < f->instruction_count; ++i) {
-        const XrXirInstruction *op = &f->instructions[i];
-        if (!lower_known(op)) continue;
-        /* The cleanup instruction's table names the owners of dead loans, not
-         * values it reads, so it never counts a language-level literal use. */
-        if (op->op != XR_XIR_VIEW_CLEANUP && xr_xir_op_uses_operand_table(op->op)) {
-            if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0]) {
-                lower_unsupported(c, "literal use range");
-                xr_free(uses);
-                return NULL;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrXirBlock *block = &f->blocks[b];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            const XrXirInstruction *op = &f->instructions[i];
+            if (!lower_known(op)) continue;
+            /* The cleanup instruction's table names the owners of dead loans, not
+             * values it reads, so it never counts a language-level literal use. */
+            if (op->op != XR_XIR_VIEW_CLEANUP && xr_xir_op_uses_operand_table(op->op)) {
+                if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0]) {
+                    lower_unsupported(c, "literal use range");
+                    xr_free(uses);
+                    return NULL;
+                }
+                uint32_t first = op->op == XR_XIR_PHI ? 1u : 0u;
+                uint32_t step = op->op == XR_XIR_PHI ? 2u : 1u;
+                bool direct = op->op == XR_XIR_PRINT && op->args[1] == 1;
+                for (uint32_t a = first; a < op->args[1]; a += step) {
+                    uint32_t value = f->operands[op->args[0] + a];
+                    /* A raw literal address is a direct print argument only.
+                     * An intervening edge transports the language String. */
+                    bool local = value >= f->parameter_count && value - f->parameter_count >= block->first &&
+                        value - f->parameter_count <= i;
+                    lower_literal_use(f, value, direct && local, uses);
+                }
+            } else {
+                uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
+                for (uint32_t a = 0; a < count; ++a)
+                    lower_literal_use(f, op->args[a], false, uses);
             }
-            uint32_t first = op->op == XR_XIR_PHI ? 1u : 0u;
-            uint32_t step = op->op == XR_XIR_PHI ? 2u : 1u;
-            bool direct = op->op == XR_XIR_PRINT && op->args[1] == 1;
-            for (uint32_t a = first; a < op->args[1]; a += step)
-                lower_literal_use(f, f->operands[op->args[0] + a], direct, uses);
-        } else {
-            uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
-            for (uint32_t a = 0; a < count; ++a)
-                lower_literal_use(f, op->args[a], false, uses);
         }
     }
     return uses;
@@ -4104,7 +4113,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrLirInstruction await = {.op = XR_LIR_TASK_AWAIT, .type = XR_LIR_I64, .source = lower_source(c),
             .operands = &task, .operand_count = 1, .edge_count = 1};
         bool good = lower_value(f, term->args[0], &task) &&
-            lower_edge(f, b, term->targets[0], &await.edges[0]) &&
+            lower_edge(f, b, term->targets[0], &await.edges[0]) && lower_selected_edges(f, b, &await) &&
             lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL) &&
             lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
         xr_free((void *)await.edges[0].arguments);

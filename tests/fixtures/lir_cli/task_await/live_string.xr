@@ -1,0 +1,16 @@
+fn worker(value: i64) -> i64 { return value + 10 }
+
+fn observe() {
+    const finished = "already" + " printed"
+    print(finished)
+    const keep = "温州" + "猫"
+    const first = go worker(1)
+    print(await first)
+    print(keep)
+    const second = go worker(2)
+    print(await second)
+    print(keep)
+    print(await second)
+}
+
+observe()

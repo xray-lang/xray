@@ -59,7 +59,7 @@ typedef struct LirC {
     uint32_t *closure;
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
-    struct LirCTaskLive { uint32_t first, last; } *task_live;
+    struct LirCTaskLive { uint32_t first, last, birth_epoch; bool spilled; } *task_live;
     bool tasks;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
@@ -129,6 +129,8 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_values_leave(LirC *, uint32_t);
+static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
@@ -1429,6 +1431,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
+        c_values_leave(c, 0);
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
         if (v->operand_count) { c_text(c, ", .value="); c_value(c, v->operands[0]); }
         c_text(c, "}};\n"); return;
