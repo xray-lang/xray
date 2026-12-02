@@ -147,6 +147,7 @@ struct XrRbcExecution {
     XrtValueRoot values;
     XrtModuleLayout *layout;
     XrtModuleState *state;
+    XrRbcExecution *retired_tasks, *retired_next;
     XrtModuleState *task_state; /* Borrow from the owner of this invocation. */
     XrRbcCodeLease code_lease;
     XrtFunction owned_function;
@@ -889,8 +890,7 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t en
     return xr_rbc_module_prepare_admitted(module, entry, arguments, argument_count, locations, output);
 }
 
-static void xr_rbc_root(void *context) {
-    XrRbcExecution *execution = context;
+static void xr_rbc_begin(XrRbcExecution *execution) {
     execution->pending->status = xr_rbc_values_begin(execution->module, &execution->stack,
         (uint32_t)execution->stack.frames[0].function, 0);
     if (execution->pending->status != XR_RBC_OK) return;
@@ -905,11 +905,22 @@ static void xr_rbc_root(void *context) {
         else if (status==XRT_MANAGED_OK) status=XRT_MANAGED_ARGUMENT;
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
     }
+}
+
+static void xr_rbc_dispatch_task(void *context) {
+    XrRbcExecution *execution = context;
+    execution->stack.task_wait = 0;
+    execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
+        execution->pending->locations, &execution->pending->value, execution->entries);
+}
+
+static void xr_rbc_root(void *context) {
+    XrRbcExecution *execution = context;
+    xr_rbc_begin(execution);
+    if (execution->pending->status != XR_RBC_OK) return;
     if (!execution->stack.task_owner) execution->stack.task_owner = execution;
     do {
-        execution->stack.task_wait = 0;
-        execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
-            execution->pending->locations, &execution->pending->value, execution->entries);
+        xr_rbc_dispatch_task(execution);
         if (execution->pending->status != XR_RBC_OK || !execution->stack.task_wait) return;
         XrtTaskResult completed = {0};
         rbc_task_status(xrt_single_await(execution->stack.scheduler,
@@ -917,6 +928,57 @@ static void xr_rbc_root(void *context) {
         /* The parked VM activation owns its existing registers. Redispatch the
          * await word to observe the published result and its original location. */
     } while (true);
+}
+
+static void rbc_task_drop(void *frame) {
+    XrRbcExecution *child = frame;
+    XrRbcExecution *owner = child->stack.task_owner;
+    if (xr_rbc_execution_free(&child) != XR_OS_IO_OK) {
+        /* A failed close leaves the retired value root owned for another
+         * attempt at execution teardown. Its guest code cannot restart. */
+        child->retired_next = owner->retired_tasks;
+        owner->retired_tasks = child;
+    }
+}
+
+static void rbc_worker_dispatch(void *context) {
+    XrRbcExecution *child = context;
+    if (!child->consumed) {
+        child->consumed = true;
+        xr_rbc_begin(child);
+        if (child->pending->status != XR_RBC_OK) return;
+    }
+    xr_rbc_dispatch_task(child);
+}
+
+static XrtTaskStep rbc_worker_step(XrRbcExecution *child, bool first);
+
+static XrtTaskStep rbc_worker_resume(void *frame, XrtTaskResult dependency) {
+    /* Redispatch the saved await so it applies the same terminal-result
+     * rules as a ready await. Its task register retains the dependency. */
+    (void)dependency;
+    return rbc_worker_step(frame, false);
+}
+
+static XrtTaskStep rbc_worker_step(XrRbcExecution *child, bool first) {
+    XrtExecutionFailure failure = {0};
+    bool ok = xrt_execution_task_step(&child->values, rbc_worker_dispatch, child, &failure);
+    XrRbcStatus status = child->pending->status;
+    if (ok && status == XR_RBC_OK && child->stack.task_wait)
+        return (XrtTaskStep){.wait_for=child->stack.task_wait, .frame=child,
+            .resume=rbc_worker_resume, .drop_frame=rbc_task_drop};
+    XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
+    if (ok && status == XR_RBC_OK)
+        memcpy(&done.result.value, &child->pending->value.bits, sizeof(done.result.value));
+    /* After a suspension the scheduler already owns this frame and drops
+     * it once the callback returns or unwinds to the task landing pad. */
+    XrOsIoStatus retired = xrt_value_root_drain(&child->values);
+    if (first) rbc_task_drop(child);
+    if (!ok) xrt_execution_rethrow_take(&failure);
+    if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), 0);
+    if (status != XR_RBC_OK)
+        xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
+    return done;
 }
 
 static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64_t *arguments, uint32_t count) {
@@ -931,24 +993,7 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
     child->stack.task_owner = owner;
     child->stack.scheduler = owner->stack.scheduler;
-    XrRbcOutcome *outcome = xr_rbc_execution_run(child);
-    uint64_t value = 0;
-    bool ok = xr_rbc_outcome_bits(outcome, &value);
-    /* A retained source map identifies an exception caught by the execution
-     * boundary. Move the owning detail before retiring the child VM stack. */
-    bool failed = outcome && outcome->locations && outcome->status != XR_RBC_OK;
-    XrtExecutionFailure failure = {0};
-    if (failed) {
-        failure = outcome->failure;
-        outcome->failure = (XrtExecutionFailure){0};
-    }
-    xr_rbc_outcome_free(&outcome);
-    xr_rbc_execution_free(&child);
-    if (failed) xrt_execution_rethrow_take(&failure);
-    if (!ok) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
-    XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
-    memcpy(&done.result.value, &value, sizeof(value));
-    return done;
+    return rbc_worker_step(child, true);
 }
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {
@@ -1056,6 +1101,13 @@ XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *execution) {
 static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCloser close_metadata) {
     if (!execution || !*execution) return XR_OS_IO_OK;
     XrRbcExecution *owned = *execution;
+    while (owned->retired_tasks) {
+        XrRbcExecution *child = owned->retired_tasks;
+        XrRbcExecution *next = child->retired_next;
+        XrOsIoStatus status = rbc_execution_free(&child, close_metadata);
+        if (status != XR_OS_IO_OK) return status;
+        owned->retired_tasks = next;
+    }
     owned->consumed = true;
     xr_rbc_stack_free(&owned->stack);
     xrt_module_state_drop(&owned->state);

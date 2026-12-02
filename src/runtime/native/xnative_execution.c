@@ -46,8 +46,10 @@ XR_FUNC XrtSingleScheduler *xrt_execution_tasks(void) {
     return current_execution ? current_execution->tasks : NULL;
 }
 
-XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
+XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot run,
+    void *context, XrtExecutionFailure *failure) {
     if (!current_execution) {
+        XR_CHECK(!values, "a VM task runs inside its execution");
         run(context);
         return true;
     }
@@ -56,11 +58,21 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, Xrt
     step.previous = current_execution;
     step.failure = failure;
     step.target = &target;
+    XrtValueBinding previous_values = {0};
+    if (values) {
+        step.strings = values;
+        previous_values = xrt_value_root_bind((XrtValueBinding){values, step.map.count});
+    }
     current_execution = &step;
     bool completed = false;
     if (setjmp(target) == 0) { run(context); completed = true; }
     current_execution = step.previous;
+    if (values) (void)xrt_value_root_bind(previous_values);
     return completed;
+}
+
+XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
+    return xrt_execution_task_step(NULL, run, context, failure);
 }
 
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
