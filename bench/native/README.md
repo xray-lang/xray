@@ -76,3 +76,16 @@ Only `{source}`, `{case}` and `{n}` placeholders are substituted. Driver
 availability and real end-to-end output must be verified before interpreting
 their rows as backend coverage. The scalar bytecode prototype is not a source
 driver and is not represented as one by this runner.
+
+### Task creation and channel round trips
+
+The concurrency workloads each print the exact integer `500000500000` followed
+by LF. Run them with `xray run`, then build them with `xray build --native`
+and execute the resulting binaries. Check both outputs and exit codes before
+recording product timings.
+
+- `coro/spawn_await.xr` starts one million tasks, retains all task handles, then
+  awaits each result in creation order. Each child returns its index plus one.
+- `coro/ping_pong.xr` exchanges one million requests and replies on two
+  unbuffered channels. A peer increments each request and the caller sums the
+  replies and joins the peer. It uses separate sending and receiving endpoints.

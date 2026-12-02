@@ -1,0 +1,27 @@
+fn receive(input: Receiver<i64>) -> i64 {
+    return match (input.recv()) {
+        Recv.Value { value } => value,
+        _ => panic("unexpected channel close"),
+    }
+}
+
+fn respond(requests: Receiver<i64>, replies: Sender<i64>, count: i64) {
+    for (i in 0..count) {
+        replies.send(receive(requests) + 1)
+    }
+}
+
+fn pingPong(count: i64) -> i64 {
+    const (sendRequest, requests) = Channel<i64>(0)
+    const (replies, receiveReply) = Channel<i64>(0)
+    const peer = go respond(requests, replies, count)
+    var total: i64 = 0
+    for (i in 0..count) {
+        sendRequest.send(i)
+        total += receive(receiveReply)
+    }
+    await peer
+    return total
+}
+
+print(pingPong(1000000))
