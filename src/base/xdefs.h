@@ -86,8 +86,8 @@ typedef int ssize_t;
 
 // Internal cross-module functions/data
 #if defined(xray_amalg_c)
-// Amalgamated build: all internal symbols become static
-#define XR_FUNC static
+// Amalgamated units may include cross-module functions their consumers do not call.
+#define XR_FUNC static XR_UNUSED
 #define XR_DATA static
 #else
 #define XR_FUNC extern
@@ -96,7 +96,7 @@ typedef int ssize_t;
 
 // For function definitions (in .c files) that match XR_FUNC declarations
 #if defined(xray_amalg_c)
-#define XR_FUNCDEF static
+#define XR_FUNCDEF static XR_UNUSED
 #define XR_DATADEF static
 #else
 #define XR_FUNCDEF
