@@ -137,13 +137,8 @@ static bool plan_has_nullable_array_owners(const XrtValuePlanSpec *spec) {
 static bool optional_i64(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element->view.kind == XRT_VALUE_I64;
 }
-static bool payloadless_sum(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_SUM && !spec->field_count && !spec->owned_count &&
-        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
-        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
-}
 static bool class_only_field(const XrtValuePlanSpec *spec) {
-    return optional_i64(spec) || payloadless_sum(spec);
+    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec);
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
@@ -673,7 +668,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
     }
     return true;
 }
-static bool class_enum_tag_valid(const XrtValuePlanSpec *member, const void *bytes) {
+XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, const void *bytes) {
     uint32_t tag;
     switch (member->sum.tag_size) {
         case 0: return true;
@@ -711,7 +706,7 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
         }
         if (!member->owned_count) {
             if (optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
-            if (payloadless_sum(member) && !class_enum_tag_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
+            if (xrt_value_spec_payloadless_sum(member) && !xrt_payloadless_sum_tag_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
             continue;
         }
         bool matched = pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0)) :
@@ -771,7 +766,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     if ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(&slot->type->view))
         return XRT_MANAGED_ARGUMENT;
     const void *payload = (const unsigned char *)owner + class_payload_offset(row) + slot->offset;
-    if (payloadless_sum(&slot->type->view) && !class_enum_tag_valid(&slot->type->view, payload))
+    if (xrt_value_spec_payloadless_sum(&slot->type->view) && !xrt_payloadless_sum_tag_valid(&slot->type->view, payload))
         return XRT_MANAGED_ARGUMENT;
     *empty_type = slot->type;
     *empty_payload = payload;
@@ -787,7 +782,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_scalar(type) ||
         !bytes || size != type->size || (type->kind == XRT_VALUE_BOOL && *(const uint8_t *)bytes > 1))
         return XRT_MANAGED_ARGUMENT;
-    if (payloadless_sum(type) && !class_enum_tag_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
+    if (xrt_value_spec_payloadless_sum(type) && !xrt_payloadless_sum_tag_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
     /* These values have no owners and the class is executor-confined. */
     unsigned char *destination = (unsigned char *)owner + class_payload_offset(row) + slot->offset;
     if (optional_i64(type)) {

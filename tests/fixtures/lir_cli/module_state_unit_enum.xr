@@ -1,0 +1,21 @@
+enum Choice { First, Second }
+enum Singleton { Only }
+
+var current = Choice.First
+const next = Choice.Second
+const single = Singleton.Only
+const empty: i64? = null
+
+fn load() -> Choice { return current }
+
+fn advance() {
+    var before = load()
+    current = next
+    print(before)
+    print("now=${load()}")
+    print(string(next))
+    print(empty)
+}
+
+advance()
+print(single)

@@ -51,6 +51,10 @@ static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirSt
         supported = shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_NULLABLE ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_CALLABLE ||
             shape.kind == XR_LIR_TYPE_CLASS;
+        if (shape.kind == XR_LIR_TYPE_SUM) {
+            uint32_t size, alignment;
+            supported = xr_lir_internal_state_payload(module, type, &size, &alignment);
+        }
     }
     if (!supported && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 &&
         type != XR_LIR_SET_I64)

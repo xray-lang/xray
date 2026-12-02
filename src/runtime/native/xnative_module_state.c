@@ -174,6 +174,9 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
                 for (size_t i = 0; i < spec->owned_count; ++i)
                     *(XrtManagedHeader **)(top->value + spec->owned_offsets[i]) = NULL;
             }
+        } else if (spec->kind == XRT_VALUE_SUM) {
+            if (!xrt_value_spec_payloadless_sum(spec) || !xrt_payloadless_sum_tag_valid(spec, top->value))
+                return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_BOOL && *top->value > 1) return XRT_MANAGED_ARGUMENT;
         else if (spec->kind == XRT_VALUE_RUNE) {
             int64_t rune; memcpy(&rune, top->value, sizeof(rune));

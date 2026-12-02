@@ -712,7 +712,50 @@ static void function_state(void) {
     CHECK(code_retirements == 1 && !creator.leases && !creator.bytes && !creator.blocks);
     printf("Function State: independent plans, Env/code retirement, guarded storage and OOM rollback %zu/%zu PASS\n",layout_sites,state_sites);
 }
+static void payloadless_sum_state(void) {
+    static const XrtValueImageVariant variants[257] = {{0, 0}};
+    static const XrtValueImageType enum_type = {.kind=XRT_VALUE_SUM, .size=2, .alignment=2,
+        .sum_tag_size=2, .sum_payload=2, .variant_count=257};
+    static const XrtValueImage values = {.types=&enum_type, .type_count=1,
+        .variants=variants, .variant_count=257};
+    static const XrtModuleSpec module = {0};
+    static const XrtModuleSlotSpec slots[] = {
+        {0,1,XRT_MODULE_SLOT_MUTABLE,0,2,2}, {0,1,0,2,2,2}
+    };
+    XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,slots,2,4,2};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, 0);
+    XrtModuleLayout *layout = NULL;
+    XrtModuleState *state = NULL;
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_module_begin(state,0));
+    uint16_t first = 17, last = 256, invalid = 257;
+    XrtModuleRef *reference = NULL;
+    BAD(xrt_module_construct(state,0,&invalid,&reference));
+    CHECK(!reference);
+    OK(xrt_module_construct(state,0,&first,&reference));
+    OK(xrt_module_publish(reference));
+    BAD(xrt_module_initialize(state,1,&invalid));
+    OK(xrt_module_initialize(state,1,&last));
+    OK(xrt_module_ready(state,0));
+    uint16_t snapshot = 0;
+    OK(xrt_module_copy(reference,&snapshot));
+    CHECK(snapshot == first);
+    BAD(xrt_module_replace(reference,&invalid));
+    OK(xrt_module_copy(reference,&snapshot));
+    CHECK(snapshot == first);
+    OK(xrt_module_replace(reference,&last));
+    OK(xrt_module_copy(reference,&snapshot));
+    CHECK(snapshot == last);
+
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
+}
 int main(void) {
+    payloadless_sum_state();
     atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();

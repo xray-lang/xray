@@ -42,7 +42,7 @@ def main() -> None:
 
     for name in ("module_state_mixed", "module_state_branch", "module_state_initializers",
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
-                 "module_state_class_nested_owners",
+                 "module_state_class_nested_owners", "module_state_unit_enum",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const"):
         source = fixtures / (name + ".xr")
@@ -66,6 +66,28 @@ def main() -> None:
                 assert native.stderr == vm.stderr, (name, vm.stderr, native.stderr)
             else:
                 assert not native.stderr, (name, native.stderr)
+
+    wrong_type = fixtures / "module_state_unit_enum_wrong_type.xr"
+    wrong_output = work / ("wrong_enum.exe" if os.name == "nt" else "wrong_enum")
+    vm = run("module_enum_wrong_type_vm", [str(binary), "run", str(wrong_type)], 1)
+    native = run("module_enum_wrong_type_build",
+                 [str(binary), "build", "--native", str(wrong_type), "-o", str(wrong_output)], 1)
+    assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr
+    assert b"expression cannot satisfy its declared type" in vm.stderr, vm.stderr
+    assert not wrong_output.exists()
+
+    oracle_path = root / "tests/unit/xir/legacy_consumers/product_driver_cases.json"
+    oracle_rows = json.loads(oracle_path.read_text(encoding="utf-8"))["cases"]
+    oracle = next(row for row in oracle_rows if row["id"] == "complete_original_text_range_interpolation_display_shapes")
+    original = root / oracle["source"]
+    source_bytes = original.read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(source_bytes).hexdigest() == oracle["source_lf_sha256"]
+    frozen_output = work / ("enum_interpolation.exe" if os.name == "nt" else "enum_interpolation")
+    vm = run("module_enum_original_vm", [str(binary), "run", str(original)], oracle["expected_exit_code"])
+    run("module_enum_original_build", [str(binary), "build", "--native", str(original), "-o", str(frozen_output)], 0)
+    native = run("module_enum_original_native", [str(frozen_output)], oracle["expected_exit_code"])
+    assert vm.stdout == native.stdout == oracle["stdout_utf8"].encode("utf-8"), (vm.stdout, native.stdout)
+    assert vm.stderr == native.stderr == oracle["stderr_utf8"].encode("utf-8"), (vm.stderr, native.stderr)
 
     order_fixtures = fixtures / "module_init_order"
     source = order_fixtures / "positive" / "main.xr"

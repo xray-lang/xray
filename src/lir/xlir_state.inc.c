@@ -30,9 +30,12 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             if (callable.throws) return false;
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
-        if (xr_lir_type_view(m, type, &view) != XR_LIR_OK ||
-            (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) ||
-            xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || layout.managed || layout.size > UINT32_MAX) return false;
+        if (xr_lir_type_view(m, type, &view) != XR_LIR_OK) return false;
+        if (view.kind == XR_LIR_TYPE_SUM) {
+            const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+            if (row->record.flags != LIR_SUM_PAYLOADLESS_ENUM) return false;
+        } else if (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) return false;
+        if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || layout.managed || layout.size > UINT32_MAX) return false;
         *size = (uint32_t)layout.size;
         *alignment = layout.alignment;
         return true;

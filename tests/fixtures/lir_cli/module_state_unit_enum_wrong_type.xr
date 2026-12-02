@@ -1,0 +1,6 @@
+enum Choice { First, Second }
+enum OtherChoice { First, Second }
+
+var current = Choice.First
+current = OtherChoice.Second
+print(current)

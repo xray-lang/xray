@@ -28,8 +28,12 @@ static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
     if (!source_copy_bytes(ctx,node,bytes+prefix,name->bytes,name->length)) return false;
     return source_string_literal(ctx, node, bytes, (size_t)length, value);
 }
+typedef enum SourceEnumText {
+    SOURCE_ENUM_NAME, SOURCE_ENUM_TOSTRING, SOURCE_ENUM_DISPLAY
+} SourceEnumText;
+
 static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue receiver,
-    bool qualified, SourceValue *value) {
+    SourceEnumText rendering, SourceValue *value) {
     XrXirTypeDescription description = {0};
     XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types,
         receiver.type, &description);
@@ -38,11 +42,16 @@ static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue rece
     if (status != XR_XIR_OK)
         return source_fail(ctx, node, status, status == XR_XIR_BUDGET ?
             "enum identity budget exhausted" : "enum identity requires a declared enum type");
-    uint32_t owner = description.declaration;
     uint32_t count = description.variant_count;
-    uint32_t member = ctx->nominal_variants[owner][count + (qualified ? 2 : 1)];
-    if (!source_query_target_token_reference(ctx,node, member,
-        qualified ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ)) return false;
+    bool qualified = rendering != SOURCE_ENUM_NAME;
+    if (rendering == SOURCE_ENUM_DISPLAY) {
+        if (description.field_count || description.instance->argument_count)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "value has no admitted builtin display");
+    } else {
+        uint32_t member = ctx->nominal_variants[description.declaration][count + (qualified ? 2 : 1)];
+        if (!source_query_target_token_reference(ctx, node, member,
+            qualified ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ)) return false;
+    }
     SourceValue tag;
     if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, &tag) ||
         !source_enum_text_literal(ctx, node, &description, count - 1, qualified, value)) return false;

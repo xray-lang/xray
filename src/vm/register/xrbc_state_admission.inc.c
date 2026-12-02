@@ -120,7 +120,11 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
         const XrtValueImageType *type = &spec->values->types[slot->type - 1];
         bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
             type->kind == XRT_VALUE_NULLABLE);
-        if ((!xr_rbc_state_payload_kind(type->kind) && !pod) || slot->size != type->size || slot->alignment != type->alignment ||
+        bool payloadless_sum = type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) &&
+            !type->field_count && !type->sum_tag && type->sum_payload == type->sum_tag_size &&
+            xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment);
+        if ((!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum) ||
+            slot->size != type->size || slot->alignment != type->alignment ||
             slot->alignment > spec->payload_alignment || slot->offset % slot->alignment || slot->offset < end ||
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;
         end = slot->offset + slot->size;

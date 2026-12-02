@@ -1666,7 +1666,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, member->name, "toString")) {
                 if (call->arg_count || call->type_arg_count)
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum toString accepts no value or type arguments");
-                return source_enum_text(ctx, callee, receiver, true, value);
+                return source_enum_text(ctx, callee, receiver, SOURCE_ENUM_TOSTRING, value);
             }
             if (receiver.type == XR_XIR_PANIC_INFO)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo methods require class support");
@@ -1856,6 +1856,8 @@ static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTar
     return source_recipe_record(ctx,xr_hir_cast_instruction(&typed,input.id),value);
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value) {
+    if (xr_xir_type_is_enum(&ctx->types, input.type))
+        return source_enum_text(ctx, node, input, SOURCE_ENUM_DISPLAY, value);
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
         !xr_xir_type_is_number(input.type)) {
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);

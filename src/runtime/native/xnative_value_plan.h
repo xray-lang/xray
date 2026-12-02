@@ -151,6 +151,13 @@ XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFie
 static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
     return !spec->owned_count && !spec->dynamic_owners;
 }
+static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
+        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
+        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
+}
+/* The caller supplies a bound payloadless sum plan and its complete bytes. */
+XR_FUNC bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *, const void *);
 /* The walk recurses once per nested dynamic sum; deeper plans are rejected. */
 enum { XRT_VALUE_OWNER_DEPTH_LIMIT = 64 };
 /* Visit one live, non-NULL owner slot. Returning false stops the walk. */
