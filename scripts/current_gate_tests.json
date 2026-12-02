@@ -26,6 +26,7 @@
     "stdlib_text_contract",
     "stdlib_lsp_stdlib_sync",
     "test_lir_cli_effects",
+    "test_lir_cli_json_scalar",
     "lir_assertion",
     "test_lir_cli_assertions",
     "test_lir_cli_invoke_try_assert",

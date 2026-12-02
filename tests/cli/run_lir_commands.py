@@ -24,9 +24,11 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--runtime-library", type=Path, action="append")
-    parser.add_argument("--effects-only", action="store_true")
+    groups = parser.add_mutually_exclusive_group()
+    groups.add_argument("--effects-only", action="store_true")
+    groups.add_argument("--json-scalar-only", action="store_true")
     args = parser.parse_args()
-    if not args.effects_only and not args.runtime_library:
+    if not (args.effects_only or args.json_scalar_only or args.runtime_library):
         parser.error("--runtime-library is required for native command checks")
     binary, root = args.binary.resolve(), args.root.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -228,6 +230,48 @@ def main() -> None:
                 assert not refused.stdout and diagnostic in refused.stderr, (name, command)
             assert destination.read_bytes() == sentinel, name
 
+    def verify_json_scalar():
+        json_fixtures = fixtures / "json_scalar"
+        original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
+        json_cases = [(original, original.with_suffix(".xr.expected"))]
+        for name in ("scalar_contract", "joins", "standalone_null", "shadow_class"):
+            source = json_fixtures / (name + ".xr")
+            json_cases.append((source, source.with_suffix(".out")))
+        for source, oracle in json_cases:
+            name = "json-" + source.stem
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            vm = run(name + "-vm", [binary, "run", source], 0)
+            run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+            native = run(name + "-native", [executable], 0)
+            assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
+            assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
+
+        optional = json_fixtures / "checked_optional_layers.xr"
+        checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
+        assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        for case, diagnostic in (
+            ("bad_mode_ref", b"JSON.value requires one READ value and at most one type argument"),
+            ("partial_string", b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
+            ("partial_global", b"module slot payload type is not supported by LIR lowering yet"),
+            ("checked_optional_layers", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
+        ):
+            source = json_fixtures / (case + ".xr")
+            name = "json-" + case
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            vm = run(name + "-vm", [binary, "run", source], 1)
+            refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
+            assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
+            assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)
+            diagnostics = vm.stderr.splitlines()
+            assert diagnostics and diagnostics[0].endswith(diagnostic), (name, vm.stderr)
+            assert not executable.exists(), executable
+
+    if args.json_scalar_only:
+        verify_json_scalar()
+        complete_native_artifacts(work)
+        print(f"{len(records)} JSON scalar checks passed")
+        return
+
     if args.effects_only:
         verify_effects()
         print(f"{len(records)} public effect checks passed")
@@ -272,41 +316,6 @@ def main() -> None:
         run(name + "-build", [binary, "build", source, "-o", executable], 0)
         native = run(name + "-native", [executable], 0)
         assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr), name
-
-    json_fixtures = fixtures / "json_scalar"
-    original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
-    json_cases = [(original, original.with_suffix(".xr.expected"))]
-    for name in ("scalar_contract", "joins", "standalone_null", "shadow_class"):
-        source = json_fixtures / (name + ".xr")
-        json_cases.append((source, source.with_suffix(".out")))
-    for source, oracle in json_cases:
-        name = "json-" + source.stem
-        executable = work / (name + (".exe" if os.name == "nt" else ""))
-        vm = run(name + "-vm", [binary, "run", source], 0)
-        run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
-        native = run(name + "-native", [executable], 0)
-        assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
-        assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
-
-    optional = json_fixtures / "checked_optional_layers.xr"
-    checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
-    assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
-    for case, diagnostic in (
-        ("bad_mode_ref", b"JSON.value requires one READ value and at most one type argument"),
-        ("partial_string", b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
-        ("partial_global", b"module slot payload type is not supported by LIR lowering yet"),
-        ("checked_optional_layers", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
-    ):
-        source = json_fixtures / (case + ".xr")
-        name = "json-" + case
-        executable = work / (name + (".exe" if os.name == "nt" else ""))
-        vm = run(name + "-vm", [binary, "run", source], 1)
-        refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
-        assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
-        assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)
-        diagnostics = vm.stderr.splitlines()
-        assert diagnostics and diagnostics[0].endswith(diagnostic), (name, vm.stderr)
-        assert not executable.exists(), executable
 
     source = fixtures / "panic.xr"
     vm = run("panic-vm", [binary, "run", source], 1)

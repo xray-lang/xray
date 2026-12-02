@@ -13,6 +13,13 @@ add_test(NAME test_lir_cli_effects
 set_tests_properties(test_lir_cli_effects PROPERTIES
     TIMEOUT 60 PROCESSORS 1 LABELS "cli;effects;frontend;regression")
 
+add_test(NAME test_lir_cli_json_scalar
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_commands.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --output ${PROJECT_BINARY_DIR}/lir-cli-commands --json-scalar-only)
+set_tests_properties(test_lir_cli_json_scalar PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
 add_test(NAME test_lir_cli_module_state
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_module_state.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
