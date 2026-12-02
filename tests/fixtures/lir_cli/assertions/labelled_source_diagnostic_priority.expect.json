@@ -1,0 +1,4 @@
+{
+  "first": ":2:11: error: name is not an initialized value",
+  "native_refusal": true
+}

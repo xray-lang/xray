@@ -6,7 +6,63 @@
  *
  * xxir_source_function_inventory.inc.c - Complete nested Source function inventory
  */
-typedef struct SourceClosureCount { SourceContext *ctx; uint32_t count, depth, defaults, helpers, comptime; bool yielded; uint32_t nested_defaults; } SourceClosureCount;
+typedef struct SourceClosureCount {
+    SourceContext *ctx;
+    uint32_t count, depth, defaults, helpers, comptime;
+    bool yielded;
+    uint32_t nested_defaults;
+    SourceLoop *loop;
+    bool in_cleanup, validate_loop_labels;
+} SourceClosureCount;
+
+typedef struct SourceLabelledChildren {
+    SourceClosureCount *scan;
+    AstNode *body;
+    SourceLoop *body_loop;
+} SourceLabelledChildren;
+
+static bool count_closures(AstNode *node, void *pointer);
+static bool count_labelled_child(AstNode *child, void *pointer) {
+    SourceLabelledChildren *children = pointer;
+    SourceClosureCount *scan = children->scan;
+    SourceLoop *previous = scan->loop;
+    if (child == children->body) scan->loop = children->body_loop;
+    bool ok = count_closures(child, scan);
+    scan->loop = previous;
+    return ok;
+}
+static AstNode *source_labelled_loop_body(AstNode *node) {
+    switch (node->type) {
+    case AST_WHILE_STMT: return node->as.while_stmt.body;
+    case AST_FOR_STMT: return node->as.for_stmt.body;
+    case AST_FOR_IN_STMT: return node->as.for_in_stmt.body;
+    default: return NULL;
+    }
+}
+static bool count_closure_children(AstNode *node, SourceClosureCount *scan, bool function) {
+    if (!scan->validate_loop_labels) return xr_ast_for_each_child(node, count_closures, scan);
+    SourceLoop *outside = scan->loop;
+    bool outside_cleanup = scan->in_cleanup;
+    bool separate = function || node->type == AST_DEFER_STMT || node->type == AST_COMPTIME_EXPR;
+    SourceLoop *active = separate ? NULL : outside;
+    bool in_cleanup = separate ? node->type == AST_DEFER_STMT : outside_cleanup;
+    const char *label = source_loop_label(node);
+    if (!source_loop_label_allowed(scan->ctx, node, active, label)) return false;
+    const char *target = source_loop_exit_label(node);
+    if (target && !source_loop_target(scan->ctx, node, active, target))
+        return source_loop_exit_failure(scan->ctx, node, in_cleanup, target);
+
+    scan->loop = active;
+    scan->in_cleanup = in_cleanup;
+    SourceLoop frame = {.parent=active,.label=label};
+    SourceLabelledChildren children = {scan,source_labelled_loop_body(node),&frame};
+    /* A label can be used by the body, never by the condition, step or collection. */
+    bool ok = label ? xr_ast_for_each_child(node, count_labelled_child, &children) :
+        xr_ast_for_each_child(node, count_closures, scan);
+    scan->loop = outside;
+    scan->in_cleanup = outside_cleanup;
+    return ok;
+}
 static bool count_closures(AstNode *node, void *pointer) {
     SourceClosureCount *scan = pointer;
     if (!node) return true;
@@ -45,7 +101,7 @@ static bool count_closures(AstNode *node, void *pointer) {
         }
     }
     ++scan->depth;
-    bool ok = xr_ast_for_each_child(node,count_closures,scan);
+    bool ok = count_closure_children(node, scan, function);
     --scan->depth;
     if(closure && function && scan->yielded) {
         if(scan->count==scan->ctx->compile.limits.functions)
@@ -63,7 +119,8 @@ static bool count_closures(AstNode *node, void *pointer) {
 /* Code after return, throw, break or continue never runs and has no control-flow edge, so it is dropped.
  * Closures in it are rejected because their declarations are counted ahead of lowering and must each be lowered. */
 static bool source_unreachable_statement(SourceContext *ctx, AstNode *node) {
-    SourceClosureCount scan = {ctx, 0, 2, 0, 0, 0, false, 0};
+    SourceClosureCount scan = {.ctx=ctx,.depth=2,.loop=ctx->loop,
+        .in_cleanup=ctx->identities[ctx->function].cleanup_owner != 0,.validate_loop_labels=true};
     if (!count_closures(node, &scan)) return false;
     if (scan.count || scan.comptime) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "closures or comptime in unreachable statements are not admitted");
     return true;

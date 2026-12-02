@@ -1,0 +1,30 @@
+fn run() {
+    var values = [10, 20]
+    outer: for (var i = 0; i < 3; i++) {
+        values[0] = i + 10
+        const view: Slice<i64> = values[0:1]
+        print(view[0])
+        defer { print(30) }
+        while (true) {
+            defer { print(40) }
+            if (i == 0) { continue outer }
+            break outer
+        }
+    }
+    values[0] = 99
+    print(values[0])
+}
+run()
+
+fn runArray() {
+    var sum = 0
+    array_loop: for (value in [2, 4, 6]) {
+        while (true) {
+            if (value == 4) { continue array_loop }
+            sum = sum + value
+            break
+        }
+    }
+    print(sum)
+}
+runArray()

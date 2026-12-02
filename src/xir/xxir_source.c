@@ -306,7 +306,13 @@ typedef struct SourceFunction {
     XrXirInitializationRegion *initialization_regions, *initialization_parent;
 } SourceFunction;
 typedef struct SourcePatch { struct SourcePatch *next; uint32_t instruction; } SourcePatch;
-typedef struct SourceLoop { struct SourceLoop *parent; SourcePatch *breaks, *continues; uint32_t frontier; XrHirBodyScope lexical_scope; } SourceLoop;
+typedef struct SourceLoop {
+    struct SourceLoop *parent;
+    SourcePatch *breaks, *continues;
+    uint32_t frontier;
+    XrHirBodyScope lexical_scope;
+    const char *label;
+} SourceLoop;
 typedef struct SourceTaskScope {
     struct SourceTaskScope *parent; uint32_t function; SourceValue group; SourceLocalHandler *handler;
     XrXirType body_error;
@@ -2491,6 +2497,40 @@ static bool patch_exits(SourceContext *ctx, SourcePatch *patch, uint32_t target)
     }
     return true;
 }
+static const char *source_loop_label(const AstNode *node) {
+    switch (node->type) {
+    case AST_WHILE_STMT: return node->as.while_stmt.label;
+    case AST_FOR_STMT: return node->as.for_stmt.label;
+    case AST_FOR_IN_STMT: return node->as.for_in_stmt.label;
+    default: return NULL;
+    }
+}
+static const char *source_loop_exit_label(const AstNode *node) {
+    switch (node->type) {
+    case AST_BREAK_STMT: return node->as.break_stmt.label;
+    case AST_CONTINUE_STMT: return node->as.continue_stmt.label;
+    default: return NULL;
+    }
+}
+static SourceLoop *source_loop_target(SourceContext *ctx, AstNode *node, SourceLoop *loop, const char *label) {
+    if (!label) return loop;
+    for (; loop && ctx->diagnostic.status == XR_XIR_OK; loop = loop->parent) {
+        if (loop->label && source_text_same(ctx, node, loop->label, label)) return loop;
+    }
+    return NULL;
+}
+static bool source_loop_label_allowed(SourceContext *ctx, AstNode *node,SourceLoop *active,const char *label) {
+    if (label && source_loop_target(ctx,node,active,label))
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"duplicate active loop label");
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
+static bool source_loop_exit_failure(SourceContext *ctx, AstNode *node, bool cleanup, const char *label) {
+    if (cleanup)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0395: defer cannot exit an enclosing loop outside its body");
+    if (label)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "loop exit label must name an active loop");
+    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "loop exit requires an unlabelled enclosing loop");
+}
 static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_node, AstNode *loop_body, AstNode *step) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     /* The header joins the entry edge and the back edge, so facts about bindings the loop writes are gone. */
@@ -2514,7 +2554,9 @@ static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_no
     uint32_t branch = body->count, entry = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx) ||
         (condition_plan && !source_condition_enter(ctx,condition_plan,true))) return false;
-    SourceLoop loop = {ctx->loop, NULL, NULL, body->frontier, body->typed_scope}; ctx->loop = &loop;
+    SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
+        .label=source_loop_label(node)};
+    ctx->loop = &loop;
     bool ok = scoped_statement(ctx, loop_body); ctx->loop = loop.parent;
     if (!ok) return false;
     ctx->facts = header_facts;ctx->epochs=header_epochs;
@@ -2534,7 +2576,7 @@ static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_no
 }
 static bool source_for(SourceContext *ctx, AstNode *node) {
     ForStmtNode *loop = &node->as.for_stmt;
-    if (loop->label) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "labelled loops are not admitted");
+    if (!source_loop_label_allowed(ctx,node,ctx->loop,loop->label)) return false;
     SourceName *saved = ctx->locals, *scope = ctx->scope;ctx->scope=saved;
     XrHirBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
     bool ok = !loop->initializer || statement(ctx, loop->initializer, false);
@@ -2543,20 +2585,19 @@ static bool source_for(SourceContext *ctx, AstNode *node) {
 }
 static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
     bool stop = node->type == AST_BREAK_STMT;
-    const char *label = stop ? node->as.break_stmt.label : node->as.continue_stmt.label;
-    if (!ctx->loop || label) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE,
-        ctx->identities[ctx->function].cleanup_owner ? "E0395: defer cannot exit an enclosing loop outside its body" :
-        "loop exit requires an unlabelled enclosing loop");
-    uint32_t target = ctx->loop->frontier;
+    const char *label = source_loop_exit_label(node);
+    SourceLoop *loop = source_loop_target(ctx, node, ctx->loop, label);
+    if (!loop) return source_loop_exit_failure(ctx, node, ctx->identities[ctx->function].cleanup_owner != 0, label);
+    uint32_t target = loop->frontier;
     if(!source_task_scope_transfer(ctx,node,target))return false;
-    SourcePatch **head = stop ? &ctx->loop->breaks : &ctx->loop->continues;
+    SourcePatch **head = stop ? &loop->breaks : &loop->continues;
     SourcePatch *patch = source_alloc(ctx, 1, sizeof(*patch)); if (!patch) return false;
     *patch = (SourcePatch) {*head, ctx->bodies[ctx->function].count}; *head = patch;
     ctx->returned = true;
     bool leaving = ctx->bodies[ctx->function].frontier != target;
     XirLexicalEvent event = {.kind=stop ? XIR_LEXICAL_BREAK : XIR_LEXICAL_CONTINUE,
         .scope=ctx->bodies[ctx->function].typed_scope.index,
-        .target=ctx->loop->lexical_scope.index, .binding=UINT32_MAX, .value=UINT32_MAX,
+        .target=loop->lexical_scope.index, .binding=UINT32_MAX, .value=UINT32_MAX,
         .target_frontier=target, .statement=ctx->debug_point.statement};
     if (!source_lexical_event(ctx, event)) return false;
     return source_recipe_record(ctx, (XrXirInstruction) {leaving ? XR_XIR_CLEANUP_LEAVE : XR_XIR_JUMP,
@@ -2716,7 +2757,7 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
     uint32_t readers = ctx->repl_tail ? 1u : 0u, function_values=0;
-    SourceClosureCount closures = {ctx,0,0,0,0,0,false,0};
+    SourceClosureCount closures = {.ctx=ctx};
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = m;

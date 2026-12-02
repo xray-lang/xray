@@ -1,0 +1,7 @@
+fn run() {
+    outer: while (true) {
+        break outer
+        continue missing
+    }
+}
+run()

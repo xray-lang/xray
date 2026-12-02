@@ -28,7 +28,7 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     }
     case AST_IF_STMT: return source_if(ctx, node);
     case AST_WHILE_STMT:
-        if (node->as.while_stmt.label) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "labelled loops are not admitted");
+        if (!source_loop_label_allowed(ctx,node,ctx->loop,node->as.while_stmt.label)) return false;
         return source_loop(ctx, node, node->as.while_stmt.condition, node->as.while_stmt.body, NULL);
     case AST_FOR_STMT: return source_for(ctx, node);
     case AST_FOR_IN_STMT: {

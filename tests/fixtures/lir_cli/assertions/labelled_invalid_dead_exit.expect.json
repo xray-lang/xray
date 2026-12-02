@@ -1,0 +1,4 @@
+{
+  "first": ":4:9: error: loop exit label must name an active loop",
+  "native_refusal": true
+}

@@ -62,7 +62,8 @@ static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceVal
     uint32_t entry = body->block_count;
     counter->branch = body->count;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BRANCH,XR_XIR_UNIT,{condition.id},{entry,0},0,{0}},NULL) || !begin_block(ctx)) return false;
-    counter->loop = (SourceLoop){ctx->loop,NULL,NULL,body->frontier,body->typed_scope}; ctx->loop = &counter->loop;
+    counter->loop = (SourceLoop){.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope};
+    ctx->loop = &counter->loop;
     return true;
 }
 /* Leaves the loop through the exit block that continue-free paths, breaks and the bound test all reach. */
@@ -122,6 +123,7 @@ static bool source_map_iteration(SourceContext *ctx, AstNode *node, SourceValue 
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
     SourceCounter counter;
     if(!source_counter_open(ctx,zero,length,false,&counter)) return false;
+    counter.loop.label = source_loop_label(node);
     bool ok=source_recipe_record(ctx,(XrXirInstruction){XR_XIR_HASH_KEY_AT,key_type,
         {receiver.id,counter.index.id},{0},0,{0}},&key) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_MAP_VALUE_AT,element_type,
@@ -162,9 +164,11 @@ static bool source_iteration_tuple_head(SourceContext *ctx,AstNode *node) {
 }
 static bool source_for_in(SourceContext *ctx, AstNode *node) {
     ForInStmtNode *syntax = &node->as.for_in_stmt;
-    if (!source_iteration_tuple_head(ctx,node)) return false;
-    if (syntax->label || syntax->item_type || (syntax->is_tuple_head && syntax->is_keyvalue))
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,
+    if (!source_loop_label_allowed(ctx,node,ctx->loop,syntax->label) ||
+        !source_iteration_tuple_head(ctx,node)) return false;
+    if (syntax->item_type || (syntax->is_tuple_head && syntax->is_keyvalue))
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,syntax->label ?
+            "for-in requires a single or direct pair binding without annotation" :
             "for-in requires an unlabelled single or direct pair binding without annotation");
     if (!syntax->item_name || (syntax->is_keyvalue && !syntax->value_name) || !syntax->body)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"for-in binding shape is invalid");
@@ -195,6 +199,7 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
     }
     SourceCounter counter;
     if (!source_counter_open(ctx,first,bound,inclusive,&counter)) return false;
+    counter.loop.label = syntax->label;
     SourceValue element = counter.index;
     if (!counting && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element_type,{array.id,counter.index.id},{0},0,{0}},&element)) return false;
     bool ok = source_for_in_body(ctx,node,counter.index,element);
