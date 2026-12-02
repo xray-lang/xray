@@ -121,7 +121,7 @@ def check_long_relative_path(work, fixtures, binary, run):
             target = Path("\\\\?\\" + str(target))
     target.parent.mkdir(parents=True)
     target.write_bytes(b"found\0bytes")
-    executable = work / ("long-relative.exe" if os.name == "nt" else "long-relative")
+    executable = work / ("long-relative-guest.exe" if os.name == "nt" else "long-relative-guest")
     vm = run([binary, "run", source], cwd, "realpath-vm")
     built = run([binary, "build", source, "-o", executable], work, "realpath-build")
     assert built[0] == 0 and not built[2] and executable.is_file(), built
