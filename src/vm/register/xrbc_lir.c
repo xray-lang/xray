@@ -1446,6 +1446,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_GO: {
+        if (i->operand_count==1 && rbc_lir_value_type(c,i->operands[0])==XR_LIR_ARRAY)
+            return rbc_lir_value_append(c,(XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_ARRAY_SPAWN,
+                .source=i->operands[0],.result=i->result,.index=c->functions[i->callee-1]-1});
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "task arguments exceed the scalar register window");
         uint32_t first = c->register_count - i->operand_count;
