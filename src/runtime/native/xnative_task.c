@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_task.h"
+#include "base/xmax_align.h"
 #include "xnative_execution.h"
 #include "xray_native_values.h"
 #include <inttypes.h>
@@ -28,14 +29,19 @@ struct XrtSingleTask {
     TaskStart start;
     XrtTaskStep step;
     XrtExecutionFailure failure;
-    int64_t arguments[];
 };
-typedef struct XrtTaskFrame {
-    struct XrtTaskFrame *previous, *next;
-    XrtSingleScheduler *owner;
-    size_t size;
-    max_align_t payload[];
+_Static_assert(_Alignof(XrtSingleTask) >= _Alignof(int64_t),
+    "Copied task arguments follow the aligned task header");
+typedef union XrtTaskFrame {
+    struct {
+        union XrtTaskFrame *previous, *next;
+        XrtSingleScheduler *owner;
+        size_t size;
+    } info;
+    XrMaxAlignment alignment;
 } XrtTaskFrame;
+_Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
+    "Continuation payload must preserve fundamental alignment");
 
 static XrtManagedStatus prepare(XrtSingleScheduler *s) {
     if (!s || !s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
@@ -95,7 +101,7 @@ static XrtManagedStatus spawn(XrtSingleScheduler *s, TaskStart start, const int6
     if (status!=XRT_MANAGED_OK) return status;
     XrtSingleTask *t=block;
     *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count};
-    if (count) memcpy(t->arguments,arguments,(size_t)count*sizeof(*arguments));
+    if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
     size_t slot=t->id % s->capacity;
     t->hash_next=s->buckets[slot];
     s->buckets[slot]=t;
@@ -201,15 +207,16 @@ typedef struct Invocation {
 static void invoke(void *context) {
     Invocation *call=context;
     XrtSingleTask *t=call->task;
+    const int64_t *arguments=(const int64_t *)(t+1);
     if (t->step.resume) {
         t->dependency->observed=true;
         call->next=t->step.resume(t->step.frame,t->dependency->step.result);
     } else if (t->start.worker) {
-        call->next=t->start.worker(t->start.context,t->start.worker_id,t->arguments,t->argument_count);
+        call->next=t->start.worker(t->start.context,t->start.worker_id,arguments,t->argument_count);
     } else if (t->start.native) {
-        call->next=t->start.native(t->arguments,t->argument_count);
+        call->next=t->start.native(arguments,t->argument_count);
     } else {
-        call->next.result=t->start.leaf(t->arguments,t->argument_count);
+        call->next.result=t->start.leaf(arguments,t->argument_count);
     }
 }
 static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
@@ -321,11 +328,11 @@ XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *s) {
 }
 XRAY_API void xrt_native_task_frame_free(void *frame) {
     if (!frame) return;
-    XrtTaskFrame *record=(XrtTaskFrame *)((char *)frame - offsetof(XrtTaskFrame,payload));
-    if (record->previous) record->previous->next=record->next;
-    else record->owner->frames=record->next;
-    if (record->next) record->next->previous=record->previous;
-    xrt_managed_metadata_free(record->owner->billing,record,record->size);
+    XrtTaskFrame *record=(XrtTaskFrame *)frame-1;
+    if (record->info.previous) record->info.previous->info.next=record->info.next;
+    else record->info.owner->frames=record->info.next;
+    if (record->info.next) record->info.next->info.previous=record->info.previous;
+    xrt_managed_metadata_free(record->info.owner->billing,record,record->info.size);
 }
 XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
     XrtSingleScheduler *s=xrt_execution_tasks();
@@ -335,11 +342,11 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
     if (status==XRT_MANAGED_OK) status=xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskFrame)+size,&block);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     XrtTaskFrame *frame=block;
-    *frame=(XrtTaskFrame){.owner=s,.next=s->frames,.size=sizeof(XrtTaskFrame)+size};
-    if (s->frames) s->frames->previous=frame;
+    *frame=(XrtTaskFrame){.info={.owner=s,.next=s->frames,.size=sizeof(XrtTaskFrame)+size}};
+    if (s->frames) s->frames->info.previous=frame;
     s->frames=frame;
-    memset(frame->payload,0,size);
-    return frame->payload;
+    memset(frame+1,0,size);
+    return frame+1;
 }
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
@@ -352,7 +359,7 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
             t=next;
         }
     }
-    while (s->frames) xrt_native_task_frame_free(s->frames->payload);
+    while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
     *s=(XrtSingleScheduler){0};
 }

@@ -18,7 +18,7 @@ typedef struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved;
     const XrtSourceMap *sources;
-    struct XrtTaskFrame *frames;
+    union XrtTaskFrame *frames;
     XrtManagedStatus fault;
     uint32_t last_id;
     uint64_t suspensions;
