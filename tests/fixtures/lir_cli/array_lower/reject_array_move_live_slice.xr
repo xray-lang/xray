@@ -1,0 +1,8 @@
+fn run() {
+    var source = [1, 2, 3]
+    var view: Slice<i64> = source[0:2]
+    var transferred = move source
+    print(view[0] + transferred[0])
+}
+
+run()

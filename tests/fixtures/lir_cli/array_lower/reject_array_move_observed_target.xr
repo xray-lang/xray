@@ -1,0 +1,12 @@
+fn update(values: ref Array<i64>) {
+    values[0] = 42
+}
+
+fn run() {
+    var source = [1, 2, 3]
+    var transferred = move source
+    update(ref transferred)
+    print(transferred[0])
+}
+
+run()

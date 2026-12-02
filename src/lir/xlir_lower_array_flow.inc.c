@@ -58,21 +58,25 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         return false;
     for (uint32_t v = 0; v < f->value_count; ++v)
         f->array_values[v] = f->array_places[v] = f->value_blocks[v] = UINT32_MAX;
+    uint32_t unpaired_takes = 0;
     for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
         const XrXirBlock *block = &source->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             uint32_t value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
             f->value_blocks[value] = b;
-            f->promoted_arrays[value] = op->op == XR_XIR_CELL_NEW &&
-                (lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
-                 lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL ||
-                 lower_string_map_type(c, xr_xir_cell_element(c->source->types, op->type)) ||
-                 xr_xir_type_is_callable(c->source->types, xr_xir_cell_element(c->source->types, op->type)) ||
-                 xr_xir_cell_element(c->source->types, op->type) == XR_XIR_STRING) &&
-                lower_module_cell(c, c->function, value) == UINT32_MAX;
+            if (op->op == XR_XIR_CELL_TAKE) ++unpaired_takes;
+            if (op->op != XR_XIR_CELL_NEW && op->op != XR_XIR_CELL_NEW_TAKE) continue;
+            XrXirType payload = xr_xir_cell_element(c->source->types, op->type);
+            bool promotable = op->op == XR_XIR_CELL_NEW_TAKE ? lower_local_array_move_type(c, payload) :
+                lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
+                lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL || lower_string_map_type(c, payload) ||
+                xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
+            f->promoted_arrays[value] = promotable && lower_module_cell(c, c->function, value) == UINT32_MAX;
         }
     }
+    uint8_t *paired_takes = unpaired_takes ? lower_alloc(c, f->value_count, 1) : NULL;
+    if (unpaired_takes && !paired_takes) return false;
     /* Only identity-free uses may remove a Cell. An ordinary call or a Cell
      * alias keeps the original binding for its synchronous borrower. */
     for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
@@ -95,16 +99,42 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 bool callable = xr_xir_type_is_callable(c->source->types,
                     xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value)));
                 if (f->promoted_arrays[value] && !(a == 0 &&
-                    (op->op == XR_XIR_CELL_READ || (!callable && (op->op == XR_XIR_CELL_WRITE ||
+                    (op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_TAKE ||
+                     (!callable && (op->op == XR_XIR_CELL_WRITE ||
                      op->op == XR_XIR_CELL_STRING_APPEND || op->op == XR_XIR_CELL_PLACE)))))
                     f->promoted_arrays[value] = 0;
                 if (value < source->parameter_count) continue;
                 const XrXirInstruction *definition = &source->instructions[value - source->parameter_count];
+                /* A take has one use in its defining block, the new local Cell. */
+                if (definition->op == XR_XIR_CELL_TAKE) {
+                    if (!paired_takes || f->value_blocks[value] != b ||
+                        op->op != XR_XIR_CELL_NEW_TAKE || a || paired_takes[value]) {
+                        xr_free(paired_takes);
+                        c->block = b;
+                        c->instruction = i;
+                        return lower_unsupported(c, "Array move without one local Cell initializer");
+                    }
+                    paired_takes[value] = 1;
+                    --unpaired_takes;
+                }
                 if (definition->op == XR_XIR_CELL_PLACE && !lower_array_place_consumer(op->op, a))
                     f->promoted_arrays[definition->args[0]] = 0;
             }
         }
     }
+    if (unpaired_takes) {
+        for (uint32_t i = 0; i < source->instruction_count; ++i) {
+            uint32_t value = source->parameter_count + i;
+            if (source->instructions[i].op != XR_XIR_CELL_TAKE ||
+                f->value_blocks[value] == UINT32_MAX || paired_takes[value]) continue;
+            c->block = f->value_blocks[value];
+            c->instruction = i;
+            break;
+        }
+        xr_free(paired_takes);
+        return lower_unsupported(c, "Array move without one local Cell initializer");
+    }
+    xr_free(paired_takes);
     return true;
 }
 

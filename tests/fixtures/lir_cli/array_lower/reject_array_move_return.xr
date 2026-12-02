@@ -1,0 +1,7 @@
+fn transfer() -> Array<i64> {
+    var source = [10, 20, 30]
+    return move source
+}
+
+var result = transfer()
+print(result[1])

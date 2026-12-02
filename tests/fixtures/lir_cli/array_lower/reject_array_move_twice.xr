@@ -1,0 +1,8 @@
+fn run() {
+    var source = [1, 2, 3]
+    var first = move source
+    var second = move source
+    print(len(first) + len(second))
+}
+
+run()

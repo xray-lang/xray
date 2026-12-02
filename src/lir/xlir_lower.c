@@ -222,6 +222,10 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     }
 }
 
+static bool lower_local_array_move_type(const Lower *c, XrXirType type) {
+    return xr_lir_identity_free_owner(XR_LIR_ARRAY, lower_array_element(c, type));
+}
+
 static bool lower_set_borrow(LowerFunction *,uint32_t,XrLirValue *);
 static bool lower_managed_type(const Lower *c, XrLirType type) {
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64 || xr_lir_boxed_type(c->module, type);
@@ -1200,10 +1204,11 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
 /* Compiler-only locals, including short-circuit results, obey the same SSA
  * state equations as nonescaping Cells but have no heap identity. */
 static bool lower_state_new(XrXirOp op) {
-    return op == XR_XIR_CELL_NEW || op == XR_XIR_LOCAL_NEW || op == XR_XIR_LOCAL_UNINIT;
+    return op == XR_XIR_CELL_NEW || op == XR_XIR_CELL_NEW_TAKE ||
+        op == XR_XIR_LOCAL_NEW || op == XR_XIR_LOCAL_UNINIT;
 }
 static bool lower_state_read(XrXirOp op) {
-    return op == XR_XIR_CELL_READ || op == XR_XIR_LOCAL_READ;
+    return op == XR_XIR_CELL_READ || op == XR_XIR_CELL_TAKE || op == XR_XIR_LOCAL_READ;
 }
 static bool lower_state_write(XrXirOp op) {
     return op == XR_XIR_CELL_WRITE || op == XR_XIR_LOCAL_WRITE;
@@ -1597,6 +1602,18 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 &variant) || lower_unsupported(c,"catch-all over an error union");
         return (exact && exact != XR_XIR_NEVER && (op->op == XR_XIR_ERROR_IS || op->type == exact)) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
+    }
+    if (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_CELL_NEW_TAKE) {
+        const XrXirInstruction *take = op;
+        if (op->op == XR_XIR_CELL_NEW_TAKE) {
+            take = lower_place_definition(f, op->args[0]);
+            if (!take || take->type != xr_xir_cell_element(c->source->types, op->type))
+                return lower_unsupported(c, xr_xir_op_name(op->op));
+        }
+        if (take->op != XR_XIR_CELL_TAKE || !lower_local_array_move_type(c, take->type))
+            return lower_unsupported(c, xr_xir_op_name(op->op));
+        c->arrays = true;
+        return true;
     }
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
@@ -2309,15 +2326,24 @@ static bool lower_cell_inventory(LowerFunction *f) {
             const XrXirInstruction *tail = f->directory_first_tail ? lower_directory_tail(c, source, b) : NULL;
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
+                uint32_t id = source->parameter_count + i;
+                if (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_CELL_NEW_TAKE) {
+                    uint32_t binding = op->op == XR_XIR_CELL_TAKE ? op->args[0] : id;
+                    if (!f->promoted_arrays || !f->promoted_arrays[binding] ||
+                        (f->frame_bindings && f->frame_bindings[binding])) {
+                        c->block = b;
+                        c->instruction = i;
+                        return lower_unsupported(c, "Array move requires a local Cell without observed identity");
+                    }
+                }
                 if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
                     !lower_binding_storage(f, op) &&
                     !lower_managed_storage(f, op) &&
                     lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX) {
                     XR_DCHECK(f->cell_count < f->value_count,
                               "each state has one defining value");
-                    uint32_t id = source->parameter_count + i;
                     f->cell_for[id] = f->cell_count;
-                    XrXirType element = op->op == XR_XIR_CELL_NEW
+                    XrXirType element = (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_NEW_TAKE)
                                             ? xr_xir_cell_element(c->source->types, op->type)
                                             : op->type;
                     f->cell_elements[f->cell_count] = lower_array_element(c, element);
@@ -2379,7 +2405,9 @@ static bool lower_liveness(LowerFunction *f) {
                 if (lower_state_read(op->op) || op->op == XR_XIR_CELL_STRING_APPEND) {
                     if (!f->define[at])
                         f->use[at] = 1;
-                    if (op->op == XR_XIR_CELL_STRING_APPEND) f->define[at] = 1;
+                    /* A take reads the incoming owner and kills the binding on this path. */
+                    if (op->op == XR_XIR_CELL_STRING_APPEND || op->op == XR_XIR_CELL_TAKE)
+                        f->define[at] = 1;
                 } else
                     f->define[at] = 1;
             }
@@ -3564,13 +3592,19 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     lower_error(c, XR_LIR_VERIFY_ERROR, "Cell read has no SSA state");
                     return false;
                 }
-                if (lower_managed_type(f->owner, f->cell_types[cell])) {
+                if (op->op == XR_XIR_CELL_TAKE) {
+                    f->values[result] = f->current[cell];
+                    f->current[cell] = (XrLirValue){0};
+                } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
                     if (!lower_managed_copy(f, b, f->current[cell], &f->values[result])) return false;
                 } else f->values[result] = f->current[cell];
             } else {
                 XrLirValue input = {0};
                 if (!lower_value(f, op->args[lower_state_new(op->op) ? 0 : 1], &input)) return false;
-                if (lower_managed_type(f->owner, f->cell_types[cell])) {
+                if (op->op == XR_XIR_CELL_NEW_TAKE) {
+                    /* The checked take already produced this one owned SSA value. */
+                    f->current[cell] = input;
+                } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }

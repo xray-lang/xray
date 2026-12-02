@@ -1,0 +1,10 @@
+fn run(take: bool) {
+    var source = [1, 2, 3]
+    if (take) {
+        var transferred = move source
+        print(len(transferred))
+    }
+    print(len(source))
+}
+
+run(true)

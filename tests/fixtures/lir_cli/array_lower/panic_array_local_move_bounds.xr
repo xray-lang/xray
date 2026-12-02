@@ -1,0 +1,8 @@
+fn run(index: i64) {
+    var source = [10, 20, 30]
+    var transferred = move source
+    if (index > 1) { transferred[0] = 11 }
+    print(transferred[index])
+}
+
+run(50)

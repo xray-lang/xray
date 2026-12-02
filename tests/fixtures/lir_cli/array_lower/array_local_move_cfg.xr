@@ -1,0 +1,40 @@
+fn branch(take: bool) {
+    var source = [1, 2, 3]
+    if (take) {
+        var transferred = move source
+        print(transferred[2])
+        source = [10, 20, 30]
+    }
+    print(source[0])
+}
+
+fn loop() {
+    for (var i = 0; i < 3; i++) {
+        var source = [1, 2, 3]
+        source[1] = i
+        var transferred = move source
+        print(transferred[1])
+    }
+    var unused = [99]
+    var received = move unused
+}
+
+fn carry(take: bool) {
+    var source = [10, 20, 30]
+    var transferred = move source
+    if (take) {
+        transferred[1] = 41
+    } else {
+        transferred[1] = 17
+    }
+    for (var i = 0; i < 2; i++) {
+        transferred[1] = transferred[1] + i
+    }
+    print(transferred[1])
+}
+
+branch(true)
+branch(false)
+loop()
+carry(true)
+carry(false)

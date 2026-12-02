@@ -32,7 +32,8 @@ def main() -> None:
              "map_values", "map_bindings", "map_pod_calls", "map_fixed_operations", "record_values", "record_nullable", "record_lifetimes", "record_multileaf", "record_nullable_pod", "record_state_first_read", "record_generic_branch", "record_generic_owned_branch", "nullable_managed",
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
-             "snapshots", "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements",
+             "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
+             "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements",
              "byte_copy_before_write", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
@@ -91,6 +92,9 @@ def main() -> None:
         "reject_unsigned_family": b"expression cannot satisfy its declared type",
         "reject_unsigned_byte_literal": b"integer literal is outside its contextual type",
         "reject_ref_alias": b"ref arguments of one call must not alias",
+        "reject_array_move_twice": b"constructed XIR failed checking",
+        "reject_array_move_uninitialized_join": b"constructed XIR failed checking",
+        "reject_array_move_live_slice": b"during view lifetime normalization",
         "reject_scalar_ref_callback_write": b"E0382: ref of module binding `shared` conflicts with",
         "reject_local_scalar_ref_callback_write": b"ref argument conflicts with a callable capture of the same mutable root",
         "reject_view_live_write": b"during view lifetime normalization",
@@ -113,6 +117,10 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_array_move_return": b"Array move without one local Cell initializer",
+        "reject_array_move_discard": b"Array move without one local Cell initializer",
+        "reject_array_move_observed_source": b"Array move requires a local Cell without observed identity",
+        "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
         "reject_bool": b"module slot payload type is not supported",
         "reject_nested": b"module slot payload type is not supported",
         "reject_function_reassign": b"owned mutable function binding extent",
@@ -156,6 +164,8 @@ def main() -> None:
         panic_location = source.name.encode()
         if name == "panic_array_repeated_affine_bounds":
             panic_location += b":7:13-7:13"
+        if name == "panic_array_local_move_bounds":
+            panic_location += b":5:5-5:5"
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""

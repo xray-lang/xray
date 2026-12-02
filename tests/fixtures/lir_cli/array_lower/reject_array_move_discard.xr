@@ -1,0 +1,7 @@
+fn run() {
+    var source = [10, 20, 30]
+    move source
+    print(99)
+}
+
+run()

@@ -1,0 +1,11 @@
+fn run() {
+    var source = Array<u8>(2)
+    source[1] = 17
+    var snapshot = copy source
+    var transferred = move source
+    transferred[1] = 42
+    print(snapshot[1])
+    print(transferred[1])
+}
+
+run()
