@@ -299,8 +299,6 @@ tests/diff/cases/semantics/ownership/in_readonly_user_method_names.xr  # error: 
 tests/diff/cases/semantics/ownership/in_ref_heap_borrows.xr  # error: constructor parameter needs a declaration type
 tests/diff/cases/semantics/ownership/in_store_scalar_from_borrow.xr  # function parameter type is not supported by LIR lowering yet
 tests/diff/cases/semantics/ownership/move_into_go.xr  # CELL_TAKE is not supported by LIR lowering yet
-tests/diff/cases/semantics/ownership/move_local_heap.xr  # CELL_TAKE is not supported by LIR lowering yet
-tests/diff/cases/semantics/ownership/move_local_in_fn.xr  # CELL_TAKE is not supported by LIR lowering yet
 tests/diff/cases/semantics/ownership/shared_class_copy_go.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/shared_copy_to_shared.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/ownership/shared_freeze_go.xr  # error: name is not an initialized value
