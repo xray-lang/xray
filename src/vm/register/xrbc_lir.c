@@ -1108,6 +1108,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
             if ((i.op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || i.op == XR_LIR_CHECKED_EMPTY_ARRAY) && !window) window = 1;
+            if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if((i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) && c->functions[i.callee-1]!=RBC_LIR_PRINT_STRING) {
                 uint32_t mapped=c->functions[i.callee-1];
@@ -1131,6 +1132,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
+            if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
                 if (c->functions[i.callee - 1] == RBC_LIR_PRINT_STRING) continue;
@@ -1143,8 +1145,9 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             if (i.op == XR_LIR_CONDBR && !c->scratch_count) c->scratch_count = 1;
             for (uint32_t e = 0; e < i.edge_count; ++e) {
                 bool scratch = false;
-                if (!xr_lir_edge_parameter_offset(&i,e) && i.op != XR_LIR_INVOKE &&
-                    !rbc_lir_copies(c,i.edges[e],e+1,false,&scratch)) return false;
+                uint32_t offset = xr_lir_edge_parameter_offset(&i,e);
+                if ((!offset || i.op == XR_LIR_TASK_AWAIT) && i.op != XR_LIR_INVOKE &&
+                    !rbc_lir_copies(c,i.edges[e],e+1,offset,false,&scratch)) return false;
                 if (scratch) {
                     uint32_t count = c->state_ref_scratch ? 4u : c->state_scratch ? 3u : c->string_scratch ? 2u : 1u;
                     for (uint32_t a = 0; a < XR_RBC_ARRAY_FAMILY_COUNT; ++a)
@@ -1303,7 +1306,7 @@ static bool rbc_lir_memo_enter(RbcLirCompiler *c, uint32_t target) {
 }
 static bool rbc_lir_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal) {
     bool scratch = false;
-    return rbc_lir_copies(c, edge, ordinal, true, &scratch) && rbc_lir_memo_enter(c, edge.target) &&
+    return rbc_lir_copies(c, edge, ordinal, 0, true, &scratch) && rbc_lir_memo_enter(c, edge.target) &&
         rbc_lir_jump(c, edge.target);
 }
 
@@ -1457,10 +1460,18 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         XrLirEdgeView edge = i->edges[0];
         XrLirBlockView target;
         xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
-        if (edge.argument_count || c->slots[target.parameters[0]] == UINT32_MAX)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "task continuation requires additional register transfers");
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, c->slots[target.parameters[0]], c->slots[i->operands[0]], 0, 0) &&
-            rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+        uint32_t formal = target.parameters[0], home = c->slots[formal];
+        uint32_t result_slot = (!edge.argument_count && home != UINT32_MAX) ? home : c->register_count - 1;
+        bool scratch = false;
+        /* Forward the existing owners before publishing the new scalar. The
+         * outgoing window cannot alias any of the live incoming registers. */
+        if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]], 0, 0) ||
+            (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
+        if (home == UINT32_MAX) {
+            if (c->spill_home[formal] == UINT32_MAX ||
+                !rbc_lir_emit(c, XR_RBC_SPILL, result_slot, 0, 0, c->spill_home[formal])) return false;
+        } else if (result_slot != home && !rbc_lir_emit(c, XR_RBC_MOV, home, result_slot, 0, 0)) return false;
+        return rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
     }
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET:
     case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:

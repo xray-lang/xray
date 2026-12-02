@@ -368,11 +368,15 @@ static bool rbc_lir_split_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLi
     uint32_t index = c->value_edges[((size_t)c->diagnostic->block - 1) * 2 + ordinal - 1];
     return index != UINT32_MAX && index < c->homes->edge_count;
 }
-static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal, bool emit,
+static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal, uint32_t offset, bool emit,
     bool *scratch) {
     XrLirBlockView target;
     xr_lir_block_view(c->input,
         (XrLirBlock) {c->input, c->function.id, edge.target}, &target);
+    if (offset) {
+        target.parameters += offset;
+        target.parameter_count -= offset;
+    }
     /* The typed edge moves owners, including held ones between distinct
      * homes. A held view register is never part of it: views always travel
      * as ordinary parallel register copies, even beside a whole typed edge. */
@@ -380,9 +384,9 @@ static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordin
     if (c->typed_values && !rbc_lir_scalar_edge(c, edge, &target)) {
         split = rbc_lir_split_edge(c, edge, &target, ordinal, emit);
         typed = !split;
-        if (emit && !rbc_lir_value_edge(c, edge, ordinal, 0, split)) return false;
+        if (emit && !rbc_lir_value_edge(c, edge, ordinal, offset, split)) return false;
     }
-    if (!c->typed_values && emit && !rbc_lir_aggregate_edge(c, edge)) return false;
+    if (!c->typed_values && emit && !rbc_lir_aggregate_edge(c, edge, &target)) return false;
     bool spilled = !split && !typed && c->typed_spills && rbc_lir_spilled_edge(c, edge, &target);
     if (spilled && emit && !rbc_lir_edge_spill_copy(c, edge, &target, false)) return false;
     uint32_t destinations[255], sources[255], count = 0;
