@@ -1581,7 +1581,11 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             }
             if (group && !lir_scope_operation(f,v))
                 error = "task scope body has an operation without a guarded exit";
-            if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
+            const XrLirArrayIntrinsic *array = v->op == XR_LIR_CALL_INTRINSIC ?
+                xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
+            XrLirArrayOperation array_op = array ? array->operation : XR_LIR_ARRAY_OP_INVALID;
+            if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
+                (array_op == XR_LIR_ARRAY_OP_GET && xr_lir_task_type(v->type))) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
@@ -1608,7 +1612,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
-                    v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_TASK_RELEASE))
+                    v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_TASK_RELEASE &&
+                    array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH))
                     error = "task read requires its live local owner";
                 if (v->op == XR_LIR_TASK_RELEASE) live[bit / 8] &= (uint8_t)~mask;
             }

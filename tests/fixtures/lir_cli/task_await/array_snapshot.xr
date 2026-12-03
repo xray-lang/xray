@@ -1,0 +1,12 @@
+fn worker(n: i64) -> i64 { return n + 1 }
+
+fn printResults() {
+    const t = go worker(4)
+    var handles: Array<Task<i64, Never>> = [t, t]
+    const earlier = handles
+    handles.push(go worker(8))
+    for (task in earlier) { print(await task) }
+    for (task in handles) { print(await task) }
+}
+
+printResults()

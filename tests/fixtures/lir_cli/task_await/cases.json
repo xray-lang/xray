@@ -1,4 +1,7 @@
 {
+  "array_snapshot": {"exit": 0, "stdout": "5\n5\n5\n5\n9\n", "stderr": ""},
+  "array_unit": {"exit": 0, "stdout": "4\n5\n9\n", "stderr": ""},
+  "array_failed_member": {"exit": 1, "stdout": "1\n8\n0\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "array_task_snapshot": {"exit": 0, "stdout": "8\n8\n14\n", "stderr": ""},
   "array_task_unit": {"exit": 0, "stdout": "51\n67\n83\n", "stderr": ""},
   "array_task_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

@@ -1,0 +1,10 @@
+fn worker(n: i64) { print(n) }
+
+fn printResults() {
+    var handles = [go worker(4)]
+    handles.push(go worker(5))
+    for (t in handles) { await t }
+    print(9)
+}
+
+printResults()

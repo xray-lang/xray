@@ -1921,7 +1921,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->i64_refs)
         c_text(c,"typedef struct { int64_t *address; const uint8_t *flags; uint8_t required_flags; } XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
-    if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n\n");
+    if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n#include \"xray_native_task_array.h\"\n\n");
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
     if (c->sets) c_text(c,"#include \"xray_native_set.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");

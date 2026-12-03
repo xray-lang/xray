@@ -125,7 +125,7 @@ static void c_task_use(LirC *c, uint32_t value, uint32_t epoch) {
 }
 
 static bool c_task_managed_leaf(XrLirType type) {
-    return type == XR_LIR_STRING || xr_lir_channel_endpoint(type);
+    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_channel_endpoint(type);
 }
 
 static bool c_task_owned_leaf(const LirC *c, uint32_t id) {
