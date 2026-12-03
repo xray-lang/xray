@@ -305,7 +305,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             return true;
         }
     }
-    if (shape.element == XR_LIR_STRING || lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
+    if (shape.element == XR_LIR_STRING || shape.element == XR_LIR_PANIC_INFO ||
+        lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
