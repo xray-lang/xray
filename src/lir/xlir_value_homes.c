@@ -1369,13 +1369,13 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
 }
 
 /* A row moves one nonnullable Header owner between two local slots and its
- * staging slot. The move retires nothing and publishes no bytes, so a channel
- * endpoint qualifies exactly like the identity-free owners. */
-static bool lir_home_direct_header_kind(XrtValueKind kind, bool endpoints) {
+ * staging slot. The move retires nothing and publishes no bytes, so channel
+ * endpoints and arrays of task handles also qualify for the native move. */
+static bool lir_home_direct_header_kind(XrtValueKind kind, bool native_rows) {
     return (kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64) ||
-        (endpoints && xrt_value_kind_is_channel_endpoint(kind));
+        (native_rows && (xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_task_array(kind)));
 }
-static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer, bool endpoints,
+static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer, bool native_rows,
     size_t slots[3], size_t offsets[3]) {
     const XrLirValueHomes *homes = b->homes;
     if (transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || transfer.hold_transfer_mode ||
@@ -1392,7 +1392,7 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
     const XrtValuePlan *plan = NULL;
     XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts, from->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
-        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind, endpoints) ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind, native_rows) ||
         spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
         return false;
     slots[0] = from->first_owner; slots[1] = to->first_owner; slots[2] = to->temporary_first_owner;
@@ -1408,14 +1408,14 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
 /* Rows of one edge publish in order without staging, so no owner may serve
  * two roles: every source, destination and staging slot and offset is distinct. */
 #define LIR_HOME_DIRECT_HEADER_ROWS 8u
-static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge, bool endpoints,
+static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge, bool native_rows,
     size_t limit) {
     const XrLirValueHomes *homes = b->homes;
     if (!edge->count || edge->count > limit || !homes->owned_frame_needed) return false;
     XR_DCHECK(limit <= LIR_HOME_DIRECT_HEADER_ROWS, "direct header rows fit the fixed slot table");
     size_t slots[LIR_HOME_DIRECT_HEADER_ROWS * 3], offsets[LIR_HOME_DIRECT_HEADER_ROWS * 3];
     for (size_t row = 0; row < edge->count; ++row)
-        if (!lir_home_direct_header_row(b, homes->transfers[edge->first + row], endpoints,
+        if (!lir_home_direct_header_row(b, homes->transfers[edge->first + row], native_rows,
                 &slots[row * 3], &offsets[row * 3]))
             return false;
     for (size_t n = 0; n < edge->count * 3; ++n)
