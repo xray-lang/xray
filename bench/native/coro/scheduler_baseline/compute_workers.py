@@ -7,6 +7,7 @@ from run import ROOT
 
 ENTRY = "static XrtTaskStep invoke(XrtSingleScheduler *s,XrtSingleTask *t) {"
 SCALAR_ENTRY = "static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *arguments, uint32_t count) {"
+OWNED_SCALAR_ENTRY = "static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *context) {"
 TRACE = """
 #include <stdio.h>
 static atomic_uint bench_thread_ids;
@@ -32,15 +33,17 @@ def build_observer(directory, revision):
         raise ValueError("the scheduler entry must match the measured revision")
     scalar = unit.with_name("xnative_scalar_worker.inc.c")
     closed = scalar.read_text(encoding="utf-8")
-    if closed.count(SCALAR_ENTRY) != 1:
+    if closed.count(SCALAR_ENTRY) != 1 or closed.count(OWNED_SCALAR_ENTRY) != 1:
         raise ValueError("expected one scalar dispatch entry")
-    scalar.write_text(closed.replace(SCALAR_ENTRY, SCALAR_ENTRY + "\n    bench_task_entry();"), encoding="utf-8")
+    for entry in (SCALAR_ENTRY, OWNED_SCALAR_ENTRY):
+        closed = closed.replace(entry, entry + "\n    bench_task_entry();")
+    scalar.write_text(closed, encoding="utf-8")
     include = '#include "xnative_scalar_worker.inc.c"'
     if original.count(include) != 1:
         raise ValueError("expected one worker implementation include")
     instrumented = original.replace(include, TRACE + include)
     unit.write_text(instrumented.replace(ENTRY, ENTRY +
-        "\n    if (!t->step.resume && !t->start.leaf) bench_task_entry();"), encoding="utf-8")
+        "\n    if (!t->step.resume && !t->start.leaf && !t->isolated_scalar) bench_task_entry();"), encoding="utf-8")
     subprocess.run(["cmake", "--preset", "default"], cwd=source, check=True)
     subprocess.run(["cmake", "--build", "build", "--target", "xray", "--parallel", "4"],
                    cwd=source, check=True)

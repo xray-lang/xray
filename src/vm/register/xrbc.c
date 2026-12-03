@@ -755,6 +755,7 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
+static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskId *);
 
 static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -786,6 +787,55 @@ static XrRbcStatus xr_rbc_execute(const XrRbcModule *module, XrRbcStack *stack,
 #include "xrbc_dispatch.inc.c"
 }
 
+/* A billed activation owns the sealed module lease. Only this activation's
+ * registers and bounded one-frame stack are mutable on its executor. No
+ * parent register bank, value root, module state or scheduler binding is
+ * accessed by the worker. All retirement runs on the submitting owner. */
+typedef struct RbcScalarActivation {
+    _Alignas(XrRbcRegister) const XrRbcModule *module;
+    uint32_t function;
+} RbcScalarActivation;
+_Static_assert(_Alignof(RbcScalarActivation)>=_Alignof(XrRbcRegister),
+    "private register storage follows its aligned activation header");
+
+static XrtTaskStep rbc_isolated_dispatch(void *context) {
+    RbcScalarActivation *activation=context;
+    XrRbcFrame frame={.function=activation->function};
+    XrRbcStack stack={.slots=(XrRbcRegister *)(activation+1),.frames=&frame,.depth=1};
+    XrRbcRegister result={0};
+    XrRbcStatus status=xr_rbc_execute(activation->module,&stack,NULL,&result,NULL);
+    XR_CHECK(status==XR_RBC_OK && !stack.depth,"admitted scalar code returns through its private frame");
+    XrtTaskStep completed={0};
+    memcpy(&completed.result.value,&result.bits,sizeof(result.bits));
+    return completed;
+}
+static void rbc_scalar_activation_drop(void *context) {
+    RbcScalarActivation *activation=context;
+    XrRbcCodeLease lease=activation->module->code_lease;
+    lease.release(lease.owner);
+    xrt_native_task_frame_free(activation);
+}
+static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
+    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *output) {
+    if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
+        return xrt_single_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
+    const XrRbcFunction *function=&module->functions[worker];
+    if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
+    void *storage=NULL;
+    XrtManagedStatus status=xrt_single_frame_allocate(stack->scheduler,
+        sizeof(RbcScalarActivation)+(size_t)function->register_count*sizeof(XrRbcRegister),&storage);
+    if (status!=XRT_MANAGED_OK) return status;
+    RbcScalarActivation *activation=storage;
+    if (!module->code_lease.retain(module->code_lease.owner)) {
+        xrt_native_task_frame_free(activation);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    *activation=(RbcScalarActivation){.module=module,.function=worker};
+    XrRbcRegister *registers=(XrRbcRegister *)(activation+1);
+    for (uint32_t i=0;i<count;++i) memcpy(&registers[i].bits,&arguments[i],sizeof(arguments[i]));
+    return xrt_single_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
+        rbc_scalar_activation_drop,source,output);
+}
 static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
     XrtModuleLayout *shared_layout, XrtModuleState *shared_state) {
     XrtBillingOwner *billing = NULL;
