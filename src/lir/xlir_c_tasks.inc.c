@@ -140,10 +140,11 @@ static uint32_t c_task_channel_owners(const LirC *c, XrLirType type) {
     return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED ? 1 : 0;
 }
 
-static bool c_task_endpoint_parameter(const LirC *c, uint32_t id) {
+static bool c_task_borrowed_parameter(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     const XrLirValueData *value = &f->values[id - 1];
-    return value->parameter && !value->block && xr_lir_channel_endpoint(value->type);
+    return value->parameter && !value->block && (xr_lir_channel_endpoint(value->type) ||
+        (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(f->parameter_count, f->parameter_types)));
 }
 
 /* An SSA result and a successor's block parameters are defined after the
@@ -218,7 +219,7 @@ static void c_task_frame(LirC *c) {
     c->task_parks_frame = false;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64 && !c_task_endpoint_parameter(c, f->parameters[p]) &&
+        if (f->parameter_types[p] != XR_LIR_I64 && !c_task_borrowed_parameter(c, f->parameters[p]) &&
             !(f->parameter_count == 1 && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
@@ -244,13 +245,13 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_CHANNEL_SELECT) select = true;
             if (v->op == XR_LIR_SLEEP) sleep = true;
             if (v->op == XR_LIR_SCOPE_JOIN) group = true;
-            if ((v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
+            if (v->op == XR_LIR_STRING_DROP || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
                 (v->op == XR_LIR_VALUE_DROP && xr_lir_channel_endpoint(f->values[v->operands[0] - 1].type))) {
                 uint32_t capability = c_block_group(c, f, b);
                 uint32_t id = v->result ? v->result : v->operands[0];
                 if (capability && c_task_owned_leaf(c,id) && c->task_live[id].scope_drop &&
                     c->task_live[id].scope_drop != capability) {
-                    c_error(c,XR_LIR_C_UNSUPPORTED,"endpoint retirement shared by distinct abrupt scope exits"); return;
+                    c_error(c,XR_LIR_C_UNSUPPORTED,"managed value retirement shared by distinct abrupt scope exits"); return;
                 }
                 if (capability && c_task_owned_leaf(c,id) && !c->task_live[id].scope_drop) {
                     c->task_live[id].scope_drop = capability;
@@ -288,7 +289,7 @@ static void c_task_frame(LirC *c) {
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
         bool managed_leaf = c_task_managed_leaf(type) && (!c->task_live[id].spilled ||
-            c_task_endpoint_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
+            c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
         /* The standalone driver owns module state through the complete root
          * step. GO signatures cannot transfer this execution capability. */
         bool state = type == XR_LIR_STATE && f->parameter_count == 1 && id == f->parameters[0];
@@ -318,7 +319,7 @@ static void c_task_frame(LirC *c) {
         if (owners) {
             for (uint32_t end = 0; end < owners; ++end)
                 c_format(c, "    if (frame->v%" PRIu32 ".f%u) xrt_managed_drop(frame->v%" PRIu32 ".f%u);\n", id, end, id, end);
-        } else if (c_task_owned_leaf(c, id) || c_task_endpoint_parameter(c, id))
+        } else if (c_task_owned_leaf(c, id) || c_task_borrowed_parameter(c, id))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_managed_drop(frame->v%" PRIu32 ");\n", id, id);
         else if (xr_lir_task_type(f->values[id - 1].type))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_native_task_release(frame->v%" PRIu32 ", 0);\n", id, id);
@@ -393,7 +394,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     else for (uint32_t a = 0; a < c->view.parameter_count; ++a) {
         if (a) c_text(c, ", ");
         c_format(c, "args[%" PRIu32 "]", a);
-        if (mixed) c_text(c, xr_lir_channel_endpoint(c->view.parameter_types[a]) ? ".as.endpoint" : ".as.scalar");
+        if (mixed) c_text(c, c->view.parameter_types[a] == XR_LIR_I64 ? ".as.scalar" : ".as.managed");
     }
     c_text(c, ");\n    return ");
     bool step = may_suspend || owned || mixed;
@@ -406,10 +407,16 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
     c_text(c, "(const XrtTaskArgument[]){");
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         if (a) c_text(c, ", ");
-        const char *field = types[a] == XR_LIR_SENDER_I64 ? "XRT_TASK_ARGUMENT_SENDER_I64, .as.endpoint=" :
-            types[a] == XR_LIR_RECEIVER_I64 ? "XRT_TASK_ARGUMENT_RECEIVER_I64, .as.endpoint=" :
-            "XRT_TASK_ARGUMENT_I64, .as.scalar=";
-        c_format(c, "{.kind=%s", field);
+        const char *kind;
+        switch (types[a]) {
+        case XR_LIR_SENDER_I64: kind = "SENDER_I64"; break;
+        case XR_LIR_RECEIVER_I64: kind = "RECEIVER_I64"; break;
+        case XR_LIR_SENDER_STRING: kind = "SENDER_STRING"; break;
+        case XR_LIR_RECEIVER_STRING: kind = "RECEIVER_STRING"; break;
+        case XR_LIR_STRING: kind = "STRING"; break;
+        default: kind = "I64"; break;
+        }
+        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind, types[a] == XR_LIR_I64 ? "scalar" : "managed");
         c_value(c, v->operands[a]);
         c_text(c, "}");
     }
@@ -443,7 +450,7 @@ static void c_task_save(LirC *c, uint32_t site) {
                     "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n",
                     c->homes->values[id].first_owner + end, id, end, site);
             }
-        } else if (c_task_endpoint_parameter(c, id)) {
+        } else if (c_task_borrowed_parameter(c, id)) {
             c_format(c, "        if (!frame->v%" PRIu32 ") {\n            if (!xrt_managed_retain(", id);
             c_value(c, id);
             c_format(c, ")) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
@@ -469,7 +476,7 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         uint32_t owners = c_task_channel_owners(c, f->values[id - 1].type);
         if (!c_task_spilled(c, id, c->task_pc) || (!owners && !c_task_managed_leaf(f->values[id - 1].type))) continue;
-        if (owners || (c_task_owned_leaf(c, id) && !c_task_endpoint_parameter(c, id))) {
+        if (owners || (c_task_owned_leaf(c, id) && !c_task_borrowed_parameter(c, id))) {
             if (!restored_frame) {
                 c->array_frame_block = 0;
                 c_values_ensure(c, site);
@@ -515,7 +522,7 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
                 c_value(c, id);
                 c_text(c, ".f1;\n");
             }
-        } else if (c_task_endpoint_parameter(c, id)) {
+        } else if (c_task_borrowed_parameter(c, id)) {
             c_format(c, "        if (!frame->v%" PRIu32 ") {\n            if (!xrt_managed_retain(", id);
             c_value(c, id);
             c_format(c, ")) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
@@ -572,7 +579,7 @@ static void c_task_restore_frame_values(LirC *c) {
                 c_value(c, id);
                 c_format(c, ".f1 = frame->v%" PRIu32 ".f1;\n", id);
             }
-        } else if (c_task_managed_leaf(type) && (c_task_endpoint_parameter(c, id) || !c_task_owned_leaf(c, id))) {
+        } else if (c_task_managed_leaf(type) && (c_task_borrowed_parameter(c, id) || !c_task_owned_leaf(c, id))) {
             c_text(c, "    ");
             c_value(c, id);
             c_format(c, " = frame->v%" PRIu32 ";\n", id);
@@ -676,7 +683,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         bool borrowing = false;
         for (uint32_t p=0; p<f->parameter_count; ++p) {
             uint32_t id = f->parameters[p];
-            if (!c->task_live[id].spilled || !c_task_endpoint_parameter(c,id)) continue;
+            if (!c->task_live[id].spilled || !c_task_borrowed_parameter(c,id)) continue;
             if (!borrowing) {
                 c_format(c,"    { XrlTaskFrame%u *storage = frame ? frame : xrt_native_scope_reserved(v%u, xrl_task_drop%u);\n",
                     c->function.id,v->result,c->function.id);
@@ -767,7 +774,7 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
     for (uint32_t id=1; id <= f->value_count; ++id) {
         if (!c_task_spilled(c,id,c->task_pc)) continue;
         XrLirType type=f->values[id-1].type;
-        if (!c_task_channel_owners(c,type) && !c_task_owned_leaf(c,id) && !c_task_endpoint_parameter(c,id)) {
+        if (!c_task_channel_owners(c,type) && !c_task_owned_leaf(c,id) && !c_task_borrowed_parameter(c,id)) {
             c_format(c,"      frame->v%u = ",id); c_value(c,id); c_text(c,";\n");
         }
     }

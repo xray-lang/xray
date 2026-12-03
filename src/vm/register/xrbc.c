@@ -1230,8 +1230,14 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         if (rbc_task_argument(args->root->module, activation->code, values[p])) {
             XrtPlace place;
             const XrtManagedHeader *header = NULL;
-            status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
-            if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
+            if (rbc_value_kind(args->root->module, activation->code, values[p]) == XRT_VALUE_STRING) {
+                const XrtStringBacking *text = NULL;
+                status = rbc_value_string_borrow(activation, values[p], &text);
+                header = (const XrtManagedHeader *)text;
+            } else {
+                status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
+                if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
+            }
             if (status == XRT_MANAGED_OK && !header) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {

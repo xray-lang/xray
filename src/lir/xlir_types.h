@@ -186,8 +186,8 @@ static inline bool xr_lir_task_mixed_parameters(uint32_t count, const XrLirType 
     if (count < 2 || !types) return false;
     bool endpoint = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (types[i] == XR_LIR_SENDER_I64 || types[i] == XR_LIR_RECEIVER_I64) endpoint = true;
-        else if (types[i] != XR_LIR_I64) return false;
+        if (xr_lir_channel_endpoint(types[i])) endpoint = true;
+        else if (types[i] != XR_LIR_I64 && types[i] != XR_LIR_STRING) return false;
     }
     return endpoint;
 }

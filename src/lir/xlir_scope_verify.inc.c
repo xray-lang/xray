@@ -5,7 +5,7 @@
 static bool lir_scope_operation(const XrLirFunctionData *f, const XrLirInstructionView *op) {
     switch (op->op) {
     case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
-    case XR_LIR_TASK_RELEASE: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_CLOSE:
+    case XR_LIR_STRING_DROP: case XR_LIR_TASK_RELEASE: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_CLOSE:
     case XR_LIR_BR: case XR_LIR_CONDBR:
         return true;
     case XR_LIR_STATE_READ:

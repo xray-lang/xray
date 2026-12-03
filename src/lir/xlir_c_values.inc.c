@@ -835,7 +835,9 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (v->op == XR_LIR_STRING_DROP) {
         if (c->homes->values[v->operands[0]].literal_borrow) return true;
         c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", c->homes->values[v->operands[0]].first_owner);
-        c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
+        uint32_t group = c_current_group(c);
+        if (group) c_format(c, "      if (!xrt_native_scope_status(v%u, status, %u)) goto xrl_scope_abort%u; }\n",group,source,group);
+        else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;
     }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {
