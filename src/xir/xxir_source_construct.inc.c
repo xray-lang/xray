@@ -542,6 +542,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target requires the current instance root execution" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
         "GO target lacks proof for worker execution" :
+        location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
+        "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
         "dispatch may cross a package and requires a nosuspend method declaration" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
@@ -575,7 +577,11 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     source_fail(ctx, site, status, cause);
     bool task_transfer=location.reason==XR_XIR_DIAGNOSTIC_TASK_SENDABLE ||
         location.reason==XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE;
-    if ((task_transfer || location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH) &&
+    bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
+        location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
+        location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
+        location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;
+    if ((task_transfer || callable_location) &&
         location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
         ctx->bodies[location.function].debug_points) {

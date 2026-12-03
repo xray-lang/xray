@@ -544,6 +544,8 @@ static void sig_type_ref(SigBuf *s, const XrTypeRef *ref) {
         sig_add(s, "/nothrow");
     if (ref->requires_nosuspend)
         sig_add(s, "/nosuspend");
+    if (ref->callable_root != XR_CALLABLE_ROOT_OMITTED)
+        sig_add(s, "/root%u", (unsigned) ref->callable_root);
     if (ref->parameter_escaping)
         sig_add(s, "/escaping");
     if (ref->function_rest) sig_add(s, "/rest");
