@@ -2517,6 +2517,8 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK)
         c_admit(&c);
     if (c.status == XR_LIR_C_OK) c_task_calls(&c);
+    if (c.status == XR_LIR_C_OK && c_task_step(&c, request->entry.id))
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
     if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
     if (c.status == XR_LIR_C_OK)
