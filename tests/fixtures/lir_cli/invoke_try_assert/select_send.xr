@@ -1,0 +1,3 @@
+const (tx, rx) = Channel<string>(1)
+select { "payload" to tx => { print("sent") } }
+match(rx.recv()) { Recv.Value { value } => print(value), _ => assert(false), }

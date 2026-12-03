@@ -1,0 +1,2 @@
+enum E { Bad }
+try { const f = fn() throws(E) { throw E.Bad }; print(1) } catch(e) {}

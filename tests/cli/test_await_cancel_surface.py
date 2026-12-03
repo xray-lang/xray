@@ -158,10 +158,7 @@ print(ch.sendTimeout("owned payload", 1).ordinal)
 assertPanics(fn() { ch.send("owned payload") })
 print("alive")
 ''', "3\n3\nalive\n", 0, ""),
-    "select_send": ('''const ch = Channel<string>(1)
-select { "payload" to ch => { print("sent") } }
-match(ch.recv()) { Recv.Value { value } => print(value), _ => assert(false), }
-''', "sent\npayload\n", 0, ""),
+    "select_send": invoke_case("select_send"),
     "select_closed": ('''fn main() {
     defer { print("select-cleanup") }
     const ch = Channel<string>()
@@ -359,33 +356,11 @@ try main()
 ''', "42\n", 0, ""),
 }
 
+# Keep the legacy case selectors available while the language runner exercises
+# each checked refusal through VM, C emission, and native build.
 REJECTED = {
-    "try": "fn value() -> i64 { return 1 }\nprint(try value())\n",
-    "optional": "fn value() -> i64 { return 1 }\nprint(try? value())\n",
-    "assert": "fn value() -> i64 { return 1 }\nprint(try! value())\n",
-    "block": "try { print(1) } catch(e) { print(2) }\n",
-    "nested": "enum E { Bad }\ntry { const f = fn() throws(E) { throw E.Bad }; print(1) } catch(e) {}\n",
-    "missing_try": "enum E { Bad }\nfn fail() throws(E) { throw E.Bad }\nfail()\n",
-    "timeout_missing_try": "fn value()->i64{return 42}\nvar t=go value()\nTask.timeout(t, 100)\n",
-    "a07_panic_only_undeclared": "enum Failure { Bad }\nfn fail() throws(Failure){throw Failure.Bad}\nfn relay(){try { fail() } catch panic {}}\nrelay()\n",
-    "a09_handler_only": "enum Failure { Bad }\nfn f() throws(Failure){try { print(1) } catch(e){throw Failure.Bad}}\ntry f()\n",
-    "a11_caller_never": "fn value()->i64{return 42}\nfn generic<E: Error>(action:fn() throws(E)->i64) throws(E)->i64{return try action()}\nprint(try generic<Never>(value))\n",
-    "a10_dead_handler_redundant": INVOKE_FIXTURES / "a10_dead_handler_redundant.xr",
-    "a13_explicit_skips_default": "enum Failure { Bad }\nfn read() throws(Failure)->i64{throw Failure.Bad}\nfn value(x:i64=try read())->i64{return x}\nprint(try value(42))\n",
-    "a14_panic_scope": "try scope { go fn(){assert(false)}() }\n",
-    "a14_cancel_scope": "try scope { var task=go fn(){}(); task.cancel() }\n",
-    "timeout_grouped_move_task": "fn value()->i64{return 42}\nfn main() throws(Timeout){var task=go value();var ms=100;print(try Task.timeout((move task),ms))}\ntry main()\n",
-    "timeout_grouped_move_duration": "fn value()->i64{return 42}\nfn main() throws(Timeout){var task=go value();var ms=100;print(try Task.timeout(task,(move ms)))}\ntry main()\n",
-    "timeout_ref_task": "fn value()->i64{return 42}\nfn main() throws(Timeout){var task=go value();print(try Task.timeout(ref task,100))}\ntry main()\n",
-    "timeout_ref_duration": "fn value()->i64{return 42}\nfn main() throws(Timeout){var task=go value();var ms=100;print(try Task.timeout(task,ref ms))}\ntry main()\n",
-}
-
-REJECTION_DIAGNOSTICS = {
-    "a07_panic_only_undeclared": b"E0331:",
-    "timeout_grouped_move_task": b"Task.timeout takes ordinary readonly Task and i64 arguments",
-    "timeout_grouped_move_duration": b"Task.timeout takes ordinary readonly Task and i64 arguments",
-    "timeout_ref_task": b"Task.timeout requires its Task and i64 duration",
-    "timeout_ref_duration": b"Task.timeout requires its Task and i64 duration",
+    name.removeprefix("g11_"): INVOKE_FIXTURES / f"{name}.xr"
+    for name in INVOKE_CASES if name.startswith("g11_") or name == "a10_dead_handler_redundant"
 }
 
 
@@ -407,20 +382,14 @@ def main() -> int:
     env = dict(os.environ, PYTHONUTF8="1", NO_COLOR="1")
     failures = []
     with tempfile.TemporaryDirectory(prefix="await-cancel-") as directory:
-        for name, code in REJECTED.items():
+        for name, source in REJECTED.items():
             if args.case and args.case != name:
                 continue
-            source = case_source(code, Path(directory) / f"rejected_{name}.xr")
             result = subprocess.run([str(binary), "check", str(source)], cwd=args.root,
                                     env=env, capture_output=True, timeout=30)
-            if isinstance(code, Path):
-                diagnostic = (source.name + INVOKE_CASES[name]["source_error"]).encode("utf-8")
-                lines = result.stderr.splitlines()
-                matches = bool(lines and lines[0].endswith(diagnostic))
-            else:
-                diagnostic = REJECTION_DIAGNOSTICS.get(name,
-                    b"E0330:" if name.endswith("missing_try") else b"E0336:")
-                matches = diagnostic in result.stderr
+            diagnostic = (source.name + INVOKE_CASES[source.stem]["source_error"]).encode("utf-8")
+            lines = result.stderr.splitlines()
+            matches = bool(lines and lines[0].endswith(diagnostic))
             if result.returncode != 1 or result.stdout or not matches:
                 failures.append(f"{name}: expected {diagnostic!r}, got {result.returncode}, {result.stderr!r}")
             else:
