@@ -322,6 +322,31 @@ typedef struct SourceCallArgumentCompletion {
     const bool *references;
     XrXirInferenceState *state;
 } SourceCallArgumentCompletion;
+
+static bool source_call_open_callback_context(SourceContext *ctx,AstNode *literal,
+    XrXirInferenceState *state,XrXirType formal,SourceExpectedType *output) {
+    while (literal && literal->type==AST_GROUPING) literal=literal->as.grouping;
+    if (!literal || literal->type!=AST_FUNCTION_EXPR) return true;
+    const XrXirTypeNode *callable=xr_xir_callable_signature(&ctx->types,formal);
+    if (!callable || (callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST))) return true;
+
+    /* Keep the declared inputs and error bound. The closure body supplies its
+     * own result before the completed callable is observed by inference. */
+    XrXirTypeNode header=*callable;
+    header.result=XR_XIR_UNIT;
+    XrXirType header_type;
+    if (!source_intern_type(ctx,header,&header_type)) return false;
+    XrXirInferenceKnown known={0};
+    XrXirStatus status=xr_xir_compile_inference_expected_known(state,&ctx->types,header_type,&known);
+    if (status!=XR_XIR_OK)
+        return source_fail(ctx,literal,status,"callback inference context is invalid");
+    if (!known.known) return true;
+    SourceSubstitution partial={known.arguments,known.argument_count};
+    if (!source_substitute(ctx,&partial,header_type,0,&header_type)) return false;
+    *output=(SourceExpectedType){.present=true,.type=header_type,.infer_result=true};
+    return true;
+}
+
 static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     const SourceCallArgumentCompletion *request,uint32_t a) {
     const SourceCallPlan *plan=request->plan;const SourceCallSyntax *call=request->call;
@@ -334,10 +359,11 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     AstNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
     const char *access_failure=references[a]?"a ref parameter requires a ref argument":requirement?
         "interface method argument must be read":"direct call arguments must use the declared READ contract";
+    XrHirBodyAction access={0};
     if(source_call_rest_argument(plan,a) && source_call_argument_access(call,a)!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,access_site,XR_XIR_BAD_TYPE,"rest arguments require READ values");
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,access_site,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,
-        .formal=parameter,.argument=a,.access=source_call_argument_access(call,a),.failure=access_failure},NULL,NULL))return false;
+        .formal=parameter,.argument=a,.access=source_call_argument_access(call,a),.failure=access_failure},NULL,&access))return false;
     if (references[a]) {
         SourceValue *reference=&plan->values[a+plan->value_offset];
         if (!source_reference_argument_syntax(ctx,a,references,arguments[a].reference,call,reference)) return false;
@@ -345,6 +371,9 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
+    SourceExpressionPlan *argument=arguments[a].value;
+    bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
+        xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
     SourceExpectedType expected={false,XR_XIR_UNIT, false, false};
     if (inferred) {
         XrXirInferenceKnown known={0};
@@ -355,6 +384,9 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
             SourceSubstitution partial={known.arguments,known.argument_count};
             expected.present=true;
             if (!source_substitute(ctx,&partial,formal,0,&expected.type)) return false;
+        } else if (plan->family==SOURCE_CALL_FUNCTION && !access.consuming && !escaping && !plan->fixed_arguments &&
+            !argument->conversion_ready && !source_call_rest_argument(plan,a)) {
+            if (!source_call_open_callback_context(ctx,argument->syntax,state,formal,&expected)) return false;
         }
     } else {
         if (plan->argument_contexts) expected=plan->argument_contexts[parameter];
@@ -365,11 +397,9 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         }
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
-    arguments[a].value->expected=expected;
+    argument->expected=expected;
     SourceExpressionPlan *previous_argument = ctx->effect_argument;
     /* Escaping parameters receive their fixed bound before shared checking. */
-    bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
-        xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
     bool callback_context=plan->family!=SOURCE_CALL_INDIRECT;
     if(plan->family==SOURCE_CALL_INDIRECT) {
         const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,plan->declaration.callable);
@@ -388,10 +418,10 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     bool callback = callback_context && !escaping && !plan->fixed_arguments && expected.present &&
         xr_xir_callable_signature(&ctx->types,expected.type);
     if (callback) {
-        arguments[a].value->conversion_ready = false;
-        ctx->effect_argument = arguments[a].value;
+        argument->conversion_ready = false;
+        ctx->effect_argument = argument;
     }
-    bool completed = source_plan_complete(ctx,arguments[a].value,value);
+    bool completed = source_plan_complete(ctx,argument,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
     XrHirBodyAction consuming={0};
@@ -399,7 +429,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
     if(consuming.consuming&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value))return false;
-    if (inferred && !arguments[a].value->conversion_ready &&
+    if (inferred && !argument->conversion_ready &&
         !source_call_observe(ctx,node,state,formal,value->type,requirement)) return false;
     return source_call_rest_argument(plan,a) || source_hir_call_use(ctx,node,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
         .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},value,NULL);
