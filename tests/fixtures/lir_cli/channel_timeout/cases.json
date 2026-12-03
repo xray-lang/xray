@@ -1,4 +1,6 @@
 {
+  "string_close_waiting": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},
+  "string_messages": {"exit": 0, "stdout": "item 42\n0\n2\n2\n2\n3\n0\n2\nbuffer 7\n3\n", "stderr": ""},
   "buffered": {"exit": 0, "stdout": "2\n-7000000000\n100\n0\n2\n-7000000000\n3\n3\n", "stderr": ""},
   "rendezvous": {"exit": 0, "stdout": "9000000000\n0\n2\n2\n3\n", "stderr": ""},
   "closed_while_waiting": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},

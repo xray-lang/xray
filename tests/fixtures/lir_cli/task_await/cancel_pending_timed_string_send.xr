@@ -1,0 +1,21 @@
+fn worker(tx: Sender<string>) {
+    print(1)
+    const n = 41
+    tx.sendTimeout("pending ${n}", 86400000)
+    print(99)
+}
+fn marker() -> i64 { return 2 }
+fn observe(rx: Receiver<string>) -> i64 {
+    return match (rx.tryRecv()) { Recv.Value { value: _ } => -1, _ => 3 }
+}
+fn example() {
+    const (tx, rx) = Channel<string>(0)
+    var task = go worker(tx)
+    const started = go marker()
+    print(await started)
+    task.cancel()
+    task.cancel()
+    print(observe(rx))
+    await task
+}
+example()

@@ -34,6 +34,7 @@
   "cancel_pending_send": {"exit": 1, "stdout": "1\n2\n3\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
   "cancel_pending_string_send": {"exit": 1, "stdout": "1\n2\n3\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
   "cancel_pending_timed_send": {"exit": 1, "stdout": "1\n2\n3\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
+  "cancel_pending_timed_string_send": {"exit": 1, "stdout": "1\n2\n3\n", "stderr": "[Uncaught Cancellation] at {source}:16:5-16:5\n"},
   "cancel_after_send": {"exit": 0, "stdout": "1\n2\n41\n4\n", "stderr": ""},
   "cancel_after_send_check": {"exit": 1, "stdout": "1\n2\n41\n4\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n"},
   "cancel_in_cleanup": {"exit": 0, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": ""},

@@ -41,6 +41,11 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleSc
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin(XrtManagedHeader *, XrtManagedHeader *,
+    int64_t ms, XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(XrtManagedHeader *, int64_t ms,
+    XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized

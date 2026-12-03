@@ -1,0 +1,23 @@
+fn writer(tx: Sender<string>) -> i64 {
+    const id = 42
+    return match(tx.sendTimeout("item ${id}", 60000)) { SendResult.Sent => 0, _ => -1 }
+}
+fn timed() {
+    const (tx, rx) = Channel<string>(0)
+    const job = go writer(tx)
+    print(match(rx.recvTimeout(60000)) { Recv.Value { value } => value, _ => "missing" })
+    print(await job)
+    print(rx.recvTimeout(0).ordinal)
+    print(tx.sendTimeout("late", 2).ordinal)
+    print(rx.recvTimeout(2).ordinal)
+    rx.close()
+    print(tx.sendTimeout("closed", 50).ordinal)
+    const (buffer, reader) = Channel<string>(1)
+    const n = 7
+    print(buffer.sendTimeout("buffer ${n}", 0).ordinal)
+    print(buffer.sendTimeout("full", 0).ordinal)
+    buffer.close()
+    print(match(reader.recvTimeout(0)) { Recv.Value { value } => value, _ => "missing" })
+    print(reader.recvTimeout(50).ordinal)
+}
+timed()
