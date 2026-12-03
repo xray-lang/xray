@@ -465,7 +465,8 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_format(c, "    { XrtChannelI64Wait pending; XrtChannelI64Result answer;\n"
         "      pending = (XrtChannelI64Wait){0};\n      answer = xrt_native_channel_i64_%s%s_begin(", send ? "send" : "recv", timed ? "_timeout" : "");
     c_value(c, v->operands[0]);
-    for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
+    if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
+    if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n", site);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill");
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);

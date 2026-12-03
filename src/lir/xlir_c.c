@@ -587,6 +587,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
     }
+    if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope requires an abrupt-exit drain");
+        return;
+    }
     c_scalar(c, v->type);
     if (c_cell_point(c,v)) {
         c->runtime = c->cells = true;

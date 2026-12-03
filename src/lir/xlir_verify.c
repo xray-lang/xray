@@ -26,7 +26,7 @@
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -55,7 +55,7 @@ XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bo
 }
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||
-        op == XR_LIR_TASK_AWAIT || op == XR_LIR_INVOKE || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
+        op == XR_LIR_TASK_AWAIT || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_INVOKE || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
         op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC ||
         op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
         op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE;
@@ -787,7 +787,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     const char *message = "instruction type or signature mismatch";
     if (v->op <= XR_LIR_OP_INVALID || v->op >= XR_LIR_OP_COUNT ||
         v->op == XR_LIR_VIEW_FRAME_ENTER || v->op == XR_LIR_VIEW_FRAME_LEAVE ||
-        !xr_lir_internal_type_valid(m, v->type, true) || v->type == XR_LIR_I64_REF)
+        !xr_lir_internal_type_valid(m, v->type, true) || v->type == XR_LIR_I64_REF ||
+        (v->type == XR_LIR_TASK_GROUP && v->op != XR_LIR_SCOPE_BEGIN))
         goto invalid;
     if ((v->operand_count && !v->operands) ||
         (lir_arities[v->op] >= 0 && v->operand_count != (uint32_t) lir_arities[v->op]))
@@ -807,7 +808,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
-        v->op != XR_LIR_GO && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
+        v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
@@ -824,7 +825,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->bits)
         goto invalid;
-    if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO && v->callee) ||
+    if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -835,13 +836,16 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     bool branching = v->op == XR_LIR_CONDBR || v->op == XR_LIR_INVOKE ||
         v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
-    uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_AWAIT) ? 1 : branching ? 2 : 0;
+    uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) ? 1 : branching ? 2 : 0;
     if (v->edge_count != edges || !lir_edges_valid(m, f, v)) {
         message = "control flow edge target or parameter signature mismatch";
         goto invalid;
     }
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v->operands[a]);
+        if (f->values[v->operands[a] - 1].type == XR_LIR_TASK_GROUP &&
+            (!definition || definition->op != XR_LIR_SCOPE_BEGIN || a ||
+             (v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_JOIN))) goto invalid;
         if (definition && definition->op == XR_LIR_LITERAL_ADDR &&
             !(v->op == XR_LIR_CALL && !a && v->callee && v->callee <= m->function_count &&
               m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
@@ -850,7 +854,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     for (uint32_t e = 0; e < v->edge_count; ++e)
         for (uint32_t a = 0; a < v->edges[e].argument_count; ++a) {
             const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v->edges[e].arguments[a]);
-            if (definition && definition->op == XR_LIR_LITERAL_ADDR) goto invalid;
+            if (definition && (definition->op == XR_LIR_LITERAL_ADDR || definition->op == XR_LIR_SCOPE_BEGIN)) goto invalid;
         }
     if (v->op == XR_LIR_LITERAL_ADDR) {
         if (v->type != XR_LIR_PTR || !v->bits || v->bits > m->literal_count) goto invalid;
@@ -931,21 +935,31 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_UNIT || !xr_lir_task_type(f->values[v->operands[0] - 1].type)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_GO) {
+    if (v->op == XR_LIR_SCOPE_BEGIN) {
+        if (v->type != XR_LIR_TASK_GROUP) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_SCOPE_JOIN) {
+        if (v->type != XR_LIR_UNIT || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
+        uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
+        if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_type(v->type) ||
             v->bits > XR_LIR_GO_MAY_SUSPEND) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
             worker->test_error_boundary || worker->error || worker->result != (XrLirType)(v->type == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64) ||
-            worker->parameter_count != v->operand_count || v->callee == m->startup_entry) goto invalid;
-        for (uint32_t a = 0; a < v->operand_count; ++a) {
-            const XrLirValueData *actual = &f->values[v->operands[a] - 1];
+            worker->parameter_count != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
+        for (uint32_t a = 0; a < worker->parameter_count; ++a) {
+            const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count) goto invalid;
-            if (xr_lir_channel_endpoint(actual->type) && (v->operand_count == 1 ||
+            if (xr_lir_channel_endpoint(actual->type) && (worker->parameter_count == 1 ||
                 xr_lir_endpoint_i64_parameter(worker->parameter_count, worker->parameter_types) == (int)a)) continue;
-            if (v->operand_count != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
+            if (worker->parameter_count != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
         return XR_LIR_OK;
@@ -1507,10 +1521,18 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
 /* A spawn publishes one linear owner. At a join every incoming path must
  * bring the same live set, including backedges to a previously visited
  * block. Only task-typed values take a bit in these per-block states. */
-static XrLirStatus lir_task_owners(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
+static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t, uint32_t);
+static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
     uint32_t count = 0;
-    for (uint32_t id = 0; id < f->value_count; ++id) count += xr_lir_task_type(f->values[id].type);
+    for (uint32_t id = 0; id < f->value_count; ++id) {
+        const XrLirValueData *value = &f->values[id];
+        if (value->type == XR_LIR_TASK_GROUP && (!value->block || value->parameter || value->instruction ||
+            !lir_scope_body(m, f, function, g, value->block - 1, id + 1)))
+            return xr_lir_internal_error(d, "task group requires its registered lexical body and drain",
+                function, value->block, value->instruction + 1, NULL);
+        count += xr_lir_task_type(value->type);
+    }
     if (!count) return XR_LIR_OK;
     size_t bytes = count / 8 + (count % 8 != 0);
     /* Byte zero marks a block's incoming row as initialized. The last row
@@ -1535,7 +1557,7 @@ static XrLirStatus lir_task_owners(const XrLirFunctionData *f, uint32_t function
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             const char *error = NULL;
-            if (v->op == XR_LIR_GO) {
+            if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
@@ -1543,6 +1565,13 @@ static XrLirStatus lir_task_owners(const XrLirFunctionData *f, uint32_t function
             }
             for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
+                if (f->values[id].type == XR_LIR_TASK_GROUP) {
+                    uint32_t group_block = f->values[id].block - 1;
+                    if (v->op == XR_LIR_SCOPED_GO ? group_block != b :
+                        lir_terminator(f, group_block)->edges[0].target != b + 1)
+                        error = "task group used outside its registered scope";
+                    continue;
+                }
                 if (!xr_lir_task_type(f->values[id].type)) continue;
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
@@ -1609,6 +1638,7 @@ static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32
 }
 
 #include "xlir_cleanup_verify.inc.c"
+#include "xlir_scope_verify.inc.c"
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
     if (f->result == XR_LIR_FUNCTION_SCOPE || f->result == XR_LIR_MAP_STRING_STRING ||
@@ -2290,7 +2320,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             graph.multiplicity=blocks.may_repeat;graph.cleanup_rank=blocks.sink_first;
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
-        if (status == XR_LIR_OK) status = lir_task_owners(f, index + 1, &graph, d);
+        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, d);
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);

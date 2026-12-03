@@ -1698,6 +1698,40 @@ static void test_role_inventory(const char *fixtures) {
     xr_lir_test_plan_free(plain);
 }
 
+static void task_scope_raw_ownership(void) {
+    XrLirLowered output = lower_text("fn child(){}\n"
+        "fn run(){scope {go child()}; scope {go child()}}\nrun()");
+    XrLirInstructionView *members[2] = {NULL, NULL}, *joins[2] = {NULL, NULL};
+    unsigned spawned = 0, joined = 0;
+    for (uint32_t i = 0; i < output.module->function_count; ++i) {
+        XrLirFunctionData *f = &output.module->functions[i];
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            XrLirBlockData *block = &f->blocks[b];
+            for (uint32_t n = 0; n < block->instruction_count; ++n) {
+                XrLirInstructionView *v = &block->instructions[n].view;
+                if (v->op == XR_LIR_SCOPED_GO) { CHECK(spawned < 2); members[spawned++] = v; }
+                if (v->op == XR_LIR_SCOPE_JOIN) { CHECK(joined < 2); joins[joined++] = v; }
+            }
+        }
+    }
+    CHECK(spawned == 2 && joined == 2 && members[0]->operands[0] != members[1]->operands[0]);
+    XrLirDiagnostic issue;
+    const uint32_t *own = members[1]->operands;
+    members[1]->operands = members[0]->operands;
+    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
+    members[1]->operands = own;
+    XrLirInstructionView join = *joins[1];
+    joins[1]->operands = joins[0]->operands;
+    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
+    joins[1]->op = XR_LIR_BR;
+    joins[1]->operand_count = 0;
+    joins[1]->operands = NULL;
+    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
+    *joins[1] = join;
+    OK(xr_lir_verify(output.module, NULL));
+    xr_lir_lowered_free(&output);
+}
+
 static void cold_task_scope(void) {
     const char *text = "fn child(n:i64)->i64 {print(n);return n}\n"
         "fn example(){\n scope {go child(1); go child(2)}\n print(3)\n}\nexample()";
@@ -1747,8 +1781,18 @@ static void cold_task_scope(void) {
     XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
     XrLirLowerFailure failure = {0};
     XrLirLowered output = {0};
-    CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED && !output.module);
-    CHECK(strstr(failure.diagnostic.message, "task scope scheduler drain") && failure.diagnostic.source.line == 3);
+    OK(xr_lir_lower_program_checked(&request, &output, &failure));
+    OK(xr_lir_verify(output.module, NULL));
+    Text printed = {0};
+    OK(xr_lir_print(output.module, write_text, &printed));
+    const char *open = strstr(printed.bytes, "scope_begin task_group");
+    const char *first = open ? strstr(open, "scoped_go ") : NULL;
+    const char *drop = first ? strstr(first, "task_release ") : NULL;
+    const char *second = drop ? strstr(drop, "scoped_go ") : NULL;
+    const char *join = second ? strstr(second, "scope_join ") : NULL;
+    CHECK(join && strstr(join, " resume ") && strstr(join, "_$scope_exit"));
+    CHECK(!strstr(printed.bytes, "task_await "));
+    xr_lir_lowered_free(&output);
     xr_lir_lower_failure_free(&failure);
     xr_xir_compile_artifact_free(closed);
     xr_compile_resources_release(receiver.resources);
@@ -1766,6 +1810,7 @@ static void cold_task_scope(void) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     cold_task_scope();
+    task_scope_raw_ownership();
     callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
     class_layout_sources();

@@ -68,7 +68,7 @@ enum XrLirBuiltinType {
     /* Execution-scoped handle to Task<i64, Never>. */
     XR_LIR_TASK_I64,
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
-    XR_LIR_TASK_UNIT,
+    XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
     XR_LIR_TYPE_COUNT
 };
 

@@ -26,10 +26,14 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     if (!type || type->kind != XR_XIR_TYPE_TASK || type->element != XR_XIR_UNIT ||
         type->result != XR_XIR_NEVER) return "task scope with a non-Never error bound";
     XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier};
+    bool additional_body = false;
     for (uint32_t n = 1; n < block->count; ++n) {
         const XrXirInstruction *op = &begin[n];
         if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
-        if (op->op != XR_XIR_SCOPED_GO) continue;
+        if (op->op != XR_XIR_SCOPED_GO) {
+            additional_body |= n + 1 < block->count && op->op != XR_XIR_CONST_INT;
+            continue;
+        }
         if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
         ++plan.member_count;
     }
@@ -58,6 +62,9 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
         marker->immediate != join_block->first || marker[1].op != XR_XIR_THROW ||
         marker[1].args[0] != f->parameter_count + error->first)
         return "task scope with a noncanonical cleanup or error continuation";
+    /* First receiving shape transfers no user handle. Any other operation can
+     * observe a child, create a new obligation, or require an abrupt landing. */
+    if (additional_body) return "task scope with an observed child or additional body operation";
     *out = plan;
     return NULL;
 }
