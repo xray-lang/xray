@@ -791,13 +791,15 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
     if (a.operation==XR_RBC_VALUE_CHANNEL_CLOSE) return !a.other && !a.result;
     if (a.operation==XR_RBC_VALUE_CHANNEL_CAPACITY || a.operation==XR_RBC_VALUE_CHANNEL_IS_CLOSED)
         return !a.other && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
+    if (a.operation==XR_RBC_VALUE_CHANNEL_SEND && kind==XRT_VALUE_SENDER_STRING)
+        return rbc_value_string_borrow_operand(module,code,a.other) && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     if (a.operation==XR_RBC_VALUE_CHANNEL_SEND || a.operation==XR_RBC_VALUE_CHANNEL_RECV_OR)
         return kind==(a.operation==XR_RBC_VALUE_CHANNEL_SEND ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64) && rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     bool receive=timed_recv || a.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV || a.operation==XR_RBC_VALUE_CHANNEL_RECV;
     bool text=kind==XRT_VALUE_SENDER_STRING || kind==XRT_VALUE_RECEIVER_STRING;
     if (text) {
-        if (receive ? a.operation!=XR_RBC_VALUE_CHANNEL_TRY_RECV || kind!=XRT_VALUE_RECEIVER_STRING || a.other :
+        if (receive ? (a.operation!=XR_RBC_VALUE_CHANNEL_TRY_RECV && a.operation!=XR_RBC_VALUE_CHANNEL_RECV) || kind!=XRT_VALUE_RECEIVER_STRING || a.other :
             a.operation!=XR_RBC_VALUE_CHANNEL_TRY_SEND || kind!=XRT_VALUE_SENDER_STRING ||
             !rbc_value_string_borrow_operand(module,code,a.other)) return false;
     } else if (receive ? kind!=XRT_VALUE_RECEIVER_I64 || (timed_recv ? !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) : a.other!=0) :

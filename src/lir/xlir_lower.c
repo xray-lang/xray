@@ -3073,9 +3073,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(endpoint))
             return lower_unsupported(c, "channel endpoint element type");
         if ((endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING) &&
-            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_OR ||
+            (channel == XR_LIR_CHANNEL_RECV_OR ||
              channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
-            return lower_unsupported(c, "blocking string channel operation");
+            return lower_unsupported(c, "timed or default-valued string channel operation");
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE)

@@ -33,6 +33,14 @@ typedef struct XrtChannelI64Result {
     int64_t value;
 } XrtChannelI64Result;
 
+/* A successful string receive transfers one managed owner to the caller.
+ * Pending string waits use the same registration and cancellation token. */
+typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
+    XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized
@@ -53,6 +61,10 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *, 
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
 /* A lexical scope owns an abrupt channel outcome until all its members
  * have finished. On failure the wait is empty and the body must leave. */
+XRAY_API bool xrt_native_scope_string_send(XrtTaskScope *, XrtManagedHeader *, XrtManagedHeader *,
+    XrtChannelI64Wait *, uint32_t source);
+XRAY_API bool xrt_native_scope_string_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
+    XrtTaskResult dependency, uint32_t source);
 XRAY_API bool xrt_native_scope_send(XrtTaskScope *, XrtManagedHeader *, int64_t,
     XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,

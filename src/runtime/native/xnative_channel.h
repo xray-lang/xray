@@ -77,6 +77,10 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_i64_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *, XrtManagedHeader **empty,
+    bool *ready, bool *sending, XrtChannelResult *);
+XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtSingleScheduler *, XrtManagedHeader *, bool sending,
+    XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
     bool *sending, XrtChannelResult *);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
