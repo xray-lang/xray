@@ -14,6 +14,8 @@
 #include "xir/xxir_type_description.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_lower.h"
+#include "lir/xlir_scope_plan.h"
+#include "xir/xxir_checked.h"
 #include "lir/xlir_source.h"
 #include "lir/xlir_test_plan.h"
 #include "lir/xlir_builder.h"
@@ -1696,8 +1698,74 @@ static void test_role_inventory(const char *fixtures) {
     xr_lir_test_plan_free(plain);
 }
 
+static void cold_task_scope(void) {
+    const char *text = "fn child(n:i64)->i64 {print(n);return n}\n"
+        "fn example(){\n scope {go child(1); go child(2)}\n print(3)\n}\nexample()";
+    SourceFixture fixture = source_fixture(text);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(fixture.source.checked, &packet, NULL) == XR_XIR_OK);
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrXirCompileContext receiver = {.limits = xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits, &receiver.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirArtifact *decoded = NULL, *closed = NULL;
+    CHECK(xr_xir_compile_checked_read(&receiver, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(decoded);
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
+    unsigned scopes = 0;
+    for (uint32_t i = 0; i < module->function_count; ++i) {
+        const XrXirFunction *f = &module->functions[i];
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            const XrXirBlock *block = &f->blocks[b];
+            if (f->instructions[block->first].op != XR_XIR_SCOPE_BEGIN) continue;
+            ++scopes;
+            XrLirScopePlan plan = {0};
+            CHECK(!xr_lir_scope_plan(module, f, b, &plan));
+            CHECK(plan.member_count == 2 && plan.frontier == block->frontier);
+            const XrXirInstruction *join = &f->instructions[f->blocks[plan.join_block].first];
+            CHECK(join->op == XR_XIR_SCOPE_JOIN && join->args[0] == plan.group);
+            CHECK(join->targets[0] == plan.normal_block && join->targets[1] == plan.error_block);
+            CHECK(f->instructions[f->blocks[plan.normal_block].first].op == XR_XIR_CLEANUP_LEAVE);
+            CHECK(f->instructions[f->blocks[plan.error_block].first].op == XR_XIR_INVOKE_ERROR);
+            uint32_t previous = 0;
+            for (uint32_t n = block->first; n < block->first + block->count; ++n) {
+                const XrXirInstruction *op = &f->instructions[n];
+                if (op->op != XR_XIR_SCOPED_GO) continue;
+                CHECK(op->args[1] == 2 && f->operands[op->args[0]] == plan.group);
+                uint32_t actual = f->operands[op->args[0] + 1] - f->parameter_count;
+                CHECK(f->instructions[actual].op == XR_XIR_CONST_INT &&
+                    f->instructions[actual].immediate == ++previous);
+                CHECK(op->immediate >= 0 && (uint64_t)op->immediate < module->function_count);
+                const XrXirFunction *worker = &module->functions[op->immediate];
+                CHECK(worker->name_length == 5 && !memcmp(worker->name, "child", 5));
+            }
+            CHECK(previous == 2);
+        }
+    }
+    CHECK(scopes == 1);
+    XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
+    XrLirLowerFailure failure = {0};
+    XrLirLowered output = {0};
+    CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED && !output.module);
+    CHECK(strstr(failure.diagnostic.message, "task scope scheduler drain") && failure.diagnostic.source.line == 3);
+    xr_lir_lower_failure_free(&failure);
+    xr_xir_compile_artifact_free(closed);
+    xr_compile_resources_release(receiver.resources);
+    source_fixture_free(&fixture);
+    rejected("fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", false, "isolated task scope");
+    rejected("fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", false,
+        "task scope with nested cleanup registration");
+    rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", false, "task scope with an early exit");
+    rejected("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", false,
+        "task scope with non-linear body control flow");
+    rejected("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
+        "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "non-Never error bound");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 3);
+    cold_task_scope();
     callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
     class_layout_sources();

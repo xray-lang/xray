@@ -13,6 +13,7 @@
 #include "xlir_lower.h"
 #include "xlir_builder.h"
 #include "xlir_internal.h"
+#include "xlir_scope_plan.h"
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
 #include "xlir_value_number.h"
@@ -2148,6 +2149,12 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
+            if (instruction->op == XR_XIR_SCOPE_BEGIN) {
+                XrLirScopePlan scope;
+                const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
+                good = lower_unsupported(c, reason ? reason : "task scope scheduler drain");
+                break;
+            }
             if (instruction == directory_close || instruction == directory_tail || instruction == directory_loop.call) {
                 if (!lower_call_point(c).path) {
                     good = lower_unsupported(c, "directory cleanup call without an exact source");
