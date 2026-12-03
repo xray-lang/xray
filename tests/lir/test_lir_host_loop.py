@@ -19,7 +19,8 @@ def compile_native(args, source, output, driver_name="lir_hosted_run.c"):
     if args.kind == "msvc":
         crt = {"MultiThreaded": "/MT", "MultiThreadedDebug": "/MTd",
                "MultiThreadedDLL": "/MD", "MultiThreadedDebugDLL": "/MDd"}[args.msvc_runtime]
-        options += ["/nologo", "/utf-8", "/W4", "/WX", crt, *("/I" + str(i) for i in includes)]
+        options += ["/nologo", "/utf-8", "/W4", "/WX", "/D_CRT_SECURE_NO_WARNINGS", crt,
+                    *("/I" + str(i) for i in includes)]
         link = []
         if args.asan:
             options += ["/fsanitize=address", "/Zi"]
