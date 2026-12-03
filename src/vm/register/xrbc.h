@@ -147,7 +147,9 @@
     X(TASK_RAISE_CANCEL, NONE) \
     X(CHANNEL_SEND_RAISE, NONE) \
     X(SLEEP_GUARD, AB) \
-    X(SLEEP_RAISE, NONE)
+    X(SLEEP_RAISE, NONE) \
+    X(TASK_SPAWN_MAIN, ABX) \
+    X(TASK_IS_MAIN, A)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

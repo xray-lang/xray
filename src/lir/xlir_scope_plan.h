@@ -4,6 +4,7 @@
 #ifndef XLIR_SCOPE_PLAN_H
 #define XLIR_SCOPE_PLAN_H
 #include "../xir/xxir_instruction_flow.h"
+#include "../xir/xxir_operand_roles.h"
 #include "../xir/xxir_types.h"
 
 typedef struct XrLirScopePlan {
@@ -16,7 +17,7 @@ static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
     const XrXirFunction *f, const XrXirInstruction *op) {
     return op->op == XR_XIR_FUNCTION_REF && !op->args[1] &&
         op + 1 < f->instructions + block->first + block->count &&
-        op[1].op == XR_XIR_SCOPED_GO && op[1].immediate == op->immediate;
+        xr_xir_op_is_scoped_spawn(op[1].op) && op[1].immediate == op->immediate;
 }
 
 /* Source emits a body block followed by a separate join block. The group's
@@ -45,7 +46,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
         for (uint32_t n = b == body; n < part->count; ++n) {
             const XrXirInstruction *op = &f->instructions[part->first + n];
             if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
-            if (op->op == XR_XIR_SCOPED_GO) {
+            if (xr_xir_op_is_scoped_spawn(op->op)) {
                 if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
                 ++plan.member_count;
                 continue;
