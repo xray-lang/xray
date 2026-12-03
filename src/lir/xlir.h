@@ -67,8 +67,13 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_STRING,
     /* Execution-scoped handle to Task<i64, Never>. */
     XR_LIR_TASK_I64,
+    XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
     XR_LIR_TYPE_COUNT
 };
+
+static inline bool xr_lir_channel_endpoint(XrLirType type) {
+    return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64;
+}
 
 /* An owned payload with no identity and no finalizer: Strings, String-keyed
  * integer Maps and Arrays whose elements are fixed scalars or Strings. One live

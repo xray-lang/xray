@@ -11,6 +11,7 @@
 #include "xnative_value.h"
 #include "xnative_managed.h"
 #include "xnative_backing_types.h"
+#include "xnative_channel.h"
 #include "os/os_file_metadata.h"
 #include "xray_native_state.h"
 
@@ -19,6 +20,8 @@
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* Borrow the same pair of descriptors for native and bytecode operations in this root. */
+XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 /* Borrow the one cold setup owned by this execution context. All values keep

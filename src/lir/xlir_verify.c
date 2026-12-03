@@ -26,7 +26,7 @@
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -202,8 +202,29 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return operand==v->operand_count;
         }
+        case XR_LIR_CHANNEL_NEW: {
+            const XrLirRecordField *fields = NULL;
+            uint32_t count = 0;
+            XrLirTypeView shape;
+            return a == XR_LIR_I64 && xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
+                shape.kind == XR_LIR_TYPE_TUPLE && xr_lir_aggregate_fields(m, v->type, &fields, &count) == XR_LIR_OK &&
+                count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_RECEIVER_I64;
+        }
+        case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
+            bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
+            const XrLirRecordField *fields = NULL;
+            const XrLirSumVariant *variants = NULL;
+            uint32_t count = 0, variant_count = 0;
+            if ((send ? a != XR_LIR_SENDER_I64 || b != XR_LIR_I64 : a != XR_LIR_RECEIVER_I64) ||
+                !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
+                variant_count != 4 || count != (send ? 0u : 1u)) return false;
+            return send || (fields[0].type == XR_LIR_I64 && variants[0].field_count == 1);
+        }
+        case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
+        case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == a && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_CLASS_ADOPT: {
             XrLirTypeView target;
             return v->operand_count == 1 && xr_lir_type_view(m, v->type, &target) == XR_LIR_OK &&
@@ -219,7 +240,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target.kind == XR_LIR_TYPE_CLASS;
         }
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == XR_LIR_UNIT && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&

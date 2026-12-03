@@ -61,7 +61,7 @@ typedef struct LirC {
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
     struct LirCTaskLive { uint32_t birth, last; bool spilled; } *task_live;
-    bool tasks;
+    bool tasks, channels;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -223,9 +223,10 @@ static void c_format(LirC *c, const char *format, ...) {
     c_bytes(c, buffer, (size_t) length);
 }
 static bool c_managed_leaf(XrLirType type) {
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
+    return xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
+    if (xr_lir_channel_endpoint(type)) return "XrtManagedHeader *";
     if (type == XR_LIR_TASK_I64) return "XrtTaskId";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
@@ -775,6 +776,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             else if (!c->export_symbol)
                 c->runtime = true;
             break;
+        case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
+        case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
+            c->runtime = c->channels = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "channel source map overflow");
+                else ++c->location_count;
+            }
+            break;
         case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_RELEASE:
             c->runtime = c->tasks = true;
             if (v->op == XR_LIR_GO) {
@@ -986,7 +995,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if (((v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1422,9 +1431,36 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "    }\n");
 }
 
+static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_CHANNEL_NEW) {
+        const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
+        if (!home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
+            return;
+        }
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_channel_i64_new(xrl_frame, %zu, ", home->first_owner);
+    } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
+        bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
+        c_format(c, "    v%" PRIu32 " = (%s){0};\n    v%" PRIu32 ".tag = (uint8_t)xrt_native_channel_i64_try_%s(",
+            v->result, c_type(c, v->type), v->result, send ? "send" : "recv");
+    } else {
+        c_text(c, "    ");
+        if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+        c_format(c, "xrt_native_channel_%s(", v->op == XR_LIR_CHANNEL_CLOSE ? "close" :
+            v->op == XR_LIR_CHANNEL_CAPACITY ? "capacity" : "is_closed");
+    }
+    c_value(c, v->operands[0]);
+    if (v->op == XR_LIR_CHANNEL_TRY_SEND) { c_text(c, ", "); c_value(c, v->operands[1]); }
+    if (v->op == XR_LIR_CHANNEL_TRY_RECV) c_format(c, ", &v%" PRIu32 ".payload.variant0.f0", v->result);
+    c_format(c, ", %" PRIu32 ");\n", source);
+}
+
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
@@ -1780,6 +1816,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_preamble(c);
     if (c->test_action_count)
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
+    if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)

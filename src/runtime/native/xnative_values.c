@@ -12,6 +12,7 @@
  */
 #include "xnative_values.h"
 #include "xray_native_values.h"
+#include "xray_native_channel.h"
 #include "xray_native_runtime.h"
 #include "xnative_string_backing.h"
 #include "xnative_string_backing_ops.h"
@@ -60,6 +61,8 @@ struct XrtNativeValues {
     NativeLiteralTable *literals;
     size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
     XrtBackingTypes backings;
+    XrtChannelTypes channels;
+    XrtValuePlan *channel_i64;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
     const XrtModuleState *state;
@@ -1355,6 +1358,8 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
     native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
 }
 
+#include "xnative_values_channel.inc.c"
+
 static void native_values_retire_managed(struct XrtNativeValues *values) {
     while (values->literals) {
         NativeLiteralTable *table = values->literals;
@@ -1380,6 +1385,9 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
         xrt_managed_metadata_free(values->billing,image,sizeof(*image));
         if (code.context) code.drop(code.context);
     }
+    xrt_channel_types_drop(&values->channels);
+    xrt_value_plan_drop(values->channel_i64);
+    values->channel_i64 = NULL;
     xrt_backing_types_drop(&values->backings);
     values->state = NULL;
     values->state_image = NULL;

@@ -1,0 +1,8 @@
+fn make() -> (Sender<i64>, Receiver<i64>) { return Channel(1) }
+fn send(tx: Sender<i64>, n: i64) -> SendResult { return tx.trySend(n) }
+fn example() {
+    const (tx, rx) = make()
+    print(match (send(tx, -42)) { SendResult.Sent => 0, _ => -1 })
+    print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 99 })
+}
+example()

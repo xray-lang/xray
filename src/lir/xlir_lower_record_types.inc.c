@@ -199,7 +199,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             ++frame->next;
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
-            if (!child) continue;
+            if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
             if (class_field && xr_xir_type_is_enum(c->source->types, dependency)) {
                 XrXirTypeDescription marker = {0};
                 if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),

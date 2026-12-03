@@ -230,14 +230,14 @@ static bool lower_local_array_move_type(const Lower *c, XrXirType type) {
 
 static bool lower_set_borrow(LowerFunction *,uint32_t,XrLirValue *);
 static bool lower_managed_type(const Lower *c, XrLirType type) {
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64 || xr_lir_boxed_type(c->module, type);
+    return xr_lir_block_owner_type(c->module, type);
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
         xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
         xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_STRING_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
@@ -258,6 +258,10 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
     if (task && task->kind == XR_XIR_TYPE_TASK && task->element == XR_XIR_I64 && task->result == XR_XIR_NEVER)
         return XR_LIR_TASK_I64;
+    if (xr_xir_type_is_sender(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
+        return XR_LIR_SENDER_I64;
+    if (xr_xir_type_is_receiver(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
+        return XR_LIR_RECEIVER_I64;
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     XrLirType owned = lower_constructed_type(c, type);
     if (owned) return owned;
@@ -829,6 +833,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONVERT_NUMBER:
         case XR_XIR_CALL:
         case XR_XIR_GO:
+        case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
+        case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
         case XR_XIR_CELL_NEW:
@@ -2947,6 +2953,33 @@ static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstru
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
+    XrLirOp channel = XR_LIR_OP_INVALID;
+    switch (op->op) {
+    case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
+    case XR_XIR_CHANNEL_TRY_SEND: channel = XR_LIR_CHANNEL_TRY_SEND; break;
+    case XR_XIR_CHANNEL_TRY_RECV: channel = XR_LIR_CHANNEL_TRY_RECV; break;
+    case XR_XIR_CHANNEL_CAPACITY: channel = XR_LIR_CHANNEL_CAPACITY; break;
+    case XR_XIR_CHANNEL_IS_CLOSED: channel = XR_LIR_CHANNEL_IS_CLOSED; break;
+    case XR_XIR_CHANNEL_CLOSE: channel = XR_LIR_CHANNEL_CLOSE; break;
+    default: break;
+    }
+    if (channel) {
+        XrLirValue args[2];
+        bool send = channel == XR_LIR_CHANNEL_TRY_SEND;
+        const uint32_t *inputs = send ? &f->source->operands[op->args[0]] : op->args;
+        uint32_t count = send ? 2 : 1;
+        if (send && op->args[1] != count) return lower_unsupported(c, "non-i64 channel message");
+        for (uint32_t n = 0; n < count; ++n)
+            if (!lower_value(f, inputs[n], &args[n])) return false;
+        if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f->source, inputs[0]))))
+            return lower_unsupported(c, "non-i64 channel endpoint");
+        XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
+            .operands=args, .operand_count=count, .source=lower_source(c)};
+        if (channel == XR_LIR_CHANNEL_CLOSE)
+            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
+            &f->values[f->source->parameter_count + i]));
+    }
     if (op->op == XR_XIR_ASSERT_CONDITION) {
         XrLirValue arguments[2];
         if (!lower_value(f, op->args[0], &arguments[0]) || !lower_value(f, op->args[1], &arguments[1]))
