@@ -14,7 +14,7 @@ class JSON {
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
     static stringify<T>(value: T, indent?: i64) -> string
     static value<T>(value: T) -> JSON.Value
-    static isValid(text: string, strict?: bool) -> bool
+    static isValid(text: string) -> bool
     static kindOf(value: JSON.Value) -> string
     static isNull(value: JSON.Value) -> bool
     static isBool(value: JSON.Value) -> bool

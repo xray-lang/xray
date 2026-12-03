@@ -10,23 +10,27 @@
  *   Discovery only adds source; ordinary lookup and declaration proof grant authority.
  */
 #include "xxir_prelude_source.h"
+#include "../module/xstdlib_embedded.h"
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
 typedef enum SourceDiscoveryKind {
-    SOURCE_DISCOVER_PRELUDE, SOURCE_DISCOVER_PATH, SOURCE_DISCOVER_JSON_TYPES
+    SOURCE_DISCOVER_PRELUDE, SOURCE_DISCOVER_PATH, SOURCE_DISCOVER_JSON
 } SourceDiscoveryKind;
+enum { SOURCE_JSON_TYPES = 1, SOURCE_JSON_SYNTAX = 2 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
     uint32_t depth;
     bool needed;
     SourceDiscoveryKind kind;
+    unsigned json_owners;
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
-    if (scan->kind == SOURCE_DISCOVER_JSON_TYPES) {
-        scan->needed=source_text_same(scan->ctx,NULL,name,"JSON.ParseError");
+    if (scan->kind == SOURCE_DISCOVER_JSON) {
+        if (source_text_same(scan->ctx,NULL,name,"JSON.ParseError")) scan->json_owners |= SOURCE_JSON_TYPES;
+        scan->needed = scan->json_owners == (SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX);
         return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
     if(scan->kind == SOURCE_DISCOVER_PATH){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
@@ -179,11 +183,56 @@ static bool source_json_types_syntax(SourceContext *ctx, const XrModuleSpec *spe
     return true;
 }
 
-static bool source_json_types_discover(SourceContext *ctx) {
+static bool source_attach_json_owner(SourceContext *ctx, const unsigned *consumers, uint32_t count,
+    unsigned flag, int index, const char *logical, const char *canonical, const char *source, uint32_t *owner_module) {
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+    XrModuleStatus status = XR_MODULE_OK;
+    /* Checked history has durable declaration identities outside the resolver's
+     * file index. Reuse its published owner when a later generation needs it. */
+    if (index < 0) {
+        for (int i = 0; i < ctx->graph->spec_count; ++i) {
+            if (!source_request_poll(ctx, NULL)) return false;
+            if (!source_text_same(ctx, NULL, ctx->graph->specs[i].canonical, canonical)) continue;
+            if (index >= 0) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner is ambiguous");
+            index = i;
+        }
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    }
+    if (index < 0)
+        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, logical, &index);
+    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON namespace owner lookup failed");
+    if (index < 0) {
+        char *error = NULL;
+        status = xr_compile_module_graph_include_logical_source(ctx->graph, &authority, logical,
+            NULL, source, &error);
+        if (status != XR_MODULE_OK) source_module_fail(ctx, NULL, status, error ? error : "JSON namespace source discovery failed");
+        xr_compile_resources_free(error);
+        if (status != XR_MODULE_OK) return false;
+        status = xr_compile_module_graph_find(ctx->graph, canonical, &index);
+    }
+    if (status != XR_MODULE_OK || index < 0)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner is missing");
+    const XrModuleSpec *spec = &ctx->graph->specs[index];
+    if (spec->representation != XR_MODULE_CHECKED_HISTORY &&
+        (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
+        !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
+        !source_text_same(ctx, NULL, spec->logical_path, logical)))
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner has foreign authority");
+    *owner_module = (uint32_t)index + 1;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        if (!(consumers[i] & flag) || i == (uint32_t)index) continue;
+        status = xr_compile_module_graph_add_dependency(ctx->graph, (int)i, index);
+        if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON namespace dependency failed");
+    }
+    return true;
+}
+
+static bool source_json_discover(SourceContext *ctx) {
     uint32_t count = (uint32_t)ctx->graph->spec_count;
-    bool *consumers = source_alloc(ctx, count, sizeof(*consumers));
+    unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
     if (!consumers) return false;
-    bool used = false;
+    unsigned used = 0;
     int index = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &ctx->graph->specs[i];
@@ -209,44 +258,26 @@ static bool source_json_types_discover(SourceContext *ctx) {
             continue;
         }
         ctx->module = i;
-        SourcePreludeScan scan = {.ctx=ctx, .kind=SOURCE_DISCOVER_JSON_TYPES};
+        SourcePreludeScan scan = {.ctx=ctx, .kind=SOURCE_DISCOVER_JSON};
         if (!source_scoped_type_scan(spec->ast, &scan)) return false;
-        consumers[i] = scan.needed;
-        used |= scan.needed;
+        consumers[i] = scan.json_owners;
+        used |= scan.json_owners;
     }
-    if (!used) return true;
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
-    XrModuleStatus status = XR_MODULE_OK;
-    if (index < 0)
-        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, xir_json_types_logical, &index);
-    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON type owner lookup failed");
-    if (index < 0) {
-        char *error = NULL;
-        status = xr_compile_module_graph_include_logical_source(ctx->graph, &authority, xir_json_types_logical,
-            NULL, xir_json_types_source, &error);
-        if (status != XR_MODULE_OK) source_module_fail(ctx, NULL, status, error ? error : "JSON type source discovery failed");
-        xr_compile_resources_free(error);
-        if (status != XR_MODULE_OK) return false;
-        status = xr_compile_module_graph_find(ctx->graph, xir_json_types_canonical, &index);
+    if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
+            xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
+    if (used & SOURCE_JSON_SYNTAX) {
+        const char *logical = "json/syntax.xr";
+        XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+        char *canonical = NULL;
+        XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority, logical, &canonical);
+        if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON syntax identity failed");
+        bool ok = source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_SYNTAX, -1, logical, canonical,
+            xr_get_embedded_stdlib_source(logical), &ctx->json_syntax_module);
+        xr_compile_resources_free(canonical);
+        if (!ok) return false;
     }
-    if (status != XR_MODULE_OK || index < 0)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is missing");
-    const XrModuleSpec *spec = &ctx->graph->specs[index];
-    if (spec->representation != XR_MODULE_CHECKED_HISTORY &&
-        (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
-        !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
-        !source_text_same(ctx, NULL, spec->logical_path, xir_json_types_logical)))
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner has foreign authority");
-    ctx->json_types_module = (uint32_t)index + 1;
-    for (uint32_t i = 0; i < count; ++i) {
-        if (!source_request_poll(ctx, NULL)) return false;
-        if (!consumers[i] || i == (uint32_t)index) continue;
-        status = xr_compile_module_graph_add_dependency(ctx->graph, (int)i, index);
-        if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON type dependency failed");
-    }
-    return true;
+    return ctx->diagnostic.status == XR_XIR_OK;
 }
-
 
 static bool source_prelude_discover(SourceContext *ctx) {
     uint32_t original=(uint32_t)ctx->graph->spec_count;

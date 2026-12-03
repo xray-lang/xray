@@ -13,7 +13,7 @@ from test_lir_test_role_startup import invoke
 EXPECTED = b"false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\n"
 
 
-def run_case(args, work, mode, root, source, *, diagnostic=None):
+def run_case(args, work, mode, root, source, *, diagnostic=None, expected=EXPECTED):
     work.mkdir()
     entry = root / "json/entry.xr"
     shutil.copyfile(source, entry)
@@ -27,7 +27,7 @@ def run_case(args, work, mode, root, source, *, diagnostic=None):
                 or generated.exists()):
             raise RuntimeError((mode, source, result))
         return
-    if result != (0, EXPECTED, b""):
+    if result != (0, expected, b""):
         raise RuntimeError((mode, source, result))
     build = invoke(work, "native-build", compile_command(args, generated, executable))
     if build[0] or not executable.is_file():
@@ -62,6 +62,8 @@ def main():
         for mode, root in (("disk", disk), ("embedded", empty), ("catalog", empty)):
             run_case(args, work / ("run-" + mode), mode, root, fixtures / "validate.xr")
             run_case(args, work / (mode + "-foreign"), mode, root, fixtures / "foreign.xr", diagnostic=b"module graph build failed")
+        public = args.source_root / "tests/unit/xir/json_isvalid/both_owners.xr"
+        run_case(args, work / "public-catalog", "catalog", empty, public, expected=b"true\n")
         run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"module not found")
         for name, diagnostic in (("bare", b"module not found"), ("private", b"module graph build failed")):
             fixture = fixtures / (name + ".xr")

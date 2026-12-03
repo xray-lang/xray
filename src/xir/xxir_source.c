@@ -1523,6 +1523,18 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_from_utf8.inc.c"
 #include "xxir_source_from_utf8_lossy.inc.c"
 #include "xxir_source_task_aggregate.inc.c"
+static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
+    if (!ctx->json_syntax_module || !source_json_member(ctx, member, "isValid")) return NULL;
+    SourceName *target = source_json_declaration(ctx, ctx->json_syntax_module, "jsonValid");
+    if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
+        const XrXirFunction *function = &ctx->functions[target->index];
+        if (function->parameter_count == 1 && function->parameters[0] == XR_XIR_STRING &&
+            function->result == XR_XIR_BOOL && function->error_type == XR_XIR_NEVER &&
+            !function->consume_parameter_count && !ctx->bodies[target->index].type_parameter_count) return target;
+    }
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.isValid requires its exported string validator");
+    return NULL;
+}
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (!source_json_value_arguments(ctx, node)) return false;
     const CallExprNode *call = &node->as.call_expr;
@@ -1606,7 +1618,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (callee->type == AST_MEMBER_ACCESS) {
         MemberAccessNode *member = &callee->as.member_access;
-        if (source_json_value_receiver(ctx, callee))
+        SourceName *json = source_json_callable(ctx, callee);
+        if (json) return source_function_call(ctx, node, json, json, result_context, value);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (source_json_member(ctx, callee, "value"))
             return source_json_value_call(ctx, node, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
@@ -2073,6 +2088,9 @@ static bool source_explicit_reference(SourceContext *ctx, AstNode *node, SourceE
         if (!symbol) binding = symbol = source_builtin_value(ctx, node, callee->as.variable.name);
     }
     else if (callee && callee->type == AST_MEMBER_ACCESS) {
+        SourceName *json = source_json_callable(ctx, callee);
+        if (json) return source_function_value(ctx, node, json, json, expected, value);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
         MemberAccessNode *member = &callee->as.member_access;
         SourceName *base = member->object->type == AST_VARIABLE ? visible_name(ctx,member->object->as.variable.name) : NULL;
         if (base && base->kind == SOURCE_MODULE) {
@@ -2236,6 +2254,9 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
     case AST_FORCE_UNWRAP: return source_force_unwrap(ctx, node, value);
     case AST_OPTIONAL_CHAIN: return source_optional_chain(ctx, node, value);
     case AST_MEMBER_ACCESS: {
+        SourceName *json = source_json_callable(ctx, node);
+        if (json) return source_function_value(ctx, node, json, json, context, value);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
         MemberAccessNode *member = &node->as.member_access;
         SourceName *base = member->object->type == AST_VARIABLE ? visible_name(ctx, member->object->as.variable.name) : NULL;
         SourceTypeArguments arguments = {0};

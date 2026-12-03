@@ -61,11 +61,14 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
         }
         --scan->depth;return valid&&scan->ctx->diagnostic.status==XR_XIR_OK;
     }
-    if (scan->kind == SOURCE_DISCOVER_JSON_TYPES && node->type==AST_MEMBER_ACCESS) {
-        AstNode *receiver=node->as.member_access.object;
-        if (receiver && receiver->type==AST_VARIABLE &&
-            source_text_same(scan->ctx,node,receiver->as.variable.name,"JSON") &&
-            source_text_same(scan->ctx,node,node->as.member_access.name,"ParseError")) scan->needed=true;
+    if (scan->kind == SOURCE_DISCOVER_JSON && node->type == AST_MEMBER_ACCESS) {
+        const MemberAccessNode *member = &node->as.member_access;
+        if (member->object && member->object->type == AST_VARIABLE &&
+            source_text_same(scan->ctx, node, member->object->as.variable.name, "JSON")) {
+            if (source_text_same(scan->ctx, node, member->name, "ParseError")) scan->json_owners |= SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;
+            scan->needed = scan->json_owners == (SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX);
+        }
     }
     if(!source_prelude_signature(scan,node))return false;
     ++scan->depth;bool valid=xr_ast_for_each_child(node,source_scoped_type_scan,scan);--scan->depth;

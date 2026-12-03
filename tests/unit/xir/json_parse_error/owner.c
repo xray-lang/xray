@@ -66,8 +66,11 @@ int main(void) {
         .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     const char use[] = "fn error() -> JSON.ParseError { return JSON.ParseError.TypeMismatch }\n";
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
+    const char validator[] = "fn accepts(text: string) -> bool { return JSON.isValid(text) }\n";
+    check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
     consumer.libraries = catalog;
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
+    check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
     size_t length = 0;
     char *decl = xr_file_read_all(provider.entry_path, "rb", &length);
     CHECK(decl && length);
@@ -78,8 +81,9 @@ int main(void) {
     XrXirSourceGenerationConfig config = {.context=context, .namespace_id="json-history"};
     XrXirSourceGenerations *history = NULL;
     CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    const char *const snippets[] = {use, "fn unrelated() -> i64 { return 42 }\n",
-        "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n"};
+    const char *const snippets[] = {use, validator, "fn unrelated() -> i64 { return 42 }\n",
+        "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n",
+        "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n"};
     for (size_t i = 0; i < sizeof(snippets) / sizeof(*snippets); ++i) {
         XrXirSourceText text = {NULL, snippets[i], strlen(snippets[i])};
         uint64_t serial = 0;

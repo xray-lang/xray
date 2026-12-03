@@ -1,0 +1,16 @@
+print(JSON.isValid("\"left\nright\""))
+print(JSON.isValid("\"left\\nright\""))
+print(JSON.isValid("[1,]"))
+print(JSON.isValid("1e309"))
+print(JSON.isValid("1e+"))
+print(JSON.isValid(" {\"x\":[true,null]} "))
+print(JSON.isValid("\"\\u0000\""))
+const validate: fn(string) -> bool = JSON.isValid
+print(validate("  null "))
+print(validate("true false"))
+print(JSON.isValid(text: "{\"key\":\"\\uD83D\\uDE00\"}"))
+print(JSON.isValid(""))
+print(JSON.isValid("01"))
+print(JSON.isValid("\"\\q\""))
+fn identity<T>(value: T) -> T { return value }
+print(identity(JSON.isValid("[]")))
