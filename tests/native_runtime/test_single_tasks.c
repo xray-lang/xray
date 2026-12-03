@@ -494,6 +494,60 @@ static void ordinary_worker_resume(void *unused) {
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
+typedef struct TimerHandoffProbe {
+    XrtSleepWait sleep;
+    XrtManagedRoot *root;
+    uint64_t entry, started, resumed;
+    bool deny_peer;
+} TimerHandoffProbe;
+
+static XrtTaskStep timer_handoff_resume(void *context, XrtTaskResult result) {
+    TimerHandoffProbe *probe = context;
+    probe->resumed = xr_thread_current_id();
+    CHECK(!xrt_native_task_is_main() && !xrt_managed_frame_boundary(probe->root));
+    CHECK(result.kind == XRT_TASK_VALUE);
+    xrt_native_sleep_finish(&probe->sleep,1);
+    return (XrtTaskStep){.result.value=42};
+}
+
+static XrtTaskStep timer_handoff_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    TimerHandoffProbe *probe = context;
+    probe->started = xr_thread_current_id();
+    CHECK(!count && !xrt_native_task_is_main() && !xrt_managed_frame_boundary(probe->root));
+    xrt_native_sleep_begin(100,&probe->sleep,1);
+    if (probe->deny_peer) xrt_billing_owner_fail_after(xrt_execution_tasks()->billing,0);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=timer_handoff_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static void ordinary_worker_timer_handoff(void *context) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    TimerHandoffProbe probe = {.entry=xr_thread_current_id(),.root=xrt_native_managed_root(1),
+        .deny_peer=context && *(const bool *)context};
+    XrtManagedFrame *entry = NULL;
+    CHECK(xrt_managed_frame_enter(probe.root,1,&entry) == XRT_MANAGED_OK);
+    xrt_native_string_create(entry,0,"entry",5,1);
+    XrtManagedHeader *kept = NULL;
+    CHECK(xrt_managed_slot_borrow(entry,0,&kept) == XRT_MANAGED_OK && kept);
+    const unsigned tasks = probe.deny_peer ? 1 : 2;
+    for (unsigned n=0; n<tasks; ++n) {
+        XrtTaskId task = 0;
+        CHECK(xrt_single_spawn(s,timer_handoff_start,&probe,0,NULL,0,&task) == XRT_MANAGED_OK);
+        CHECK(xrt_native_task_await(task,1).value == 42 && s->suspensions == n+1);
+        CHECK(probe.started && probe.resumed && (probe.started == probe.resumed) == probe.deny_peer);
+        if (probe.deny_peer) xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+        CHECK(probe.started != probe.entry && probe.resumed != probe.entry);
+        CHECK(xr_thread_current_id() == probe.entry && xrt_managed_frame_boundary(probe.root) == entry);
+        XrtManagedHeader *after = NULL;
+        CHECK(xrt_managed_slot_borrow(entry,0,&after) == XRT_MANAGED_OK && after == kept);
+        xrt_native_task_release(task,1);
+    }
+    CHECK(!s->live && !s->frames && !xrt_single_timer_pending(s));
+    CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
+}
+
 typedef struct OrdinaryAllocationProbe {
     bool await, ran;
 } OrdinaryAllocationProbe;
@@ -660,6 +714,10 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_timer_handoff,NULL)==XRT_EXECUTION_COMPLETED);
+    bool deny_timer_peer = true;
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_timer_handoff,&deny_timer_peer)==
+        XRT_EXECUTION_COMPLETED);
     OrdinaryAllocationProbe await_ordinary = {.await=true};
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
         XRT_EXECUTION_COMPLETED && await_ordinary.ran);

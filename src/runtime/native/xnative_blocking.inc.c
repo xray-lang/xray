@@ -19,6 +19,7 @@ typedef struct XrtWorkerDrive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
     XrtManagedStatus status;
+    uint64_t timer_wake, previous_worker;
     bool root, claimed, done;
 } XrtWorkerDrive;
 
@@ -123,7 +124,9 @@ static uint64_t blocking_offer_delay(const XrtBlockingPool *pool) {
     uint64_t now = xr_time_monotonic_ns();
     if (!now || now >= pool->eligible) return 0;
     uint64_t remaining = pool->eligible - now;
-    return remaining > BLOCKING_RECHECK_NS && !pool->host ? 0 : remaining;
+    const XrtWorkerDrive *drive = pool->drive;
+    bool timer_handoff = drive && !drive->claimed && drive->timer_wake;
+    return remaining > BLOCKING_RECHECK_NS && !pool->host && !timer_handoff ? 0 : remaining;
 }
 
 static void blocking_offer(XrtBlockingPool *pool, uint64_t delay) {
@@ -174,7 +177,7 @@ static bool blocking_task_caught(void *context, XrtExecutionFailure *failure) {
 
 static void blocking_drive_steps(void *context) {
     XrtWorkerDrive *drive = context;
-    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root);
+    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root,&drive->timer_wake);
 }
 
 static bool blocking_drive_caught(void *context, XrtExecutionFailure *failure) {
@@ -196,7 +199,9 @@ static void *blocking_worker(void *context) {
     XR_CHECK(thread != 0, "each scheduler lease has an operating system thread");
     xr_mutex_lock(&pool->lock);
     while (!pool->closing) {
-        if (!blocking_can_substitute(pool) || blocking_at_capacity(pool)) {
+        XrtWorkerDrive *drive = pool->drive;
+        bool relinquished = drive && !drive->claimed && drive->previous_worker == thread;
+        if (relinquished || !blocking_can_substitute(pool) || blocking_at_capacity(pool)) {
             if (pool->main_turn_started && !pool->blocked && !pool->host) {
                 ++pool->main_worker_waiters;
                 xr_cond_wait(&pool->main_worker_ready,&pool->lock);
@@ -213,9 +218,11 @@ static void *blocking_worker(void *context) {
         pool->owner = thread;
         pool->main_turn_started = pool->main_turn_requested;
         pool->offered = false;
-        XrtWorkerDrive *drive = pool->drive;
-        if (drive && !drive->claimed) drive->claimed = true;
-        else drive = NULL;
+        if (drive && !drive->claimed) {
+            drive->claimed = true;
+            drive->previous_worker = 0;
+            drive->timer_wake = 0;
+        } else drive = NULL;
         xr_mutex_unlock(&pool->lock);
 
         XrtExecutionFailure failure = {0};
@@ -229,7 +236,14 @@ static void *blocking_worker(void *context) {
             pool->failure = failure;
             pool->failed = true;
         } else xrt_execution_failure_drop(&failure);
-        if (drive) {
+        if (drive && completed && drive->timer_wake) {
+            /* Keep the entry's stack and await pin parked while another
+             * ordinary worker waits for the timer and continues this drive. */
+            drive->claimed = false;
+            drive->previous_worker = thread;
+            pool->offered = true;
+            pool->eligible = drive->timer_wake;
+        } else if (drive) {
             /* Return to the entry before starting unsolicited work. A raw
              * caller that has already returned can still reclaim its lease. */
             drive->done = true;
@@ -260,6 +274,22 @@ static bool blocking_start_worker(XrtBlockingPool *pool, XrtBillingOwner *billin
     ++pool->worker_count;
     ++pool->idle;
     return true;
+}
+
+/* A timer-only idle window has no runnable continuation or returning raw
+ * call. An available peer can wait for the same wheel transition without
+ * carrying over anyone's C stack. Keep local waiting if no peer is available. */
+static uint64_t blocking_timer_handoff(XrtSingleScheduler *s) {
+    uint64_t now = xr_time_monotonic_ns();
+    uint64_t wake = xrt_single_timer_next_system_wake(s,now);
+    if (wake <= now) return 0;
+    XrtBlockingPool *pool = s->blocking_pool;
+    xr_mutex_lock(&pool->lock);
+    XR_CHECK(pool->drive && pool->drive->claimed && pool->owner == xr_thread_current_id() &&
+        !pool->blocked && !s->current,"only an idle ordinary drive can pass timer ownership");
+    bool ready = pool->idle || blocking_start_worker(pool,s->billing);
+    xr_mutex_unlock(&pool->lock);
+    return ready ? wake : 0;
 }
 
 static bool blocking_has_ready_work(XrtSingleScheduler *s) {

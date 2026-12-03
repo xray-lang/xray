@@ -3,7 +3,7 @@ import time
 fn consume(input: Receiver<i64>, label: string) -> string {
     assert(!Task.isMain())
     const value = input.recvOr(-1)
-    time.sleep(1)
+    time.sleep(15)
     assert(!Task.isMain())
     return label + string(value)
 }
