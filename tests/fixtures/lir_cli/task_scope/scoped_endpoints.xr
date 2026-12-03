@@ -1,0 +1,15 @@
+fn worker(shift: i64, input: Receiver<i64>) {
+    print(input.capacity + shift)
+}
+fn group(input: Receiver<i64>) {
+    scope {
+        go worker(7, input)
+        go worker(7, input)
+    }
+    print(input.capacity)
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(3)
+    group(rx)
+}
+example()

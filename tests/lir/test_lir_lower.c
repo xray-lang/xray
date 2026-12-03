@@ -1732,6 +1732,32 @@ static void task_scope_raw_ownership(void) {
     xr_lir_lowered_free(&output);
 }
 
+static void task_scope_guarded_operations(void) {
+    XrLirLowered output = lower_text("fn child(rx: Receiver<i64>) { rx.recv() }\n"
+        "fn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
+        "for(i in 0..2){tx.send(i+1)};tx.close()} }\nrun()");
+    XrLirInstructionView *addition = NULL;
+    for (uint32_t i=0; i<output.module->function_count && !addition; ++i) {
+        XrLirFunctionData *f = &output.module->functions[i];
+        for (uint32_t b=0; b<f->block_count && !addition; ++b) {
+            XrLirBlockData *block = &f->blocks[b];
+            if (!block->cleanup || !block->cleanup->frontier) continue;
+            for (uint32_t n=0; n<block->instruction_count; ++n)
+                if (block->instructions[n].view.op == XR_LIR_ADD) addition = &block->instructions[n].view;
+        }
+    }
+    CHECK(addition);
+    /* A raw edit can preserve the scalar signature and be accepted in a
+     * generic cleanup while escaping the verified Checked scope family. */
+    addition->op = XR_LIR_MUL;
+    XrLirDiagnostic issue = {0};
+    CHECK(xr_lir_verify(output.module,&issue) == XR_LIR_VERIFY_ERROR);
+    CHECK(strstr(issue.message, "guarded exit"));
+    addition->op = XR_LIR_ADD;
+    OK(xr_lir_verify(output.module,NULL));
+    xr_lir_lowered_free(&output);
+}
+
 static void cold_task_scope(void) {
     const char *text = "fn child(n:i64)->i64 {print(n);return n}\n"
         "fn example(){\n scope {go child(1); go child(2)}\n print(3)\n}\nexample()";
@@ -1810,6 +1836,7 @@ static void cold_task_scope(void) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     cold_task_scope();
+    task_scope_guarded_operations();
     task_scope_raw_ownership();
     callable_source();
     assertion_declaration_and_scope_sources(argv[1]);

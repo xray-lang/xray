@@ -20,6 +20,14 @@ static const XrLirCleanupBlock *lir_cleanup_registration(const XrLirModule *m,
     return registration && registration->registration == target ? registration : NULL;
 }
 
+static bool lir_task_scope_frontier(const XrLirModule *m, const XrLirFunctionData *f, uint32_t owner, uint32_t role) {
+    if (!lir_cleanup_registration(m,owner,role)) return false;
+    uint32_t registration = m->functions[role - 1].cleanup_registration;
+    const XrLirInstructionView *branch = lir_terminator(f,registration - 1);
+    if (branch->op != XR_LIR_BR) return false;
+    return f->blocks[branch->edges[0].target - 1].instructions[0].view.op == XR_LIR_SCOPE_BEGIN;
+}
+
 static bool lir_cleanup_retirement(XrLirOp op) {
     switch (op) {
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:
@@ -66,6 +74,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return lir_cleanup_scalar(op->type) || op->type == XR_LIR_U64;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         return lir_cleanup_scalar(op->type);
+    case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: return true;
+    case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */
         return true;
@@ -112,6 +122,15 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_CALL: {
         const XrLirFunctionData *callee = &m->functions[op->callee - 1];
+        if (f->cleanup_owner && !callee->cleanup_owner && !callee->has_cleanups && callee->block_count == 1) {
+            const XrLirBlockData *block = callee->blocks;
+            if (!block->instruction_count || lir_terminator(callee,0)->op != XR_LIR_RET) return false;
+            for (uint32_t n=0; n+1<block->instruction_count; ++n) {
+                const XrLirInstructionView *inner = &block->instructions[n].view;
+                if (inner->op != XR_LIR_TASK_CHECK_CANCELLED && !lir_cleanup_nopanic(m,callee,inner)) return false;
+            }
+            return true;
+        }
         return callee->kind == XR_LIR_FUNCTION_EXTERNAL &&
             (callee->extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
              callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING);
@@ -172,8 +191,12 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
             if (phase != BODY) {
                 if (!lir_cleanup_retirement(call->op)) return false;
                 phase = RETIREMENT;
-            } else if (*frontier && !f->cleanup_owner && (call->op == XR_LIR_SCOPE_BEGIN ||
-                call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_TASK_RELEASE && i &&
+            } else if (*frontier && !f->cleanup_owner && lir_task_scope_frontier(m,f,owner,*frontier) &&
+                (call->op == XR_LIR_SCOPE_BEGIN || call->op == XR_LIR_CHANNEL_SEND ||
+                call->op == XR_LIR_CHANNEL_CLOSE || (call->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(call->type)) ||
+                (call->op == XR_LIR_STATE_REFERENCE && xr_lir_channel_endpoint(f->values[call->result - 1].state_reference.payload)) ||
+                call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_VALUE_DROP &&
+                xr_lir_channel_endpoint(f->values[call->operands[0] - 1].type)) || (call->op == XR_LIR_TASK_RELEASE && i &&
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
@@ -747,6 +770,23 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         }
         uint32_t from = meta ? meta->frontier : 0, remaining = from;
         if (from && !lir_cleanup_registration(m, owner, from)) return false;
+        for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
+            const XrLirInstructionView *probe = &block->instructions[i].view;
+            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND) continue;
+            if (i + 2 != block->instruction_count || term->op != XR_LIR_CONDBR ||
+                term->operands[0] != probe->result || term->edges[0].target == term->edges[1].target ||
+                lir_terminator(f,term->edges[0].target - 1)->op != XR_LIR_TASK_RAISE_CANCEL) return false;
+        }
+        if (term->op == XR_LIR_TASK_RAISE_CANCEL) {
+            if (!lir_cleanup_one_predecessor(g,b)) return false;
+            const XrLirBlockData *check = &f->blocks[g->predecessors[g->offsets[b]]];
+            if (check->instruction_count < 2) return false;
+            const XrLirInstructionView *probe = &check->instructions[check->instruction_count - 2].view;
+            const XrLirInstructionView *branch = &check->instructions[check->instruction_count - 1].view;
+            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND || branch->op != XR_LIR_CONDBR ||
+                branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
+                return false;
+        }
         const XrLirInstructionView *push = lir_directory_push_status(f,term);
         if (push) {
             if (!directory_loop || !lir_directory_push_exit(m,f,g,names,owner,from,b,push,&scalar_frame))
@@ -811,7 +851,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
                 !(f->cleanup_owner && !from && term->op == XR_LIR_TASK_AWAIT) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
-                term->op != XR_LIR_ARITHMETIC_PANIC) {
+                term->op != XR_LIR_ARITHMETIC_PANIC && term->op != XR_LIR_TASK_RAISE_CANCEL) {
                 return false;
             }
         }
@@ -943,12 +983,12 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                 if (call->op != XR_LIR_CALL || !task_roles[call->callee - 1])
                     continue;
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, f + 1, call->callee);
-                bool normal_return = term->op == XR_LIR_RET;
+                bool final_exit = term->op == XR_LIR_RET || term->op == XR_LIR_TASK_RAISE_CANCEL;
                 if (term->op == XR_LIR_BR) {
                     const XrLirBlockData *next = &body->blocks[term->edges[0].target - 1];
-                    normal_return = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
+                    final_exit = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
                 }
-                if (!registration || registration->frontier || body->cleanup_owner || !normal_return) {
+                if (!registration || registration->frontier || body->cleanup_owner || !final_exit) {
                     status = xr_lir_internal_error(d, "suspending cleanup requires a final normal exit",
                         f + 1, b + 1, i + 1, &call->source);
                     break;

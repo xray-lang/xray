@@ -38,6 +38,17 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner 
  * logical length is published. Only the fixed prefix is initialized here.
  * An owned field or a payload callback makes this preparation invalid. */
 XR_FUNC XrtManagedStatus xrt_managed_prepare_scalar_tail(XrtManagedOps *, size_t bytes, XrtManagedPending *);
+/* A SINGLE owner may retain one retired metadata allocation at each fixed
+ * size. Parked storage is uncharged; reopening observes the full billing and
+ * fault-injection rules of a fresh allocation. */
+typedef struct XrtMetadataSpare {
+    void *block;
+    size_t bytes;
+} XrtMetadataSpare;
+XR_FUNC XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *, XrtMetadataSpare *, size_t, void **);
+XR_FUNC void xrt_metadata_spare_return(XrtBillingOwner *, XrtMetadataSpare *, void *, size_t);
+XR_FUNC void xrt_metadata_spare_dispose(XrtBillingOwner *, XrtMetadataSpare *);
+
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
  * payload was released. Its bytes and block leave the billing owner exactly
  * as a release would; unparking charges them again under the same limits

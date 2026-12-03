@@ -14,7 +14,8 @@ struct XrtTaskScope {
     XrtSingleTask *members;
     XrtTaskId join;
     void *reserved_frame;
-    bool enclosing_mask;
+    XrtTaskFrameDrop reserved_drop;
+    bool enclosing_mask, body_raised;
     uint32_t pending, cancel_source;
     bool cancelling, closed, abandoned;
     XrtScopeExit exit;
@@ -70,12 +71,30 @@ XRAY_API bool xrt_native_task_mask_cleanup(void) {
     return previous;
 }
 
-XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
+XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     if (s) s->native_cancel_mask = previous;
+}
+XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
+    xrt_native_task_restore_cleanup_mask(previous);
     return step;
 }
 
+XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtTaskResult reason = {0};
+    if (!s || s->native_cancel_mask || !xrt_native_task_take_cancel(source, &reason)) return false;
+    s->current->unwinding_cancel = true;
+    s->current->cancel_source = reason.source_id;
+    return true;
+}
+_Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    if (!s || !s->current || !s->current->unwinding_cancel)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    xrt_native_task_check_result((XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
+    XR_UNREACHABLE();
+}
 XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
     XrtTaskResult result;
     if (!xrt_native_task_cancel_masked() && xrt_native_task_take_cancel(source,&result))
@@ -123,7 +142,10 @@ static void scope_destroy(XrtTaskScope *scope) {
     XrtSingleScheduler *s = scope->scheduler;
     xrt_execution_failure_drop(&scope->body_failure);
     XrtTaskId join = scope->join;
-    if (scope->reserved_frame) xrt_native_task_frame_free(scope->reserved_frame);
+    if (scope->reserved_frame) {
+        if (scope->reserved_drop) scope->reserved_drop(scope->reserved_frame);
+        else xrt_native_task_frame_free(scope->reserved_frame);
+    }
     xrt_managed_metadata_free(s->billing,scope,sizeof(*scope));
     (void)xrt_single_release(s,join);
 }
@@ -260,9 +282,35 @@ static void scope_publish_submit_failure(void *context) {
     xrt_native_managed_failure(failure->status,failure->source);
 }
 
+XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void *), void *context) {
+    if (scope->body_raised || scope->closed) return false;
+    if (xrt_execution_task_guard(operation,context,&scope->body_failure)) return true;
+    scope->body_raised = true;
+    return false;
+}
+
+XRAY_API bool xrt_native_scope_status(XrtTaskScope *scope, XrtManagedStatus status, uint32_t source) {
+    if (status == XRT_MANAGED_OK) return true;
+    ScopeSubmitFailure reason = {status, source};
+    return xrt_native_scope_guard(scope, scope_publish_submit_failure, &reason);
+}
+
+XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {
+    XR_CHECK(scope->reserved_frame && !scope->reserved_drop && drop, "scope reserves one typed continuation");
+    scope->reserved_drop = drop;
+    return scope->reserved_frame;
+}
+
+XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *scope) {
+    void *frame = scope->reserved_frame;
+    XR_CHECK(frame, "a lexical task scope reserves its first continuation before submission");
+    scope->reserved_frame = NULL;
+    return frame;
+}
+
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
     XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
-    if (scope->closed) return 0;
+    if (scope->closed || scope->body_raised) return 0;
     XrtTaskId child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     XrtManagedStatus status = (!!leaf != !!step) ?
@@ -272,27 +320,28 @@ XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWor
         return child;
     }
     ScopeSubmitFailure reason = {status, source};
-    XrtExecutionFailure failure = {0};
-    bool returned = xrt_execution_task_guard(scope_publish_submit_failure, &reason, &failure);
+    bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);
     XR_CHECK(!returned, "failed scope submission must produce a native failure");
-    (void)xrt_native_scope_leave(scope, XRT_SCOPE_NORMAL, xrt_task_failure_result(&failure), source);
-    xrt_execution_failure_drop(&failure);
     return 0;
 }
 
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *scope, void **frame, XrtTaskResult *result,
     uint32_t source) {
     scope->enclosing_mask = scope->scheduler->native_cancel_mask;
-    if (!scope->closed)
-        (void)xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,(XrtTaskResult){.kind=XRT_TASK_VALUE},source);
+    if (!scope->closed) {
+        /* leave takes its own copy. Move the pending failure out of the
+         * destination first, preserving ownership even for a String panic. */
+        XrtExecutionFailure pending = scope->body_failure;
+        scope->body_failure = (XrtExecutionFailure){0};
+        XrtTaskResult body = scope->body_raised ? xrt_task_failure_result(&pending) :
+            (XrtTaskResult){.kind=XRT_TASK_VALUE};
+        (void)xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,body,source);
+        xrt_execution_failure_drop(&pending);
+    }
     bool ready = false;
     check_status(xrt_single_poll(scope->scheduler,scope->join,&ready,result),source);
     if (ready) return 0;
-    if (!*frame) {
-        XR_CHECK(scope->reserved_frame,"pending scope needs its preallocated continuation");
-        *frame = scope->reserved_frame;
-        scope->reserved_frame = NULL;
-    }
+    if (!*frame) *frame = xrt_native_scope_take_frame(scope);
     return scope->join;
 }
 

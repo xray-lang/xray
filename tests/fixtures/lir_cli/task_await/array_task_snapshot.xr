@@ -1,0 +1,12 @@
+fn work(n: i64) -> i64 { return n + 5 }
+fn example() {
+    var tasks: Array<Task<i64, Never>> = []
+    tasks.push(go work(3))
+    const snapshot = tasks
+    tasks.push(go work(9))
+    for (entry in snapshot) { print(await entry) }
+    for (entry in tasks) {
+        print(await entry)
+    }
+}
+example()

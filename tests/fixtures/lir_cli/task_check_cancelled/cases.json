@@ -1,0 +1,38 @@
+{
+  "ready_nosuspend": {
+    "exit": 0,
+    "stdout": "2\n1\n1\n",
+    "stderr": ""
+  },
+  "unwind_suspending_defer": {
+    "exit": 1,
+    "stdout": "1\n2\n3\n4\n9\n5\n",
+    "stderr": "[Uncaught Cancellation] at {source}:27:5-27:5\n"
+  },
+  "masked_callee": {
+    "exit": 1,
+    "stdout": "1\n2\n3\n7\n4\n9\n",
+    "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n"
+  },
+  "unwind_sync_defer": {
+    "exit": 1,
+    "stdout": "1\n2\n3\n4\n7\n5\n",
+    "stderr": "[Uncaught Cancellation] at {source}:26:5-26:5\n"
+  },
+  "reject_argument": {
+    "source_error": ":1:6: error: Task.checkCancelled takes no arguments or type arguments"
+  },
+  "reject_type_argument": {
+    "source_error": ":1:6: error: Task.checkCancelled takes no arguments or type arguments"
+  },
+  "second_cancel_during_unwind": {
+    "exit": 1,
+    "stdout": "1\n2\n3\n4\n",
+    "stderr": "[Uncaught Cancellation] at {source}:32:5-32:5\n"
+  },
+  "cancelled_dependency_in_normal_cleanup": {
+    "exit": 1,
+    "stdout": "1\n4\n",
+    "stderr": "[Uncaught Cancellation] at {source}:4:5-4:5\n"
+  }
+}

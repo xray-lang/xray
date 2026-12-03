@@ -114,6 +114,22 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     }
 }
 
+/* A direct scalar helper can also be called from a masked cleanup when every
+ * operation is already safe there. Its explicit checks see the caller's mask. */
+static bool lower_cleanup_masked_leaf(Lower *c, uint32_t target) {
+    if (target >= c->source->function_count) return false;
+    const XrXirFunction *f = &c->source->functions[target];
+    if (f->block_count != 1 || !f->instruction_count ||
+        f->instructions[f->instruction_count - 1].op != XR_XIR_RETURN) return false;
+    uint8_t *uses = NULL;
+    bool safe = true;
+    for (uint32_t i=0; i+1<f->instruction_count && safe; ++i)
+        safe = f->instructions[i].op == XR_XIR_TASK_CHECK_CANCELLED ||
+            lower_cleanup_safe(c, f, &f->instructions[i], &uses);
+    xr_free(uses);
+    return safe;
+}
+
 /* Whether `test` compares `value` with the constant zero, and so which branch
  * edge leaves the comparison only when `value` is nonzero. The predicate is
  * the one the comparison lowers to: EQUAL carries its negation. */
@@ -912,5 +928,32 @@ static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const Xr
         !lower_cleanup_unwind(f, zero, frontier, 0, NULL) ||
         !lower_build(c, xr_lir_set_terminator(c->module, zero, &panic))) return false;
     f->blocks[b] = nonzero;
+    return true;
+}
+/* Latch the winning request before running lexical cleanup. Suspending
+ * cleanups can then resume and report that same issuer and location. */
+static bool lower_cleanup_cancel_edge(LowerFunction *f, uint32_t b) {
+    Lower *c = f->owner;
+    uint32_t frontier = f->source->blocks[b].frontier, role = lower_cleanup_role(f, frontier);
+    XrLirSource source = lower_source(c);
+    XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
+    XrLirValue pending = {0};
+    if (!f->exits) {
+        f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
+        if (!f->exits) return false;
+    }
+    XrLirInstruction probe = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND, .type=XR_LIR_I1, .source=source};
+    if (!lower_build(c, xr_lir_emit_value(c->module, entry, &probe, &pending)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &normal)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &cleanup)) ||
+        !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
+        !lower_build(c, xr_lir_internal_cleanup_block(c->module, cleanup, role, 0, NULL, 0))) return false;
+    XrLirInstruction branch = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operand_count=1, .operands=&pending,
+        .edge_count=2, .edges={{.target=cleanup},{.target=normal}}, .source=source};
+    XrLirInstruction raise = {.op=XR_LIR_TASK_RAISE_CANCEL, .type=XR_LIR_UNIT, .source=source};
+    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) ||
+        !lower_cleanup_unwind(f, cleanup, frontier, 0, NULL) ||
+        !lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
+    f->blocks[b] = normal;
     return true;
 }

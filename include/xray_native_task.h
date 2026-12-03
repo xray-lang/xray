@@ -5,7 +5,7 @@
  */
 #ifndef XRAY_NATIVE_TASK_H
 #define XRAY_NATIVE_TASK_H
-#include "xray_export.h"
+#include "xray_native_managed.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -80,12 +80,20 @@ typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t arg
 typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
 
 /* Reserve the caller's first suspend frame before accepting a child. A failed
- * scalar submission starts an abrupt drain and returns 0; later submissions
+ * submission records the failure and returns 0; later submissions
  * in that block also return 0. Poll transfers the reserved frame only when
  * pending. Finish drops the scope before delivering its original failure. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+/* A guarded operation transfers its first abrupt exit to the lexical group.
+ * Its caller releases the live body bindings before polling the drain. */
+XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
+/* Borrow the reserved storage to protect worker formals before the first
+ * member can start. The group drops these owners unless a suspension takes it. */
+XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
+XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 
@@ -116,6 +124,11 @@ typedef struct XrtTaskArgument {
 /* The worker borrows an ordered snapshot of count tagged arguments for its
  * first turn. Every endpoint occurrence retains one reference, including
  * repeated handles. A parked worker saves any still-live values itself. */
+XRAY_API void xrt_native_task_drop_managed_argument(void *);
+XRAY_API XrtTaskId xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativeTaskOwnedStart,
+    struct XrtManagedHeader *, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 /* Name the just-enqueued task before any other scheduler operation. The
@@ -138,8 +151,13 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);
+XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous);
 XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
 XRAY_API void xrt_native_task_checkpoint(uint32_t source_id);
+/* Guarded explicit cancellation first latches the issuer, runs lexical
+ * cleanups under the mask, then raises the original uncaught cancellation. */
+XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
+_Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);

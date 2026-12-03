@@ -158,7 +158,50 @@ static void canonical_locations_rejections(void) {
     OK(xrt_managed_frame_leave(root,parent.frame));
     OK(xrt_managed_root_destroy(&root)); fixture_finish(&fixture);
 }
+static void suspend_frame_locations(void) {
+    Fixture fixture; fixture_init(&fixture);
+    XrtBillingStats baseline=xrt_billing_owner_stats(fixture.billing);
+    XrtManagedRoot *first=NULL,*second=NULL;
+    OK(xrt_managed_root_new(fixture.billing,&first));
+    OK(xrt_managed_root_new(fixture.billing,&second));
+    XrtManagedFrameSpec spec={.slot_count=2,.payload_size=sizeof(uint64_t),.payload_alignment=alignof(uint64_t)};
+    XrtManagedFrameLocations view={0},resumed={0};
+    OK(xrt_managed_frame_enter_locations(first,&spec,&view));
+    *(uint64_t *)view.payload=42;
+    XrtManagedHeader *value=make_value(&fixture,70), *original=value, *borrow=NULL;
+    OK(xrt_managed_slot_adopt(view.frame,0,&value));
+    XrtManagedFrame *owned=NULL,*above=NULL;
+    OK(xrt_managed_frame_enter(first,1,&above));
+    BAD(xrt_managed_frame_suspend(first,view.frame,&owned));
+    OK(xrt_managed_frame_leave(first,above));
+    prepare_value(&fixture,view.frame,1,71);
+    BAD(xrt_managed_frame_suspend(first,view.frame,&owned));
+    CHECK(!owned && view.slots[1].pending.value);
+    OK(xrt_managed_slot_abort(view.frame,1));
+    CHECK(fixture.audit.count==1 && fixture.audit.events[0]==71);
+    xrt_billing_owner_fail_after(fixture.billing,0);
+    OK(xrt_managed_frame_suspend(first,view.frame,&owned));
+    BAD(xrt_managed_slot_borrow(owned,0,&borrow));
+    BAD(xrt_managed_frame_resume(second,&owned,&view)); /* Output must be empty. */
+    CHECK(owned==view.frame);
+    OK(xrt_managed_root_drain(first));
+    OK(xrt_managed_frame_resume(second,&owned,&resumed));
+    CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
+        resumed.slots==view.slots && resumed.busy!=view.busy && *(uint64_t *)resumed.payload==42);
+    OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));
+    CHECK(borrow==original);
+    BAD(xrt_managed_frame_discard(&resumed.frame));
+    OK(xrt_managed_frame_suspend(second,resumed.frame,&owned));
+    OK(xrt_managed_root_destroy(&first));
+    OK(xrt_managed_root_destroy(&second));
+    CHECK(fixture.audit.count==1);
+    OK(xrt_managed_frame_discard(&owned));
+    CHECK(!owned && fixture.audit.count==2 && fixture.audit.events[1]==70);
+    same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
+    fixture_finish(&fixture);
+}
 static void canonical_frame_locations(void) {
+    suspend_frame_locations();
     canonical_locations_live();
     canonical_locations_rejections();
     puts("canonical Frame locations: actual bindings, live tokens, callback busy and atomic failure PASS");

@@ -1,0 +1,42 @@
+import time
+
+fn marker() -> i64 { return 77 }
+
+fn finishCleanup() {
+    defer {
+        print(71)
+        const task = go marker()
+        print(await task)
+    }
+}
+
+fn member(rx: Receiver<i64>, ready: Sender<i64>) {
+    match (rx.recv()) {
+        Recv.Value { value: n } => print(n),
+        _ => print(-1),
+    }
+    ready.send(1)
+    finishCleanup()
+    // The pending scope cancellation must prevent this day-long wait.
+    time.sleep(86400000)
+    print(-2)
+}
+
+fn owner(tx: Sender<i64>, rx: Receiver<i64>, ready: Sender<i64>) {
+    scope {
+        go member(rx, ready)
+        for (i in 0..3) { tx.send(i + 41) }
+    }
+    print(-3)
+}
+
+fn mainTask() {
+    const (tx, rx) = Channel<i64>(0)
+    const (ready, ack) = Channel<i64>(0)
+    var task = go owner(tx, rx, ready)
+    // The worker has received the first send and the owner must send again.
+    ack.recv()
+    task.cancel()
+    await task
+}
+mainTask()

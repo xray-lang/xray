@@ -10,6 +10,7 @@
  *   Activations borrow code and normalized formal places. Their frames own
  *   every real reference; movable banks contain only scalar or POD transport.
  */
+#include "xray_native_task_array.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "runtime/native/xnative_host_environment.h"
@@ -1747,7 +1748,9 @@ static XrtManagedStatus rbc_value_checked_empty_array(const XrRbcModule *module,
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     XrtValueKind kind = rbc_value_kind(module,activation->code,access.result);
     XrtManagedStatus status;
-    if (kind == XRT_VALUE_ARRAY_INLINE) {
+    if (xrt_value_kind_is_task_array(kind)) {
+        status=xrt_native_task_array_create_checked(activation->frame,home->first_owner,kind,NULL,0);
+    } else if (kind == XRT_VALUE_ARRAY_INLINE) {
         status = xrt_native_array_inline_empty_checked(activation->frame,home->first_owner,
             activation->image,home->type);
     } else {

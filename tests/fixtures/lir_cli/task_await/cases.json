@@ -1,4 +1,8 @@
 {
+  "array_task_snapshot": {"exit": 0, "stdout": "8\n8\n14\n", "stderr": ""},
+  "array_task_unit": {"exit": 0, "stdout": "51\n67\n83\n", "stderr": ""},
+  "array_task_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "root_scalar_adapter": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "ready": {"exit": 0, "stdout": "7\n41\n42\n42\n", "stderr": ""},
   "fifo": {"exit": 0, "stdout": "0\n1\n2\n12\n11\n12\n", "stderr": ""},
   "panic": {"exit": 1, "stdout": "7\n0\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

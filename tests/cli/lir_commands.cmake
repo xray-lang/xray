@@ -524,6 +524,13 @@ add_test(NAME test_lir_cli_task_scope
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-scope)
 set_tests_properties(test_lir_cli_task_scope PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_task_check_cancelled
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_check_cancelled --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-check-cancelled)
+set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -543,7 +550,7 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
         target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/include" "${probe_dir}")
         target_link_libraries(${target} PRIVATE xray_native_runtime)
     endfunction()
-    xray_add_task_probe(test_native_task_frame_counts task_await/ready task_frame_probe.c)
+    xray_add_task_probe(test_native_task_frame_counts task_await/root_scalar_adapter task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
     set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 

@@ -350,6 +350,52 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
     const XrLirValueHome *staged=rbc_value_home(origin_owner.activation->code,origin_owner.value);
     return xrt_string_backing_append_place(place,origin_owner.activation->frame,staged->temporary_first_owner,types,suffix);
 }
+static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, XrtValueKind kind, uint32_t source) {
+    if (access.index==XR_LIR_ARRAY_OP_NEW) {
+        const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+        if (access.count>activation->snapshot_capacity/sizeof(XrtTaskId)) return XRT_MANAGED_ARGUMENT;
+        XrtTaskId *items=(XrtTaskId *)activation->snapshots;
+        for (uint32_t p=0; p<access.count; ++p) {
+            XrRbcRegister *reg=rbc_value_register(stack,activation,args[p]);
+            if (!reg || reg->bits>UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+            items[p]=(XrtTaskId)reg->bits;
+        }
+        XrtManagedStatus status=xrt_native_task_array_create_checked(activation->frame,home->temporary_first_owner,
+            kind,items,access.count);
+        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+    }
+    RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
+    XrtPlace place;
+    if (access.index==XR_LIR_ARRAY_OP_PUSH) {
+        XrtExternalOwner external;
+        XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place);
+        if (status!=XRT_MANAGED_OK) return status;
+        XrRbcRegister *item=rbc_value_register(stack,activation,args[1]);
+        if (!item || item->bits>UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+        const XrLirHomeWorkspace *scratch=&activation->code->homes->workspaces[access.window];
+        return xrt_native_task_array_push_checked(place,activation->frame,scratch->first_owner,(XrtTaskId)item->bits);
+    }
+    const XrtManagedHeader *owner=NULL;
+    XrtManagedStatus status=rbc_value_place(origin,false,0,&place);
+    if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&owner);
+    if (status!=XRT_MANAGED_OK) return status;
+    XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
+    if (!result) return XRT_MANAGED_ARGUMENT;
+    if (access.index==XR_LIR_ARRAY_OP_LEN) {
+        result->bits=(uint64_t)xrt_native_task_array_length(owner,source);
+        return XRT_MANAGED_OK;
+    }
+    if (access.index!=XR_LIR_ARRAY_OP_GET) return XRT_MANAGED_ARGUMENT;
+    XrRbcRegister *index=rbc_value_register(stack,activation,args[1]);
+    if (!index) return XRT_MANAGED_ARGUMENT;
+    int64_t at;
+    memcpy(&at,&index->bits,sizeof(at));
+    result->bits=xrt_native_task_array_get(owner,at,source);
+    if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
+    return XRT_MANAGED_OK;
+}
+
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.operation!=XR_RBC_VALUE_ARRAY) return rbc_value_binding_step(module,stack,activation,access,source);
@@ -357,6 +403,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     bool create=access.index==XR_LIR_ARRAY_OP_NEW || access.index==XR_LIR_ARRAY_OP_REPEAT ||
         access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,create ? access.result : args[0]);
+    if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH)
             return rbc_value_inline_class_push(module, stack, activation, access, args);

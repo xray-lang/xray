@@ -27,26 +27,60 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
         type->result != XR_XIR_NEVER) return "task scope with a non-Never error bound";
     XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier};
     bool additional_body = false;
-    for (uint32_t n = 1; n < block->count; ++n) {
-        const XrXirInstruction *op = &begin[n];
-        if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
-        if (op->op != XR_XIR_SCOPED_GO) {
-            additional_body |= n + 1 < block->count && op->op != XR_XIR_CONST_INT;
-            continue;
+    const XrXirBlock *join_block = NULL;
+    const XrXirInstruction *join = NULL;
+    for (uint32_t b = body; b < f->block_count && !join; ++b) {
+        const XrXirBlock *part = &f->blocks[b];
+        if (part->frontier != plan.frontier) return "task scope with non-linear body control flow";
+        if (part->panic) return "task scope with a panic handler";
+        for (uint32_t n = b == body; n < part->count; ++n) {
+            const XrXirInstruction *op = &f->instructions[part->first + n];
+            if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
+            if (op->op == XR_XIR_SCOPED_GO) {
+                if (b != body) return "task scope with non-linear body control flow";
+                if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
+                ++plan.member_count;
+                continue;
+            }
+            if (n + 1 == part->count) {
+                if (op->op == XR_XIR_SCOPE_JOIN && part->count == 1) {
+                    join = op;
+                    join_block = part;
+                    plan.join_block = b;
+                } else if (op->op != XR_XIR_JUMP && op->op != XR_XIR_BRANCH)
+                    return "task scope with non-linear body control flow";
+                continue;
+            }
+            switch (op->op) {
+            case XR_XIR_SLOT_LOAD:
+                additional_body |= !xr_xir_type_is_sender(m->types,op->type) &&
+                    !xr_xir_type_is_receiver(m->types,op->type);
+                break;
+            case XR_XIR_CONST_INT: case XR_XIR_CELL_READ: case XR_XIR_ADD_INT:
+                additional_body |= op->type != XR_XIR_I64;
+                break;
+            case XR_XIR_CELL_NEW: case XR_XIR_LT_INT:
+                additional_body |= xr_xir_operand_type(f,op->args[0]) != XR_XIR_I64;
+                break;
+            case XR_XIR_CELL_WRITE:
+                additional_body |= xr_xir_operand_type(f,op->args[1]) != XR_XIR_I64;
+                break;
+            case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
+                break;
+            default: additional_body = true; break;
+            }
         }
-        if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
-        ++plan.member_count;
     }
-    const XrXirInstruction *jump = &begin[block->count - 1];
-    if (jump->op != XR_XIR_JUMP) return "task scope with non-linear body control flow";
-    plan.join_block = jump->targets[0];
-    const XrXirBlock *join_block = &f->blocks[plan.join_block];
-    const XrXirInstruction *join = &f->instructions[join_block->first];
-    if (join_block->count != 1 || join->op != XR_XIR_SCOPE_JOIN)
-        return "task scope with non-linear body control flow";
+    if (!join || !plan.member_count) return "task scope with non-linear body control flow";
     if (join->immediate) return "task scope with an early exit";
-    if (!plan.member_count || join->args[0] != plan.group || join_block->frontier != plan.frontier)
-        return "task scope without a direct lexical member and matching join";
+    if (join->args[0] != plan.group) return "task scope without a matching lexical join";
+    for (uint32_t b = body; b < plan.join_block; ++b) {
+        const XrXirBlock *part = &f->blocks[b];
+        const XrXirInstruction *branch = &f->instructions[part->first + part->count - 1];
+        for (uint32_t e = 0; e < (branch->op == XR_XIR_BRANCH ? 2u : 1u); ++e)
+            if (branch->targets[e] <= body || branch->targets[e] > plan.join_block)
+                return "task scope with an edge escaping its lexical body";
+    }
     plan.normal_block = join->targets[0];
     plan.error_block = join->targets[1];
     const XrXirBlock *normal = &f->blocks[plan.normal_block], *error = &f->blocks[plan.error_block];

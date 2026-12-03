@@ -1,0 +1,9 @@
+fn value(n: i64) -> i64 { return n }
+
+fn readTwice() -> i64 {
+    const task = go value(21)
+    const first = await task
+    return first + await task
+}
+
+print(readTwice())

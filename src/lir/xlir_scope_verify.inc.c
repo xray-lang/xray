@@ -1,5 +1,28 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * A group capability is local to the registered body and its drain. */
+/* Raw LIR must obey the same abrupt-exit contract as Checked lowering.
+ * Only endpoint reads, submission and sends/close have guarded native paths. */
+static bool lir_scope_operation(const XrLirFunctionData *f, const XrLirInstructionView *op) {
+    switch (op->op) {
+    case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
+    case XR_LIR_TASK_RELEASE: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_CLOSE:
+    case XR_LIR_BR: case XR_LIR_CONDBR:
+        return true;
+    case XR_LIR_STATE_READ:
+        return xr_lir_channel_endpoint(op->type);
+    case XR_LIR_STATE_REFERENCE:
+        return xr_lir_channel_endpoint(f->values[op->result - 1].state_reference.payload);
+    case XR_LIR_VALUE_DROP:
+        return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type);
+    case XR_LIR_CONST:
+        return op->type == XR_LIR_I64 || op->type == XR_LIR_I1;
+    case XR_LIR_ADD: case XR_LIR_ICMP:
+        return f->values[op->operands[0] - 1].type == XR_LIR_I64;
+    default:
+        return false;
+    }
+}
+
 static bool lir_scope_body(const XrLirModule *m, const XrLirFunctionData *f, uint32_t owner,
     const LirGraph *g, uint32_t body, uint32_t group) {
     const XrLirBlockData *block = &f->blocks[body];
@@ -10,24 +33,14 @@ static bool lir_scope_body(const XrLirModule *m, const XrLirFunctionData *f, uin
     const XrLirFunctionData *helper = &m->functions[role - 1];
     if (helper->parameter_count || helper->block_count != 1 ||
         helper->blocks[0].instruction_count != 1 || lir_terminator(helper, 0)->op != XR_LIR_RET) return false;
-    uint32_t members = 0;
+    bool member = false;
     for (uint32_t i = 1; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op == XR_LIR_CONST) continue;
-        if (v->op != XR_LIR_SCOPED_GO || v->operands[0] != group) return false;
-        const XrLirInstructionView *release = &block->instructions[++i].view;
+        if (v->op != XR_LIR_SCOPED_GO) continue;
+        if (v->operands[0] != group) return false;
+        const XrLirInstructionView *release = &block->instructions[i + 1].view;
         if (release->op != XR_LIR_TASK_RELEASE || release->operands[0] != v->result) return false;
-        ++members;
+        member = true;
     }
-    const XrLirInstructionView *branch = lir_terminator(f, body);
-    if (!members || branch->op != XR_LIR_BR) return false;
-    uint32_t joining = branch->edges[0].target - 1;
-    const XrLirInstructionView *join = lir_terminator(f, joining);
-    if (!lir_cleanup_one_predecessor(g, joining) || f->blocks[joining].instruction_count != 1 ||
-        lir_cleanup_frontier(f, joining + 1) != role || join->op != XR_LIR_SCOPE_JOIN ||
-        join->operands[0] != group) return false;
-    uint32_t leaving = join->edges[0].target - 1;
-    const XrLirInstructionView *cleanup = &f->blocks[leaving].instructions[0].view;
-    return lir_cleanup_one_predecessor(g, leaving) && lir_cleanup_frontier(f, leaving + 1) == role &&
-        cleanup->op == XR_LIR_CALL && cleanup->callee == role;
+    return member;
 }

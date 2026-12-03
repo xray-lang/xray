@@ -255,3 +255,4 @@ XR_XIR_OP(BOOL_TRY_PARSE,7,OWNED,1,0,0)
  * the operand is the union. A synthesized enum reads its single variant field;
  * a Class-only union retags its handle. The result is an independent value. */
 XR_XIR_OP(DATA_UNION_GET,3,VALUE,1,0,0)
+XR_XIR_OP(TASK_CHECK_CANCELLED,7,UNIT,0,0,0)

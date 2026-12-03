@@ -43,7 +43,8 @@ typedef struct LirCConstructedType {
 } LirCConstructedType;
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
-    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u };
+    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
+    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -58,12 +59,13 @@ typedef struct LirC {
     size_t length, capacity;
     uint32_t *closure;
     uint32_t closure_count;
-    uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
+    uint16_t *seen;
+    uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
-    struct LirCTaskLive { uint32_t birth, last; bool spilled; } *task_live;
+    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
-    bool tasks, channels;
+    bool tasks, channels, explicit_checkpoint;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -483,6 +485,26 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
 }
+/* A verified frontier's registering branch identifies its private capability.
+ * The normal cleanup successor shares the role, but has already consumed it. */
+static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_t b) {
+    const XrLirBlockData *block = &f->blocks[b];
+    if (!block->cleanup || !block->cleanup->frontier) return 0;
+    const XrLirInstructionView *first = &block->instructions[0].view;
+    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
+    const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
+    if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
+    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
+    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
+    if (branch->op != XR_LIR_BR) return 0;
+    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
+    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
+}
+
+static uint32_t c_current_group(const LirC *c) {
+    return c_block_group(c, &c->request->module->functions[c->function.id - 1], c->block - 1);
+}
+
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"
 static void c_integer(LirC *c, const XrLirInstructionView *v);
@@ -584,6 +606,10 @@ static void c_path(LirC *, const XrLirSource *);
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->callee && v->callee <= c->request->module->function_count) {
+        bool root_call = c->function.id == c->request->entry.id && v->op == XR_LIR_CALL;
+        c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+    }
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
@@ -598,9 +624,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
     }
-    if (v->op == XR_LIR_SCOPED_GO) {
+    if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(v->operand_count - 1,
+        c->request->module->functions[v->callee - 1].parameter_types)) {
         for (uint32_t a = 1; a < v->operand_count; ++a) {
-            if (c_value_type(c, v->operands[a]) == XR_LIR_I64) continue;
+            if (c_value_type(c, v->operands[a]) == XR_LIR_I64 ||
+                (v->operand_count == 2 && xr_lir_channel_endpoint(c_value_type(c,v->operands[a])))) continue;
             c_error(c, XR_LIR_C_UNSUPPORTED, "native scope member requires scalar arguments");
             return;
         }
@@ -808,7 +836,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
-        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_RELEASE:
+        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
+            if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
+                c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -853,7 +883,7 @@ static void c_admit(LirC *c) {
                                                   (size_t) count * sizeof(uint32_t), &queue)))
         return;
     c->closure = queue;
-    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, 1, &seen)))
+    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*c->seen), &seen)))
         return;
     c->seen = seen;
     c_visit(c, c->request->entry.id);
@@ -1472,6 +1502,13 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t group = v->op == XR_LIR_CHANNEL_CLOSE ? c_current_group(c) : 0;
+    if (group) {
+        c_format(c,"    if (!xrt_native_scope_close(v%u, ",group);
+        c_value(c,v->operands[0]);
+        c_format(c,", %u)) goto xrl_scope_abort%u;\n",source,group);
+        return;
+    }
     if (v->op == XR_LIR_CHANNEL_NEW) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (!home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {
@@ -1681,6 +1718,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CALL: {
             XrLirFunctionView callee;
             xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, v->callee}, &callee);
+            bool masked = callee.cleanup_owner && c->explicit_checkpoint;
+            if (masked) c_text(c, "    { bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n");
             c_consumed_arguments_begin(c, &callee, v);
             c_text(c, "    ");
             if (v->result)
@@ -1713,6 +1752,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ");\n");
             c_consumed_arguments_end(c, &callee);
+            if (masked) c_text(c, "    xrt_native_task_restore_cleanup_mask(xrl_parent_mask); }\n");
             break;
         }
         case XR_LIR_BR:
@@ -1915,7 +1955,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         }
         c_signature(c, false);
-        uint8_t roles = c->seen[c->function.id - 1];
+        uint16_t roles = c->seen[c->function.id - 1];
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
