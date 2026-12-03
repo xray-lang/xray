@@ -15,6 +15,10 @@ static bool c_channel_wait(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
 }
+/* An untimed begin is its own cancellation checkpoint and records the mask. */
+static bool c_channel_checked(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+}
 
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
@@ -522,8 +526,9 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
         "            if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n", site);
 }
 
+static void c_task_restore_frame_values(LirC *c);
+
 static void c_task_restore_frame(LirC *c, uint32_t site) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "xrl_resume%" PRIu32 ": ;\n    xrt_native_task_check_result(dependency, %" PRIu32 ");\n"
         "    if (frame->owned) { XrtManagedFrameLocations homes = {0};\n"
         "        xrl_root = xrt_native_managed_root(%" PRIu32 ");\n", c->task_pc, site, site);
@@ -532,6 +537,23 @@ static void c_task_restore_frame(LirC *c, uint32_t site) {
         "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n", site);
     if (c->header_edges || c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
     c_text(c, "    }\n");
+    c_task_restore_frame_values(c);
+}
+
+/* One runtime call checks the dependency, links the parked frame and takes
+ * the channel result. The values copied back below are plain loads, so they
+ * may follow the take. */
+static void c_channel_restore_frame(LirC *c, uint32_t site) {
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtManagedFrameLocations homes = {0};\n"
+        "      answer = xrt_native_channel_i64_resume(&frame->wait, dependency, &frame->owned, &xrl_root, &homes, %" PRIu32 ");\n"
+        "      if (homes.frame) { xrl_frame = homes.frame; xrl_payload = homes.payload;", c->task_pc, site);
+    if (c->header_edges || c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
+    c_text(c, " }\n    }\n");
+    c_task_restore_frame_values(c);
+}
+
+static void c_task_restore_frame_values(LirC *c) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c->array_frame_block = 0;
     for (uint32_t id = 1; id <= f->value_count && c_request_poll(c); ++id) {
         XrLirType type = f->values[id - 1].type;
@@ -552,14 +574,14 @@ static void c_task_restore_frame(LirC *c, uint32_t site) {
 
 /* A pending native leaf transfers its token into this activation. Only
  * the scheduler resumes it. A token-aware spill rolls back on allocation failure. */
-static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const char *spill) {
+static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const char *spill, const char *masked) {
     c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &pending, %" PRIu32 ");\n"
         "        frame->%s = pending;\n", spill, site, member);
     if (c->task_parks_frame) c_task_save_frame(c, site);
     else c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=frame->%s.ready, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=xrt_native_task_cancel_masked()};\n",
-        member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=%s};\n",
+        member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, masked);
 }
 
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -568,7 +590,7 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_value(c, v->operands[0]);
     c_format(c, ", &pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
         site, c->task_pc);
-    c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill");
+    c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()");
     if (c->task_parks_frame) c_task_restore_frame(c, site);
     else c_task_restore(c, site);
     c_format(c, "      xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ");\nxrl_sleep_done%" PRIu32 ": ;\n    }\n",
@@ -585,12 +607,19 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n", site);
-    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill");
+    bool checked = c_channel_checked(v->op);
+    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill",
+        checked ? "frame->wait.masked" : "xrt_native_task_cancel_masked()");
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
-    if (c->task_parks_frame) c_task_restore_frame(c, site);
-    else c_task_restore(c, site);
-    c_format(c, "      answer = xrt_native_channel_i64_%sfinish(&frame->wait, %" PRIu32 ");\n"
-        "xrl_channel_ready%" PRIu32 ": ;\n", timed ? "timed_" : "", site, c->task_pc);
+    if (checked && c->task_parks_frame) {
+        c_channel_restore_frame(c, site);
+    } else {
+        if (c->task_parks_frame) c_task_restore_frame(c, site);
+        else c_task_restore(c, site);
+        c_format(c, "      answer = xrt_native_channel_i64_%sfinish(&frame->wait, %" PRIu32 ");\n",
+            timed ? "timed_" : "", site);
+    }
+    c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
         c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
@@ -750,7 +779,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_scope_send(c,v,c_current_group(c),site);
         return;
     }
-    if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || c_channel_wait(v->op))
+    if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
+        (c_channel_wait(v->op) && !c_channel_checked(v->op)))
         c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
     if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
         c_scope_instruction(c, v, site);

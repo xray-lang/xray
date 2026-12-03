@@ -330,26 +330,35 @@ static XrtChannelI64Result channel_i64_result(bool sending, XrtChannelResult out
     xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
 }
 
-static XrtChannelI64Result channel_i64_begin(XrtManagedHeader *endpoint, bool sending,
+static XrtChannelI64Result channel_i64_begin(XrtSingleScheduler *s, XrtManagedHeader *endpoint, bool sending,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
     if (!empty || empty->operation || empty->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtChannelResult outcome;
     XrtChannelWait *operation = NULL;
-    XrtManagedStatus status = xrt_channel_i64_block(xrt_execution_tasks(), endpoint, sending, &value,
-        &operation, &outcome);
+    XrtManagedStatus status = xrt_channel_i64_block(s, endpoint, sending, &value, &operation, &outcome);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (!operation) return channel_i64_result(sending, outcome, value, source);
     /* The held waiter carries the send payload for the entire suspension. */
-    *empty = (XrtChannelI64Wait){operation, XRT_TASK_PARKED};
+    *empty = (XrtChannelI64Wait){.operation=operation, .ready=XRT_TASK_PARKED, .masked=s->native_cancel_mask};
     return (XrtChannelI64Result){0};
+}
+XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
+    XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_i64_begin(xrt_execution_tasks(), endpoint, sending, value, empty, source);
+}
+static XrtChannelI64Result channel_i64_checked_begin(XrtManagedHeader *endpoint, bool sending,
+    int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    xrt_single_checkpoint(s, source);
+    return channel_i64_begin(s, endpoint, sending, value, empty, source);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader *sender,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_i64_begin(sender, true, value, empty, source);
+    return channel_i64_checked_begin(sender, true, value, empty, source);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_i64_begin(receiver, false, 0, empty, source);
+    return channel_i64_checked_begin(receiver, false, 0, empty, source);
 }
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {
     if (!wait) return;
@@ -376,6 +385,16 @@ static XrtChannelI64Result channel_i64_finish(XrtChannelI64Wait *wait, bool time
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_i64_finish(wait, false, source);
 }
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedFrame **parked, XrtManagedRoot **root, XrtManagedFrameLocations *homes, uint32_t source) {
+    if (dependency.kind != XRT_TASK_VALUE || dependency.failure) xrt_native_task_check_result(dependency, source);
+    if (*parked) {
+        *root = xrt_native_managed_root(source);
+        XrtManagedStatus status = xrt_managed_frame_resume(*root, parked, homes);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    }
+    return channel_i64_finish(wait, false, source);
+}
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_i64_finish(wait, true, source);
 }
@@ -395,7 +414,7 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     XrtManagedStatus status = sending ? xrt_channel_task_send_timeout(scheduler, endpoint, plan, &value, ms, &wait) :
         xrt_channel_task_recv_timeout(scheduler, endpoint, plan, ms, &wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    *empty = (XrtChannelI64Wait){wait.operation, wait.ready};
+    *empty = (XrtChannelI64Wait){.operation=wait.operation, .ready=wait.ready};
     bool ready = false;
     XrtTaskResult dependency;
     status = xrt_single_poll(scheduler, wait.ready, &ready, &dependency);

@@ -30,6 +30,11 @@ static XrtChannelI64Result observed_finish(XrtChannelI64Wait *wait, uint32_t sou
     ++finishes;
     return xrt_native_channel_i64_finish(wait, source);
 }
+static XrtChannelI64Result observed_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedFrame **parked, XrtManagedRoot **root, XrtManagedFrameLocations *homes, uint32_t source) {
+    ++finishes;
+    return xrt_native_channel_i64_resume(wait, dependency, parked, root, homes, source);
+}
 static void *observed_frame(size_t size, uint32_t source) {
     ++ordinary_frames;
     return xrt_native_task_frame_allocate(size, source);
@@ -39,6 +44,7 @@ static void *observed_frame(size_t size, uint32_t source) {
 #define xrt_native_channel_i64_recv_begin observed_recv
 #define xrt_native_channel_i64_spill observed_spill
 #define xrt_native_channel_i64_finish observed_finish
+#define xrt_native_channel_i64_resume observed_resume
 #define xrt_native_task_frame_allocate observed_frame
 #define main channel_program_main
 #include "task_program.inc"
@@ -53,8 +59,11 @@ int main(int argc, char **argv) {
 #else
     bool matched = sends == 2 && receives == 3 && !pending && !spills && !finishes && !ordinary_frames;
 #endif
-    /* A frame allocator can be absent entirely from the ready program. */
+    /* A frame allocator can be absent entirely from the ready program, and a
+     * pending take goes through either finish or resume, not both. */
     (void)observed_frame;
+    (void)observed_finish;
+    (void)observed_resume;
     if (status == 0 && matched) return 0;
     fprintf(stderr, "status=%d sends=%u receives=%u pending=%u spills=%u finishes=%u ordinary_frames=%u\n",
         status, sends, receives, pending, spills, finishes, ordinary_frames);
