@@ -1,5 +1,9 @@
 {
   "module_poll_snapshot": {"exit": 0, "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n", "stderr": ""},
+  "owner_after_scope_loop": {"exit": 0, "stdout": "done-0\ndone-0\ndone-3\ndone-3\n", "stderr": ""},
+  "conditional_array_owner": {"lowering_error": ":2:4: conditional or repeated task owner construction is not supported by LIR lowering yet"},
+  "repeated_array_owner": {"lowering_error": ":2:4: conditional or repeated task owner construction is not supported by LIR lowering yet"},
+  "return_before_owner": {"lowering_error": ":2:4: conditional or repeated task owner construction is not supported by LIR lowering yet"},
   "owned_await": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
   "owned_await_panic": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "owned_await_cancel": {"exit": 1, "stdout": "1\n42\n", "stderr": "[Uncaught Cancellation] at {source}:16:5-16:5\n"},

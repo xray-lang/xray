@@ -1,0 +1,25 @@
+import time
+
+const members = Atomic(0)
+fn member() { members.add(1) }
+fn worker(n: i64) -> string { time.sleep(1); return "done-${n}" }
+
+fn show(result: TaskResult<string, Never>) {
+    match (result) {
+        TaskResult.Success { value } => print(value),
+        _ => print("unexpected"),
+    }
+}
+
+fn run(count: i64) {
+    scope { for (i in 0..count) { go member() } }
+    var jobs: Array<Task<string, Never>> = []
+    jobs.push(go worker(members.load()))
+    var saved = jobs[0]
+    jobs = []
+    show(saved.awaitResult())
+    print(await saved)
+}
+
+run(0)
+run(3)

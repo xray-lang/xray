@@ -70,10 +70,9 @@ static XrLirStatus run(const SourceFixture *fixture) {
     return status;
 }
 
-int main(void) {
-    SourceFixture fixture =
-        source_fixture("fn add(n:i64)->i64{var i=0\nvar sum=0\nwhile(i<n){"
-                       "sum=sum+(i<2 ? i : i+1)\ni=i+1}\nreturn sum}\nprint(add(5))\n");
+static size_t check_allocation_failures(const char *source) {
+    SourceFixture fixture = source_fixture(source);
+    attempts = 0;
     OK(run(&fixture));
     size_t total = attempts;
     CHECK(total > 30);
@@ -87,7 +86,17 @@ int main(void) {
     OK(run(&fixture));
     source_fixture_free(&fixture);
 
-    fixture = source_fixture("fn answer()->i64{return len(\"unsupported\")}\nprint(answer())\n");
+    return total;
+}
+
+int main(void) {
+    size_t total = check_allocation_failures("fn add(n:i64)->i64{var i=0\nvar sum=0\nwhile(i<n){"
+        "sum=sum+(i<2 ? i : i+1)\ni=i+1}\nreturn sum}\nprint(add(5))\n");
+    total += check_allocation_failures("fn child()->i64{return 7}\nfn run(){"
+        "scope{for(i in 0..2){go child()}};const jobs=[go child()];const t=jobs[0];"
+        "print(await t);print(await t)}\nrun()\n");
+
+    SourceFixture fixture = source_fixture("fn answer()->i64{return len(\"unsupported\")}\nprint(answer())\n");
     OK(run(&fixture));
     source_fixture_free(&fixture);
 
