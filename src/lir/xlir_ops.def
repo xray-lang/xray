@@ -236,3 +236,8 @@ XR_LIR_OP(SCOPED_GO, "scoped_go", -1)
 XR_LIR_OP(SCOPE_JOIN, "scope_join", 1)
 XR_LIR_OP(CHANNEL_SEND_TIMEOUT, "channel_send_timeout", 3)
 XR_LIR_OP(CHANNEL_RECV_TIMEOUT, "channel_recv_timeout", 2)
+/* A group owns a separate membership reference to each scheduled child.
+ * JOIN consumes the lexical group after its single drain (including failures). */
+XR_LIR_OP(SCOPE_BEGIN, "scope_begin", 0)
+XR_LIR_OP(SCOPED_GO, "scoped_go", -1)
+XR_LIR_OP(SCOPE_JOIN, "scope_join", 1)
