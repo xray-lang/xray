@@ -224,9 +224,7 @@ fn main() {
 }
 main()
 ''', "child-cleanup\nparent-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
-    "a03_panic_only_pure": ('''try { print(42) }
-catch panic { print("unexpected") }
-''', "42\n", 0, ""),
+    "a03_panic_only_pure": invoke_case("a03_panic_only_pure"),
     "a03_a07_a08_spec": ('''enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
