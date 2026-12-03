@@ -1,0 +1,18 @@
+import time
+
+fn task(n: i64) -> string {
+    time.sleep(1)
+    return "result-${n}"
+}
+fn show(out: TaskResult<string,Never>) {
+    match (out) {
+        TaskResult.Success { value } => print(value),
+        _ => print("unexpected"),
+    }
+}
+fn main() {
+    var t = go task(17)
+    show(t.awaitResult())
+    show(t.awaitResult())
+}
+main()

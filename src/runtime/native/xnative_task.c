@@ -231,7 +231,7 @@ static XrtTaskStep invoke(XrtSingleScheduler *s,XrtSingleTask *t) {
         XrtTaskResult ready={0};
         if (t->dependency) {
             t->dependency->observed=true;
-            ready=t->dependency->step.result;
+            if (!t->step.completion_only) ready=t->dependency->step.result;
         }
         return t->step.resume(t->step.frame,ready);
     }
@@ -699,6 +699,12 @@ XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame 
     if (!xrt_managed_retain(result.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
     xrt_native_task_take_string(result, frame, slot, source);
 }
+XRAY_API bool xrt_native_task_is_ready(XrtTaskId id, uint32_t source) {
+    bool ready = false;
+    XrtTaskResult result = {0};
+    check_status(xrt_single_poll(xrt_execution_tasks(), id, &ready, &result), source);
+    return ready;
+}
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
     check_status(xrt_single_poll(xrt_execution_tasks(),id,&ready,out),source);
@@ -768,7 +774,7 @@ static void root_body(void *context) {
         XrtTaskResult ready={0};
         if (dependency) {
             dependency->observed=true;
-            ready=dependency->step.result;
+            if (!step.completion_only) ready=dependency->step.result;
         }
         s->driving=true;
         s->native_cancel_mask=step.cancel_masked;

@@ -74,6 +74,9 @@ struct XrtTaskStep {
     XrtTaskFrameDrop drop_frame;
     /* The pending operation is a cleanup or implicit join cancellation barrier. */
     bool cancel_masked;
+    /* Wake on the dependency's completion. A cancellation of the waiter still
+     * reaches the continuation as cancellation. */
+    bool completion_only;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame
@@ -163,6 +166,7 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
  * Failure drops the supplied callee and all of its delayed frames. */
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
+XRAY_API bool xrt_native_task_is_ready(XrtTaskId, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);

@@ -165,7 +165,7 @@ static bool lower_cleanup_nonzero(Lower *c, const XrXirFunction *f, uint32_t blo
         uint32_t from = UINT32_MAX, edge = 0, entries = 0;
         for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
             const XrXirInstruction *term = &f->instructions[f->blocks[b].first + f->blocks[b].count - 1];
-            uint32_t count = (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_AWAIT) ? lower_edge_count(c, term) : edges[term->op];
+            uint32_t count = (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c, term) : edges[term->op];
             for (uint32_t e = 0; e < count; ++e)
                 if (term->targets[e] == block) { from = b; edge = e; ++entries; }
             entries += f->blocks[b].panic == block;

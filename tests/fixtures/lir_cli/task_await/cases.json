@@ -1,4 +1,7 @@
 {
+  "await_result_string": {"exit": 0, "stdout": "result-17\nresult-17\n", "stderr": ""},
+  "await_result_failure": {"exit": 0, "stdout": "panic\npanic\ncancelled\n12\n", "stderr": ""},
+  "await_result_waiter_cancel": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},
   "poll_outcomes": {"exit": 0, "stdout": "pending\n77\n77\npanic\npanic\ncancelled\n", "stderr": ""},
   "poll_owned_string": {"exit": 0, "stdout": "pending\nvalue-21\nvalue-21\nvalue-21\n", "stderr": ""},
   "result_constructed": {"exit": 0, "stdout": "none\ncancelled\n42\n", "stderr": ""},

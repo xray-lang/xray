@@ -98,6 +98,7 @@ typedef struct {
     XrtSingleScheduler *scheduler;
     XrtTaskId task_wait;
     uint32_t task_wait_source;
+    bool await_result;
     XrtChannelI64Wait channel_wait;
     XrtChannelI64Select selection;
     XrtSleepWait sleep;
@@ -496,10 +497,13 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_TASK_AWAIT:
         if (a >= registers || b >= registers || !function->register_kinds) return false;
-        if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
-            if (a || c != 1) return false;
+        if (c == XR_RBC_AWAIT_COMPLETION) {
+            if (a || (function->register_kinds[b] != XR_RBC_TASK_I64 && function->register_kinds[b] != XR_RBC_TASK_STRING))
+                return false;
+        } else if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
+            if (a || c != XR_RBC_AWAIT_UNIT) return false;
         } else if (function->register_kinds[b] == XR_RBC_TASK_STRING) {
-            if (a || c != 2 || !xr_rbc_module_code_owner(module)) return false;
+            if (a || c != XR_RBC_AWAIT_STRING || !xr_rbc_module_code_owner(module)) return false;
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
@@ -1065,6 +1069,7 @@ static void xr_rbc_dispatch_task(void *context) {
     XrRbcExecution *execution = context;
     execution->stack.task_wait = 0;
     execution->stack.group_wait = false;
+    execution->stack.await_result = false;
     execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
         execution->pending->locations, &execution->pending->value, execution->entries);
 }
@@ -1163,7 +1168,7 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     XrRbcStatus status = child->pending->status;
     if (ok && status == XR_RBC_OK && child->stack.task_wait)
         return (XrtTaskStep){.wait_for=child->stack.task_wait, .frame=child,
-            .resume=rbc_worker_resume, .drop_frame=rbc_task_drop,
+            .resume=rbc_worker_resume, .drop_frame=rbc_task_drop, .completion_only=child->stack.await_result,
             .cancel_masked=child->stack.group_wait || rbc_task_cancel_masked(child->module, &child->stack)};
     XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
 

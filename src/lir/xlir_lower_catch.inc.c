@@ -63,7 +63,7 @@ static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,uint8_t *activ
         uint32_t block=queue[read],panic=f->blocks[block].panic;
         const XrXirInstruction *term=lower_term(c,f,block);
         if (!term) { good=false; break; }
-        uint32_t ordinary=(term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT) ? lower_edge_count(c,term) : edges[term->op];
+        uint32_t ordinary=(term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT || term->op==XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c,term) : edges[term->op];
         for (uint32_t e=0; e<ordinary+(panic!=0); ++e) {
             uint32_t next=e<ordinary ? term->targets[e] : panic;
             if (!active[next]) {
