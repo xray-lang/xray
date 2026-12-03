@@ -53,6 +53,18 @@ XR_FUNC void xrt_metadata_park(XrtBillingOwner *, size_t bytes);
 XR_FUNC XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *, size_t bytes);
 XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t bytes, size_t alignment);
 XR_FUNC void xrt_metadata_spare_dispose(XrtBillingOwner *, XrtMetadataSpare *);
+/* A SINGLE owner's free list of equal-sized metadata blocks. A block is
+ * charged when grown and stays charged while pooled, so popping never bills
+ * or fails. Pushing beyond the pool's limit releases the block instead. */
+typedef struct XrtMetadataPool {
+    void *head;
+    size_t bytes;
+    uint32_t count;
+} XrtMetadataPool;
+XR_FUNC XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *, XrtMetadataPool *, size_t bytes);
+XR_FUNC void *xrt_metadata_pool_pop(XrtMetadataPool *);
+XR_FUNC void xrt_metadata_pool_push(XrtBillingOwner *, XrtMetadataPool *, void *);
+XR_FUNC void xrt_metadata_pool_dispose(XrtBillingOwner *, XrtMetadataPool *);
 
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
  * payload was released. Its bytes and block leave the billing owner exactly
