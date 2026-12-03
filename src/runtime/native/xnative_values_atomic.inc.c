@@ -14,6 +14,10 @@ typedef struct NativeAtomicCell {
     _Atomic(uint64_t) bits;
 } NativeAtomicCell;
 
+_Static_assert(_Alignof(NativeAtomicCell) >= _Alignof(_Atomic(uint64_t)) &&
+    offsetof(NativeAtomicCell, bits) % _Alignof(_Atomic(uint64_t)) == 0,
+    "managed atomic cell must preserve the provider's payload alignment");
+
 /* The distinct lifecycle function identifies this scalar object layout when
  * a value crosses an untyped managed frame or module slot. */
 static void atomic_cell_drop(XrtManagedHeader *owner, void *context) {
@@ -43,6 +47,7 @@ static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *co
     const AtomicInitial *initial = context;
     cell->kind = initial->kind;
     atomic_init(&cell->bits, initial->bits);
+    /* Providers may guarantee lock freedom only for particular addresses. */
     return atomic_is_lock_free(&cell->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 
