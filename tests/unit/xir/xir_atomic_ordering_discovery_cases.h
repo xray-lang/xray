@@ -9,6 +9,7 @@
 #ifndef XIR_ATOMIC_ORDERING_DISCOVERY_CASES_H
 #define XIR_ATOMIC_ORDERING_DISCOVERY_CASES_H
 #include "xir/xxir_declarations.h"
+#include "shared/xnative_declaration.h"
 static void atomic_ordering_dependencies(void) {
     char foreign[XR_TEST_PATH_MAX];CHECK(snprintf(foreign,sizeof(foreign),"%s/foreign.xr",directory_path)>0);
     FILE *f=fopen(foreign,"wb");CHECK(f);CHECK(fputs("export fn normal()->i64{return 1}\n",f)>=0 && fclose(f)==0);
@@ -21,17 +22,50 @@ static void atomic_ordering_dependencies(void) {
     xr_compile_session_free(session);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source.snapshot);
     const XrXirModule *module=xr_xir_compile_artifact_module(source.checked);CHECK(view&&module&&module->declarations);
-    CHECK(view->module_count==3 && module->declarations->module_count==3);
-    uint32_t fi=UINT32_MAX,oi=UINT32_MAX;
-    for(uint32_t i=0;i<view->module_count;++i){
-        if(strstr(view->modules[i].path,"foreign.xr"))fi=i;
-        if(!strcmp(view->modules[i].identity,"stdlib-module-v1:module=7:prelude:path=27:prelude/builtin_symbols.def"))oi=i;
+    /* The query snapshot also owns declarations for native prelude methods.
+     * Only the two scripts and governed Ordering source participate in the Checked dependency graph. */
+    const char *const checked[] = {
+        "module-id-v1:kind=6:script:namespace=0::path=7:main.xr",
+        "module-id-v1:kind=6:script:namespace=0::path=10:foreign.xr",
+        "stdlib-module-v1:module=7:prelude:path=27:prelude/builtin_symbols.def"
+    };
+    CHECK(module->declarations->module_count == 3);
+    uint32_t id[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
+    for (uint32_t n = 0; n < 3; ++n) {
+        const XrXirSourceModule *row = &module->declarations->modules[n];
+        for (uint32_t k = 0; k < 3; ++k) {
+            if (row->name_length != strlen(checked[k]) || memcmp(row->name, checked[k], row->name_length)) continue;
+            CHECK(id[k] == UINT32_MAX);
+            id[k] = n;
+        }
     }
-    CHECK(fi!=UINT32_MAX && oi!=UINT32_MAX && fi!=oi);
-    CHECK(module->declarations->modules[fi].dependency_count==0);
-    bool root_dep=false;const XrXirSourceModule *root=&module->declarations->modules[0];
-    for(uint32_t i=0;i<root->dependency_count;++i)if(root->dependencies[i]==oi)root_dep=true;
-    CHECK(root_dep);atomic_source_query(view,AS_ORDERING);
+    CHECK(id[0] == module->declarations->root_module && id[1] != UINT32_MAX && id[2] != UINT32_MAX);
+    unsigned seen = 0;
+    const char prefix[] = "xray-native:prelude/";
+    for (uint32_t n = 0; n < view->module_count; ++n) {
+        const XrXirSourceQueryModule *row = &view->modules[n];
+        CHECK(row->identity);
+        for (uint32_t p = 0; p < n; ++p) CHECK(strcmp(row->identity, view->modules[p].identity));
+        uint32_t k = 0;
+        while (k < 3 && strcmp(row->identity, checked[k])) ++k;
+        if (k < 3) {
+            seen |= 1u << k;
+            continue;
+        }
+        CHECK(!strncmp(row->identity, prefix, sizeof(prefix) - 1));
+        const XrNativeTypeDeclaration *native = xr_native_declaration_by_name(row->identity + sizeof(prefix) - 1);
+        CHECK(native && !strcmp(row->identity, native->identity));
+        CHECK(row->path && !strcmp(row->path, native->source_path));
+        CHECK(!memcmp(&row->fingerprint, &native->source_fingerprint, sizeof(row->fingerprint)));
+    }
+    CHECK(seen == 7u);
+    const XrXirSourceModule *root = &module->declarations->modules[id[0]];
+    CHECK(root->dependency_count == 2);
+    CHECK((root->dependencies[0] == id[1] && root->dependencies[1] == id[2]) ||
+          (root->dependencies[0] == id[2] && root->dependencies[1] == id[1]));
+    CHECK(module->declarations->modules[id[1]].dependency_count == 0);
+    CHECK(module->declarations->modules[id[2]].dependency_count == 0);
+    atomic_source_query(view,AS_ORDERING);
     xr_xir_compile_source_result_free(&source);library_compile_owner_drop(&owner);CHECK(remove(foreign)==0);
 }
 static void atomic_ordering_discovery_controls(void) {
