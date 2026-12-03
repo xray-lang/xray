@@ -33,6 +33,7 @@ enum { XRT_ROOT_PARKED_FRAMES = 8 };
 struct XrtManagedRoot {
     XrtManagedHeader header;
     XrtManagedFrame *top;
+    XrtManagedStrand *detached;
     XrtManagedOps *frame_ops;
     XrtManagedFrame *parked[XRT_ROOT_PARKED_FRAMES];
     size_t parked_count;
