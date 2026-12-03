@@ -14,6 +14,17 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+/* A positive sleep owns its timer and one ready promise until finish or
+ * unwind. A zero duration completes inline and leaves the token empty. */
+typedef struct XrtSleepWait {
+    struct XrtSleepOperation *operation;
+    XrtTaskId ready;
+} XrtSleepWait;
+XRAY_API void xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
+XRAY_API void xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
+XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
+XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
+
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED
 } XrtTaskResultKind;
