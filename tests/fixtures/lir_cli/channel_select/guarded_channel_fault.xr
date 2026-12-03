@@ -1,0 +1,9 @@
+fn worker() -> i64 {
+    defer { print("cleanup") }
+    const (tx, rx) = Channel<i64>(3)
+    tx.close()
+    return 7
+}
+
+var task = go worker()
+print(task.awaitResult().ordinal)

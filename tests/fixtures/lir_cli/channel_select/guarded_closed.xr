@@ -1,0 +1,7 @@
+fn main() {
+    defer { print("select-cleanup") }
+    const (tx, rx) = Channel<string>()
+    tx.close()
+    select { "payload" to tx => { print("unreachable") } }
+}
+main()

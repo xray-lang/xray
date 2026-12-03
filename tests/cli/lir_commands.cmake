@@ -578,6 +578,13 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     set_tests_properties(test_native_channel_ready_frames test_native_channel_pending_frames
         PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 
+    xray_add_task_probe(test_native_checked_channel_rollback channel_select/guarded_channel_fault channel_checked_fault_probe.c)
+    target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    foreach(fault IN ITEMS frame allocation projection)
+        add_test(NAME test_native_checked_channel_${fault} COMMAND test_native_checked_channel_rollback ${fault})
+        set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership")
+    endforeach()
+
     xray_add_task_probe(test_native_sleep_capture_rollback task_await/guarded_sleep_captures task_sleep_capture_probe.c)
     target_include_directories(test_native_sleep_capture_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME test_native_sleep_capture_rollback COMMAND test_native_sleep_capture_rollback)

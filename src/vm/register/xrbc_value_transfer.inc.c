@@ -372,8 +372,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_HOST_DIRECTORY_FRAME:
         return true;
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
+    case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD:
+    case XR_RBC_VALUE_CHECKED_CHANNEL_NEW:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
-        if ((access.source && !rbc_value_flow_bits(state,code,access.source)) || access.window >= state->function->register_count ||
+        if ((access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD ?
+                !rbc_value_flow_read(state,code,access.source,&incoming) :
+                (access.source && !rbc_value_flow_bits(state,code,access.source))) ||
+            access.window >= state->function->register_count ||
             !rbc_bits_destination(state,access.window)) return false;
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
@@ -470,7 +475,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->state[call.window]=RBC_EMPTY;
         state->origin[call.window]=0;
         uint32_t producer=access.operation==XR_RBC_VALUE_CHECKED_ERROR &&
-            call.operation==XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ? index+1 : 0;
+            (call.operation==XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(call.operation)) ? index+1 : 0;
         return !access.result || rbc_value_flow_write(state,code,access.result,
             (RbcValueEdgeState){.value={producer,RBC_BITS}});
     }

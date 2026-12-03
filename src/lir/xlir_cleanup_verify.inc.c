@@ -78,11 +78,15 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_GO: case XR_LIR_TASK_RELEASE:
         /* These operations allocate, borrow or schedule without running a guest callback. */
         return true;
+    case XR_LIR_CHANNEL_CLOSE:
+        return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type);
+    case XR_LIR_VALUE_DROP:
+        return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
+            xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
+            xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_STATE_REFERENCE: return true;
     case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
-    case XR_LIR_VALUE_DROP:
-        return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: return true;
     case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
     case XR_LIR_LITERAL_ADDR:
@@ -845,6 +849,15 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             frame_source |= matching_source;
             continue;
         }
+        if (xr_lir_checked_channel(term->op)) {
+            if (!from || remaining != from ||
+                !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
+                !lir_cleanup_one_predecessor(g, term->edges[1].target - 1) ||
+                lir_cleanup_frontier(f, term->edges[0].target) != from ||
+                lir_cleanup_frontier(f, term->edges[1].target) != from ||
+                lir_terminator(f, term->edges[1].target - 1)->op != XR_LIR_MANAGED_FAILURE) return false;
+            continue;
+        }
         if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY) {
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
@@ -857,7 +870,17 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (term->op == XR_LIR_MANAGED_FAILURE) {
             if (!lir_cleanup_one_predecessor(g, b)) return false;
             const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
-            if (origin->op != XR_LIR_CHECKED_EMPTY_ARRAY || origin->edges[1].target != b + 1) return false;
+            if (origin->edge_count != 2 || origin->edges[1].target != b + 1) return false;
+            if (xr_lir_checked_channel(origin->op)) {
+                if (!from || remaining || term->operand_count != 1 || term->operands[0] != block->parameters[0] ||
+                    !lir_cleanup_same_source(&origin->source, &term->source)) return false;
+                for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
+                    const XrLirInstructionView *instruction = &block->instructions[i].view;
+                    if (!lir_cleanup_retirement(instruction->op) &&
+                        !(instruction->op == XR_LIR_CALL && m->functions[instruction->callee - 1].cleanup_owner == owner))
+                        return false;
+                }
+            } else if (origin->op != XR_LIR_CHECKED_EMPTY_ARRAY) return false;
             continue;
         }
         if (term->op == XR_LIR_HOST_DIRECTORY_FAIL) return false;

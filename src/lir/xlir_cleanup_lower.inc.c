@@ -970,8 +970,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
     for (uint32_t v = 0; v < function->value_count; ++v) {
         if (!owners->forward[v]) continue;
         const XrLirValueData *value = &function->values[v];
-        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type)))
-            return lower_unsupported(c, "channel send cleanup with a live non-String, non-endpoint owner");
+        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) && !xr_lir_channel_pair(c->module, value->type)))
+            return lower_unsupported(c, "channel operation cleanup with an unsupported live owner");
         ++owners->count;
     }
     if (!owners->count) return true;
@@ -992,6 +992,57 @@ static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *valu
         if (id && id <= owners->original_count && owners->forward[id - 1])
             values[i].id = owners->forward[id - 1];
     }
+}
+
+static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t result,
+    const XrXirInstruction *op, LowerGuardOwners *owners) {
+    Lower *c = f->owner;
+    if (!f->exits) {
+        f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
+        if (!f->exits) return false;
+    }
+    XrLirBlock entry = f->blocks[block], normal = {0}, failure = {0};
+    XrLirType type = lower_type(c, op->type);
+    uint32_t frontier = f->source->blocks[block].frontier;
+    uint32_t role = lower_cleanup_role(f, frontier);
+    XrLirSource source = lower_source(c);
+    XrLirValue input, fault;
+    XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
+    if (!types) return false;
+    types[0] = type;
+    if (owners->count) memcpy(types + 1, owners->types, owners->count * sizeof(*types));
+    bool added = lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &normal));
+    types[0] = XR_LIR_U64;
+    added = added && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &failure));
+    xr_free(types);
+    if (!added || !lower_value(f, op->args[0], &input) ||
+        !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &f->values[result])) ||
+        !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &fault)) ||
+        !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
+        !lower_build(c, xr_lir_internal_cleanup_block(c->module, failure, role, 0, NULL, 0))) return false;
+    bool field = op->op == XR_XIR_TUPLE_FIELD;
+    XrLirInstruction check = {.op=field ? XR_LIR_CHECKED_CHANNEL_FIELD : XR_LIR_CHECKED_CHANNEL_NEW,
+        .type=type,.bits=field ? (uint64_t)op->immediate : 0,.operands=&input,.operand_count=1,
+        .edge_count=2,.edges={{.target=normal,.argument_count=owners->count,.arguments=owners->values},
+            {.target=failure,.argument_count=owners->count,.arguments=owners->values}},.source=source};
+    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check)) ||
+        !lower_cleanup_unwind(f, failure, frontier, 0, NULL)) return false;
+    for (uint32_t a = 0; a < owners->count; ++a) {
+        XrLirValue retired, continued;
+        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + 1, &continued)) ||
+            !lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
+        owners->forward[owners->values[a].id - 1] = continued.id;
+        XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,
+            .operands=&retired,.operand_count=1,.source=source};
+        if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
+    }
+    XrLirInstruction rethrow = {.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .operands=&fault,.operand_count=1,.source=source};
+    if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
+    lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
+    lower_guard_forward(owners, f->current, f->cell_count);
+    f->blocks[block] = normal;
+    return true;
 }
 
 static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *probe,

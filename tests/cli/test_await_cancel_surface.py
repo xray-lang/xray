@@ -147,14 +147,7 @@ assertPanics(fn() { tx.send("owned payload") })
 print("alive")
 ''', "3\n3\nalive\n", 0, ""),
     "select_send": invoke_case("select_send"),
-    "select_closed": ('''fn main() {
-    defer { print("select-cleanup") }
-    const (tx, rx) = Channel<string>()
-    tx.close()
-    select { "payload" to tx => { print("unreachable") } }
-}
-main()
-''', "select-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
+    "select_closed": (INVOKE_FIXTURES.parent / "channel_select/guarded_closed.xr", "select-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
     "markers": invoke_case("markers"),
     "timeout_success": ('''fn value() -> i64 { return 42 }
 var task = go value()

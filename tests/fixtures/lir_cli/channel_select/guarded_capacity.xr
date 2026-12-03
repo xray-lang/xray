@@ -1,0 +1,7 @@
+fn openPair(n: i64) {
+    defer { print("cleanup") }
+    const pair = Channel<string>(n)
+    print("allocated")
+}
+openPair(1)
+openPair(-1)

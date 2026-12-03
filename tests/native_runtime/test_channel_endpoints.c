@@ -5,6 +5,9 @@
  */
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_string_backing_ops.h"
+#include "runtime/native/xnative_value.h"
+#include "runtime/native/xnative_values.h"
+#include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -262,12 +265,55 @@ static void unit_and_failures(Fixture *f) {
     CHECK(false);
 }
 
+static void checked_channel_constructor(bool string) {
+    XrtValueRoot values = {0};
+    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&values});
+    XrtBillingOwner *billing = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_native_values_prepare(&values, &billing));
+    OK(xrt_native_managed_root_checked(&root));
+    OK(xrt_managed_frame_enter(root, 2, &frame));
+    OK(xrt_native_channel_new_checked(frame, 0, 2, string));
+
+    XrtManagedHeader *original[2] = {0};
+    for (size_t end = 0; end < 2; ++end) {
+        OK(xrt_managed_slot_borrow(frame, end, &original[end]));
+        CHECK(original[end]);
+    }
+    XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    /* Each endpoint, the queue, and the rows have independent allocations. */
+    for (size_t fail = 0; fail < 4; ++fail) {
+        xrt_billing_owner_fail_after(billing, fail);
+        CHECK(xrt_native_channel_new_checked(frame, 0, 3, string) == XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        for (size_t end = 0; end < 2; ++end) {
+            XrtManagedHeader *current = NULL;
+            OK(xrt_managed_slot_borrow(frame, end, &current));
+            CHECK(current == original[end]);
+        }
+        XrtBillingStats after = xrt_billing_owner_stats(billing);
+        CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
+    }
+    CHECK(xrt_native_channel_new_checked(frame, 1, 3, string) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_native_channel_new_checked(frame, 0, -1, string) == XRT_MANAGED_BOUNDS);
+    OK(xrt_native_channel_new_checked(frame, 0, 3, string));
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(frame, 0, &current));
+    CHECK(current && xrt_native_channel_capacity(current, 0) == 3);
+    OK(xrt_managed_frame_leave(root, frame));
+    CHECK(xrt_value_root_drain(&values) == XR_OS_IO_OK);
+    (void)xrt_value_root_bind(previous);
+}
+
 void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_scheduler_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_wait_cases(const XrtChannelTypes *, XrtValuePlan *);
 
 int main(void) {
+    checked_channel_constructor(false);
+    checked_channel_constructor(true);
     Fixture f = {0};
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &f.billing));
     XrtBillingStats initial = xrt_billing_owner_stats(f.billing);

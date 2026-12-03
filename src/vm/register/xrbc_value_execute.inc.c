@@ -2090,11 +2090,17 @@ static bool rbc_channel_string_block(XrRbcStack *stack, XrtManagedHeader *endpoi
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
-    if (access.operation==XR_RBC_VALUE_CHANNEL_NEW) {
+    if (access.operation==XR_RBC_VALUE_CHANNEL_NEW || access.operation==XR_RBC_VALUE_CHECKED_CHANNEL_NEW) {
         int64_t capacity;
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
         const XrtValueImageType *pair=&activation->image->types[result->type-1];
         uint32_t sender=activation->image->slots[pair->first_field].type;
+        if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW) {
+            XrtManagedStatus status = xrt_native_channel_new_checked(activation->frame, result->first_owner,
+                capacity, activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING);
+            stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)status;
+            return XRT_MANAGED_OK;
+        }
         if (activation->image->types[sender-1].kind==XRT_VALUE_SENDER_STRING)
             xrt_native_channel_string_new(activation->frame,result->first_owner,capacity,source);
         else xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
@@ -2345,13 +2351,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
-            code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY) {
+            (code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
+             rbc_value_checked_channel(code->accesses[operation.index].operation))) {
             if (rbc_value_checked_receive(stack,frame,code,operation) != XRT_MANAGED_OK) return XR_RBC_INVALID;
             frame->pc = pc;
             return XR_RBC_OK;
         }
         XrtManagedStatus preparation = XRT_MANAGED_OK;
-        XrRbcStatus status = operation.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ?
+        XrRbcStatus status = (operation.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
+            rbc_value_checked_channel(operation.operation)) ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
         if (status!=XR_RBC_OK) return status;
@@ -2382,7 +2390,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if ((access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) ||
-        access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD) {
+        (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
             access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)
@@ -2607,6 +2615,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_CHECKED_ERROR:
         status = rbc_value_checked_receive(stack,&stack->frames[activation->depth - 1],activation->code,access);
         break;
+    case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD: {
+        XrRbcValueAccess field = {.operation=XR_RBC_VALUE_RECORD_FIELD,.index=access.index,
+            .source=access.source,.result=access.result};
+        XrtManagedStatus checked = rbc_value_inline_step(module,stack,activation,field,source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
+        break;
+    }
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
         status = rbc_value_checked_empty_array(module,stack,activation,access);
         break;
