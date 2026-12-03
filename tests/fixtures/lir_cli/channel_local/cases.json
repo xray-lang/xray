@@ -2,5 +2,6 @@
   "buffer": {"exit": 0, "stdout": "1\nfalse\n0\n1\n42\n1\n3\n", "stderr": ""},
   "alias_close": {"exit": 0, "stdout": "1\n1\ntrue\n3\ntrue\n", "stderr": ""},
   "factory": {"exit": 0, "stdout": "0\n-42\n", "stderr": ""},
+  "worker": {"exit": 0, "stdout": "1\n42\n42\n", "stderr": ""},
   "drain": {"exit": 0, "stdout": "0\n-8\n3\n", "stderr": ""}
 }
