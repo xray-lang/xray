@@ -28,6 +28,8 @@ typedef struct ChannelQueue {
     void *rows;
     size_t stride, alignment, bytes;
     uint32_t capacity;
+    /* An i64 element has no owners and transfers as its eight bytes. */
+    bool i64;
     /* One released plain waiter of this queue's exact extent, reused by the
      * next blocking operation instead of a new metadata allocation. */
     _Atomic(XrtChannelWait *) spare_wait;
@@ -128,10 +130,7 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
     if (!xrt_value_kind_is_channel_endpoint(kind) || !xrt_managed_layout_matches(owner,&channel_end_spec)) return NULL;
     const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
-    XrtValuePlanSpec payload;
-    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
-        xrt_value_plan_view(end->queue->element,&payload)==XRT_MANAGED_OK && payload.kind==XRT_VALUE_I64 ?
-        end->queue->element : NULL;
+    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue && end->queue->i64 ? end->queue->element : NULL;
 }
 
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
@@ -203,7 +202,8 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     if (rows) memset(rows, 0, bytes);
     ChannelQueue *q = memory;
     *q = (ChannelQueue){.billing = types->billing, .element = element, .rows = rows,
-        .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity}};
+        .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity},
+        .i64 = shape.kind == XRT_VALUE_I64};
     atomic_init(&q->ends, 2);
     atomic_init(&q->locked, false);
     atomic_init(&q->spare_wait, NULL);
@@ -249,6 +249,17 @@ static void wait_finish_locked(ChannelWaitList *list, XrtChannelWait *w, XrtChan
 static void wait_complete_all_locked(ChannelWaitList *list, XrtChannelResult result, XrtChannelWait **notify) {
     while (list->head) wait_finish_locked(list, list->head, result, notify);
 }
+static XrtManagedStatus queue_copy(const ChannelQueue *q, const void *source, void *empty) {
+    if (!q->i64) return xrt_value_copy_empty(q->element, source, empty);
+    memcpy(empty, source, sizeof(int64_t));
+    return XRT_MANAGED_OK;
+}
+static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *empty) {
+    if (!q->i64) return xrt_value_move_empty(q->element, source, empty);
+    memcpy(empty, source, sizeof(int64_t));
+    memset(source, 0, sizeof(int64_t));
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, XrtChannelResult *result,
     XrtChannelWait **notify, XrtChannelSelection *exclude) {
     XrtChannelWait *peer;
@@ -256,7 +267,7 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
     else if (q->receiver_closed) *result = XRT_CHANNEL_NO_RECEIVERS;
     else if ((peer = channel_peer(&q->receivers, exclude, true))) {
         if (q->stride) {
-            XrtManagedStatus status = xrt_value_copy_empty(q->element, value, peer->value);
+            XrtManagedStatus status = queue_copy(q, value, peer->value);
             if (status != XRT_MANAGED_OK) {
                 if (peer->offer) wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_EMPTY, notify);
                 return status;
@@ -272,7 +283,7 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
         uint32_t slot;
         XR_CHECK(xr_channel_buffer_push(&next, &slot), "a ready send reserves a FIFO slot");
         if (q->stride) {
-            XrtManagedStatus status = xrt_value_copy_empty(q->element, value, channel_slot(q->rows, q->stride, slot));
+            XrtManagedStatus status = queue_copy(q, value, channel_slot(q->rows, q->stride, slot));
             if (status != XRT_MANAGED_OK) return status;
         }
         q->ring = next;
@@ -289,14 +300,14 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
     uint32_t slot;
     if (xr_channel_buffer_pop(&next, &slot)) {
         if (q->stride) {
-            XrtManagedStatus status = xrt_value_move_empty(q->element, channel_slot(q->rows, q->stride, slot), empty);
+            XrtManagedStatus status = queue_move(q, channel_slot(q->rows, q->stride, slot), empty);
             if (status != XRT_MANAGED_OK) return status;
         }
         if (q->senders.head) {
             peer = q->senders.head;
             XR_CHECK(xr_channel_buffer_push(&next, &slot), "receiving releases a FIFO slot for the oldest sender");
             if (q->stride) {
-                XrtManagedStatus moved = xrt_value_move_empty(q->element, peer->value, channel_slot(q->rows, q->stride, slot));
+                XrtManagedStatus moved = queue_move(q, peer->value, channel_slot(q->rows, q->stride, slot));
                 XR_CHECK(moved == XRT_MANAGED_OK, "prepared send owns a valid payload and an empty slot");
             }
             peer->owns_value = false;
@@ -306,7 +317,7 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
         *result = XRT_CHANNEL_VALUE;
     } else if ((peer = channel_peer(&q->senders, exclude, true))) {
         if (q->stride) {
-            XrtManagedStatus status = xrt_value_move_empty(q->element, peer->value, empty);
+            XrtManagedStatus status = queue_move(q, peer->value, empty);
             if (status != XRT_MANAGED_OK) {
                 if (peer->offer) wait_finish_locked(&q->senders, peer, XRT_CHANNEL_FULL, notify);
                 return status;
@@ -339,9 +350,7 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const Xr
 XR_FUNC XrtManagedStatus xrt_channel_i64_try(XrtManagedHeader *endpoint, bool sending, int64_t *value,
     const XrtValuePlan **plan, XrtChannelResult *result) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
-    XrtValuePlanSpec payload;
-    if (!end || end->sender != sending || !end->queue || !value || !plan || *plan || !result ||
-        xrt_value_plan_view(end->queue->element, &payload) != XRT_MANAGED_OK || payload.kind != XRT_VALUE_I64)
+    if (!end || end->sender != sending || !end->queue || !end->queue->i64 || !value || !plan || *plan || !result)
         return XRT_MANAGED_ARGUMENT;
     *plan = end->queue->element;
     XrtChannelWait *notify = NULL;
