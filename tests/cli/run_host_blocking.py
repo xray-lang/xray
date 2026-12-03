@@ -12,8 +12,8 @@ import time
 import uuid
 
 
-def wait_marker(child, marker):
-    deadline = time.monotonic() + 5
+def wait_marker(child, marker, timeout=5):
+    deadline = time.monotonic() + timeout
     while not marker.exists():
         if child.poll() is not None:
             raise AssertionError((marker.name, child.returncode, child.communicate()))
@@ -167,14 +167,17 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
             os.set_blocking(stderr_target, False)
             assert fill_pipe(stderr_target) > 0
             os.set_blocking(stderr_target, True)
+        deadline = time.monotonic() + 30
         with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
                               stderr=stderr_target, text=True) as child:
             try:
+                # Source preparation is outside the runtime stall window.
+                wait_marker(child, directory / "started", deadline - time.monotonic())
                 if grow:
-                    wait_marker(child, marker)
+                    wait_marker(child, marker, min(5, deadline - time.monotonic()))
                     writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
                     descriptors.callback(os.close, writer)
-                stdout, stderr = child.communicate(timeout=5)
+                stdout, stderr = child.communicate(timeout=min(5, deadline - time.monotonic()))
                 if grow:
                     assert (child.returncode, stdout, stderr) == (0, "3\n", ""), (command, stdout, stderr)
                 else:
