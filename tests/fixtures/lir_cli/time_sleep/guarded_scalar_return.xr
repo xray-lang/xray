@@ -1,0 +1,28 @@
+import time
+
+fn choose(bias: i64, cutoff: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        if (x <= cutoff) { time.sleep(1) }
+        return (x * 5 - bias) ^ 3
+    }
+}
+fn withPrint(cutoff: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        if (x == cutoff) { time.sleep(1) }
+        print(x)
+        return x + 1
+    }
+}
+fn invoke(callback: fn(i64) -> i64, x: i64) -> i64 {
+    return callback(x)
+}
+fn trial() {
+    const signed = choose(-2, -4)
+    print(invoke(signed, -3))
+    print(invoke(signed, -5))
+    print(invoke(signed, 9223372036854775807))
+    const effects = withPrint(11)
+    print(invoke(effects, 9))
+    print(invoke(effects, 11))
+}
+trial()
