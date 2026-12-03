@@ -13,5 +13,6 @@ add_executable(native_package_msvc_execution
 target_include_directories(native_package_msvc_execution PRIVATE "${XRAY_ROOT}/src" "${XRAY_ROOT}/include")
 set_target_properties(native_package_msvc_execution PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_options(native_package_msvc_execution PRIVATE /utf-8 /W4 /WX)
+target_compile_definitions(native_package_msvc_execution PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(native_package_msvc_execution PRIVATE /utf-8 /W4 /WX /experimental:c11atomics)
 target_link_libraries(native_package_msvc_execution PRIVATE kernel32)
