@@ -245,6 +245,7 @@ static XrRbcRegisterKind rbc_register_kind(const XrRbcFunction *function, uint32
 
 static bool xr_rbc_function_valid(const XrRbcFunction *function) {
     if (!(function->code && function->code_count && function->register_count &&
+           (!function->task_name_length || function->task_name) &&
            function->register_count <= XR_RBC_REGISTER_COUNT_MAX &&
            function->parameter_count <= function->register_count &&
            function->cell_count <= 65536 && function->spill_count <= XR_RBC_SPILL_COUNT_MAX &&
@@ -1104,7 +1105,11 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, uint32_t worker
     if (!xrt_managed_retain(header)) { xr_free(start); return XRT_MANAGED_REFCOUNT; }
     *start=(RbcOwnedTaskStart){stack->task_owner,worker,kind,header};
     if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
-    return xrt_single_spawn_owned(stack->scheduler,rbc_start_owned_worker,start,rbc_drop_owned_start,worker,source,empty);
+    XrtManagedStatus status = xrt_single_spawn_owned(stack->scheduler,rbc_start_owned_worker,start,rbc_drop_owned_start,worker,source,empty);
+    const XrRbcFunction *function = &stack->task_owner->module->functions[worker];
+    if (status == XRT_MANAGED_OK && function->task_name_length)
+        xrt_native_task_name(*empty,function->task_name,function->task_name_length);
+    return status;
 }
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {

@@ -2277,6 +2277,10 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .result = lower_type(c, f->result), .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};
+    if (c->worker_modes && c->worker_modes[index]) {
+        spec.task_name_offset = (uint32_t)prefix;
+        spec.task_name_length = f->name_length;
+    }
     if (identity->cleanup_owner) spec.cleanup_owner = c->functions[identity->cleanup_owner - 1].id;
     if (lower_function_error(c,index)) {
         spec.error=lower_type(c,lower_error_bound(c,index));

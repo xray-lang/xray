@@ -1,0 +1,6 @@
+fn fail(n: i64) { print(42 / n) }
+fn example() {
+    go fail(0)
+    print(7)
+}
+example()

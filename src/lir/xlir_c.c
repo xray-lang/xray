@@ -578,6 +578,7 @@ static bool c_export_instruction(XrLirOp op) {
             return false;
     }
 }
+static void c_path(LirC *, const XrLirSource *);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))

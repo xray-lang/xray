@@ -2045,7 +2045,13 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"cannot read owned Array result shape");
     /* Exact inline Array results live in the typed home image. They have no
      * legacy result bank, and only typed CALL and RETURN consume their homes. */
-    *out = (XrRbcFunction) {.code=c->code, .code_count=c->code_count,
+    char *task_name = NULL;
+    if (c->view.task_name_length) {
+        task_name = xr_malloc(c->view.task_name_length);
+        if (!task_name) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot copy source worker name");
+        memcpy(task_name, c->view.name + c->view.task_name_offset, c->view.task_name_length);
+    }
+    *out = (XrRbcFunction) {.task_name=task_name, .task_name_length=c->view.task_name_length, .code=c->code, .code_count=c->code_count,
         .constants=c->constants, .constant_count=c->constant_count,
         .register_count=c->register_count, .parameter_count=c->scalar_parameter_count,
         .source_ids=c->source_ids, .source_id_count=c->code_count, .cell_count=c->cell_count,
@@ -2090,6 +2096,7 @@ static void rbc_code_clear(XrRbcModule module, XrtLocationOwner *locations) {
         xr_free((void *) module.functions[f].code);
         xr_free((void *) module.functions[f].constants);
         xr_free((void *) module.functions[f].source_ids);
+        xr_free((void *) module.functions[f].task_name);
         xr_free((void *) module.functions[f].register_kinds);
         xr_free((void *) module.functions[f].register_callables);
         xr_free((void *) module.functions[f].captures);

@@ -71,6 +71,9 @@ XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t 
  * own any captured values it needs after that callback returns. */
 XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void *context,
     XrtTaskFrameDrop, uint32_t source_id);
+/* Name the just-enqueued task before any other scheduler operation. The
+ * static C bytes or immutable bytecode metadata live for the execution. */
+XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.

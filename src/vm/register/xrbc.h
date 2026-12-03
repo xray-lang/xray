@@ -426,6 +426,8 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    const char *task_name;
+    uint32_t task_name_length;
 } XrRbcFunction;
 
 // The native set is closed. Dispatch calls each typed function directly;
