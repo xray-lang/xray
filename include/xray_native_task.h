@@ -120,14 +120,15 @@ typedef struct XrtTaskEndpointI64Args {
 XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
     const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
 typedef enum XrtTaskArgumentKind {
-    XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64
+    XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
+    XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
-    union { int64_t scalar; struct XrtManagedHeader *endpoint; } as;
+    union { int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; } as;
 } XrtTaskArgument;
 /* The worker borrows an ordered snapshot of count tagged arguments for its
- * first turn. Every endpoint occurrence retains one reference, including
+ * first turn. Every managed argument occurrence retains one reference, including
  * repeated handles. A parked worker saves any still-live values itself. */
 XRAY_API void xrt_native_task_drop_managed_argument(void *);
 XRAY_API XrtTaskId xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativeTaskOwnedStart,

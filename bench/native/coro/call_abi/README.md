@@ -42,3 +42,29 @@ the number of reified frames must match the oracle. The model stops at unwind.
 A timed run must produce the full result with zero spilled frames. The report
 includes every timing sample, the compiler and host identity, and source hashes.
 Use measurements of Xray-generated code for the eventual product performance gate.
+
+## Product recursion
+
+From the repository root, configure the Release build and build `xray`. Run
+the product sampler once per native compiler from its host toolchain shell.
+
+```sh
+python3 bench/native/coro/call_abi/product_fib.py --cc clang --output product-fib.json
+```
+
+`product_fib.xr` runs the same recursive function in both regimes. A small
+F(6) waits at each F(0) leaf, resumes, and prints 8. The timed F(38) takes
+its trigger from the host clock, completes synchronously and prints 39088169
+and the elapsed nanoseconds. The runner checks both the VM and a normal
+`xray build` executable. A separate untimed build observes the generated
+frame calls, requires the five cold sleeps and caller spills, and rejects
+any frame allocations or spills during the timed workload.
+
+The timed builds use the original generated C without those observation
+hooks and the same optimization level as the ordinary C control. Four linked
+padding objects vary the actual recursive kernel address of each C program.
+The report includes the checked offsets, all fresh-process samples, SHA-256
+identities and the median of the four per-layout Xray/Go and Xray/C ratios.
+Measurements use each program's own monotonic clock around the recursion.
+The host workflow archives this JSON, including ratios over the target.
+Stored callable and rare indirect loop measurements above still use C models.

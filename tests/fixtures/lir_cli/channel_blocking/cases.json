@@ -1,4 +1,7 @@
 {
+  "string_result_across_wait": {"exit": 0, "stdout": "across await 4\nacross call 4\nacross select 4\n", "stderr": ""},
+  "string_worker_capture": {"exit": 0, "stdout": "worker: literal\nworker: dynamic 17\nscoped body\nworker: scoped worker 17\n", "stderr": ""},
+  "string_rendezvous": {"exit": 0, "stdout": "hello\nanother\nclosed\n", "stderr": ""},
   "rendezvous": {"exit": 0, "stdout": "-7000000000\n9000000000\n2\n2\n", "stderr": ""},
   "worker_close": {"exit": 0, "stdout": "3\n7\n", "stderr": ""},
   "buffered_drain": {"exit": 0, "stdout": "0\n-42\n3\n", "stderr": ""},

@@ -69,6 +69,7 @@ enum XrLirBuiltinType {
     XR_LIR_TASK_I64,
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
     XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
+    XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_TYPE_COUNT
 };
 
@@ -76,8 +77,15 @@ static inline bool xr_lir_task_type(XrLirType type) {
     return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT;
 }
 
+/* Workers borrow published constants from their receiving execution. The
+ * trailing State capability is injected by dispatch, outside the user span. */
+static inline uint32_t xr_lir_worker_arguments(uint32_t count, const XrLirType *types) {
+    return count - (count && types && types[count - 1] == XR_LIR_STATE);
+}
+
 static inline bool xr_lir_channel_endpoint(XrLirType type) {
-    return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64;
+    return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64 ||
+        type == XR_LIR_SENDER_STRING || type == XR_LIR_RECEIVER_STRING;
 }
 
 /* An owned payload with no identity and no finalizer: Strings, String-keyed

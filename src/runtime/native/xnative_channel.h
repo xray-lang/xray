@@ -33,6 +33,7 @@ XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *element,
     int64_t capacity, XrtChannelPair *empty);
 /* Borrow the queue's actual payload plan while the endpoint is owned. */
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
@@ -76,6 +77,10 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_i64_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *, XrtManagedHeader **empty,
+    bool *ready, bool *sending, XrtChannelResult *);
+XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtSingleScheduler *, XrtManagedHeader *, bool sending,
+    XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
     bool *sending, XrtChannelResult *);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
@@ -127,8 +132,8 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *, uint64_t
 XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *, uint64_t entropy,
     XrtChannelDeadlineState timer_state, XrtChannelWinner *);
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
-XR_FUNC XrtManagedStatus xrt_channel_select_i64_outcome(XrtChannelSelection *,
-    XrtChannelWinner, XrtChannelArmKind *, int64_t *received);
+XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *,
+    XrtChannelWinner, XrtChannelArmKind *, XrtChannelI64SelectResult *received);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
 /* Register a one-shot wake after a pending poll. All queues are checked

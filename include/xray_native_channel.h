@@ -14,6 +14,9 @@ extern "C" {
 
 /* The two destinations are managed owners in the current activation. An
  * allocation failure preserves both prior values. */
+XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *, size_t first_owner, int64_t capacity, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *, size_t first_owner,
     int64_t capacity, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
@@ -30,6 +33,14 @@ typedef struct XrtChannelI64Result {
     int64_t value;
 } XrtChannelI64Result;
 
+/* A successful string receive transfers one managed owner to the caller.
+ * Pending string waits use the same registration and cancellation token. */
+typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
+    XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized
@@ -50,6 +61,10 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *, 
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
 /* A lexical scope owns an abrupt channel outcome until all its members
  * have finished. On failure the wait is empty and the body must leave. */
+XRAY_API bool xrt_native_scope_string_send(XrtTaskScope *, XrtManagedHeader *, XrtManagedHeader *,
+    XrtChannelI64Wait *, uint32_t source);
+XRAY_API bool xrt_native_scope_string_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
+    XrtTaskResult dependency, uint32_t source);
 XRAY_API bool xrt_native_scope_send(XrtTaskScope *, XrtManagedHeader *, int64_t,
     XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
@@ -71,7 +86,8 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, ui
  * index count. A received value is present only on a successful receive.
  * A parked token owns its selection and the original absolute deadline. */
 typedef enum XrtChannelI64ArmKind {
-    XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED
+    XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED,
+    XRT_SELECT_STRING_RECEIVE, XRT_SELECT_STRING_SEND, XRT_SELECT_STRING_CLOSED
 } XrtChannelI64ArmKind;
 typedef enum XrtChannelI64Fallback {
     XRT_SELECT_I64_WAIT, XRT_SELECT_I64_DEFAULT, XRT_SELECT_I64_AFTER
@@ -79,9 +95,14 @@ typedef enum XrtChannelI64Fallback {
 typedef struct XrtChannelI64SelectArm {
     XrtChannelI64ArmKind kind;
     XrtManagedHeader *endpoint;
-    int64_t value;
+    union { int64_t value; XrtManagedHeader *text; };
 } XrtChannelI64SelectArm;
-typedef struct XrtChannelI64SelectResult { uint32_t arm; bool received; int64_t value; } XrtChannelI64SelectResult;
+/* The winning arm determines the payload. A received text is an owned reference. */
+typedef struct XrtChannelI64SelectResult {
+    uint32_t arm;
+    bool received;
+    union { int64_t value; XrtManagedHeader *text; };
+} XrtChannelI64SelectResult;
 typedef struct XrtChannelI64Select {
     struct XrtChannelSelection *selection;
     struct XrtChannelDeadline *deadline;

@@ -69,6 +69,9 @@ XRAY_API XrtModuleStatus xrt_module_layout_view(const XrtModuleLayout *, XrtModu
 /* State allocation and scratch are charged to this actual execution owner,
  * independently of the retained immutable layout's billing owner. */
 XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *, XrtBillingOwner *, XrtModuleState **);
+/* These borrows expire after the execution has drained all submitted tasks. */
+XRAY_API XrtModuleState *xrt_module_worker_view(const XrtModuleState *);
+XRAY_API XrtModuleState *xrt_native_worker_state(void);
 XRAY_API void xrt_module_state_drop(XrtModuleState **);
 XRAY_API XrtModuleStatus xrt_module_begin(XrtModuleState *, uint32_t module);
 XRAY_API XrtModuleStatus xrt_module_ready(XrtModuleState *, uint32_t module);
@@ -85,7 +88,10 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, 
 XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
 /* Snapshot the two endpoint owners and publish both immutable slots together.
- * Values are contiguous Sender<i64>, Receiver<i64> pointer object bytes. */
+ * The receiving slot types determine the required endpoint element type. */
+XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *, uint32_t first,
+    const void *values, size_t value_size);
+/* Compatibility entry point restricted to Sender<i64>, Receiver<i64>. */
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *, uint32_t first,
     const void *values, size_t value_size);
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);

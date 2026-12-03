@@ -1,4 +1,6 @@
 {
+  "string_arms": {"exit": 0, "stdout": "empty\nsent\ndata-7\nwake\nclosed\n", "stderr": ""},
+  "mixed_owned_arms": {"exit": 0, "stdout": "message 23\n41\ntimeout\n", "stderr": ""},
   "buffered": {
     "exit": 0,
     "stdout": "1\n2\n-7000000000\n4\n",

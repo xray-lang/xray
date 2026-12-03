@@ -1,0 +1,33 @@
+const (tx, rx) = Channel<string>(1)
+
+fn put(writer: Sender<string>, number: i64) -> i64 {
+    const text = "message ${number}"
+    return match (writer.trySend(text)) { SendResult.Sent => 0, SendResult.Full => 1, _ => 3 }
+}
+
+fn take(reader: Receiver<string>) -> string {
+    return match (reader.tryRecv()) { Recv.Value { value: text } => text, Recv.Empty => "empty", _ => "closed" }
+}
+
+fn example() {
+    print(tx.capacity)
+    print(rx.isClosed())
+    print(take(rx))
+    var i = 0
+    while (i < 4) {
+        print(put(tx, i))
+        print(put(tx, 99))
+        print(take(rx))
+        i += 1
+    }
+    print(put(tx, 7))
+    tx.close()
+    print(put(tx, 8))
+    print(rx.isClosed())
+    print(take(rx))
+    print(take(rx))
+    const (discard_tx, discard_rx) = Channel<string>(1)
+    print(put(discard_tx, 123))
+    print(discard_rx.capacity)
+}
+example()

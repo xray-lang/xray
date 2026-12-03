@@ -3,5 +3,6 @@
   "alias_close": {"exit": 0, "stdout": "1\n1\ntrue\n3\ntrue\n", "stderr": ""},
   "factory": {"exit": 0, "stdout": "0\n-42\n", "stderr": ""},
   "worker": {"exit": 0, "stdout": "1\n42\n42\n", "stderr": ""},
+  "string_queue": {"exit": 0, "stdout": "1\nfalse\nempty\n0\n1\nmessage 0\n0\n1\nmessage 1\n0\n1\nmessage 2\n0\n1\nmessage 3\n0\n3\ntrue\nmessage 7\nclosed\n0\n1\n", "stderr": ""},
   "drain": {"exit": 0, "stdout": "0\n-8\n3\n", "stderr": ""}
 }

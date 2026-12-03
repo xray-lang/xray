@@ -456,7 +456,7 @@ XR_RBC_CASE(SCOPE_JOIN) {
 }
 XR_RBC_CASE(TASK_SPAWN) {
     uint32_t worker = instruction >> 16;
-    uint32_t count = module->functions[worker].parameter_count;
+    uint32_t count = rbc_worker_arguments(&module->functions[worker]);
     int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
     for (uint32_t n = 0; n < count; ++n)
         memcpy(&arguments[n], &XR_RBC_REG(function->register_count - count + n), sizeof(arguments[n]));

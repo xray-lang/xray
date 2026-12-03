@@ -21,6 +21,7 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
     XrtModuleAccess *accesses = xr_calloc(count * 2,sizeof(*accesses));
     if (!accesses) return XRT_MANAGED_OOM;
     for (size_t slot = 0; slot < count; ++slot) {
+        if (xrt_module_state_read_only(state) && (view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE)) continue;
         status = xrt_module_cache(state,(uint32_t)slot,&accesses[slot * 2 + 1]);
         if (status != XRT_MANAGED_OK) { xr_free(accesses); return status; }
     }
@@ -96,6 +97,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     if (op == XR_RBC_STATE_REFERENCE) {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleAccess *published = &accesses[(size_t)row.slot * 2 + 1];
+        if (!published->reference) return XR_RBC_INVALID;
         registers[a].state_ref = published;
         if (*pc < function->code_count) {
             uint32_t next = function->code[*pc];

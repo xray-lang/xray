@@ -1,0 +1,42 @@
+import time
+
+struct WorkerConfig { prefix: string }
+const CFG = WorkerConfig{prefix: "worker"}
+
+fn sendDelayed(ch: Sender<string>, msg: string, delay: i64) {
+    time.sleep(delay)
+    ch.send("${CFG.prefix}: ${msg}")
+}
+
+fn receive(ch: Receiver<string>) {
+    print(match (ch.recv()) { Recv.Value { value: text } => text, _ => "closed" })
+}
+
+fn scopedBody(tx: Sender<string>, rx: Receiver<string>, text: string) {
+    scope {
+        go receive(rx)
+        tx.send(text)
+    }
+}
+
+fn scopedSubmit(tx: Sender<string>, text: string) {
+    scope {
+        go sendDelayed(tx, text, 1)
+    }
+}
+
+fn example() {
+    const (tx, rx) = Channel<string>(0)
+    const first = go sendDelayed(tx, "literal", 1)
+    receive(rx)
+    await first
+    const n = 17
+    const second = go sendDelayed(tx, "dynamic ${n}", 1)
+    receive(rx)
+    await second
+    scopedBody(tx, rx, "scoped body")
+    const (buffer, reader) = Channel<string>(1)
+    scopedSubmit(buffer, "scoped worker ${n}")
+    receive(reader)
+}
+example()

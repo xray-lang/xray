@@ -316,7 +316,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TASK_SPAWN: {
             if (s->state[v.a] != RBC_EMPTY) return false;
             const XrRbcFunction *worker = &s->module->functions[v.immediate];
-            for (uint32_t r = f->register_count - worker->parameter_count; r < f->register_count; ++r) {
+            for (uint32_t r = f->register_count - rbc_worker_arguments(worker); r < f->register_count; ++r) {
                 if (s->state[r] != RBC_BITS) return false;
                 s->state[r] = RBC_EMPTY;
             }

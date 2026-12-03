@@ -1,0 +1,18 @@
+fn send(tx: Sender<string>) {
+    tx.send("hello")
+}
+fn take(rx: Receiver<string>) {
+    print(match (rx.recv()) { Recv.Value { value: msg } => msg, _ => "closed" })
+}
+fn example() {
+    const (tx, rx) = Channel<string>(0)
+    const writer = go send(tx)
+    take(rx)
+    await writer
+    const reader = go take(rx)
+    tx.send("another")
+    await reader
+    tx.close()
+    take(rx)
+}
+example()

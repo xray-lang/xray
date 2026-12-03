@@ -62,7 +62,7 @@ struct XrtNativeValues {
     size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
     XrtBackingTypes backings;
     XrtChannelTypes channels;
-    XrtValuePlan *channel_i64;
+    XrtValuePlan *channel_i64, *channel_string;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
     const XrtModuleState *state;
@@ -194,6 +194,9 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *owne
     return owner && owner->managed ? owner->managed->root : NULL;
 }
 
+XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *root) {
+    return root && root->managed ? xrt_module_worker_view(root->managed->state) : NULL;
+}
 XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, const XrtModuleState *state,
     const XrtValueImage *image) {
     XR_CHECK(root && root->managed && state && image && !root->managed->state,
@@ -1388,6 +1391,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_channel_types_drop(&values->channels);
     xrt_value_plan_drop(values->channel_i64);
     values->channel_i64 = NULL;
+    xrt_value_plan_drop(values->channel_string);
+    values->channel_string = NULL;
     xrt_backing_types_drop(&values->backings);
     values->state = NULL;
     values->state_image = NULL;

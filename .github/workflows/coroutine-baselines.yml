@@ -39,13 +39,17 @@ jobs:
           cache: false
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
+      - name: Build Xray and the ordinary C computation reference
+        run: cmake --preset default
+      - run: cmake --build build --parallel 4 --target xray native_bench_reference
+      - name: Measure real recursive Xray calls with cold and hot paths
+        run: >-
+          python bench/native/coro/call_abi/product_fib.py --cc ${{ matrix.compiler }}
+          --output measurements/product-fib.json
       - name: Measure synchronous call conventions against C and Go
         run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
       - name: Measure timer wheels against Go
         run: python bench/native/coro/timer_wheel/run.py --cxx ${{ matrix.cxx }} --output measurements/timer-wheel.json
-      - name: Build the ordinary C computation reference
-        run: cmake --preset default
-      - run: cmake --build build --target native_bench_reference
       - name: Measure Go scheduling and the single-worker C model
         env:
           CGO_ENABLED: '1'

@@ -26,7 +26,7 @@
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -214,15 +214,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m, v->type, &fields, &count) != XR_LIR_OK ||
                 count != arms + 1 || fields[0].type != XR_LIR_I64) return false;
             for (uint32_t i = 0; i < arms; ++i) {
-                if (!xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type) ||
-                    xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
-                    shape.kind != XR_LIR_TYPE_NULLABLE || shape.element != XR_LIR_I64) return false;
+                XrLirChannelArm arm = xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type);
+                XrLirType element = arm >= XR_LIR_SELECT_STRING_RECEIVE ? XR_LIR_STRING : XR_LIR_I64;
+                if (!arm || xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
+                    shape.kind != XR_LIR_TYPE_NULLABLE ||
+                    shape.element != element) return false;
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
-        case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
+            ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
             bool send = v->op == XR_LIR_CHANNEL_TRY_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
@@ -231,10 +234,15 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirRecordField *fields = NULL;
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;
-            if ((send ? a != XR_LIR_SENDER_I64 || b != XR_LIR_I64 : a != XR_LIR_RECEIVER_I64) ||
+            bool text = a == XR_LIR_SENDER_STRING || a == XR_LIR_RECEIVER_STRING;
+            if (text && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) return false;
+            XrLirType element = text ? XR_LIR_STRING : XR_LIR_I64;
+            XrLirType endpoint = send ? (text ? XR_LIR_SENDER_STRING : XR_LIR_SENDER_I64) :
+                (text ? XR_LIR_RECEIVER_STRING : XR_LIR_RECEIVER_I64);
+            if (a != endpoint || (send && b != element) ||
                 !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
-            return send || (fields[0].type == XR_LIR_I64 && variants[0].field_count == 1);
+            return send || (fields[0].type == element && variants[0].field_count == 1);
         }
         case XR_LIR_SLEEP: return a == XR_LIR_I64 && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
@@ -957,16 +965,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_type(v->type) ||
             v->bits > XR_LIR_GO_MAY_SUSPEND) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
+        uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
             worker->test_error_boundary || worker->error || worker->result != (XrLirType)(v->type == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64) ||
-            worker->parameter_count != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
-        for (uint32_t a = 0; a < worker->parameter_count; ++a) {
+            arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
+        for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count) goto invalid;
-            if (xr_lir_channel_endpoint(actual->type)) continue;
-            if (worker->parameter_count != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
+            if (xr_lir_channel_endpoint(actual->type) || (actual->type == XR_LIR_STRING &&
+                xr_lir_task_mixed_parameters(arguments,worker->parameter_types))) continue;
+            if (arguments != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
         return XR_LIR_OK;
