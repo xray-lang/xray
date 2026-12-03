@@ -498,6 +498,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
+    case XR_RBC_TASK_CANCEL:
     case XR_RBC_TASK_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
             !xr_rbc_task_kind(function->register_kinds[a])) return false;

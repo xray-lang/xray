@@ -793,7 +793,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
-        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_RELEASE:
+        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_RELEASE:
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -1489,9 +1489,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+        bool cleanup = c->request->module->functions[v->callee - 1].cleanup_owner != 0;
+        if (c->task_live || cleanup) c_text(c, "    { ");
+        if (cleanup) c_text(c, "bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n      ");
         if (c->task_live) {
             ++c->task_pc;
-            c_text(c, "    { XrtTaskStep child = ");
+            c_text(c, "XrtTaskStep child = ");
         } else if (forward) {
             c_text(c, "    return ");
         } else {
@@ -1500,6 +1503,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             else c_text(c, "(void)");
             c_text(c, "xrt_native_task_drive_step(");
         }
+        if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
         c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
         if (v->operand_count) {
             c_text(c, ", ");
@@ -1511,9 +1515,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_value(c, v->operands[0]);
             else c_task_arguments(c, v);
         }
+        if (cleanup) c_text(c, "), xrl_parent_mask");
         if (!c->task_live) {
             if (forward) c_text(c, ");\n");
             else c_format(c, "), %" PRIu32 ").value;\n", site);
+            if (cleanup) c_text(c, "    }\n");
             return;
         }
         c_text(c, ");\n      if (child.wait_for) {\n        void *next = NULL;\n");

@@ -1,0 +1,9 @@
+fn worker() -> i64 { return 17 }
+fn example() {
+    var task = go worker()
+    print(await task)
+    task.cancel()
+    task.cancel()
+    print(await task)
+}
+example()

@@ -91,6 +91,7 @@ static void promise_drop(void *context) {
         xrt_channel_deadline_drop(promise->deadline);
     }
     if (!promise->scheduler->disposing) {
+        xrt_single_close_wait(promise->scheduler,promise->id);
         XrtManagedStatus status = xrt_single_release(promise->scheduler, promise->id);
         XR_CHECK(status == XRT_MANAGED_OK, "channel registration owns its promise");
     }
@@ -122,6 +123,11 @@ static XrtManagedStatus promise_new(XrtSingleScheduler *scheduler, ChannelPromis
     *output = promise;
     return XRT_MANAGED_OK;
 }
+static void promise_cancel_wait(void *context) {
+    ChannelPromise *promise = context;
+    if (promise->operation) (void)xrt_channel_wait_cancel(promise->operation);
+    else xrt_channel_select_watch_wake(promise->watch);
+}
 static XrtChannelWake promise_wake(ChannelPromise *promise) {
     return (XrtChannelWake){.ready=promise_ready, .lease={promise, promise_retain, promise_drop}};
 }
@@ -144,7 +150,10 @@ static XrtManagedStatus channel_task_wait(XrtSingleScheduler *scheduler, XrtMana
     status = xrt_channel_wait_deadline(endpoint, send, element, message, wake,
         deadline ? deadline->state : XRT_CHANNEL_DEADLINE_WAITING, &operation);
     promise->operation = operation;
-    if (status == XRT_MANAGED_OK) *empty = (XrtChannelTaskWait){operation, promise->id};
+    if (status == XRT_MANAGED_OK) {
+        xrt_single_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
+        *empty = (XrtChannelTaskWait){operation, promise->id};
+    }
     promise_drop(promise);
     return status;
 }
@@ -201,7 +210,10 @@ XR_FUNC XrtManagedStatus xrt_channel_task_watch_until(XrtSingleScheduler *schedu
     status = xrt_channel_select_watch_after(selection, promise_wake(promise),
         deadline && deadline->state != XRT_CHANNEL_DEADLINE_WAITING, &watch);
     promise->watch = watch;
-    if (status == XRT_MANAGED_OK) *empty = (XrtChannelTaskWatch){watch, promise->id};
+    if (status == XRT_MANAGED_OK) {
+        xrt_single_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
+        *empty = (XrtChannelTaskWatch){watch, promise->id};
+    }
     promise_drop(promise);
     return status;
 }

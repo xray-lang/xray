@@ -20,12 +20,7 @@ struct XrtTaskScope {
     XrtExecutionFailure body_failure;
 };
 
-static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t source, XrtTaskId issuer) {
-    if (task->state == TASK_DONE || task->cancel_requested) return;
-    task->cancel_requested = true;
-    task->cancel_source = source;
-    task->cancel_scope = issuer;
-    if (task->state != TASK_WAITING || task->step.cancel_masked) return;
+static void cancel_wait(XrtSingleScheduler *s, XrtSingleTask *task) {
     XrtSingleTask *dependency = task->dependency;
     if (task->wait_previous) task->wait_previous->next = task->next;
     else dependency->waiting_first = task->next;
@@ -34,7 +29,24 @@ static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t 
     task->wait_previous = NULL;
     /* Keep the dependency pin through resume, just as in the ready path.
      * Cancellation does not observe its normally published result. */
+    task->cancel_resume = true;
     enqueue(s,task);
+    if (dependency->state == TASK_PROMISE && dependency->registration.promise.revoke) {
+        XrtTaskFrameDrop revoke = dependency->registration.promise.revoke;
+        void *context = dependency->registration.promise.context;
+        dependency->registration.promise.revoke = NULL;
+        dependency->registration.promise.context = NULL;
+        revoke(context);
+    }
+}
+
+static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t source, XrtTaskId issuer) {
+    if (task->state == TASK_DONE || task->cancel_requested) return;
+    task->cancel_requested = true;
+    task->cancel_source = source;
+    task->cancel_scope = issuer;
+    if (task->state != TASK_WAITING || task->step.cancel_masked) return;
+    cancel_wait(s,task);
 }
 
 XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *s, XrtTaskId id, uint32_t source) {
@@ -42,6 +54,30 @@ XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *s, XrtTaskId id, 
     if (!task || !task->owners || task->state == TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     request_cancel(s,task,source,0);
     return XRT_MANAGED_OK;
+}
+
+XRAY_API bool xrt_native_task_cancel_masked(void) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    return s && s->native_cancel_mask;
+}
+
+XRAY_API bool xrt_native_task_mask_cleanup(void) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    bool previous = s && s->native_cancel_mask;
+    if (s) s->native_cancel_mask = true;
+    return previous;
+}
+
+XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    if (s) s->native_cancel_mask = previous;
+    return step;
+}
+
+XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
+    XrtTaskResult result;
+    if (!xrt_native_task_cancel_masked() && xrt_native_task_take_cancel(source,&result))
+        xrt_native_task_check_result(result,source);
 }
 
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
@@ -54,11 +90,11 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
 }
 
 static void scope_release_member(XrtTaskScope *scope, XrtSingleTask *task) {
-    *task->member_link = task->member_next;
-    if (task->member_next) task->member_next->member_link = task->member_link;
+    *task->registration.member.link = task->registration.member.next;
+    if (task->registration.member.next) task->registration.member.next->registration.member.link = task->registration.member.link;
     task->scope = NULL;
-    task->member_link = NULL;
-    task->member_next = NULL;
+    task->registration.member.link = NULL;
+    task->registration.member.next = NULL;
     --task->pins;
     retire(scope->scheduler,task);
 }
@@ -67,7 +103,7 @@ static void scope_cancel_members(XrtTaskScope *scope, uint32_t source) {
     if (scope->cancelling) return;
     scope->cancelling = true;
     scope->cancel_source = source;
-    for (XrtSingleTask *task = scope->members; task; task = task->member_next)
+    for (XrtSingleTask *task = scope->members; task; task = task->registration.member.next)
         request_cancel(scope->scheduler,task,source,scope->join);
 }
 
@@ -154,9 +190,9 @@ XRAY_API void xrt_native_scope_member(XrtTaskScope *scope, XrtTaskId id, uint32_
     ++task->pins;
     task->scope = scope;
     task->observed = true;
-    task->member_next = scope->members;
-    task->member_link = &scope->members;
-    if (task->member_next) task->member_next->member_link = &task->member_next;
+    task->registration.member.next = scope->members;
+    task->registration.member.link = &scope->members;
+    if (task->registration.member.next) task->registration.member.next->registration.member.link = &task->registration.member.next;
     scope->members = task;
     ++scope->pending;
     if (scope->cancelling) request_cancel(s,task,scope->cancel_source,scope->join);

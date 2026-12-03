@@ -140,7 +140,8 @@
     X(SLEEP, A) \
     X(SCOPE_BEGIN, A) \
     X(SCOPE_MEMBER, AB) \
-    X(SCOPE_JOIN, A)
+    X(SCOPE_JOIN, A) \
+    X(TASK_CANCEL, A)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

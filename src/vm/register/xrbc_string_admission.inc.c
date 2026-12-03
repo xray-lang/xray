@@ -330,6 +330,9 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_TASK_OWNED || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
+        case XR_RBC_TASK_CANCEL:
+            if (s->state[v.a] != RBC_TASK_OWNED) return false;
+            break;
         case XR_RBC_TASK_RELEASE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;

@@ -931,7 +931,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_type(task) || v->type != (XrLirType)(task == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_RELEASE) {
+    if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
         if (v->type != XR_LIR_UNIT || !xr_lir_task_type(f->values[v->operands[0] - 1].type)) goto invalid;
         return XR_LIR_OK;
     }
@@ -1575,7 +1575,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 if (!xr_lir_task_type(f->values[id].type)) continue;
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
-                if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE))
+                if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
+                    v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_TASK_RELEASE))
                     error = "task read requires its live local owner";
                 if (v->op == XR_LIR_TASK_RELEASE) live[bit / 8] &= (uint8_t)~mask;
             }

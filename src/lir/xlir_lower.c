@@ -841,6 +841,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_TASK_CANCEL:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
@@ -3887,6 +3888,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }
+        } else if (!handled && op->op == XR_XIR_TASK_CANCEL) {
+            XrLirValue task;
+            if (!lower_value(f, op->args[0], &task)) return false;
+            XrLirInstruction cancel = {.op=XR_LIR_TASK_CANCEL, .type=XR_LIR_UNIT,
+                .operands=&task, .operand_count=1, .source=lower_source(c)};
+            if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &cancel))) return false;
         } else if (!handled && op == directory_close) {
             XrLirValue token = {0};
             if (!lower_value(f, f->source->operands[op->args[0]], &token)) return false;

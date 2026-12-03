@@ -72,6 +72,7 @@ typedef struct XrtTaskCaller {
     struct XrtTaskCaller *next;
     XrtTaskResume resume;
     XrtTaskFrameDrop drop;
+    bool cancel_masked;
 } XrtTaskCaller;
 typedef XrtTaskResult (*XrtNativeTaskWorker)(const int64_t *arguments, uint32_t argument_count);
 typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t argument_count);
@@ -98,6 +99,7 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
 /* Name the just-enqueued task before any other scheduler operation. The
  * static C bytes or immutable bytecode metadata live for the execution. */
 XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
+XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
@@ -112,6 +114,10 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t fra
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
+XRAY_API bool xrt_native_task_cancel_masked(void);
+XRAY_API bool xrt_native_task_mask_cleanup(void);
+XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
+XRAY_API void xrt_native_task_checkpoint(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);

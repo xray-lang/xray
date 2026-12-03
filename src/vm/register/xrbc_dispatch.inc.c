@@ -504,6 +504,10 @@ XR_RBC_CASE(SLEEP) {
     }
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_CANCEL) {
+    rbc_task_status(xrt_single_cancel(stack->scheduler,(XrtTaskId)XR_RBC_REG(XR_RBC_A()),XR_RBC_SOURCE()),XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_RELEASE) {
     rbc_task_status(xrt_single_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;

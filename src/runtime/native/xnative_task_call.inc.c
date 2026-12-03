@@ -31,6 +31,8 @@ typedef struct TaskReturn {
 
 static void task_call_return(void *context) {
     TaskReturn *call = context;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    if (scheduler) scheduler->native_cancel_mask = call->current.cancel_masked;
     call->next = call->current.resume(call->current.frame, call->input);
 }
 
@@ -84,7 +86,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         chain->first = caller->next;
         if (!chain->first) chain->last = NULL;
         caller->next = NULL;
-        chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop};
+        chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop, .cancel_masked=caller->cancel_masked};
         input = call.next.result;
     }
 }
@@ -119,7 +121,7 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t siz
     }
     TaskCallChain *chain = allocation.chain;
     if (!nested) chain->inner = callee;
-    *allocation.caller = (XrtTaskCaller){.resume=resume, .drop=drop};
+    *allocation.caller = (XrtTaskCaller){.resume=resume, .drop=drop, .cancel_masked=xrt_native_task_cancel_masked()};
     if (chain->last) chain->last->next = allocation.caller;
     else chain->first = allocation.caller;
     chain->last = allocation.caller;

@@ -26,7 +26,7 @@ typedef struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id;
     uint64_t suspensions;
-    bool driving, disposing;
+    bool driving, disposing, native_cancel_mask;
 } XrtSingleScheduler;
 
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
@@ -45,6 +45,10 @@ XR_FUNC XrtManagedStatus xrt_single_spawn_owned(XrtSingleScheduler *, XrtNativeT
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */
 XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *, XrtTaskId *empty);
+/* A private operation promise may synchronously revoke its pending external
+ * registration when its only consumer loses the wait to cancellation. */
+XR_FUNC void xrt_single_on_wait_cancel(XrtSingleScheduler *, XrtTaskId promise, XrtTaskFrameDrop revoke, void *borrowed);
+XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *, XrtTaskId private_promise);
 XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *, XrtTaskId, XrtTaskResult);
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
