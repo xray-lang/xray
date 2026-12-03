@@ -42,6 +42,10 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender,
     const XrtValuePlan *element, const void *value, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver,
     const XrtValuePlan *element, void *empty, XrtChannelResult *);
+/* The i64 form admits the endpoint, its direction and its element once, then
+ * performs the same operation; the admitted element plan is returned. */
+XR_FUNC XrtManagedStatus xrt_channel_i64_try(XrtManagedHeader *endpoint, bool sending, int64_t *value,
+    const XrtValuePlan **empty, XrtChannelResult *);
 typedef struct XrtChannelWait XrtChannelWait;
 typedef struct XrtChannelWake {
     void (*ready)(void *context);

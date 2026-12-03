@@ -8,18 +8,39 @@
 static size_t wait_alignment(const ChannelQueue *q) {
     return q->alignment > alignof(XrtChannelWait) ? q->alignment : alignof(XrtChannelWait);
 }
+/* A plain waiter is the queue node followed by its aligned message tail. */
+static size_t wait_plain_offset(const ChannelQueue *q) {
+    return sizeof(XrtChannelWait) + ((0u - sizeof(XrtChannelWait)) & (wait_alignment(q) - 1u));
+}
+/* The cached waiter is parked: its bytes left the queue's billing owner when
+ * it was cached and are charged again when a blocking operation reuses it. */
+static void wait_spare_put(ChannelQueue *q, XrtChannelWait *w, size_t bytes, size_t alignment) {
+    xrt_metadata_park(q->billing, bytes);
+    XrtChannelWait *empty = NULL;
+    if (!atomic_compare_exchange_strong_explicit(&q->spare_wait, &empty, w,
+            memory_order_release, memory_order_relaxed))
+        xrt_metadata_parked_free_aligned(q->billing, w, bytes, alignment);
+}
+static void wait_spare_free(ChannelQueue *q) {
+    XrtChannelWait *spare = atomic_exchange_explicit(&q->spare_wait, NULL, memory_order_acquire);
+    if (spare) xrt_metadata_parked_free_aligned(q->billing, spare, wait_plain_offset(q) + q->stride, wait_alignment(q));
+}
 static void wait_release(XrtChannelWait *w) {
     if (atomic_fetch_sub_explicit(&w->refs, 1, memory_order_acq_rel) != 1) return;
     ChannelEndpoint *end = w->endpoint;
     ChannelQueue *q = end->queue;
     size_t bytes = sizeof(*w), alignment = alignof(XrtChannelWait);
-    if (w->value && !w->offer) {
+    bool plain = w->value && !w->offer;
+    if (plain) {
         if (w->owns_value) xrt_value_drop(q->element, w->value);
         bytes = (size_t)((uint8_t *)w->value - (uint8_t *)w) + q->stride;
         alignment = wait_alignment(q);
     }
     if (w->wake.lease.drop) w->wake.lease.drop(w->wake.lease.context);
-    xrt_managed_metadata_free_aligned(q->billing, w, bytes, alignment);
+    /* The endpoint reference below keeps the queue alive while the node is
+     * offered; the queue frees an unclaimed spare when its last end drops. */
+    if (plain && !atomic_load_explicit(&q->spare_wait, memory_order_relaxed)) wait_spare_put(q, w, bytes, alignment);
+    else xrt_managed_metadata_free_aligned(q->billing, w, bytes, alignment);
     xrt_managed_drop(&end->header);
 }
 
@@ -50,7 +71,19 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         bytes = offset + q->stride;
     }
     void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate_aligned(q->billing, bytes, alignment, &block);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (offset) {
+        XR_DCHECK(offset == wait_plain_offset(q), "a plain waiter has the spare's extent");
+        block = atomic_exchange_explicit(&q->spare_wait, NULL, memory_order_acquire);
+        if (block && (status = xrt_metadata_unpark(q->billing, bytes)) != XRT_MANAGED_OK) {
+            XrtChannelWait *empty = NULL;
+            if (!atomic_compare_exchange_strong_explicit(&q->spare_wait, &empty, (XrtChannelWait *)block,
+                    memory_order_release, memory_order_relaxed))
+                xrt_metadata_parked_free_aligned(q->billing, block, bytes, alignment);
+            return status;
+        }
+    }
+    if (!block) status = xrt_managed_metadata_allocate_aligned(q->billing, bytes, alignment, &block);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_managed_retain(&end->header)) {
         xrt_managed_metadata_free_aligned(q->billing, block, bytes, alignment);
@@ -141,12 +174,14 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValue
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *w, int64_t *value, bool *ready,
     bool *sending, XrtChannelResult *result) {
     if (!w || !sending) return XRT_MANAGED_ARGUMENT;
+    /* The endpoint was admitted when this waiter was created and the waiter
+     * owns it, so only the element still needs its i64 check. */
     ChannelEndpoint *end = w->endpoint;
-    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(&end->header,
-        end->sender ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
-    if (!plan) return XRT_MANAGED_ARGUMENT;
+    XrtValuePlanSpec payload;
+    if (!end->queue || xrt_value_plan_view(end->queue->element, &payload) != XRT_MANAGED_OK ||
+        payload.kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
     *sending = end->sender;
-    return xrt_channel_wait_take(w, plan, value, ready, result);
+    return xrt_channel_wait_take(w, end->queue->element, value, ready, result);
 }
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *w, XrtChannelResult result) {
     if (!w || (result != XRT_CHANNEL_CANCELLED && result != XRT_CHANNEL_TIMED_OUT &&
