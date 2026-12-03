@@ -28,7 +28,10 @@ class FrozenProvenanceControls(unittest.TestCase):
         self.assertGreaterEqual(len(data['entries']), 7)
         for relative, item in data['entries'].items():
             with self.subTest(relative=relative):
-                path = derivation.resolve(derivation.HERE.parents[3], relative, item['lf_sha256'])
+                root = derivation.HERE.parents[3]
+                if relative.startswith('tests/') and relative.endswith('.xr'):
+                    self.assertEqual(derivation.resolve(root, relative, item['lf_sha256']), root / relative)
+                path = derivation.resolve_model_input(root, relative, item['lf_sha256'])
                 self.assertTrue(path.name.endswith('.input'))
                 self.assertEqual(hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest(), item['lf_sha256'])
 
