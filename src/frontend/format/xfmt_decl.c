@@ -195,6 +195,7 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     FunctionDeclNode *fn = &node->as.function_decl;
     if (fn->is_extern) {
         xfmt_write_indent(ctx);
+        if (fn->extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
         xfmt_write_str(ctx, "extern ");
         const char *abi = fn->extern_abi ? fn->extern_abi : "C";
         xfmt_emit_escaped_inline_string(ctx, abi, (int) xfmt_length(ctx, abi));
@@ -210,6 +211,8 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
 
+    if (fn->extern_flags & XR_EXTERN_MAIN) xfmt_write_str(ctx, "main ");
+    if (fn->extern_flags & XR_EXTERN_SAFE) xfmt_write_str(ctx, "safe ");
     if (fn->nosuspend.span.line) xfmt_emit_nosuspend(ctx, fn->nosuspend);
     else xfmt_write_str(ctx, "fn ");
     xfmt_write_str(ctx, fn->name);
@@ -231,6 +234,8 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
                                  fn->borrow_origin_count);
     }
 
+    if (fn->extern_flags & XR_EXTERN_REENTERS) xfmt_write_str(ctx, " reenters");
+    if (fn->extern_flags & XR_EXTERN_BLOCKS) xfmt_write_str(ctx, " blocks");
     if (fn->body) {
         xfmt_write_space(ctx);
         xfmt_emit_block(ctx, fn->body);

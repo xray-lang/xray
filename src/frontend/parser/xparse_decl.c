@@ -51,6 +51,15 @@ static bool current_starts_removed_binding_declaration(Parser *parser, const cha
     return next.type == TK_NAME;
 }
 
+static bool current_starts_unsafe_extern(Parser *parser) {
+    if (!xr_parser_check(parser, TK_UNSAFE)) return false;
+    XrParserStreamState saved = xr_parser_stream_save(parser);
+    xr_parser_advance(parser);
+    bool found = xr_parser_healthy(parser) && xr_parser_check_name(parser, "extern");
+    xr_parser_stream_restore(parser, &saved);
+    return found;
+}
+
 /* ========== Function Parsing ========== */
 
 static bool parse_function_prefix(Parser *parser, XrNosuspendDeclSyntax *syntax) {
@@ -701,16 +710,29 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     return NULL;
 }
 
-/* Parse the canonical foreign-declaration surface:
- *
- *   extern "C" {
- *       fn cos(x: float64) -> float64
- *   }
- *
- * Library selection, symbol mapping, layout assertions, and native units live
- * in NativePackagePlan.  The transient AST_PROGRAM is flattened by
- * xr_ast_program_add. */
-static AstNode *xr_parse_extern_block_declaration(Parser *parser) {
+static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags) {
+    while (xr_parser_healthy(parser)) {
+        uint32_t bit = 0;
+        if (prefix) {
+            if (xr_parser_check_name(parser, "safe")) bit = XR_EXTERN_SAFE;
+            else if (xr_parser_check_name(parser, "main")) bit = XR_EXTERN_MAIN;
+        } else if (parser->current.line == parser->previous.line && parser->previous.type != TK_SEMICOLON) {
+            if (xr_parser_check_name(parser, "blocks")) bit = XR_EXTERN_BLOCKS;
+            else if (xr_parser_check_name(parser, "reenters")) bit = XR_EXTERN_REENTERS;
+        }
+        if (!bit) return true;
+        if (*flags & bit) {
+            xr_parser_error_at_current(parser, "a foreign function qualifier may be written only once");
+            return false;
+        }
+        *flags |= bit;
+        xr_parser_advance(parser);
+    }
+    return false;
+}
+
+/* Function contracts are syntax. The package supplies build and symbol identity. */
+static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_block) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = parser->previous.line;
     if (parser->scope_depth > 0) {
@@ -759,6 +781,8 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser) {
         AstNode *decl = NULL;
         bool is_exported = xr_parser_match(parser, TK_EXPORT);
         if (!xr_parser_healthy(parser)) return NULL;
+        uint32_t flags = unsafe_block ? XR_EXTERN_UNSAFE_BLOCK : 0;
+        if (unsafe_block && !take_extern_qualifiers(parser, true, &flags)) return NULL;
         if (is_exported && xr_parser_check(parser, TK_AT)) {
             do {
                 xr_parser_error_at_current(parser,
@@ -771,7 +795,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser) {
             do {
                 xr_parser_error_at_current(
                 parser,
-                "extern declarations do not accept source attributes; use NativePackagePlan");
+                "foreign declarations use signature qualifiers instead of attributes");
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         } else if (xr_parser_match(parser, TK_FN)) {
@@ -794,6 +818,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser) {
         if (is_exported)
             decl->is_exported = true;
         if (decl->type == AST_FUNCTION_DECL) {
+            if (unsafe_block && !take_extern_qualifiers(parser, false, &flags)) return NULL;
             if (xr_parser_check(parser, TK_LBRACE)) {
                 do {
                     xr_parser_error_at_current(
@@ -804,6 +829,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser) {
             }
             decl->as.function_decl.is_extern = true;
             decl->as.function_decl.extern_abi = abi;
+            decl->as.function_decl.extern_flags = flags;
         } else {
             do {
                 xr_parser_error_at_current(parser,
@@ -2017,12 +2043,12 @@ AstNode *xr_parse_declaration(Parser *parser) {
         return xr_parse_export_declaration(parser);
     }
 
-    if (xr_parser_check_name(parser, "extern")) {
-        do {
-            xr_parser_advance(parser);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return xr_parse_extern_block_declaration(parser);
+    bool unsafe_extern = current_starts_unsafe_extern(parser);
+    if (unsafe_extern || xr_parser_check_name(parser, "extern")) {
+        if (unsafe_extern) xr_parser_advance(parser);
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
+        return xr_parse_extern_block_declaration(parser, unsafe_extern);
     }
 
     if (current_starts_removed_binding_declaration(parser, "owned") ||

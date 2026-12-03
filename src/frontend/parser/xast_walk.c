@@ -903,6 +903,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_add(s, " gen=%d extern=%d req=%d", n->as.function_decl.is_generator ? 1 : 0,
                     n->as.function_decl.is_extern ? 1 : 0, n->as.function_decl.required_count);
             sig_name(s, "abi", n->as.function_decl.extern_abi);
+            if (n->as.function_decl.extern_flags)
+                sig_add(s, " foreign=%u", (unsigned)n->as.function_decl.extern_flags);
             sig_add(s, " exported=%d", n->is_exported ? 1 : 0);
             sig_params(s, n->as.function_decl.params, n->as.function_decl.param_count);
             sig_generic_params(s, n->as.function_decl.type_params,
