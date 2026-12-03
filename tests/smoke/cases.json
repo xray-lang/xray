@@ -346,7 +346,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:247:13: error: class field carrier is not implemented"
+        "first_diagnostic": "error: declaration type obligations failed"
       }
     },
     {
@@ -942,7 +942,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:247:13: error: class field carrier is not implemented"
+        "first_diagnostic": "error: declaration type obligations failed"
       }
     },
     {

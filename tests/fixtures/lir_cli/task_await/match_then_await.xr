@@ -1,0 +1,21 @@
+import time
+
+fn word(n: i64) -> string {
+    time.sleep(1)
+    return "worker-${n}"
+}
+fn example() {
+    var saved = go word(27)
+    match (saved.awaitResult()) {
+        TaskResult.Success { value } => print(value),
+        _ => print("unexpected"),
+    }
+    for (i in 0..2) {
+        match (saved.poll()!) {
+            TaskResult.Success { value } => print("${i}:${value}"),
+            _ => print("unexpected"),
+        }
+    }
+    print(await saved)
+}
+example()

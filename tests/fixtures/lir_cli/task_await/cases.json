@@ -1,4 +1,6 @@
 {
+  "match_then_await": {"exit": 0, "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n", "stderr": ""},
+  "divergent_task_binding": {"lowering_error": ":6:5: task owner cannot be copied on an edge"},
   "module_panic_snapshot": {"exit": 0, "stdout": "11\n420\ndivision by zero\nnil\n", "stderr": ""},
   "module_poll_snapshot": {"exit": 0, "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n", "stderr": ""},
   "owner_after_scope_loop": {"exit": 0, "stdout": "done-0\ndone-0\ndone-3\ndone-3\n", "stderr": ""},

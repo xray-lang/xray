@@ -1,0 +1,24 @@
+final class Pipe {
+    writer: Sender<string>
+    reader: Receiver<string>
+    init(writer: Sender<string>, reader: Receiver<string>) {
+        this.writer = writer
+        this.reader = reader
+    }
+}
+struct Destination { writer: Sender<string> }
+
+fn pipe() -> Pipe {
+    const (writer, reader) = Channel<string>(1)
+    return Pipe(writer, reader)
+}
+fn example(n: i64) {
+    const endpoints = pipe()
+    const target = Destination{writer: endpoints.writer}
+    target.writer.trySend("message-${n}")
+    target.writer.close()
+    print(endpoints.writer.isClosed())
+    print(match (endpoints.reader.tryRecv()) { Recv.Value { value } => value, _ => "missing" })
+    print(match (endpoints.reader.tryRecv()) { Recv.Closed => "closed", _ => "open" })
+}
+example(27)
