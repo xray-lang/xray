@@ -55,7 +55,8 @@ typedef struct RbcFormalOwner {
 struct RbcValueActivation {
     RbcValueActivation *previous;
     /* The selected edge may move owners before publishing its String result. */
-    XrtManagedHeader *awaited_string;
+    XrtManagedHeader *awaited_owner;
+    XrtTaskResultKind awaited_kind;
     const XrRbcValueCode *code;
     const XrtValueImage *image;
     uint32_t function;
@@ -369,9 +370,9 @@ static XrtManagedStatus rbc_value_function_cache(XrRbcValueRuntime *runtime, con
     return XRT_MANAGED_OK;
 }
 static XR_AINLINE void rbc_value_retire_activation(XrRbcValueRuntime *runtime, RbcValueActivation *activation) {
-    if (activation->awaited_string) {
-        xrt_managed_drop(activation->awaited_string);
-        activation->awaited_string = NULL;
+    if (activation->awaited_owner) {
+        xrt_managed_drop(activation->awaited_owner);
+        activation->awaited_owner = NULL;
     }
     RbcValueFunctionCache *cache = runtime->functions && activation->function < runtime->function_count ?
         &runtime->functions[activation->function] : NULL;
@@ -534,7 +535,7 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
     while (runtime->top) {
         RbcValueActivation *activation = runtime->top;
         runtime->top = activation->previous;
-        if (activation->awaited_string) xrt_managed_drop(activation->awaited_string);
+        if (activation->awaited_owner) xrt_managed_drop(activation->awaited_owner);
         xrt_managed_metadata_free(billing,activation,activation->bytes);
     }
     for (uint32_t n = 0; runtime->functions && n < runtime->function_count; ++n)
@@ -2339,10 +2340,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
     }
-    if (access.operation == XR_RBC_VALUE_TASK_STRING_RESULT) {
-        if (!activation->awaited_string) return XR_RBC_INVALID;
+    if (access.operation == XR_RBC_VALUE_TASK_STRING_RESULT || access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT) {
+        XrtTaskResultKind expected = access.operation == XR_RBC_VALUE_TASK_STRING_RESULT ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+        if (!activation->awaited_owner || activation->awaited_kind != expected) return XR_RBC_INVALID;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        XrtManagedStatus status = xrt_managed_slot_replace(activation->frame, home->first_owner, &activation->awaited_string);
+        XrtManagedStatus status = xrt_managed_slot_replace(activation->frame, home->first_owner, &activation->awaited_owner);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
         stack->frames[stack->depth - 1].pc = pc;
         return XR_RBC_OK;

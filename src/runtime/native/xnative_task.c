@@ -116,7 +116,7 @@ static void drop_start_context(TaskStart *start) {
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
-    if (t->step.result.kind == XRT_TASK_STRING) xrt_managed_drop(t->step.result.string);
+    if (xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
     xrt_execution_failure_drop(&t->failure);
     size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
     if (t->private_event && !s->disposing) xrt_metadata_spare_return(s->billing, &s->event_record, t, bytes);
@@ -314,13 +314,13 @@ XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *s,XrtTaskId id) {
         (void)xrt_single_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
 }
 static XrtManagedStatus promise_copy_result(XrtSingleTask *t, XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_STRING ||
-        (result->kind == XRT_TASK_STRING && (!result->string || result->failure))) return XRT_MANAGED_ARGUMENT;
+    if ((unsigned)result->kind > XRT_TASK_ARRAY_I64 ||
+        (xrt_task_managed_kind(result->kind) && (!result->managed || result->failure))) return XRT_MANAGED_ARGUMENT;
     if (result->failure) {
         if (!xrt_execution_failure_copy(result->failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
         result->failure = &t->failure;
     }
-    if (result->kind == XRT_TASK_STRING && !xrt_managed_retain(result->string)) return XRT_MANAGED_REFCOUNT;
+    if (xrt_task_managed_kind(result->kind) && !xrt_managed_retain(result->managed)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
@@ -363,8 +363,8 @@ static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *n
     if (next->wait_for!=XRT_TASK_PARKED) xrt_single_clear_park(t);
     if (next->wait_for==XRT_TASK_PARKED) s->fault=park_step(s,t);
     else if (next->wait_for) s->fault=register_wait(s,t);
-    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_STRING ||
-        (next->result.kind == XRT_TASK_STRING && !next->result.string))
+    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
+        (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
         s->fault=XRT_MANAGED_ARGUMENT;
     if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
         previous_drop(previous_frame);
@@ -583,18 +583,24 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
         xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
 }
-XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    if (result.kind != XRT_TASK_STRING || !result.string) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &result.string);
+XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    if (!xrt_task_managed_kind(expected) || result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &result.managed);
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_drop(result.string);
+        xrt_managed_drop(result.managed);
         xrt_native_managed_failure(status, source);
     }
 }
+XRAY_API void xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    if (!xrt_task_managed_kind(expected) || result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!xrt_managed_retain(result.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+    xrt_native_task_take_managed(result, expected, frame, slot, source);
+}
+XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    xrt_native_task_take_managed(result, XRT_TASK_STRING, frame, slot, source);
+}
 XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    if (result.kind != XRT_TASK_STRING || !result.string) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    if (!xrt_managed_retain(result.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
-    xrt_native_task_take_string(result, frame, slot, source);
+    xrt_native_task_copy_managed(result, XRT_TASK_STRING, frame, slot, source);
 }
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;

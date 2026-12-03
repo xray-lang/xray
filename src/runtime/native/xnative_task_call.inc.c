@@ -70,7 +70,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         TaskReturn call = {.current=chain->inner, .input=input};
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
-        if (owns_input) xrt_managed_drop(input.string);
+        if (owns_input) xrt_managed_drop(input.managed);
         if (!returned && failure.kind == XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&failure);
         if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
         else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
@@ -90,7 +90,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         caller->next = NULL;
         chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop, .cancel_masked=caller->cancel_masked};
         input = call.next.result;
-        owns_input = input.kind == XRT_TASK_STRING;
+        owns_input = xrt_task_managed_kind(input.kind);
     }
 }
 

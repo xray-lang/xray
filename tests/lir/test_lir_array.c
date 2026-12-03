@@ -743,10 +743,10 @@ static void scalar_edge_structure(const char *text,XrLirModule *module,XrLirFunc
     const uint32_t blocks[]={1,2,2},edges[]={1,1,2},targets[]={2,2,3};
     for (size_t e=0;e<3;++e) {
         char marker[192];
-        snprintf(marker,sizeof(marker),"XrtManagedStatus status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32
+        snprintf(marker,sizeof(marker),"XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32
             "(xrl_frame, xrl_payload, %s",function.id,blocks[e],edges[e],mixed?"&scalar_publication":"NULL");
         const char *call=strstr(cursor,marker); CHECK(call);
-        const char *failure=strstr(call,"if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n");
+        const char *failure=strstr(call,"if (edge_status != XRT_MANAGED_OK) xrt_native_managed_failure(edge_status, 0);\n");
         CHECK(failure);
         snprintf(marker,sizeof(marker),"    goto bb%" PRIu32 ";\n",targets[e]);
         const char *jump=strstr(failure,marker); CHECK(jump);

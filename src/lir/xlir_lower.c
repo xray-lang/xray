@@ -220,6 +220,8 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
+        if (xr_xir_type_is_array(c->source->types, task->element) &&
+            xr_xir_array_element(c->source->types, task->element) == XR_XIR_I64) return XR_LIR_TASK_ARRAY_I64;
     }
     return XR_LIR_TYPE_INVALID;
 }
@@ -227,7 +229,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     if (!xr_xir_type_is_array(c->source->types, type)) return XR_LIR_TYPE_INVALID;
     XrXirType element = xr_xir_array_element(c->source->types, type);
     XrLirType task = lower_task_type(c, element);
-    if (task) return task;
+    if (task) return task == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_TYPE_INVALID : task;
     XrLirType owned = lower_constructed_type(c, element);
     if (xr_lir_inline_array_ordinal(c->module, owned)) return owned;
     switch (element) {
