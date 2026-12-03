@@ -1,0 +1,7 @@
+fn finish() {
+    defer { Coro.yield() }
+}
+nosuspend fn checked() {
+    finish()
+}
+checked()

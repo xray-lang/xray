@@ -1049,6 +1049,10 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         if (op->op == XR_XIR_CLEANUP_REGISTER) {
             build->roots->node[value].cleanup_call = build->roots->node[value].last_call;
             if (!effect_check_alias(build, row.root, value)) return false;
+            /* Registered cleanup executes before its owner's exit completes.
+             * This edge carries the applied capture-dependent suspend effect
+             * as well as the cleanup's existing root-access dependency. */
+            build->roots->alias[build->roots->node[row.root].aliases].suspension = true;
             uint32_t block = build->roots->node[value].block;
             if (block >= function->block_count) return false;
             build->roots->node[value].cleanup_parent = function->blocks[block].frontier;
