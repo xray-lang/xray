@@ -15,15 +15,17 @@ static bool c_compact_ready_leaf(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_COMPACT_READY_LEAF) != 0;
 }
 
+static bool c_compact_scalar(const XrLirInstructionView *v) {
+    return v->op == XR_LIR_ICMP || v->op == XR_LIR_CONST ||
+        ((v->op == XR_LIR_ADD || v->op == XR_LIR_SUB) && v->type == XR_LIR_I64);
+}
+
 static const XrLirInstructionView *c_compact_leaf_end(const XrLirFunctionData *f, uint32_t block) {
     if (!block) return NULL;
     const XrLirBlockData *body = &f->blocks[block - 1];
     if (body->parameter_count || !body->instruction_count || body->instruction_count > 3) return NULL;
-    for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
-        const XrLirInstructionView *v = &body->instructions[i].view;
-        if (v->op == XR_LIR_ICMP || v->op == XR_LIR_CONST) continue;
-        if ((v->op != XR_LIR_ADD && v->op != XR_LIR_SUB) || v->type != XR_LIR_I64) return NULL;
-    }
+    for (uint32_t i = 0; i + 1 < body->instruction_count; ++i)
+        if (!c_compact_scalar(&body->instructions[i].view)) return NULL;
     const XrLirInstructionView *end = &body->instructions[body->instruction_count - 1].view;
     return end->op == XR_LIR_RET || end->op == XR_LIR_BR || end->op == XR_LIR_CONDBR ? end : NULL;
 }

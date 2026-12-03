@@ -48,6 +48,7 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
 }
 
 #include "xlir_c_task_leaf.inc.c"
+#include "xlir_c_recursive_range.inc.c"
 
 static bool c_channel_wait(XrLirOp op) {
     return xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||

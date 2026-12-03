@@ -1153,8 +1153,8 @@ static void c_compact_signature(LirC *c, bool definition) {
         return;
     }
     c_text(c, ");\n");
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
     if (c_compact_ready_leaf(c, id)) {
-        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
         c_format(c, "static inline int64_t xrl_fresh%" PRIu32 "(XrlColdStep *out", id);
         c_compact_parameters(c, true);
         c_text(c, ") {\n");
@@ -1163,9 +1163,27 @@ static void c_compact_signature(LirC *c, bool definition) {
         c_compact_parameters(c, false);
         c_text(c, ");\n}\n");
     }
+    LirCRecursiveRange range = {0};
+    bool shortcut = c_recursive_range(f, id, &range);
+    if (shortcut) {
+        c_format(c, "static int64_t xrl_recursive_range%" PRIu32 "(int64_t p0", id);
+        for (uint32_t p = 1; p < c->view.parameter_count; ++p)
+            c_format(c, ", int64_t p%" PRIu32, p);
+        c_text(c, ") {\n");
+        c_range_body(c, f, id, range);
+    }
     c_format(c, "static XrtTaskStep xrl_f%" PRIu32
-        "(void *saved, XrtTaskResult dependency, const int64_t *args) {\n"
-        "    XrlColdStep cold; cold.slow = false;\n    int64_t value = xrl_compact%" PRIu32 "(saved, &dependency, &cold", id, id);
+        "(void *saved, XrtTaskResult dependency, const int64_t *args) {\n", id);
+    if (shortcut) {
+        c_format(c, "    if (!saved && args && args[%u] >= INT64_C(%" PRIu64 ") &&\n"
+            "        (args[%u] < INT64_C(%" PRIu64 ") || args[%u] >= INT64_C(%" PRIu64 ")))\n"
+            "        return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=xrl_recursive_range%" PRIu32 "(args[0]",
+            range.countdown, range.upper, range.trigger, range.upper - range.max_step, range.trigger, range.upper, id);
+        for (uint32_t p = 1; p < c->view.parameter_count; ++p)
+            c_format(c, ", args[%" PRIu32 "]", p);
+        c_text(c, ")}};\n");
+    }
+    c_format(c, "    XrlColdStep cold; cold.slow = false;\n    int64_t value = xrl_compact%" PRIu32 "(saved, &dependency, &cold", id);
     for (uint32_t p = 0; p < c->view.parameter_count; ++p)
         c_format(c, ", args ? args[%" PRIu32 "] : 0", p);
     c_text(c, ");\n    if (cold.slow) return cold.step;\n"
