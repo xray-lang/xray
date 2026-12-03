@@ -11,6 +11,10 @@ static bool c_task_step(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & (LIR_C_TASK_BODY | LIR_C_TASK_FORWARD)) != 0;
 }
 
+static bool c_compact_task(const LirC *c, uint32_t id) {
+    return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
+}
+
 static bool c_channel_wait(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
@@ -48,6 +52,37 @@ static bool c_task_root_adapter(const LirC *c, uint32_t id) {
     for (uint32_t i = 0; i < f->value_count; ++i)
         if (f->values[i].type < XR_LIR_UNIT || f->values[i].type > XR_LIR_F64) return false;
     return true;
+}
+
+/* Scalar recursion can return in a register until a child actually parks.
+ * Keep the scheduler ABI at the boundary and limit this entry to operations
+ * whose only continuation is the ordinary direct-call continuation. */
+static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionData *f) {
+    if (!(c->seen[id - 1] & LIR_C_TASK_BODY) || f->result != XR_LIR_I64 ||
+        !f->parameter_count || f->parameter_count > 4 || f->error || f->closure.callable ||
+        f->cleanup_owner || f->has_cleanups || f->scope_count) return false;
+    for (uint32_t p = 0; p < f->parameter_count; ++p)
+        if (f->parameter_types[p] != XR_LIR_I64) return false;
+    for (uint32_t i = 0; i < f->value_count; ++i)
+        if (f->values[i].type < XR_LIR_I1 || f->values[i].type > XR_LIR_U64) return false;
+    bool recursive = false;
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
+            switch (v->op) {
+            case XR_LIR_CALL:
+                if (c->request->module->functions[v->callee - 1].cleanup_owner) return false;
+                recursive |= v->callee == id;
+                break;
+            case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+            case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
+            case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
+            default: return false;
+            }
+        }
+    }
+    return recursive;
 }
 
 /* Root adapters may drive an unfinished step. A synchronous helper with a
@@ -111,7 +146,12 @@ static void c_task_calls(LirC *c) {
     /* Call locations depend on the transitive step convention, which is
      * known only after visiting the entire selected call graph. */
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
-        const XrLirFunctionData *f = &c->request->module->functions[c->closure[n] - 1];
+        uint32_t id = c->closure[n];
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        if (c_compact_recursive_step(c, id, f)) {
+            c->seen[id - 1] |= LIR_C_COMPACT_STEP;
+            c->compact_steps = true;
+        }
         for (uint32_t b = 0; b < f->block_count; ++b) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {

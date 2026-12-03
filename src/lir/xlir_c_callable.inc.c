@@ -198,8 +198,7 @@ static void c_callable_types(LirC *c) {
     if (!c->callables) return;
     /* Layout capabilities are scoped to the host compilers measured for them. */
     if (c->step_callables)
-        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
-            "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
+        c_text(c, "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
             "#elif defined(__GNUC__)\n#define XRL_STEP_BODY static inline __attribute__((always_inline))\n"
             "#else\n#define XRL_STEP_BODY static inline\n#endif\n"
             "#if defined(__apple_build_version__) && defined(__aarch64__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)\n"
