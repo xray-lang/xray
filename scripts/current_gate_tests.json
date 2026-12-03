@@ -30,6 +30,7 @@
     "test_lir_cli_effects",
     "test_xir_nosuspend_cold",
     "test_lir_cli_json_scalar",
+    "test_stdlib_json_syntax",
     "lir_assertion",
     "test_lir_cli_assertions",
     "test_lir_cli_invoke_try_assert",

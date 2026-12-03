@@ -1,5 +1,5 @@
 // Number syntax is independent of a consumer's representable numeric range.
-fn jsonNumberEnd(bytes:Array<u8>,start:i64)->i64 {
+export fn jsonNumberEnd(bytes:Array<u8>,start:i64)->i64 {
     const size=len(bytes)
     var i=start
     if(i>=size){return -1}

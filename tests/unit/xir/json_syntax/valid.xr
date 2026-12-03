@@ -1,0 +1,6 @@
+import {jsonValid} from "./json/syntax"
+
+print(jsonValid(" {\"items\":[true,false,null,-1.5e+9,{}]} \n"))
+print(jsonValid("\"raw 汉😀 and escaped \\uD83D\\uDE00\""))
+print(jsonValid("\"\\u0000\""))
+print(jsonValid("[0,-0,0.0,1e-400]"))

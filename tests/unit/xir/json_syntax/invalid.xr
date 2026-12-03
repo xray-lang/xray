@@ -1,0 +1,10 @@
+import {jsonValid} from "./json/syntax"
+
+print(jsonValid("[1,]"))
+print(jsonValid("{\"key\":0,}"))
+print(jsonValid("01"))
+print(jsonValid("1e+"))
+print(jsonValid("true false"))
+print(jsonValid("\"\\uD800\""))
+print(jsonValid("\"\\uDC00\""))
+print(jsonValid("\"\\q\""))
