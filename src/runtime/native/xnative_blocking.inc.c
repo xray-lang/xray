@@ -310,9 +310,10 @@ static void *blocking_monitor(void *context) {
             continue;
         }
         uint64_t delay = blocking_offer_delay(pool);
-        if (!delay && !blocking_start_spare(pool,pool->execution.tasks->billing) &&
-            pool->main_turn_requested && !pool->blocked) {
-            pool->main_turn_failed = true;
+        XrtSingleScheduler *tasks = pool->execution.tasks;
+        if (!delay && !blocking_start_spare(pool,tasks->billing) && pool->main_turn_requested &&
+            (!pool->blocked || tasks->main_first || xrt_single_timer_due(tasks))) {
+            pool->main_turn_failed = !pool->blocked;
             pool->offered = false;
             xr_cond_broadcast(&pool->change);
             continue;

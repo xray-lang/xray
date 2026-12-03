@@ -476,6 +476,67 @@ static void main_task_routes(void *context) {
     xrt_native_task_release(probe.ordinary,1);
 }
 
+typedef struct MainPressureProbe {
+    BlockingProbe waiting;
+    unsigned turns;
+    bool entered;
+} MainPressureProbe;
+
+static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    MainPressureProbe *probe = context;
+    CHECK(!count && !xrt_native_task_is_main());
+    if (!role) {
+        XrtBlockingCall call = {.operation="probe_wait",.source_id=1};
+        uint64_t thread = xr_thread_current_id();
+        probe->entered = true;
+        xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,0);
+        xrt_blocking_enter(&call);
+        CHECK(call.pool);
+        blocking_probe_wait(&probe->waiting,BLOCKING_FIRST,thread);
+        xrt_blocking_leave(&call);
+        CHECK(xr_thread_current_id() == thread);
+    }
+    CHECK(probe->turns == 3);
+    return (XrtTaskStep){.result.value=(int64_t)role+1};
+}
+
+static XrtTaskStep main_pressure_turn(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    MainPressureProbe *probe = context;
+    CHECK(!count && xrt_native_task_is_main() && role == probe->turns++);
+    CHECK(probe->entered == (role != 0));
+    if (role == 2) {
+        xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,SIZE_MAX);
+        xr_mutex_lock(&probe->waiting.lock);
+        probe->waiting.release[BLOCKING_FIRST] = true;
+        xr_cond_broadcast(&probe->waiting.ready);
+        xr_mutex_unlock(&probe->waiting.lock);
+    }
+    return (XrtTaskStep){0};
+}
+
+static void main_task_worker_allocation_failure(void *context) {
+    (void)context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    s->blocking_limits = (XrtBlockingLimits){.initial=4,.maximum=4};
+    MainPressureProbe probe = {.waiting.scheduler=s};
+    xr_mutex_init(&probe.waiting.lock);
+    xr_cond_init(&probe.waiting.ready);
+    XrtTaskId workers[2] = {0}, main[3] = {0};
+    for (uint32_t i = 0; i < 2; ++i)
+        CHECK(xrt_single_spawn(s,main_pressure_worker,&probe,i,NULL,0,&workers[i]) == XRT_MANAGED_OK);
+    for (uint32_t i = 0; i < 3; ++i)
+        CHECK(xrt_single_spawn_main_at(s,main_pressure_turn,&probe,i,NULL,0,1,&main[i]) == XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(workers[1],1).value == 2 && probe.turns == 3);
+    CHECK(xrt_native_task_await(workers[0],1).value == 1);
+    for (uint32_t i = 0; i < 2; ++i) xrt_native_task_release(workers[i],1);
+    for (uint32_t i = 0; i < 3; ++i) xrt_native_task_release(main[i],1);
+    xr_cond_destroy(&probe.waiting.ready);
+    xr_mutex_destroy(&probe.waiting.lock);
+}
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
     XrtLocationOwner *locations=NULL;
@@ -501,6 +562,7 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;
