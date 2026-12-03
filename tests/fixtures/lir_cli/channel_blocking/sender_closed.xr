@@ -1,0 +1,17 @@
+fn produce(tx: Sender<i64>) -> i64 {
+    tx.send(19)
+    return 9
+}
+fn close(tx: Sender<i64>) -> i64 {
+    tx.close()
+    return 7
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const writer = go produce(tx)
+    const closer = go close(tx)
+    print(await writer)
+    print(await closer)
+    print(rx.isClosed())
+}
+example()

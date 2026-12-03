@@ -1,0 +1,15 @@
+fn receive(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) { Recv.Closed => 3, _ => -1 }
+}
+fn close(tx: Sender<i64>) -> i64 {
+    tx.close()
+    return 7
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const reader = go receive(rx)
+    const closer = go close(tx)
+    print(await reader)
+    print(await closer)
+}
+example()
