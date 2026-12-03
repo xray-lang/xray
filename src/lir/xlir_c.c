@@ -390,6 +390,7 @@ static void c_parameter(LirC *c, uint32_t p) {
 }
 #include "xlir_c_nullable.inc.c"
 static bool c_task_step(const LirC *c, uint32_t id);
+static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
     return (type >= XR_LIR_UNIT && type <= XR_LIR_U64) || type == XR_LIR_F64;
@@ -1098,18 +1099,9 @@ static void c_locations(LirC *c) {
     XR_DCHECK(c->status != XR_LIR_C_OK || id == c->location_count,
               "static source locations match admitted calls");
 }
-/* Use the LIR inliner's small-function bounds for mandatory fresh-entry
- * specialization. Larger address-taken workers retain the provider's normal
- * inline heuristic so this optimization cannot duplicate unbounded bodies. */
 static const char *c_callable_step_body(const LirC *c) {
-    if (c->view.block_count > 16 || c->view.value_count > 128) return "static inline";
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    uint32_t room = 256;
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        if (f->blocks[b].instruction_count > room) return "static inline";
-        room -= f->blocks[b].instruction_count;
-    }
-    return "XRL_STEP_BODY";
+    return c_small_callable_body(f) ? "XRL_STEP_BODY" : "static inline";
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {

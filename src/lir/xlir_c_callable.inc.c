@@ -196,11 +196,15 @@ static void c_callable_parameters(LirC *c, XrLirCallableType signature, bool nam
 #include "xlir_c_callable_values.inc.c"
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
+    /* Apple Clang on arm64 macOS saves the suspension frame on a guarded
+     * callback's immediate path. Other providers retain their default layout. */
     if (c->step_callables)
         c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
             "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
             "#elif defined(__GNUC__)\n#define XRL_STEP_BODY static inline __attribute__((always_inline))\n"
-            "#else\n#define XRL_STEP_BODY static inline\n#endif\n");
+            "#else\n#define XRL_STEP_BODY static inline\n#endif\n"
+            "#if defined(__apple_build_version__) && defined(__aarch64__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)\n"
+            "#define XRL_GUARDED_STEP_OUTLINE static __attribute__((noinline))\n#endif\n");
     bool opened = false;
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
         if (c->constructed_types[t].shape.kind != XR_LIR_TYPE_CALLABLE || !c->constructed_types[t].layout.size) continue;
@@ -250,6 +254,94 @@ static void c_callable_types(LirC *c) {
         c_format(c, "} XrlFnEnv_%" PRIu32 ";\n", id);
     }
 }
+/* Keep both fresh-entry specialization and guard outlining within the LIR
+ * inliner's existing small-function bounds. Larger functions use the host
+ * compiler's ordinary inlining heuristic. */
+static bool c_small_callable_body(const XrLirFunctionData *f) {
+    if (f->block_count > 16 || f->value_count > 128) return false;
+    uint32_t room = 256;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        if (f->blocks[b].instruction_count > room) return false;
+        room -= f->blocks[b].instruction_count;
+    }
+    return true;
+}
+
+typedef struct LirCCallableGuard {
+    const XrLirInstructionView *test;
+    bool when_true;
+} LirCCallableGuard;
+
+static bool c_block_suspends(const LirC *c, const XrLirBlockData *block) {
+    for (uint32_t i = 0; i < block->instruction_count; ++i) {
+        const XrLirInstructionView *v = &block->instructions[i].view;
+        if (v->op != XR_LIR_CALL_INDIRECT && c_task_boundary(c,v)) return true;
+    }
+    return false;
+}
+
+/* Only repeat a comparison of immutable initial formals. On the other side
+ * of that comparison the host compiler can fold the same test inside the
+ * original step body, avoiding the outlined suspension's stack prologue. */
+static LirCCallableGuard c_callable_step_guard(const LirC *c, const XrLirFunctionData *f) {
+    const XrLirBlockData *entry = &f->blocks[f->entry-1];
+    if (entry->instruction_count != 2 || !c_small_callable_body(f)) return (LirCCallableGuard){0};
+    const XrLirInstructionView *test = &entry->instructions[0].view, *branch = &entry->instructions[1].view;
+    if (test->op != XR_LIR_ICMP || branch->op != XR_LIR_CONDBR || branch->operands[0] != test->result)
+        return (LirCCallableGuard){0};
+    for (uint32_t a = 0; a < 2; ++a) {
+        uint32_t id = test->operands[a];
+        if (!id || id > f->parameter_count || f->parameters[id-1] != id) return (LirCCallableGuard){0};
+        XrLirType type = f->parameter_types[id-1];
+        if (type < XR_LIR_I1 || type > XR_LIR_U64) return (LirCCallableGuard){0};
+    }
+    bool first = c_block_suspends(c,&f->blocks[branch->edges[0].target-1]);
+    bool second = c_block_suspends(c,&f->blocks[branch->edges[1].target-1]);
+    return (LirCCallableGuard){first != second ? test : NULL, first};
+}
+
+static void c_callable_step_argument(LirC *c, uint32_t parameter, uint32_t captures) {
+    if (parameter<captures) c_format(c,"env->c%" PRIu32,parameter);
+    else c_format(c,"a%" PRIu32,parameter-captures);
+}
+
+static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunctionView target,
+    XrLirClosureTarget closure, XrLirCallableType signature, LirCCallableGuard guard, bool outlined) {
+    if (outlined) c_text(c,"#ifdef XRL_GUARDED_STEP_OUTLINE\n");
+    c_format(c,"%s int64_t xrl_%s_thunk_%" PRIu32 "(uintptr_t context",
+        outlined ? "XRL_GUARDED_STEP_OUTLINE" : "static", outlined ? "cold" : "step",function.id);
+    c_callable_parameters(c,signature,true);
+    c_text(c,", XrlColdStep *cold) {\n    (void)context;\n");
+    if (closure.capture_count)
+        c_format(c,"    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n",function.id);
+    if (guard.test && !outlined) {
+        const XrLirInstructionView *test=guard.test;
+        c_text(c,"#ifdef XRL_GUARDED_STEP_OUTLINE\n");
+        c_text(c,guard.when_true ? "    if (" : "    if (!(");
+        c_callable_step_argument(c,test->operands[0]-1,closure.capture_count);
+        c_format(c," %s ",c_predicates[test->predicate]);
+        c_callable_step_argument(c,test->operands[1]-1,closure.capture_count);
+        if (!guard.when_true) c_text(c,")");
+        c_format(c,") return xrl_cold_thunk_%" PRIu32 "(context",function.id);
+        for (uint32_t p=0; p<signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
+        c_text(c,", cold);\n#endif\n");
+    }
+    c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
+    if (target.parameter_count) {
+        if (c_step_typed_arguments(c,target.parameter_count,target.parameter_types))
+            c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
+        else c_text(c,", (const int64_t[]){");
+        for (uint32_t p=0; p<target.parameter_count; ++p) {
+            if (p) c_text(c,", ");
+            c_callable_step_argument(c,p,closure.capture_count);
+        }
+        c_text(c,"}");
+    }
+    c_text(c,");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
+        "        cold->step = step; cold->slow = true; return 0;\n    }\n    return step.result.value;\n}\n");
+    if (outlined) c_text(c,"#endif\n");
+}
+
 static void c_callable_entries(LirC *c) {
     if (!c->callables) return;
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
@@ -270,24 +362,10 @@ static void c_callable_entries(LirC *c) {
             }
         }
         if (c_task_step(c, function.id)) {
-            c_format(c, "static int64_t xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
-            c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)context;\n");
-            if (closure.capture_count)
-                c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
-            c_format(c, "    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}", function.id);
-            if (target.parameter_count) {
-                if (c_step_typed_arguments(c, target.parameter_count, target.parameter_types))
-                    c_format(c, ", &(XrlStepArgs%" PRIu32 "){", function.id);
-                else c_text(c, ", (const int64_t[]){");
-                for (uint32_t p = 0; p < target.parameter_count; ++p) {
-                    if (p) c_text(c, ", ");
-                    if (p < closure.capture_count) c_format(c,"env->c%" PRIu32,p);
-                    else c_format(c,"a%" PRIu32,p - closure.capture_count);
-                }
-                c_text(c, "}");
-            }
-            c_text(c, ");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
-                "        cold->step = step; cold->slow = true; return 0;\n    }\n    return step.result.value;\n}\n");
+            const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
+            LirCCallableGuard guard=c_callable_step_guard(c,f);
+            if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);
+            c_callable_step_thunk(c,function,target,closure,signature,guard,false);
             c_format(c, "static const XrlFnEntry xrl_entry_%" PRIu32 " = {.k%" PRIu32 "=xrl_step_thunk_%" PRIu32 "};\n",
                 function.id, step_type, function.id);
             continue;
