@@ -17,7 +17,7 @@ static bool lower_sleep_compare(XrXirOp op) {
 /* A small, forward-only wrapper passes only scalars to its terminal waits.
  * Copy its actual comparisons and incoming phi edges so early returns, bounds
  * and user-defined wrappers keep their ordinary behavior under cleanup. */
-static const XrXirFunction *lower_sleep_wrapper(const XrXirModule *m,const XrXirInstruction *call) {
+XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *m, const XrXirInstruction *call) {
     if (call->op!=XR_XIR_CALL || call->immediate<0 || (uint64_t)call->immediate>=m->function_count ||
         call->args[1]!=1 || call->type!=XR_XIR_UNIT) return NULL;
     const XrXirFunction *fn=&m->functions[call->immediate];

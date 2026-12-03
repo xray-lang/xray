@@ -11,6 +11,8 @@ typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
 } XrLirScopePlan;
 
+XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *, const XrXirInstruction *);
+
 /* A direct spawn carries its actual worker and operands. The source reference
  * for an immediately invoked capture-free literal can therefore be redundant. */
 static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
@@ -24,8 +26,7 @@ static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
  * synthetic defer remains active on both successors. Read existing ordinals
  * directly so that cold Checked and warm specializations have one contract. */
 static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f,
-    uint32_t body, const XrXirFunction *(*sleep_wrapper)(const XrXirModule *, const XrXirInstruction *),
-    XrLirScopePlan *out) {
+    uint32_t body, XrLirScopePlan *out) {
     const XrXirBlock *block = &f->blocks[body];
     const XrXirInstruction *begin = &f->instructions[block->first];
     if (begin->op != XR_XIR_SCOPE_BEGIN || !block->frontier ||
@@ -88,7 +89,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 has_timer = true;
                 break;
             case XR_XIR_CALL:
-                if (sleep_wrapper(m, op)) has_timer = true;
+                if (xr_lir_checked_sleep_wrapper(m, op)) has_timer = true;
                 else additional_body = true;
                 break;
             default: additional_body = true; break;
