@@ -101,6 +101,20 @@ and single-P Go creating and joining one million tasks. Each must report
 `500000500000`. The artifact `measurements/product-spawn.json` records per-task
 wall time, process samples, hashes, and the Go and native compiler identities.
 
+## Timer expiry in the product
+
+After a Release build, run `python3 bench/native/coro/scheduler_baseline/product_sleep.py --output product-sleep.json`.
+Xray and Go launch 100,000 tasks, sleep for 100 ms in each task, and join all
+tasks. Each sleeper checks its own elapsed time. The driver verifies both Xray
+backends and compares in-process elapsed time between native Xray and Go.
+Each scored round uses fresh processes and rotates the order. The report keeps
+the completion checksum, program identities, and the native-to-Go ratio.
+
+Use `--baseline-build /path/to/build` to add the same program built by a prior
+Xray compiler to every round. `--workers 1` and `--workers 8` let both runtimes
+run with the same explicit capacity. The default leaves worker counts to the
+runtimes.
+
 ## Independent CPU tasks in the product
 
 Run `python3 bench/native/coro/scheduler_baseline/product_compute.py --output product-compute.json`
