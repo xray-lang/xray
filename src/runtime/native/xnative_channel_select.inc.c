@@ -208,16 +208,18 @@ XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const X
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_channel_select_i64_outcome(XrtChannelSelection *s,
-    XrtChannelWinner winner, XrtChannelArmKind *kind, int64_t *received) {
+XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
+    XrtChannelWinner winner, XrtChannelArmKind *kind, XrtChannelI64SelectResult *received) {
     if (!s || !s->done || !kind || !received || winner.choice != XRT_CHANNEL_SELECTED || winner.arm >= s->count)
         return XRT_MANAGED_ARGUMENT;
     OwnedArm *arm = selection_arms(s) + winner.arm;
     *kind = arm->kind;
     if (arm->kind != XRT_CHANNEL_ARM_RECEIVE) return XRT_MANAGED_OK;
     if (s->received != winner.arm || winner.result != XRT_CHANNEL_VALUE) return XRT_MANAGED_ARGUMENT;
-    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(&arm->endpoint->header, XRT_VALUE_RECEIVER_I64);
-    return xrt_channel_select_take(s, plan, received);
+    if (arm->endpoint->queue->i64)
+        return xrt_channel_select_take(s, arm->endpoint->queue->element, &received->value);
+    const XrtValuePlan *plan = xrt_channel_endpoint_string_plan(&arm->endpoint->header, XRT_VALUE_RECEIVER_STRING);
+    return xrt_channel_select_take(s, plan, &received->text);
 }
 
 struct XrtChannelSelectWatch {

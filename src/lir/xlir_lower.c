@@ -3043,7 +3043,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; good && a < count; ++a) {
             uint32_t id = f->source->operands[op->args[0] + a];
             if (a < arms && !xr_lir_channel_select_arm(c->module, lower_type(c, xr_xir_operand_type(f->source, id))))
-                good = lower_unsupported(c, "select requires i64 channel arms");
+                good = lower_unsupported(c, "select channel arm element type");
             else good = lower_value(f, id, &args[a]);
         }
         XrLirInstruction select = {.op=XR_LIR_CHANNEL_SELECT, .type=lower_type(c, op->type),

@@ -86,7 +86,8 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, ui
  * index count. A received value is present only on a successful receive.
  * A parked token owns its selection and the original absolute deadline. */
 typedef enum XrtChannelI64ArmKind {
-    XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED
+    XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED,
+    XRT_SELECT_STRING_RECEIVE, XRT_SELECT_STRING_SEND, XRT_SELECT_STRING_CLOSED
 } XrtChannelI64ArmKind;
 typedef enum XrtChannelI64Fallback {
     XRT_SELECT_I64_WAIT, XRT_SELECT_I64_DEFAULT, XRT_SELECT_I64_AFTER
@@ -94,9 +95,14 @@ typedef enum XrtChannelI64Fallback {
 typedef struct XrtChannelI64SelectArm {
     XrtChannelI64ArmKind kind;
     XrtManagedHeader *endpoint;
-    int64_t value;
+    union { int64_t value; XrtManagedHeader *text; };
 } XrtChannelI64SelectArm;
-typedef struct XrtChannelI64SelectResult { uint32_t arm; bool received; int64_t value; } XrtChannelI64SelectResult;
+/* The winning arm determines the payload. A received text is an owned reference. */
+typedef struct XrtChannelI64SelectResult {
+    uint32_t arm;
+    bool received;
+    union { int64_t value; XrtManagedHeader *text; };
+} XrtChannelI64SelectResult;
 typedef struct XrtChannelI64Select {
     struct XrtChannelSelection *selection;
     struct XrtChannelDeadline *deadline;

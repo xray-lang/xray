@@ -193,12 +193,14 @@ static inline bool xr_lir_task_mixed_parameters(uint32_t count, const XrLirType 
 }
 
 typedef enum XrLirChannelArm {
-    XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED
+    XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED,
+    XR_LIR_SELECT_STRING_RECEIVE, XR_LIR_SELECT_STRING_SEND, XR_LIR_SELECT_STRING_CLOSED
 } XrLirChannelArm;
 enum { XR_LIR_SELECT_WAIT, XR_LIR_SELECT_DEFAULT, XR_LIR_SELECT_AFTER };
 
 static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *module, XrLirType type) {
     if (type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_RECEIVE;
+    if (type == XR_LIR_RECEIVER_STRING) return XR_LIR_SELECT_STRING_RECEIVE;
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
     XrLirTypeView shape;
@@ -206,6 +208,9 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
         shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK)
         return XR_LIR_SELECT_INVALID;
     if (count == 1 && fields[0].type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_CLOSED;
+    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_STRING) return XR_LIR_SELECT_STRING_CLOSED;
+    if (count == 2 && fields[0].type == XR_LIR_SENDER_STRING && fields[1].type == XR_LIR_STRING)
+        return XR_LIR_SELECT_STRING_SEND;
     if (count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_I64)
         return XR_LIR_SELECT_SEND;
     return XR_LIR_SELECT_INVALID;
