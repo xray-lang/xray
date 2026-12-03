@@ -532,6 +532,40 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
 
+/* Binding identical image bytes twice creates two independent nominal classes. */
+static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *frame) {
+    XrtValueImageType types[3]={rows[0],rows[1],rows[2]};
+    XrtValueImageSlot field=slots[0];
+    field.name_length=sizeof("_default")-1;
+    XrtValueImage key_image={.types=types,.type_count=3,.slots=&field,.slot_count=1,
+        .owned_offsets=class_owned,.owned_count=1,.names="_default",.name_bytes=sizeof("_default")-1};
+    XrtValueImagePlans *a=NULL,*b=NULL;
+    CHECK(!xrt_value_image_task_key_shape(&key_image,ROW_BASE));
+    types[2].flags=XRT_VALUE_TASK_LOCAL_KEY;
+    field.flags=XRT_VALUE_FIELD_MUTABLE;
+    CHECK(xrt_value_image_bind(billing,&key_image,(XrtManagedLease){0},&a)==XRT_MANAGED_ARGUMENT && !a);
+    field.flags=0;
+    types[0].kind=XRT_VALUE_ARRAY_I64;
+    CHECK(!xrt_value_image_task_key_shape(&key_image,ROW_BASE));
+    types[0].kind=XRT_VALUE_I64;
+    OK(xrt_value_image_bind(billing,&key_image,(XrtManagedLease){0},&a));
+    OK(xrt_value_image_bind(billing,&key_image,(XrtManagedLease){0},&b));
+    XrtBoundClass first={0},second={0};
+    OK(xrt_value_image_class(a,ROW_BASE,&first));
+    OK(xrt_value_image_class(b,ROW_BASE,&second));
+    const Payload value={7};
+    OK(xrt_class_create(frame,0,first.ops,&value));
+    const XrtManagedHeader *owner=slot_owner(frame,0);
+    CHECK(xrt_class_task_key_backing(owner) && xrt_class_backing_matches(owner,first.plan));
+    CHECK(!xrt_class_backing_matches(owner,second.plan) && !xrt_class_backing_assignable(owner,second.plan));
+    const XrtValuePlan *projection=NULL;
+    const void *bytes=NULL;
+    CHECK(xrt_class_field_borrow(owner,second.plan,0,&projection,&bytes)==XRT_MANAGED_ARGUMENT && !bytes);
+    OK(xrt_managed_slot_drop(frame,0));
+    xrt_value_image_drop(&b);
+    xrt_value_image_drop(&a);
+}
+
 static void inline_class_append(void) {
     enum { FIRST, SECOND, OTHER, DERIVED, ARRAY, STAGING, ALIAS, SLOT_COUNT };
     const size_t limit = 65536;
@@ -550,6 +584,7 @@ static void inline_class_append(void) {
     OK(xrt_array_backing_inline_bind(billing, base.plan, &array_ops));
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
+    worker_key_image_identity(billing,frame);
 
     const Payload one = {1}, two = {2}, three = {3};
     OK(xrt_class_create(frame, FIRST, base.ops, &one));

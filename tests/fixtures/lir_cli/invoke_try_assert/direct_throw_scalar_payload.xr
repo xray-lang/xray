@@ -1,0 +1,8 @@
+enum Failure { Refused { code: i64 } }
+try { throw Failure.Refused { code: 37 } }
+catch (reason: Failure) {
+    match (reason) {
+        Failure.Refused { code } => print(code),
+    }
+}
+catch panic { print("unexpected") }

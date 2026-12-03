@@ -1,4 +1,7 @@
 {
+  "a08_direct_throw_mixed": {"exit": 0, "stdout": "business\n", "stderr": ""},
+  "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
+  "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "a03_panic_only_pure": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "await_never_aggregates": {"exit": 0, "stdout": "42\n42\n42\n", "stderr": ""},
   "await": {

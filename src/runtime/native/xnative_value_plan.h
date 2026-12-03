@@ -96,6 +96,7 @@ typedef struct XrtValuePlanSpec {
     XrtManagedLease code;
     /* Only the compiler-authorized owner-free JSON scalar sum sets this bit. */
     bool json_scalar;
+    bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
 } XrtValuePlanSpec;
 
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
@@ -138,6 +139,7 @@ XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
  * empty Frame slot and remains empty on failure. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
+XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
 static inline bool xrt_class_scalar_field_supported(XrtValueKind kind) {

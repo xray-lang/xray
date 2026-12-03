@@ -225,6 +225,8 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
     if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
+    if (kind==XRT_VALUE_CLASS)
+        return rbc_value_inline(module,code,value,false) && xrt_value_image_task_key_shape(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type);
     return xrt_value_kind_is_channel_endpoint(kind) && rbc_value_inline(module,code,value,false);
 }
 
@@ -258,7 +260,8 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         XrtValueKind kind = rbc_value_kind(module, callee, param);
         if ((kind == XRT_VALUE_ARRAY_I64 && a.count != 1) ||
             !rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||
-            rbc_value_kind(module, caller, args[p]) != kind) return false;
+            rbc_value_kind(module, caller, args[p]) != kind ||
+            (kind==XRT_VALUE_CLASS && rbc_value_home(caller,args[p])->type!=home->type)) return false;
         managed = true;
     }
     bool array = worker->result_kind == XR_RBC_ARRAY_I64;

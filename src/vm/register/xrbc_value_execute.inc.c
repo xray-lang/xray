@@ -111,7 +111,6 @@ struct XrRbcValueRuntime {
     RbcValueActivation *top;
     RbcValueFunctionCache *functions;
     uint32_t function_count;
-    XrtValueImagePlans *plans;
     XrtCaptureType **environments;
     uint32_t environment_count;
 };
@@ -120,18 +119,40 @@ static void rbc_value_environment_set_drop(XrRbcValueRuntime *runtime) {
     if (runtime->environments) xrt_managed_metadata_free(runtime->billing,runtime->environments,
         (size_t)runtime->environment_count*sizeof(*runtime->environments));
     runtime->environments=NULL; runtime->environment_count=0;
-    xrt_value_image_drop(&runtime->plans);
+}
+/* Every child shares its execution's nominal plans. Rebinding the same
+ * image for a child would create a distinct class identity for its arguments. */
+static XrRbcStack *rbc_value_plan_owner(XrRbcStack *stack) {
+    return stack->task_owner ? &stack->task_owner->stack : stack;
 }
 static XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module, XrRbcStack *stack) {
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     if (stack->layout)
         return module->state_spec && module->state_spec->values == image ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-    if (stack->values->plans) return XRT_MANAGED_OK;
+    if (rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_OK;
     /* A sealed value image can be owned by code with no callable entries. */
     const XrRbcCodeOwner *code = xr_rbc_module_code_owner(module);
-    if (!code || !image || !image->type_count) return XRT_MANAGED_ARGUMENT;
-    return xrt_value_image_bind(stack->values->billing,image,
-        (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&stack->values->plans);
+    if (!code || !image || !image->type_count || !stack->task_owner || rbc_value_plan_owner(stack)!=stack)
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing=NULL;
+    XrtManagedStatus status=xrt_native_values_prepare(&stack->task_owner->values,&billing);
+    if (status!=XRT_MANAGED_OK) return status;
+    return xrt_value_image_bind(billing,image,
+        (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&stack->plans);
+}
+/* Publish once on the root before any guest worker can run. Workers only
+ * read the set, including when a worker is the first user of a nominal value. */
+static XrtManagedStatus rbc_value_publish_worker_plans(const XrRbcModule *module,XrRbcStack *stack) {
+    XrRbcStack *owner=rbc_value_plan_owner(stack);
+    if (owner->worker_plans_ready) return XRT_MANAGED_OK;
+    if (owner!=stack) return XRT_MANAGED_ARGUMENT;
+    const XrtValueImage *image=xr_rbc_module_value_image(module);
+    if (!owner->layout && image && image->type_count && xr_rbc_module_code_owner(module)) {
+        XrtManagedStatus status=rbc_value_plan_set(module,owner);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    owner->worker_plans_ready=true;
+    return XRT_MANAGED_OK;
 }
 /* The execution's plan of an image type: the module State's own plans when
  * the program has State, otherwise its image plans. Plans named in a sealed
@@ -141,7 +162,7 @@ static XrtManagedStatus rbc_value_image_plan(const XrRbcModule *module, XrRbcSta
     XrtManagedStatus status=rbc_value_plan_set(module,stack);
     if (status!=XRT_MANAGED_OK) return status;
     return stack->layout ? xrt_module_layout_plan(stack->layout,type,plan) :
-        xrt_value_image_get(stack->values->plans,type,plan);
+        xrt_value_image_get(rbc_value_plan_owner(stack)->plans,type,plan);
 }
 enum { RBC_VALUE_HOMES_INLINE = 16 };
 /* Enter a frame whose value homes retire through the execution's plans. */
@@ -190,7 +211,7 @@ static XrtManagedStatus rbc_value_environments(const XrRbcModule *module, XrRbcS
     for (uint32_t n=0;status==XRT_MANAGED_OK && n<image->type_count;++n) {
         if (image->types[n].kind!=XRT_VALUE_ENVIRONMENT && image->types[n].kind!=XRT_VALUE_CELL) continue;
         const XrtValuePlan *plan=NULL;
-        status=stack->layout ? xrt_module_layout_plan(stack->layout,n+1,&plan) : xrt_value_image_get(runtime->plans,n+1,&plan);
+        status=stack->layout ? xrt_module_layout_plan(stack->layout,n+1,&plan) : xrt_value_image_get(rbc_value_plan_owner(stack)->plans,n+1,&plan);
         if (status==XRT_MANAGED_OK) status=xrt_capture_type_new(runtime->billing,plan,&runtime->environments[n]);
     }
     if (status!=XRT_MANAGED_OK) rbc_value_environment_set_drop(runtime);
@@ -1886,7 +1907,7 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
     XrtBoundClass binding = {0};
     XrtManagedStatus status = rbc_value_plan_set(module, stack);
     if (status == XRT_MANAGED_OK) status = stack->layout ? xrt_module_layout_class(stack->layout, class_type, &binding) :
-        xrt_value_image_class(stack->values->plans, class_type, &binding);
+        xrt_value_image_class(rbc_value_plan_owner(stack)->plans, class_type, &binding);
     if (status != XRT_MANAGED_OK) return status;
     if (open) {
         const XrtStringBacking *path = NULL;
@@ -1972,7 +1993,7 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
     uint32_t id, XrtBoundClass *binding) {
     return resolver->stack->layout ?
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
-        xrt_value_image_class(resolver->stack->values->plans, id, binding);
+        xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
 }
 static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, uint32_t value, XrtChannelI64SelectArm *arm) {

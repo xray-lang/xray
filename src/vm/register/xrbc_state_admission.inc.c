@@ -93,6 +93,8 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             if (!parameter->type || parameter->type > i || parameter->mode > 2 || parameter->escaping > 1 ||
                 !rbc_state_span(parameter->name_offset,parameter->name_length,image->name_bytes)) return false;
         }
+        if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
+            return false;
         if ((type->flags & XRT_VALUE_INLINE_DISPLAY) && !xrt_value_image_inline_display_shape(image, i))
             return false;
     }

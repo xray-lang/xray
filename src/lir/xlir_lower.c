@@ -1872,7 +1872,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING) &&
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
+                (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
@@ -2172,27 +2173,6 @@ static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
         xir_native_callable_verify(source, function) == XR_XIR_OK;
 }
 
-/* These physical operations have no catchable guest failure. The integer
- * printer formats into a stack buffer and propagates host output failure
- * separately. No cleanup registration may transfer control at the exit. */
-static bool lower_unreachable_panic_handler(const XrXirFunction *f, const XrXirBlock *block) {
-    if (block->frontier) return false;
-    for (uint32_t n = 0; n < block->count; ++n) {
-        const XrXirInstruction *op = &f->instructions[block->first + n];
-        switch (op->op) {
-        case XR_XIR_CONST_INT: case XR_XIR_CONST_BOOL:
-        case XR_XIR_JUMP: case XR_XIR_BRANCH:
-            break;
-        case XR_XIR_PRINT:
-            if (op->args[1] != 1 || op->args[0] >= f->operand_count ||
-                xr_xir_operand_type(f, f->operands[op->args[0]]) != XR_XIR_I64) return false;
-            break;
-        default: return false;
-        }
-    }
-    return true;
-}
-
 static bool lower_admit_function(Lower *c, uint32_t function) {
     c->function = function;
     c->block = 0;
@@ -2299,7 +2279,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         const XrXirInstruction *directory_tail = directory_frame ? lower_directory_tail(c, f, b) : NULL;
         const XrXirInstruction *array_return = directory_loop.call ?
             lower_directory_array_return(c, f, block) : NULL;
-        if (block->panic && !lower_unreachable_panic_handler(f, block)) {
+        if (block->panic && !lower_unreachable_panic_handler(c, f, block)) {
             good = lower_unsupported(c, "panic or cleanup frontier");
             break;
         }

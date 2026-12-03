@@ -126,6 +126,8 @@ typedef struct {
     XrRbcClosureScope *closure_scopes;
     size_t closure_scope_count, closure_scope_capacity;
     XrRbcValueRuntime *values;
+    XrtValueImagePlans *plans;
+    bool worker_plans_ready;
     const XrtModuleLayout *layout;
     XrtManagedHeader **value_result;
     XrtFunction *function_result;
@@ -1105,9 +1107,9 @@ static void rbc_root_unwind_groups(void *context) {
 }
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
+    execution->stack.task_owner = execution;
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
-    if (!execution->stack.task_owner) execution->stack.task_owner = execution;
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_run, execution, &failure);
     rbc_drop_waits(&execution->stack);
@@ -1241,12 +1243,14 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source, XrtTaskId *empty) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    XrtManagedStatus status=rbc_value_publish_worker_plans(stack->task_owner->module,stack);
+    if (status != XRT_MANAGED_OK) return status;
     size_t count = access.count;
     if (count > (SIZE_MAX - sizeof(RbcTaskArguments)) / sizeof(RbcTaskArgument)) return XRT_MANAGED_OOM;
     size_t bytes = sizeof(RbcTaskArguments) + count * sizeof(RbcTaskArgument);
     void *block = NULL;
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(stack->scheduler->values, &billing);
+    status = xrt_native_values_prepare(stack->scheduler->values, &billing);
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing, bytes, &block);
     if (status != XRT_MANAGED_OK) return status;
     RbcTaskArguments *args = block;
@@ -1267,7 +1271,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
                 status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
-            if (status == XRT_MANAGED_OK && !header) status = XRT_MANAGED_ARGUMENT;
+            if (status == XRT_MANAGED_OK && (!header ||
+                (rbc_value_kind(args->root->module,activation->code,values[p])==XRT_VALUE_CLASS &&
+                 !xrt_class_task_key_backing(header)))) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);
@@ -1292,6 +1298,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     while (stack->group) rbc_scope_pop(stack);
     xr_rbc_values_free(stack);
+    xrt_value_image_drop(&stack->plans);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);
     xr_free(stack->cells);

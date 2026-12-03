@@ -16,6 +16,10 @@
 #include "vm/register/xrbc_code_owner.h"
 #include "f64_family_vectors.h"
 #include "xray_native_string_value.h"
+#include "vm/register/xrbc_internal.h"
+#include "runtime/native/xnative_value.h"
+#include "runtime/native/xnative_values.h"
+#include "runtime/native/xnative_value_image.h"
 #include <fenv.h>
 #if defined(XR_ARCH_X86_64)
 #include <xmmintrin.h>
@@ -111,6 +115,41 @@ static uint64_t run(XrRbcProgram *program, uint64_t argument) {
     uint64_t result = UINT64_MAX;
     CHECK(execute(program, &argument, 1, &result) == XR_RBC_OK);
     return result;
+}
+
+static void observe_root_plan_billing(void *context) {
+    XrtBillingOwner *billing=NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_current(0),&billing)==XRT_MANAGED_OK);
+    *(XrtBillingStats *)context=xrt_billing_owner_stats(billing);
+}
+
+static void worker_first_class_plan_billing(void) {
+    XrRbcProgram *program=callable_lowered(lower(
+        "class Box { value: i64; init(x: i64) { this.value = x } }\n"
+        "fn worker() -> i64 { const box = Box(42); return box.value }\n"
+        "go worker()",false));
+    const XrtValueImage *image=xr_rbc_module_value_image(xr_rbc_program_view(program));
+    CHECK(image && image->type_count && !xr_rbc_program_view(program)->state_spec);
+    XrtBillingOwner *reference=NULL;
+    XrtValueImagePlans *plans=NULL;
+    CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&reference)==XRT_MANAGED_OK);
+    CHECK(xrt_value_image_bind(reference,image,(XrtManagedLease){0},&plans)==XRT_MANAGED_OK);
+    /* Charge a separately bound image to get the exact plan allocation floor,
+     * independent of allocator headers or the pointer width of this host. */
+    const XrtBillingStats expected=xrt_billing_owner_stats(reference);
+    xrt_value_image_drop(&plans);
+    xrt_billing_owner_drop(reference);
+    XrRbcExecution *execution=NULL;
+    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    XrtBillingStats observed={0};
+    const XrtTestRetirementHook hook={observe_root_plan_billing,&observed};
+    XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(execution,&hook,xr_os_io_file_metadata_close,NULL);
+    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
+    /* The scheduler already destroyed every child before this observation. */
+    CHECK(expected.bytes && expected.blocks && observed.bytes>=expected.bytes && observed.blocks>=expected.blocks);
+    xr_rbc_outcome_free(&outcome);
+    CHECK(xr_rbc_execution_free(&execution)==XR_OS_IO_OK);
+    xr_rbc_program_destroy(program);
 }
 
 static void local_map_edit(void) {
@@ -1678,6 +1717,7 @@ int main(int argc, char **argv) {
     if(argc==3&&!strcmp(argv[1],"--fneg-c")){f64_negation_c(argv[2]);return 0;}
     if(argc==3&&!strcmp(argv[1],"--constant-branch")){constant_string_branch(argv[2]);return 0;}
     CHECK(argc==1 || argc==2);
+    worker_first_class_plan_billing();
     if(argc==1)constant_string_branch(NULL);
     owned_string_result(argc==2 ? argv[1] : NULL);
     if (argc==2) return 0;

@@ -1,0 +1,5 @@
+fn worker() {
+    const key = TaskLocal<i64>(42)
+    print(key.get())
+}
+go worker()
