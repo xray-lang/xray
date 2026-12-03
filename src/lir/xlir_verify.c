@@ -202,6 +202,24 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return operand==v->operand_count;
         }
+        case XR_LIR_CHANNEL_SELECT: {
+            bool timed = v->bits == XR_LIR_SELECT_AFTER;
+            if (v->bits > XR_LIR_SELECT_AFTER || v->operand_count <= (uint32_t)timed || v->operand_count > 65536u)
+                return false;
+            uint32_t arms = v->operand_count - (uint32_t)timed;
+            const XrLirRecordField *fields = NULL;
+            uint32_t count = 0;
+            XrLirTypeView shape;
+            if (arms >= 65536u || xr_lir_type_view(m, v->type, &shape) != XR_LIR_OK ||
+                shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m, v->type, &fields, &count) != XR_LIR_OK ||
+                count != arms + 1 || fields[0].type != XR_LIR_I64) return false;
+            for (uint32_t i = 0; i < arms; ++i) {
+                if (!xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type) ||
+                    xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
+                    shape.kind != XR_LIR_TYPE_NULLABLE || shape.element != XR_LIR_I64) return false;
+            }
+            return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
+        }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
@@ -799,7 +817,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
-        v->op != XR_LIR_STRING_HOLD && v->bits)
+        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))

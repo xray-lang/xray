@@ -159,8 +159,11 @@ static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, Xr
 
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64;
+    XrLirTypeView shape;
+    bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_STRING || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
+        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 

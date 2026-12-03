@@ -160,6 +160,11 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             lir_print_text(p," error ");
             lir_print_edge(p,&v->edges[1]);
         }
+    } else if (v->op == XR_LIR_CHANNEL_SELECT) {
+        lir_print_text(p, v->bits == XR_LIR_SELECT_AFTER ? " after(" :
+            v->bits == XR_LIR_SELECT_DEFAULT ? " default(" : " wait(");
+        lir_print_values(p, v->operands, v->operand_count);
+        lir_print_text(p, ")");
     } else if (v->op == XR_LIR_TASK_AWAIT) {
         lir_print_text(p, " ");
         lir_print_value(p, v->operands[0]);
