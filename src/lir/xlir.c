@@ -113,7 +113,7 @@ static bool lir_types_valid(const XrLirModule *m, const XrLirType *types, uint32
     if (count && !types)
         return false;
     for (uint32_t i = 0; i < count; ++i)
-        if (!xr_lir_internal_type_valid(m, types[i], false))
+        if (types[i] == XR_LIR_TASK_GROUP || !xr_lir_internal_type_valid(m, types[i], false))
             return false;
     return true;
 }
@@ -395,7 +395,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->task_name_length > spec->name_length - spec->task_name_offset ||
         memchr(spec->name, 0, spec->name_length) ||
         !lir_types_valid(m, spec->parameters, spec->parameter_count) ||
-        !xr_lir_internal_type_valid(m, spec->result, true) || spec->result == XR_LIR_I64_CELL || spec->result == XR_LIR_I64_REF ||
+        !xr_lir_internal_type_valid(m, spec->result, true) || spec->result == XR_LIR_TASK_GROUP || spec->result == XR_LIR_I64_CELL || spec->result == XR_LIR_I64_REF ||
         spec->result == XR_LIR_STRING_REF || spec->result == XR_LIR_STRING_CELL || spec->result == XR_LIR_STATE ||
         spec->result == XR_LIR_STATE_REF || spec->result == XR_LIR_ARRAY_CELL ||
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
@@ -727,7 +727,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
         lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         return false;
     }
-    if (input->op == XR_LIR_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE || input->op == XR_LIR_FUNCTION_REF) {
+    if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE || input->op == XR_LIR_FUNCTION_REF) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;

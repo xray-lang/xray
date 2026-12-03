@@ -33,9 +33,23 @@ typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
     int64_t value;
     uint32_t source_id;
+    /* Identity of the scope that issued a delivered cancellation, or zero. */
+    XrtTaskId cancel_scope;
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+typedef struct XrtTaskScope XrtTaskScope;
+typedef enum XrtScopeExit {
+    XRT_SCOPE_NORMAL, XRT_SCOPE_TRANSFER, XRT_SCOPE_PARENT_CANCEL, XRT_SCOPE_MEMBER_CANCEL
+} XrtScopeExit;
+/* A lexical ordinary scope owns direct members independently of their language
+ * handles. Register each immediately after spawn, before dispatching any work.
+ * Leave after body cleanups and local drops. Its borrowed join handle remains
+ * valid until drop, and may itself park the caller. Drop on all exit paths. */
+XRAY_API XrtTaskScope *xrt_native_scope_open(uint32_t source_id);
+XRAY_API void xrt_native_scope_member(XrtTaskScope *, XrtTaskId member, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
+XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
@@ -48,6 +62,8 @@ struct XrtTaskStep {
     XrtTaskResume resume;
     void *frame;
     XrtTaskFrameDrop drop_frame;
+    /* The pending operation is a cleanup or implicit join cancellation barrier. */
+    bool cancel_masked;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame
@@ -56,11 +72,22 @@ typedef struct XrtTaskCaller {
     struct XrtTaskCaller *next;
     XrtTaskResume resume;
     XrtTaskFrameDrop drop;
+    bool cancel_masked;
 } XrtTaskCaller;
 typedef XrtTaskResult (*XrtNativeTaskWorker)(const int64_t *arguments, uint32_t argument_count);
 typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t argument_count);
 
 typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
+
+/* Reserve the caller's first suspend frame before accepting a child. A failed
+ * scalar submission starts an abrupt drain and returns 0; later submissions
+ * in that block also return 0. Poll transfers the reserved frame only when
+ * pending. Finish drops the scope before delivering its original failure. */
+XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
+    const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
+XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference. */
@@ -79,9 +106,22 @@ typedef struct XrtTaskEndpointI64Args {
 } XrtTaskEndpointI64Args;
 XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
     const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
+typedef enum XrtTaskArgumentKind {
+    XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64
+} XrtTaskArgumentKind;
+typedef struct XrtTaskArgument {
+    XrtTaskArgumentKind kind;
+    union { int64_t scalar; struct XrtManagedHeader *endpoint; } as;
+} XrtTaskArgument;
+/* The worker borrows an ordered snapshot of count tagged arguments for its
+ * first turn. Every endpoint occurrence retains one reference, including
+ * repeated handles. A parked worker saves any still-live values itself. */
+XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 /* Name the just-enqueued task before any other scheduler operation. The
  * static C bytes or immutable bytecode metadata live for the execution. */
 XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
+XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
@@ -95,6 +135,12 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
+/* Consume a pending request at a language cancellation checkpoint. */
+XRAY_API bool xrt_native_task_cancel_masked(void);
+XRAY_API bool xrt_native_task_mask_cleanup(void);
+XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
+XRAY_API void xrt_native_task_checkpoint(uint32_t source_id);
+XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId, uint32_t source_id);

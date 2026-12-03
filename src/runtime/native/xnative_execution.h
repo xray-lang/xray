@@ -64,6 +64,7 @@ typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
     uint32_t directory_close_source_id;
+    uint32_t cancel_scope;
     uint64_t directory_primary, directory_secondary;
 } XrtValueFailure;
 typedef struct XrtExecutionFailure {

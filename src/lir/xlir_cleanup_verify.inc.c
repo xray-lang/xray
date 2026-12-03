@@ -172,6 +172,10 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
             if (phase != BODY) {
                 if (!lir_cleanup_retirement(call->op)) return false;
                 phase = RETIREMENT;
+            } else if (*frontier && !f->cleanup_owner && (call->op == XR_LIR_SCOPE_BEGIN ||
+                call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_TASK_RELEASE && i &&
+                block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
+                continue;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
                 continue;
@@ -804,7 +808,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (from || f->cleanup_owner) {
             if (term->op == XR_LIR_INVOKE) {
                 if (!from || !lir_cleanup_invoke_shape(m, f, term, from)) return false;
-            } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR &&
+            } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
                 !(f->cleanup_owner && !from && term->op == XR_LIR_TASK_AWAIT) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
                 term->op != XR_LIR_ARITHMETIC_PANIC) {

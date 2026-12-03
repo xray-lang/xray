@@ -503,12 +503,26 @@ add_test(NAME test_lir_cli_channel_select
         --output ${PROJECT_BINARY_DIR}/lir-cli-channel-select)
 set_tests_properties(test_lir_cli_channel_select PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_channel_timeout
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/channel_timeout --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-channel-timeout)
+set_tests_properties(test_lir_cli_channel_timeout PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
 add_test(NAME test_lir_cli_time_sleep
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/time_sleep --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-time-sleep)
 set_tests_properties(test_lir_cli_time_sleep PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
+add_test(NAME test_lir_cli_task_scope
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_scope --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-scope)
+set_tests_properties(test_lir_cli_task_scope PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -532,6 +546,11 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     xray_add_task_probe(test_native_task_frame_counts task_await/ready task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
     set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+
+    xray_add_task_probe(test_native_task_frame_memory suspended_task_memory task_frame_memory_probe.c)
+    target_include_directories(test_native_task_frame_memory PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    add_test(NAME test_native_task_frame_memory COMMAND test_native_task_frame_memory)
+    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 
     xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
     xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)

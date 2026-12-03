@@ -1,0 +1,12 @@
+fn evaluate(n: i64) -> i64 { print(n); return n }
+fn example() {
+    const (tx, rx) = Channel<i64>(1)
+    print(match (rx.recvTimeout(0)) { Recv.Timeout => 2, _ => -1 })
+    print(match (tx.sendTimeout(evaluate(-7000000000), evaluate(100))) { SendResult.Sent => 0, _ => -1 })
+    print(match (tx.sendTimeout(6, 0)) { SendResult.Timeout => 2, _ => -1 })
+    tx.close()
+    print(match (rx.recvTimeout(0)) { Recv.Value { value: n } => n, _ => -1 })
+    print(match (tx.sendTimeout(1, 20)) { SendResult.Closed => 3, _ => -1 })
+    print(match (rx.recvTimeout(20)) { Recv.Closed => 3, _ => -1 })
+}
+example()

@@ -1,0 +1,18 @@
+import time
+
+fn sleeper() {
+    print(1)
+    time.sleep(86400000)
+    print(99)
+}
+fn marker() -> i64 { return 2 }
+fn example() {
+    var task = go sleeper()
+    const started = go marker()
+    print(await started)
+    task.cancel()
+    task.cancel()
+    print(3)
+    await task
+}
+example()

@@ -1,0 +1,20 @@
+fn worker(tx: Sender<i64>) {
+    print(1)
+    tx.send(41)
+    print(99)
+}
+fn marker() -> i64 { return 2 }
+fn observe(rx: Receiver<i64>) -> i64 {
+    return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 3 }
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    var task = go worker(tx)
+    const started = go marker()
+    print(await started)
+    task.cancel()
+    task.cancel()
+    print(observe(rx))
+    await task
+}
+example()

@@ -1,0 +1,10 @@
+fn child() {
+    print(99)
+}
+fn example() {
+    var task = go child()
+    task.cancel()
+    task.cancel()
+    print(1)
+}
+example()

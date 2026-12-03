@@ -26,13 +26,21 @@ static void sleep_wake(void *context, XrtTimerEvent event) {
     XR_CHECK(status == XRT_MANAGED_OK, "a sleep timer resolves its promise exactly once");
 }
 
+static void sleep_cancel_wait(void *context) {
+    XrtSleepOperation *operation = context;
+    (void)xrt_single_timer_cancel(&operation->timer,operation->generation);
+}
+
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     if (!token || !token->operation) return;
     XrtSleepOperation *operation = token->operation;
     XrtSingleScheduler *scheduler = operation->scheduler;
     *token = (XrtSleepWait){0};
     xrt_single_timer_cancel(&operation->timer, operation->generation);
-    if (!scheduler->disposing) (void)xrt_single_release(scheduler, operation->ready);
+    if (!scheduler->disposing) {
+        xrt_single_close_wait(scheduler,operation->ready);
+        (void)xrt_single_release(scheduler,operation->ready);
+    }
     xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
 }
 
@@ -69,6 +77,7 @@ XRAY_API void xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t s
         xrt_native_managed_failure(status, source);
     }
     if (operation->delivered) xrt_native_sleep_finish(empty, source);
+    else xrt_single_on_wait_cancel(scheduler,ready,sleep_cancel_wait,operation);
 }
 
 XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t source) {

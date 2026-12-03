@@ -1,0 +1,17 @@
+import time
+fn child() { time.sleep(30); print(5) }
+fn owner() {
+    scope { go child(); go child() }
+    print(3)
+    time.sleep(9000)
+    print(-2)
+}
+fn marker() -> i64 { return 2 }
+fn example() {
+    var job = go owner()
+    const started = go marker()
+    assert(await started == 2)
+    job.cancel()
+    await job
+}
+example()

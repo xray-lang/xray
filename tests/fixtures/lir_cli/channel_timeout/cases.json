@@ -1,0 +1,7 @@
+{
+  "buffered": {"exit": 0, "stdout": "2\n-7000000000\n100\n0\n2\n-7000000000\n3\n3\n", "stderr": ""},
+  "rendezvous": {"exit": 0, "stdout": "9000000000\n0\n2\n2\n3\n", "stderr": ""},
+  "closed_while_waiting": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},
+  "above_limit": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+  "out_of_range": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+}

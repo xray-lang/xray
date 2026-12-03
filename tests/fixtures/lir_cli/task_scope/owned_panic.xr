@@ -1,0 +1,7 @@
+fn worker(n: i64) {
+    assert(false, "scope failure ${n}")
+}
+fn example() {
+    scope { go worker(42) }
+}
+example()
