@@ -1,4 +1,7 @@
 {
+  "owned_await": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
+  "owned_await_panic": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "owned_await_cancel": {"exit": 1, "stdout": "1\n42\n", "stderr": "[Uncaught Cancellation] at {source}:16:5-16:5\n"},
   "string_result_unsigned_callback": {"exit": 0, "stdout": "9223372036854775812\n0\ntask-2\n", "stderr": ""},
   "stored_unsigned": {"exit": 0, "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n", "stderr": ""},
   "callable_entry_results": {"exit": 0, "stdout": "7\n9\n11\n", "stderr": ""},

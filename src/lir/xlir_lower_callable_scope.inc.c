@@ -81,6 +81,9 @@ static bool lower_lexical_index(LowerFunction *f) {
     const XirLexicalFunction *source = &lexical->source;
     for (uint32_t n = source->event_count; n; --n) {
         const XirLexicalEvent *event = &source->events[n - 1];
+        /* A nonthrowing await has no executable error successor. Its Checked
+         * propagation block owns no lexical transition in the selected CFG. */
+        if (!f->reachable[event->block]) continue;
         uint32_t *head = NULL;
         if (event->position == XIR_LEXICAL_BLOCK_ENTRY) head = &lexical->entries[event->block];
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
