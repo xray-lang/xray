@@ -1,0 +1,17 @@
+fn increment(value: i64) -> i64 {
+    return 12 / (value - 2)
+}
+
+fn spawnAndAwait(count: i64) -> i64 {
+    var tasks: Array<Task<i64, Never>> = []
+    for (i in 0..count) {
+        tasks.push(go increment(i))
+    }
+    var total: i64 = 0
+    for (task in tasks) {
+        total += await task
+    }
+    return total
+}
+
+print(spawnAndAwait(4))

@@ -337,10 +337,10 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
     if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || !binding->type || !image ||
         binding->type>image->type_count) return true;
-    /* Only a Class element push names its local operation; a scalar Array
+    /* An owning Class or task element push names its local operation; a scalar Array
      * update outside a held chain takes the ordinary binding update. */
     XrtValueKind kind = image->types[binding->type - 1].kind;
-    if (kind != XRT_VALUE_ARRAY_INLINE || access->index != XR_LIR_ARRAY_OP_PUSH) return true;
+    if ((kind != XRT_VALUE_ARRAY_INLINE && !xrt_value_kind_is_task_array(kind)) || access->index != XR_LIR_ARRAY_OP_PUSH) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;
         const XrLirHomeEvent *event=&c->homes->events[n];

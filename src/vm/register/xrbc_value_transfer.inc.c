@@ -110,6 +110,25 @@ static bool rbc_value_flow_binding(RbcStringAdmission *state,const XrRbcValueCod
 }
 static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
     const uint32_t *args=rbc_value_arguments(code,access);
+    bool create=access.index==XR_LIR_ARRAY_OP_NEW;
+    XrtValueKind kind=rbc_value_kind(state->module,code,create ? access.result : access.count ? args[0] : 0);
+    if (xrt_value_kind_is_task_array(kind)) {
+        if (access.index==XR_LIR_ARRAY_OP_PUSH) {
+            uint32_t item=code->locations[args[1]].index;
+            return state->state[item]==RBC_TASK_OWNED && rbc_value_flow_binding(state,code,args[0],true);
+        }
+        if (create) {
+            for (uint32_t p=0; p<access.count; ++p)
+                if (state->state[code->locations[args[p]].index]!=RBC_TASK_OWNED) return false;
+        } else if (access.index==XR_LIR_ARRAY_OP_GET) {
+            RbcValueEdgeState array;
+            uint32_t slot=code->locations[access.result].index;
+            if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,args[0],&array) ||
+                !rbc_value_flow_bits(state,code,args[1])) return false;
+            state->state[slot]=RBC_TASK_OWNED;
+            return true;
+        }
+    }
     if (xr_lir_array_binding_update((XrLirArrayOperation)access.index)) {
         if (!rbc_value_flow_binding(state,code,args[0],true)) return false;
         for (uint32_t p=1;p<access.count;++p) {
