@@ -1,0 +1,2 @@
+import {jsonValid} from "../other/syntax"
+print(jsonValid("null"))

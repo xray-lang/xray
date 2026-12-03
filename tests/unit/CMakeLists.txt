@@ -1819,6 +1819,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/xir/ctfe_leaf.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_syntax.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_parse_error.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/module/json_dependencies.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_scalar_object.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/xir/json_integer_object.cmake")
 

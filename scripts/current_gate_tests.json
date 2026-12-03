@@ -34,6 +34,7 @@
     "test_stdlib_json_numbers",
     "test_json_parse_error",
     "test_json_parse_error_owner",
+    "test_json_stdlib_dependencies",
     "lir_assertion",
     "test_lir_cli_assertions",
     "test_lir_cli_invoke_try_assert",

@@ -7,6 +7,7 @@
  * xmodule_identity_view.c - Shared identity grammar and explicitly metered traversal
  */
 #include "xmodule_identity_internal.h"
+#include "../shared/xr_path_limit.h"
 #include <ctype.h>
 #include <stdint.h>
 #include <string.h>
@@ -74,6 +75,31 @@ XR_FUNC bool xr_module_identity_authority_walk(XrModuleIdentityScan *work, const
         return xr_module_identity_absolute(work,authority->physical_root);
     return true;
 }
+XR_FUNC bool xr_module_identity_stdlib_source(const char *owner, size_t owner_length,
+    const char *logical, size_t length) {
+    if (!owner || !owner_length || !logical || length >= XR_PATH_LIMIT_MAX_PATH || owner_length > length ||
+        length - owner_length < 5 || memcmp(logical, owner, owner_length) ||
+        logical[owner_length] != '/' || memcmp(logical + length - 3, ".xr", 3)) return false;
+    /* The JSON namespace owns private files such as number-decoding.xr. */
+    bool private_json = owner_length == 4 && !memcmp(owner, "json", 4);
+    bool first = true;
+    size_t end = length - 3;
+    for (size_t i = owner_length + 1; i < end; ++i) {
+        char c = logical[i];
+        if (c == '/') {
+            if (first) return false;
+            first = true;
+            continue;
+        }
+        if (private_json && c == '-' && !first && i + 1 < end &&
+            logical[i + 1] != '/' && logical[i + 1] != '-') continue;
+        bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        if (!letter && (first || c < '0' || c > '9')) return false;
+        first = false;
+    }
+    return !first;
+}
+
 XR_FUNC bool xr_module_identity_logical_walk(XrModuleIdentityScan *work, const char *text, size_t length) {
     if (!((work)->status == XR_MODULE_OK) || !text || !length || text[0] == '/') return false;
     size_t start = 0;

@@ -1,0 +1,8 @@
+import {jsonValid} from "./syntax"
+print(jsonValid("\"left\nright\""))
+print(jsonValid("\"left\\nright\""))
+print(jsonValid("[1,]"))
+print(jsonValid("1e309"))
+print(jsonValid("1e+"))
+print(jsonValid(" {\"x\":[true,null]} "))
+print(jsonValid("\"\\u0000\""))

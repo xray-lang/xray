@@ -68,9 +68,12 @@ def collect_submodules(root: Path, sources: list[Path], owners: set[str]) -> lis
         path = source.resolve()
         relative = path.relative_to(root / "stdlib")
         parts = relative.with_suffix("").parts
-        if (relative.suffix != ".xr" or len(parts) < 2 or parts[0] not in owners
+        # JSON is a prelude namespace with private sources and no bare module.
+        private_json = bool(parts) and parts[0] == "json"
+        segment = r"[A-Za-z_][A-Za-z_0-9]*(?:-[A-Za-z_0-9]+)*" if private_json else r"[A-Za-z_][A-Za-z_0-9]*"
+        if (relative.suffix != ".xr" or len(parts) < 2 or (not private_json and parts[0] not in owners)
                 or (len(parts) == 2 and parts[0] == parts[1])
-                or any(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", part) is None for part in parts)):
+                or any(re.fullmatch(segment, part) is None for part in parts)):
             raise RuntimeError(f"invalid embedded stdlib submodule: {relative}")
         logical = relative.as_posix()
         if logical in entries:

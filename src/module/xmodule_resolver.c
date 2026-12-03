@@ -80,7 +80,11 @@ static char *make_cache_key(ModuleWork *work, const char *specifier, const char 
     bool relative = relative_specifier(work,specifier);
     if (work->status != XR_MODULE_OK || (relative && !importer)) return NULL;
     char *identity = NULL, *logical = NULL;
-    if (relative) module_status(work,xr_compile_module_identity_from_source(work->resources,authority,importer,&identity,&logical));
+    if (relative) {
+        if (authority && authority->kind == XR_MODULE_IDENTITY_STDLIB && !authority->physical_root)
+            module_status(work, xr_compile_module_identity_from_logical(work->resources, authority, importer, &identity));
+        else module_status(work, xr_compile_module_identity_from_source(work->resources, authority, importer, &identity, &logical));
+    }
     char *key = module_format(work,"%s|%s",identity ? identity : "named-module-v1",specifier);
     xr_compile_resources_free(identity); xr_compile_resources_free(logical); return key;
 }
@@ -150,47 +154,111 @@ static void resolve_stdlib(ModuleWork *work, XrModuleResolver *resolver, const c
         work->resources,&out->authority,logical,&out->canonical));
     out->logical_path=module_dup(work,logical);
 }
+/* Select the indicated logical source, keeping disk and overlay coordinates
+ * under its physical root. The caller chooses whether embedded lookup applies. */
+static bool select_stdlib_source(ModuleWork *work, XrModuleResolver *resolver,
+    const XrModuleIdentityAuthority *authority, const char *logical, XrModuleId *out) {
+    if (!authority->physical_root) {
+        if (!xr_get_embedded_stdlib_source(logical)) return false;
+        out->kind = XR_MOD_STDLIB;
+        copy_authority(work, authority, &out->authority);
+        if (work->status == XR_MODULE_OK)
+            module_status(work, xr_compile_module_identity_from_logical(work->resources, authority, logical, &out->canonical));
+        out->logical_path = module_dup(work, logical);
+        return work->status == XR_MODULE_OK;
+    }
+    char path[XR_PATH_MAX];
+    if (!module_format_buffer(work, path, sizeof(path), "%s/%s", authority->physical_root, logical))
+        return false;
+    if (!overlay_named_select(work, resolver, authority, path, out)) {
+        if (work->status != XR_MODULE_OK) return false;
+        XrOsIoPolicy policy = xr_compile_io_policy(work->resources);
+        XrOsIoStatus probe = xr_file_probe_owned(&policy, path, true);
+        if (probe == XR_OS_IO_NOT_FOUND || !module_io(work, probe)) return false;
+        out->kind = XR_MOD_STDLIB;
+        copy_authority(work, authority, &out->authority);
+        if (!realpath_into(work, path, &out->source_path)) return false;
+        module_status(work, xr_compile_module_identity_from_source(work->resources, authority,
+            out->source_path, &out->canonical, &out->logical_path));
+    }
+    if (work->status == XR_MODULE_OK && !module_equal(work, out->logical_path, logical))
+        module_status(work, XR_MODULE_INVALID);
+    return work->status == XR_MODULE_OK;
+}
+
 static void resolve_stdlib_submodule(ModuleWork *work, XrModuleResolver *resolver, const char *specifier, XrModuleId *out) {
-    char name[256],logical[XR_PATH_MAX],path[XR_PATH_MAX];
-    if(!stdlib_submodule_path(work,specifier+4,name,sizeof(name))){module_status(work,XR_MODULE_INVALID);return;}
+    char name[256], logical[XR_PATH_MAX];
+    if (!stdlib_submodule_path(work, specifier + 4, name, sizeof(name))) {
+        module_status(work, XR_MODULE_INVALID);
+        return;
+    }
     if (!module_format_buffer(work, logical, sizeof(logical), "%s.xr", specifier + 4)) return;
     char *root = NULL;
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, name, NULL};
-    if (resolver->config.stdlib_path) {
-        if (!realpath_into(work, resolver->config.stdlib_path, &root)) return;
-        authority.physical_root = root;
-        if (!module_format_buffer(work, path, sizeof(path), "%s/%s", root, logical)) goto done;
-        if (overlay_named_select(work, resolver, &authority, path, out) || work->status != XR_MODULE_OK) goto done;
-        XrOsIoPolicy policy = xr_compile_io_policy(work->resources);
-        XrOsIoStatus probed = xr_file_probe_owned(&policy, path, true);
-        if (probed != XR_OS_IO_NOT_FOUND) {
-            if (!module_io(work, probed)) goto done;
-            out->kind = XR_MOD_STDLIB;
-            copy_authority(work, &authority, &out->authority);
-            realpath_into(work, path, &out->source_path);
-            if (work->status == XR_MODULE_OK) module_status(work, xr_compile_module_identity_from_source(
-                work->resources, &authority, out->source_path, &out->canonical, &out->logical_path));
-            if (work->status == XR_MODULE_OK && !module_equal(work, out->logical_path, logical))
-                module_status(work, XR_MODULE_INVALID);
-            goto done;
-        }
-    }
-    if (!xr_get_embedded_stdlib_source(logical)) {
-        module_status(work, XR_MODULE_NOT_FOUND);
-        goto done;
-    }
-    authority.physical_root = NULL;
-    out->kind = XR_MOD_STDLIB;
-    copy_authority(work, &authority, &out->authority);
-    if (work->status == XR_MODULE_OK) module_status(work, xr_compile_module_identity_from_logical(
-        work->resources, &authority, logical, &out->canonical));
-    out->logical_path = module_dup(work, logical);
-done:
+    if (resolver->config.stdlib_path && !realpath_into(work, resolver->config.stdlib_path, &root)) return;
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, name, root};
+    bool found = root && select_stdlib_source(work, resolver, &authority, logical, out);
     xr_compile_resources_free(root);
+    if (found || work->status != XR_MODULE_OK) return;
+    authority.physical_root = NULL;
+    if (!select_stdlib_source(work, resolver, &authority, logical, out) && work->status == XR_MODULE_OK)
+        module_status(work, XR_MODULE_NOT_FOUND);
 }
+
+static bool stdlib_owned_path(ModuleWork *work, const char *path, const char *owner) {
+    size_t prefix = module_length(work, owner);
+    size_t length = module_length(work, path);
+    return work->status == XR_MODULE_OK && xr_module_identity_stdlib_source(owner, prefix, path, length);
+}
+
+static void checked_resource_select(ModuleWork *, XrModuleResolver *, const XrModuleIdentityAuthority *,
+    char *, char *, XrModuleId *, bool *);
+
+static bool resolve_stdlib_relative(ModuleWork *work, XrModuleResolver *resolver,
+    const char *specifier, const char *importer, const XrModuleIdentityAuthority *authority,
+    bool catalog_only, XrModuleId *out) {
+    if (!importer || !module_authority(work, authority)) return module_status(work, XR_MODULE_INVALID);
+    char *source_identity = NULL, *source_logical = NULL;
+    if (authority->physical_root)
+        module_status(work, xr_compile_module_identity_from_source(work->resources, authority, importer,
+            &source_identity, &source_logical));
+    else
+        module_status(work, xr_compile_module_identity_from_logical(work->resources, authority, importer, &source_identity));
+    const char *parent = authority->physical_root ? source_logical : importer;
+    if (work->status == XR_MODULE_OK && !stdlib_owned_path(work, parent, authority->namespace_id))
+        module_status(work, XR_MODULE_INVALID);
+    size_t length = module_length(work, specifier);
+    bool extension = length >= 3 && module_equal(work, specifier + length - 3, ".xr");
+    const char *suffixes[] = {extension ? "" : ".xr", "/index.xr"};
+    bool found = false;
+    for (unsigned i = 0; i < (extension ? 1u : 2u) && !found && work->status == XR_MODULE_OK; ++i) {
+        char *logical = module_relative_logical(work, parent, specifier, suffixes[i]);
+        if (work->status == XR_MODULE_OK && !stdlib_owned_path(work, logical, authority->namespace_id))
+            module_status(work, XR_MODULE_INVALID);
+        if (work->status == XR_MODULE_OK && catalog_only) {
+            char *canonical = NULL;
+            module_status(work, xr_compile_module_identity_from_logical(work->resources, authority, logical, &canonical));
+            if (work->status == XR_MODULE_OK) {
+                checked_resource_select(work, resolver, authority, canonical, logical, out, &found);
+                logical = NULL;
+            } else xr_compile_resources_free(canonical);
+        } else if (work->status == XR_MODULE_OK) {
+            found = select_stdlib_source(work, resolver, authority, logical, out);
+        }
+        xr_compile_resources_free(logical);
+    }
+    xr_compile_resources_free(source_identity);
+    xr_compile_resources_free(source_logical);
+    return found;
+}
+
 static void resolve_relative(ModuleWork *work, XrModuleResolver *resolver, const char *specifier, const char *importer,
     const XrModuleIdentityAuthority *authority, XrModuleId *out) {
     if (!module_authority(work,authority)) return;
+    if (authority->kind == XR_MODULE_IDENTITY_STDLIB) {
+        if (!resolve_stdlib_relative(work, resolver, specifier, importer, authority, false, out) && work->status == XR_MODULE_OK)
+            module_status(work, XR_MODULE_NOT_FOUND);
+        return;
+    }
     if (authority->kind != XR_MODULE_IDENTITY_PROJECT && authority->kind != XR_MODULE_IDENTITY_SCRIPT &&
         authority->kind != XR_MODULE_IDENTITY_PACKAGE) { module_status(work,XR_MODULE_INVALID); return; }
     XrOsIoPolicy policy = xr_compile_io_policy(work->resources); char *base = NULL;

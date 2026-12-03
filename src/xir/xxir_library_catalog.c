@@ -13,6 +13,7 @@
 #include "xxir_compile_memory.h"
 #include "xxir_effect_contract_internal.h"
 #include "../base/xsha256.h"
+#include "../module/xmodule_identity_internal.h"
 #include "../base/xio_policy.h"
 #include "../os/os_fs.h"
 struct XrXirLibraryCatalog {
@@ -94,20 +95,8 @@ static XrXirStatus catalog_path(
             !memcmp(input->authority.namespace_id,"prelude",7) &&
             !memcmp(path,logical,sizeof(logical)-1) ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
     }
-    if (prefix > length || length-prefix < 5) return XR_XIR_BAD_STRUCTURE;
-
-    if (memcmp(path,input->authority.namespace_id,prefix) || path[prefix] != '/' ||
-        memcmp(path+length-3,".xr",3)) return XR_XIR_BAD_STRUCTURE;
-    bool first = true;
-    for (size_t i = prefix+1; i < length-3; ++i) {
-
-        char c = path[i];
-        if (c == '/') { if (first) return XR_XIR_BAD_STRUCTURE; first = true; continue; }
-        bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-        if (!letter && (first || c < '0' || c > '9')) return XR_XIR_BAD_STRUCTURE;
-        first = false;
-    }
-    return first ? XR_XIR_BAD_STRUCTURE : XR_XIR_OK;
+    return xr_module_identity_stdlib_source(input->authority.namespace_id, prefix, path, length)
+        ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 static XrXirStatus catalog_io_status(XrOsIoStatus status) {
     switch (status) {

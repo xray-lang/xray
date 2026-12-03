@@ -1,0 +1,2 @@
+import {value} from "./-scan"
+print(value())

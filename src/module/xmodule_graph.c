@@ -160,7 +160,7 @@ static const char *graph_embedded_source(XrModuleKind kind, const char *name, co
 static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int from, const char *specifier) {
     if (!specifier) { module_status(work,XR_MODULE_INVALID); return; }
     XrModuleSpec *source = &graph->specs[from]; XrModuleId id = {0};
-    module_status(work,xr_compile_module_resolver_resolve(graph->resolver,specifier,source->source_path,&source->authority,&id,NULL));
+    module_status(work,xr_module_resolve_import(graph->resolver, source, specifier, &id, NULL));
     if (work->status != XR_MODULE_OK) return;
     bool embedded = false;
     if (!id.source_path && (id.kind == XR_MOD_STDLIB || id.kind == XR_MOD_PACKAGE)) {

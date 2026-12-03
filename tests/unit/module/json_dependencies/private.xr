@@ -1,0 +1,2 @@
+import "std/json/number-decoding" as codec
+print(codec.jsonNumberToken("7"))

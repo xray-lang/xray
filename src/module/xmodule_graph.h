@@ -88,6 +88,15 @@ typedef struct XrModuleSpec {
     int scc_id;     /* SCC id (size>1 means cycle) */
 } XrModuleSpec;
 
+/* An embedded module's display path is diagnostic provenance. Relative imports
+ * use its governed logical path when there is no physical root. */
+static inline XrModuleStatus xr_module_resolve_import(XrModuleResolver *resolver,
+    const XrModuleSpec *importer, const char *specifier, XrModuleId *output, char **error) {
+    const char *locator = importer->authority.kind == XR_MODULE_IDENTITY_STDLIB &&
+        !importer->authority.physical_root ? importer->logical_path : importer->source_path;
+    return xr_compile_module_resolver_resolve(resolver, specifier, locator, &importer->authority, output, error);
+}
+
 /* ========== Module Graph ========== */
 
 typedef enum XrModuleSourceDiagnosticOrigin {

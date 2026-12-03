@@ -1021,7 +1021,15 @@ foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
     list(APPEND XRAY_STDLIB_SOURCELESS_MODULE_ARGS
         "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
 endforeach()
-set(XRAY_STDLIB_EMBEDDED_PATH_HELPER "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr")
+set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/lexical-string.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/number-decoding.xr")
+set(XRAY_STDLIB_DEPENDENCY_ARGS)
+foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
+    list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")
+endforeach()
 set(XRAY_STDLIB_EMBEDDED_SOURCE_INC
     "${CMAKE_CURRENT_BINARY_DIR}/generated/stdlib_embedded_sources.inc")
 set(XRAY_STDLIB_EMBED_GENERATOR
@@ -1040,7 +1048,7 @@ add_custom_command(
             ${XRAY_STDLIB_EMBED_GENERATOR}
             --root ${CMAKE_CURRENT_SOURCE_DIR}
             --source-output ${XRAY_STDLIB_EMBEDDED_SOURCE_INC}
-            --submodule-source ${XRAY_STDLIB_EMBEDDED_PATH_HELPER}
+            ${XRAY_STDLIB_DEPENDENCY_ARGS}
             ${XRAY_STDLIB_SOURCELESS_MODULE_ARGS}
             ${XRAY_STDLIB_SCRIPT_SOURCES}
     DEPENDS
@@ -1049,7 +1057,7 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/stdlib_boundary.toml"
         ${XRAY_STDLIB_DEF_FILES}
         ${XRAY_STDLIB_SCRIPT_SOURCES}
-        ${XRAY_STDLIB_EMBEDDED_PATH_HELPER}
+        ${XRAY_STDLIB_EMBEDDED_DEPENDENCIES}
     COMMENT "Generating embedded stdlib source table"
     VERBATIM
 )
