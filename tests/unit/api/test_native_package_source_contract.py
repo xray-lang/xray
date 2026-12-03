@@ -31,7 +31,7 @@ warnings = "strict"
 output = "fixture.obj"
 purpose = "scalar contract fixture"
 '''
-NATIVE_C = b'#include <stdint.h>\nint64_t fixture_double(int64_t value) { return value * 2; }\n'
+NATIVE_C = (Path(__file__).resolve().parents[2] / 'fixtures/lir_cli/native_package/fixture.c').read_bytes()
 FUNCTION = 'fn fixture_double(value: i64) -> i64'
 CALL = 'print(fixture_double(21))\n'
 

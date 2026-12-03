@@ -16,6 +16,19 @@
 #include <stdatomic.h>
 
 typedef struct XrRbcCodeOwner XrRbcCodeOwner;
+typedef struct XrRbcPackageI64Bindings XrRbcPackageI64Bindings;
+typedef struct XrRbcPackageI64Entry {
+    int64_t (*bridge)(int64_t);
+    bool main_only;
+} XrRbcPackageI64Entry;
+
+/* A trusted provider supplies the resolved bridge types and a lease on their
+ * implementation. The table copies entries and retains the lease on success.
+ * It establishes no permission to resolve native symbol names. */
+XR_FUNC XrRbcStatus xr_rbc_package_i64_bindings_new(const XrRbcPackageI64Entry *, size_t,
+    XrRbcCodeLease, XrRbcPackageI64Bindings **);
+XR_FUNC void xr_rbc_package_i64_bindings_free(const XrRbcPackageI64Bindings *);
+XR_FUNC const XrRbcPackageI64Entry *xr_rbc_package_i64_binding(const XrRbcCodeOwner *, uint32_t);
 typedef enum XrRbcCallableEntryKind {
     XR_RBC_CALLABLE_ENTRY_CODE, XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION
 } XrRbcCallableEntryKind;
@@ -35,6 +48,7 @@ struct XrRbcCodeOwner {
     const XrtValueImage *values;
     const XrRbcModule *module;
     XrtLocationOwner *locations;
+    const XrRbcPackageI64Bindings *package_i64; /* Owned by the enclosing code allocation. */
     /* Ordinary entries form the physical prefix; intrinsic entries have no code body. */
     const XrRbcCallableEntry *entries;
     size_t entry_count;

@@ -350,6 +350,9 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_CALL: case XR_RBC_CALLN:
             if (!rbc_strings_call(s, v)) return false;
             break;
+        case XR_RBC_PACKAGE_CALL_I64:
+            if (s->state[v.a] != RBC_BITS) return false;
+            break;
         case XR_RBC_RET: case XR_RBC_RET0:
             if (f->result_kind == XR_RBC_FUNCTION) {
                 uint32_t result = s->module->callable_results[f - s->module->functions];
@@ -848,6 +851,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK;
     }
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
+    bool package_call = false;
     for (uint32_t r = 0; f->register_kinds && r < f->register_count; ++r)
         managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
@@ -861,6 +865,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;
+        package_call |= op == XR_RBC_PACKAGE_CALL_I64;
         if (op == XR_RBC_CALL) {
             const XrRbcFunction *callee = &module->functions[word >> 16];
             // Even a scalar caller must prove each spill argument run complete.
@@ -873,12 +878,12 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         }
     }
     if (!managed && !range && !f->spill_count && !numeric_conversion && !f->aggregate_value_count &&
-        !f->environment_count && !scalar_cells && !typed_native && !spill_arguments)
+        !f->environment_count && !scalar_cells && !typed_native && !spill_arguments && !package_call)
         return XR_RBC_OK;
     if (!f->register_kinds && (managed || f->reference_spill_count)) return XR_RBC_INVALID;
     RbcStringGraph g = {.work = {.module = module, .function = f},
         .head = UINT32_MAX, .tail = UINT32_MAX,
-        .parameters_only = rbc_value_code(module, f) != NULL || range || numeric_conversion ||
+        .parameters_only = rbc_value_code(module, f) != NULL || range || numeric_conversion || package_call ||
             f->spill_count != 0 || f->aggregate_value_count != 0 ||
             f->environment_count != 0};
     XrRbcStatus status = rbc_string_graph_build(&g);

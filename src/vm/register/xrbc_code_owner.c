@@ -8,6 +8,47 @@
  */
 #include "xrbc_code_owner.h"
 #include "base/xchecks.h"
+#include "base/xmalloc.h"
+#include <string.h>
+
+struct XrRbcPackageI64Bindings {
+    XrRbcCodeLease provider;
+    size_t count;
+    XrRbcPackageI64Entry entries[];
+};
+
+XR_FUNC XrRbcStatus xr_rbc_package_i64_bindings_new(const XrRbcPackageI64Entry *entries,
+    size_t count, XrRbcCodeLease provider, XrRbcPackageI64Bindings **output) {
+    if (!output || *output || !entries || !count || count > 65536 ||
+        !provider.owner || !provider.retain || !provider.release ||
+        count > (SIZE_MAX - sizeof(XrRbcPackageI64Bindings)) / sizeof(*entries)) return XR_RBC_INVALID;
+    for (size_t i = 0; i < count; ++i)
+        if (!entries[i].bridge) return XR_RBC_INVALID;
+    size_t bytes = count * sizeof(*entries);
+    XrRbcPackageI64Bindings *bindings = xr_malloc(sizeof(*bindings) + bytes);
+    if (!bindings) return XR_RBC_OUT_OF_MEMORY;
+    bindings->provider = provider;
+    bindings->count = count;
+    memcpy(bindings->entries, entries, bytes);
+    if (!provider.retain(provider.owner)) {
+        xr_free(bindings);
+        return XR_RBC_VALUE_FAILURE;
+    }
+    *output = bindings;
+    return XR_RBC_OK;
+}
+
+XR_FUNC void xr_rbc_package_i64_bindings_free(const XrRbcPackageI64Bindings *bindings) {
+    if (!bindings) return;
+    XrRbcCodeLease provider = bindings->provider;
+    xr_free((void *)bindings);
+    provider.release(provider.owner);
+}
+
+XR_FUNC const XrRbcPackageI64Entry *xr_rbc_package_i64_binding(const XrRbcCodeOwner *code, uint32_t index) {
+    const XrRbcPackageI64Bindings *bindings = code ? code->package_i64 : NULL;
+    return bindings && index < bindings->count ? &bindings->entries[index] : NULL;
+}
 
 XR_FUNC bool xr_rbc_code_owner_retain(void *context) {
     if (!context) return false;

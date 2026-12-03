@@ -684,6 +684,14 @@ XR_RBC_CASE(CALLN) {
     }
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(PACKAGE_CALL_I64) {
+    const XrRbcPackageI64Entry *binding = xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), instruction >> 16);
+    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()))) return XR_RBC_INVALID;
+    uint32_t slot = XR_RBC_A();
+    int64_t input = xr_rbc_signed(XR_RBC_REG(slot));
+    XR_RBC_REG(slot) = (uint64_t)xrt_package_call_i64(binding->bridge, input, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(PRINT_LITERAL) {
     const XrRbcLiteral *literal = &module->literals[instruction >> 16];
     uint32_t source_id = function->source_ids ? function->source_ids[pc - 1] : 0;
