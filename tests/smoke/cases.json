@@ -182,14 +182,10 @@
       "id": "demos/05-concurrency/goroutines.xr",
       "path": "demos/05-concurrency/goroutines.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/goroutines.txt",
-      "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:27:5: CALL is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/goroutines-traces.json"
     },
     {
       "id": "demos/05-concurrency/select_and_scope.xr",
@@ -822,14 +818,10 @@
       "id": "native:demos/05-concurrency/goroutines.xr",
       "path": "demos/05-concurrency/goroutines.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/goroutines.txt",
-      "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:27:5: CALL is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/goroutines-traces.json"
     },
     {
       "id": "native:demos/05-concurrency/select_and_scope.xr",
