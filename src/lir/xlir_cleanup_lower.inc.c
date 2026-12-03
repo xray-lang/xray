@@ -1079,6 +1079,12 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     uint32_t frontier = f->source->blocks[b].frontier, role = lower_cleanup_role(f, frontier);
     XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
     XrLirValue pending = {0};
+    bool scope_submit = probe->op == XR_LIR_SCOPE_SUBMIT_FAILED;
+    bool scope_join = probe->op == XR_LIR_SCOPE_JOIN_CHECK || probe->op == XR_LIR_SCOPE_OPEN_FAILED || scope_submit;
+    bool scope_sleep = failure_op == XR_LIR_SLEEP_RAISE && frontier < f->source->instruction_count &&
+        f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN;
+    XrLirValue group = {0};
+    if (scope_sleep && !lower_value(f, f->source->parameter_count + frontier, &group)) return false;
     if (!f->exits) {
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
@@ -1091,8 +1097,21 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operand_count=1,.operands=&pending,
         .edge_count=2,.edges={{.target=cleanup,.argument_count=owners->count,.arguments=owners->values},
             {.target=normal,.argument_count=owners->count,.arguments=owners->values}},.source=probe->source};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) ||
-        !lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
+    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch))) return false;
+    XrLirValue open_failure[2] = {{0}};
+    if (probe->op == XR_LIR_SCOPE_OPEN_FAILED) {
+        open_failure[0] = probe->operands[0];
+        XrLirInstruction take = {.op=XR_LIR_SCOPE_OPEN_STATUS,.type=XR_LIR_I64,
+            .source=probe->source,.operands=open_failure,.operand_count=1};
+        if (!lower_build(c, xr_lir_emit_value(c->module,cleanup,&take,&open_failure[1]))) return false;
+    }
+    if (scope_sleep || scope_submit) {
+        XrLirInstruction drain = {.op=scope_sleep ? XR_LIR_SCOPE_DRAIN_SLEEP : XR_LIR_SCOPE_DRAIN_SUBMIT,.type=XR_LIR_UNIT,
+            .source=probe->source,.operands=scope_sleep ? &group : probe->operands,.operand_count=1};
+        if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
+        failure_op = XR_LIR_SCOPE_RAISE_DRAINED;
+    }
+    if (!lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue failed, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
@@ -1106,6 +1125,14 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
     XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
+    if (scope_sleep || scope_join) {
+        raise.operands = scope_sleep ? &group : probe->operands;
+        raise.operand_count = 1;
+    }
+    if (probe->op == XR_LIR_SCOPE_OPEN_FAILED) {
+        raise.operands = open_failure;
+        raise.operand_count = 2;
+    }
     if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
     if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);

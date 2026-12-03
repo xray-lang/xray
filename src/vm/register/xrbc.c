@@ -70,6 +70,7 @@ typedef struct RbcTaskGroup {
     size_t depth;
     uint32_t slot;
     XrtTaskId join;
+    bool checked;
 } RbcTaskGroup;
 typedef union {
     RbcTaskGroup *group;
@@ -109,6 +110,7 @@ typedef struct {
     bool resuming_wait;
     bool guarded_wait;
     XrtTaskResult guarded_dependency;
+    XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -459,9 +461,26 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (offset < 0) return (size_t) -offset <= next;
         return (size_t) offset < function->code_count - next;
     }
+    case XR_RBC_SCOPE_DRAIN_SLEEP:
+    case XR_RBC_SCOPE_DRAIN_SUBMIT:
+    case XR_RBC_SCOPE_JOIN_CHECK:
+    case XR_RBC_SCOPE_OPEN_FAILED:
+    case XR_RBC_SCOPE_SUBMIT_FAILED:
+    case XR_RBC_SCOPE_OPEN_STATUS:
+    case XR_RBC_SCOPE_FINISH_OK:
+    case XR_RBC_SCOPE_RAISE_OPEN:
+    case XR_RBC_SCOPE_RAISE_DRAINED:
+        return xr_rbc_module_code_owner(module) && a < registers && !c &&
+            rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
+            (op == XR_RBC_SCOPE_JOIN_CHECK || op == XR_RBC_SCOPE_OPEN_FAILED || op == XR_RBC_SCOPE_SUBMIT_FAILED ||
+                op == XR_RBC_SCOPE_OPEN_STATUS || op == XR_RBC_SCOPE_RAISE_OPEN ?
+                b < registers && rbc_register_kind(function,b) == XR_RBC_BITS : !b) &&
+            (op != XR_RBC_SCOPE_DRAIN_SLEEP || function->spill_count - function->reference_spill_count -
+                function->spill_parameter_count >= XR_RBC_SLEEP_FAILURE_SLOTS);
     case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER: {
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP || c)
             return false;
+        if (op == XR_RBC_SCOPE_BEGIN) return !b || (b == 1 && xr_rbc_module_code_owner(module));
         if (op != XR_RBC_SCOPE_MEMBER) return !b;
         if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
         uint32_t prior = function->code[pc - 1];
@@ -782,6 +801,7 @@ static RbcTaskArgument *rbc_task_args(RbcTaskArguments *args) {
 }
 XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
+static void rbc_scope_submit_status(XrRbcStack *, const XrRbcFunction *, size_t pc, XrtManagedStatus, uint32_t source);
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);

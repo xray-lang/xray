@@ -10,28 +10,50 @@
 
 /* VM registers hold a group capability only between its lexical begin and join.
  * The execution also keeps the chain for unwinding while child tasks drain. */
-static void rbc_scope_pop(XrRbcStack *stack) {
+static XrtTaskScope *rbc_scope_take(XrRbcStack *stack) {
     RbcTaskGroup *group = stack->group;
+    XrtTaskScope *handle = group->handle;
     stack->group = group->parent;
     if (group->depth <= stack->depth)
         stack->slots[stack->frames[group->depth - 1].base + group->slot].group = NULL;
-    xrt_native_scope_drop(group->handle);
     xrt_managed_metadata_free(stack->scheduler->billing, group, sizeof(*group));
+    return handle;
 }
-static void rbc_scope_begin(XrRbcStack *stack, uint32_t slot, uint32_t source) {
-    if (stack->group && stack->group->depth == stack->depth) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtTaskScope *handle = xrt_native_scope_open(source);
+static void rbc_scope_pop(XrRbcStack *stack) {
+    xrt_native_scope_drop(rbc_scope_take(stack));
+}
+static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, bool checked) {
+    if (stack->group && stack->group->depth == stack->depth) return XRT_MANAGED_ARGUMENT;
     stack->scheduler = xrt_execution_tasks();
     void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(stack->scheduler->billing, sizeof(RbcTaskGroup), &block);
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(stack->scheduler->values,&billing);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing,sizeof(RbcTaskGroup),&block);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtTaskScope *handle = NULL;
+    status = xrt_native_scope_open_checked(0,&handle);
     if (status != XRT_MANAGED_OK) {
-        xrt_native_scope_drop(handle);
-        xrt_native_managed_failure(status, source);
+        xrt_managed_metadata_free(billing,block,sizeof(RbcTaskGroup));
+        return status;
     }
     RbcTaskGroup *group = block;
-    *group = (RbcTaskGroup){.handle=handle, .parent=stack->group, .depth=stack->depth, .slot=slot};
+    *group = (RbcTaskGroup){.handle=handle,.parent=stack->group,.depth=stack->depth,.slot=slot,.checked=checked};
     stack->group = group;
     stack->slots[stack->frames[stack->depth - 1].base + slot].group = group;
+    return XRT_MANAGED_OK;
+}
+static void rbc_scope_submit_status(XrRbcStack *stack, const XrRbcFunction *function, size_t pc,
+    XrtManagedStatus status, uint32_t source) {
+    if (status == XRT_MANAGED_OK) return;
+    RbcTaskGroup *group = stack->group;
+    if (group && group->checked && group->depth == stack->depth && pc < function->code_count) {
+        uint32_t membership = function->code[pc];
+        if (xr_rbc_word_op(membership) == XR_RBC_SCOPE_MEMBER && ((membership >> 8) & 255u) == group->slot) {
+            (void)xrt_native_scope_status(group->handle,status,source);
+            return;
+        }
+    }
+    rbc_task_status(status,source);
 }
 static void rbc_scope_result(void *context) {
     const XrtTaskResult *result = context;

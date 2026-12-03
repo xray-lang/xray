@@ -125,6 +125,9 @@ typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
  * in that block also return 0. Poll transfers the reserved frame only when
  * pending. Finish drops the scope before delivering its original failure. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+XRAY_API XrtManagedStatus xrt_native_scope_open_checked(size_t frame_size, XrtTaskScope **);
+XRAY_API void xrt_native_scope_drop_unopened(XrtTaskScope *);
+_Noreturn XRAY_API void xrt_native_scope_raise_open(XrtManagedStatus, uint32_t source_id);
 /* A guarded operation transfers its first abrupt exit to the lexical group.
  * Its caller releases the live body bindings before polling the drain. */
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
@@ -136,12 +139,17 @@ XRAY_API XrtTaskId xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTaskWor
 XRAY_API XrtTaskId xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
     const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
+XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
 XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
+XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *, XrtSleepFailure);
+XRAY_API XrtTaskId xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
+XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
+_Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t source_id);
 
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference. */

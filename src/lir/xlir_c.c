@@ -140,6 +140,7 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
@@ -501,6 +502,8 @@ static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_
     if (!block->cleanup || !block->cleanup->frontier) return 0;
     const XrLirInstructionView *first = &block->instructions[0].view;
     if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
+    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
     const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
     if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
     const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
@@ -632,7 +635,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *f = &m->functions[c->function.id - 1];
         uint32_t role = f->blocks[c->block - 1].cleanup->frontier;
         uint32_t registering = m->functions[role - 1].cleanup_registration;
-        if (f->blocks[registering - 1].cleanup->frontier || f->cleanup_owner) {
+        if ((f->blocks[registering - 1].cleanup->frontier && v->bits != XR_LIR_SCOPE_CHECKED) || f->cleanup_owner) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope with outer cleanup obligations");
             return;
         }
@@ -856,10 +859,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
-        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE:
+        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
+        case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
+        case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
+        case XR_LIR_SCOPE_OPEN_STATUS:
+        case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
         case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:

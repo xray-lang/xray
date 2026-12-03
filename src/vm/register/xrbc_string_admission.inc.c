@@ -10,7 +10,7 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
-       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED };
+       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A held view register borrows the backing of an owner that stays in its home.
  * Only hold and growth produce it, MOV copies it between bits registers, and
@@ -244,7 +244,7 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
 }
 static bool rbc_group_live(const RbcStringAdmission *s) {
     for (uint32_t r = 0; r < s->function->register_count; ++r)
-        if (s->state[r] == RBC_GROUP_OWNED) return true;
+        if (s->state[r] == RBC_GROUP_OWNED || s->state[r] == RBC_GROUP_DRAINED) return true;
     return false;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
@@ -309,10 +309,36 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_MEMBER:
             if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_TASK_OWNED) return false;
             break;
+        case XR_RBC_SCOPE_OPEN_FAILED: case XR_RBC_SCOPE_SUBMIT_FAILED: case XR_RBC_SCOPE_OPEN_STATUS:
+            if (s->state[v.a] != RBC_GROUP_OWNED || !rbc_bits_destination(s,v.b)) return false;
+            s->state[v.b] = RBC_BITS;
+            break;
+        case XR_RBC_SCOPE_RAISE_OPEN:
+            if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_BITS) return false;
+            s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
         case XR_RBC_SCOPE_JOIN:
             if (s->state[v.a] != RBC_GROUP_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             break;
+        case XR_RBC_SCOPE_DRAIN_SLEEP:
+        case XR_RBC_SCOPE_DRAIN_SUBMIT:
+        case XR_RBC_SCOPE_JOIN_CHECK:
+            if (s->state[v.a] != RBC_GROUP_OWNED) return false;
+            s->state[v.a] = RBC_GROUP_DRAINED;
+            if (v.op == XR_RBC_SCOPE_JOIN_CHECK) {
+                if (!rbc_bits_destination(s,v.b)) return false;
+                s->state[v.b] = RBC_BITS;
+            }
+            break;
+        case XR_RBC_SCOPE_FINISH_OK:
+            if (s->state[v.a] != RBC_GROUP_DRAINED) return false;
+            s->state[v.a] = RBC_EMPTY;
+            break;
+        case XR_RBC_SCOPE_RAISE_DRAINED:
+            if (s->state[v.a] != RBC_GROUP_DRAINED) return false;
+            s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
         case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN: {
             if (s->state[v.a] != RBC_EMPTY) return false;
             const XrRbcFunction *worker = &s->module->functions[v.immediate];
