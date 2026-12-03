@@ -15,10 +15,15 @@ typedef struct XrtBlockingWorker {
     struct XrtBlockingWorker *next;
 } XrtBlockingWorker;
 
+typedef struct XrtMainFailure {
+    XrtExecutionFailure error;
+    bool pending;
+} XrtMainFailure;
+
 typedef struct XrtMainHost {
     XrtHostLoop loop;
     XrtBlockingCall driver;
-    XrtExecutionFailure failure;
+    XrtMainFailure failure;
     unsigned posts;
     bool posted, waiting, draining, quitting, detaching;
 } XrtMainHost;
@@ -66,7 +71,8 @@ static bool blocking_can_substitute(const XrtBlockingPool *pool) {
 
 static bool blocking_host_ready(const XrtBlockingPool *pool) {
     const XrtSingleScheduler *s = pool->execution.tasks;
-    return s->main_first || s->unobserved || pool->failed || s->fault != XRT_MANAGED_OK;
+    return (pool->host && pool->host->failure.pending) ||
+        s->main_first || s->unobserved || pool->failed || s->fault != XRT_MANAGED_OK;
 }
 
 /* Ready records are inspected only when the scheduler has returned its lease.
@@ -112,7 +118,8 @@ static uint64_t blocking_offer_delay(const XrtBlockingPool *pool) {
 }
 
 static void blocking_offer(XrtBlockingPool *pool, uint64_t delay) {
-    bool demand = !pool->failed && !pool->closing && blocking_demand(pool->execution.tasks);
+    bool demand = !pool->failed && !pool->closing &&
+        (!pool->host || !pool->host->failure.pending) && blocking_demand(pool->execution.tasks);
     pool->offered = demand;
     pool->eligible = 0;
     if (demand) {

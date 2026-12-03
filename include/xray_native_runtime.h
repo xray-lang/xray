@@ -60,6 +60,16 @@ XRAY_API void xrt_main_uninstall(void);
  * whether another turn is needed. Calls off the installed owner do no work. */
 XRAY_API bool xrt_main_drain(uint64_t budget_ns);
 
+/* Enter a C call declared reentrant by its binding. The outermost call
+ * delivers a pending main-domain failure after C returns. The C thunk and
+ * its context stay live until the call returns normally. */
+XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
+/* Run a synchronous main-domain callback under a reentrant C call or a host
+ * loop. The thunk borrows context only through this call. False asks the
+ * thunk to return its binding's default result. A thread contract violation
+ * terminates the process and identifies the callback. */
+XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, void *context);
+
 // Binary64 leaves consume and return object bits without allocation or an active
 // execution. The caller supplies nearest-even rounding and gradual underflow.
 // Control modes stay unchanged; exception flags and arithmetic NaN sign/payload

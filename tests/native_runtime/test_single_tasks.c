@@ -538,6 +538,7 @@ static void main_task_worker_allocation_failure(void *context) {
 }
 
 #include "single_main_host_cases.h"
+#include "single_main_callback_cases.h"
 
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
@@ -545,6 +546,10 @@ int main(int argc,char **argv) {
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
         XrtSourceMap map={.locations=&loc,.count=1};
+        if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
+            xrt_run_standalone(&map,main_callback_cross_thread,NULL);
+            return 2;
+        }
         if (!strcmp(argv[1],"--blocking-scaled-growth")) {
             xrt_run_standalone(&map,scaled_blocking_growth,NULL);
             printf("scaled blocking growth: %u blocked calls, %u concurrent executor threads\n",
@@ -569,6 +574,8 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_host_uninstall_waits,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_timer,NULL)==XRT_EXECUTION_COMPLETED);
     main_host_failure_waits(locations);
+    CHECK(xrt_run_embedded(locations,&failure,main_callback_reentrant,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;
