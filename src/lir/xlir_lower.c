@@ -176,7 +176,7 @@ typedef struct LowerDirectoryLoop {
 } LowerDirectoryLoop;
 
 typedef struct LowerTaskPredecessor {
-    uint32_t first_forward;
+    uint32_t first_forward, incoming;
     bool multiple;
 } LowerTaskPredecessor;
 
@@ -4809,6 +4809,8 @@ static bool lower_local_task_owners(LowerFunction *f) {
     bool good = true;
     for (uint32_t n = 0; n < f->ordered && good; ++n) {
         uint32_t b = f->order[n], current = incoming[n];
+        XR_DCHECK(current, "reverse postorder visits each reachable block after an incoming edge");
+        f->task_predecessors[b].incoming = current - 1;
         const XrXirBlock *block = &body->blocks[b];
         const XrXirInstruction *term = lower_term(f->owner, body, b);
         if (!term) { good = false; break; }

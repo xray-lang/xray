@@ -343,7 +343,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TASK_CANCEL:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             break;
-        case XR_RBC_TASK_RELEASE:
+        case XR_RBC_TASK_RELEASE: case XR_RBC_TASK_UNWIND_RELEASE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             break;

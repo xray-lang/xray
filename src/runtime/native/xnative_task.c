@@ -260,6 +260,11 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     } else xrt_single_retire(s,t);
     return XRT_MANAGED_OK;
 }
+/* A verified exit keeps its original failure. Retirement still reports
+ * unrelated failures, but this edge does not raise them. */
+XR_FUNC XrtManagedStatus xrt_single_unwind_release(XrtSingleScheduler *s, XrtTaskId id) {
+    return release_owner(s,id);
+}
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
     XrtManagedStatus status = release_owner(s,id);
     if (status == XRT_MANAGED_OK && !s->disposing) raise_unobserved(s);
@@ -905,6 +910,9 @@ XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
 }
 XRAY_API void xrt_native_task_release(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_release(xrt_execution_tasks(),id),source);
+}
+XRAY_API void xrt_native_task_unwind_release(XrtTaskId id,uint32_t source) {
+    check_status(xrt_single_unwind_release(xrt_execution_tasks(),id),source);
 }
 XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
     if (result.kind == XRT_TASK_CANCELLED) {

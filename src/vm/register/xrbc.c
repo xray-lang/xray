@@ -537,8 +537,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_TASK_CANCEL:
     case XR_RBC_TASK_RELEASE:
+    case XR_RBC_TASK_UNWIND_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
-            !xr_rbc_task_kind(function->register_kinds[a])) return false;
+            !xr_rbc_task_kind(function->register_kinds[a]) ||
+            (op == XR_RBC_TASK_UNWIND_RELEASE && !xr_rbc_module_code_owner(module))) return false;
         break;
     case XR_RBC_CALL:
         if (a >= registers || index >= module->function_count ||

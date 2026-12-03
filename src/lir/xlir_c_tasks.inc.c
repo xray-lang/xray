@@ -30,7 +30,8 @@ static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
-        op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
+        op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
+        op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE;
 }
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
@@ -1211,13 +1212,14 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    xrt_native_task_cancel(v%" PRIu32 ", %" PRIu32 ");\n", arg, site);
         return;
     }
-    if (v->op == XR_LIR_TASK_RELEASE) {
+    if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE) {
         if (c->task_live && c->task_live[arg].spilled)
             c_format(c, "    if (frame) frame->v%" PRIu32 " = 0;\n", arg);
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         const XrLirInstructionView *producer = xr_lir_internal_value_definition(f, arg);
         if (producer && producer->op == XR_LIR_SCOPED_GO) c_format(c, "    if (v%" PRIu32 ")", arg);
-        c_format(c, "    xrt_native_task_release(v%" PRIu32 ", %" PRIu32 ");\n", arg, site);
+        c_format(c, "    %s(v%" PRIu32 ", %" PRIu32 ");\n", v->op == XR_LIR_TASK_RELEASE ?
+            "xrt_native_task_release" : "xrt_native_task_unwind_release", arg, site);
         return;
     }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];

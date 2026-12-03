@@ -1,0 +1,15 @@
+fn child(started: Sender<i64>) -> i64 {
+    started.send(1)
+    assert(false, "child panic")
+    return 0
+}
+fn root() {
+    const (started, ready) = Channel<i64>(0)
+    const (tx, rx) = Channel<i64>(0)
+    const unused = go child(started)
+    ready.recv()
+    defer { print("outer cleanup") }
+    tx.close()
+    tx.send(7)
+}
+root()

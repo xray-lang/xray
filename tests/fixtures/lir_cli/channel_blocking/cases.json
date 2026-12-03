@@ -14,6 +14,7 @@
   "defer_i64_send_closed": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "defer_i64_send_observed": {"exit": 0, "stdout": "-7000000001\nchild-cleanup\n3\n3\nalive\n", "stderr": ""},
   "defer_send_closed": {"exit": 1, "stdout": "sending\nclosing\ninner\nouter\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "defer_send_failure_precedence": {"exit": 1, "stdout": "outer cleanup\n", "stderr": "[Unobserved Panic] task #1 (child), result 445 at {source}:9:11\n    panic at {source}:3:5\n[Uncaught Panic] E0702: cannot send on a closed channel\n", "set_env": {"XRAY_WORKERS": "1"}},
   "defer_send_receivers": {"exit": 1, "stdout": "sending\nclosing\ninner\nouter\n", "stderr": "[Uncaught Cancellation] at {source}:5:5-5:5\n"},
   "defer_send_cancelled": {"exit": 1, "stdout": "1\ncancel cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
   "defer_send_buffered": {"exit": 0, "stdout": "payload 41\ndone\npayload 41\n", "stderr": ""},

@@ -1048,22 +1048,26 @@ static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t res
 
 static bool lower_persistent_task(const LowerFunction *, uint32_t);
 
-/* Persistent Task constructors form a prefix on every original edge. Walk
- * the executed prefix up to the guard and retire it on the new failure edge. */
+/* The predecessor proof identifies the incoming prefix. Only constructors
+ * preceding the guard in its own block can extend that prefix. */
 static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
     XrLirSource source) {
     if (!f->local_tasks) return true;
-    for (uint32_t n = 0; n <= f->next[b]; ++n) {
+    uint32_t incoming = f->task_predecessors[b].incoming, rank = f->next[b];
+    for (uint32_t n = 0; n <= rank; ++n) {
+        if (!incoming) n = rank;
         const XrXirBlock *block = &f->source->blocks[f->order[n]];
-        uint32_t limit = n == f->next[b] ? f->owner->instruction : block->first + block->count;
+        uint32_t limit = n == rank ? f->owner->instruction : block->first + block->count;
         for (uint32_t i = block->first; i < limit; ++i) {
             if (!lower_persistent_task(f, i)) continue;
             XrLirValue task = f->values[f->source->parameter_count + i];
-            XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE,.type=XR_LIR_UNIT,
+            XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,
                 .source=source,.operands=&task,.operand_count=1};
             if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, cleanup, &release))) return false;
+            if (n != rank && !--incoming) break;
         }
     }
+    XR_DCHECK(!incoming, "guard consumes its proven incoming task prefix");
     return true;
 }
 

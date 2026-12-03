@@ -137,6 +137,7 @@
     X(TASK_SPAWN, ABX) \
     X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A) \
+    X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, A) \
     X(SCOPE_BEGIN, A) \
     X(SCOPE_MEMBER, AB) \

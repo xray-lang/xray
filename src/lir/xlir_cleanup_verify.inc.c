@@ -34,7 +34,7 @@ static bool lir_cleanup_retirement(XrLirOp op) {
     case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
     case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
-    case XR_LIR_VALUE_DROP: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_TASK_RELEASE:
+    case XR_LIR_VALUE_DROP: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE:
         return true;
     default:
         return false;
@@ -804,14 +804,12 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (!paired || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
-            if (term->op == XR_LIR_CHANNEL_SEND_RAISE || term->op == XR_LIR_SLEEP_RAISE) {
-                if (!lir_cleanup_same_source(&branch->source, &probe->source)) return false;
-                for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
-                    const XrLirInstructionView *op = &block->instructions[i].view;
-                    if (!lir_cleanup_retirement(op->op) &&
-                        !(op->op == XR_LIR_CALL && m->functions[op->callee - 1].cleanup_owner == owner))
-                        return false;
-                }
+            if (!lir_cleanup_same_source(&branch->source, &probe->source)) return false;
+            for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
+                const XrLirInstructionView *op = &block->instructions[i].view;
+                if (op->op == XR_LIR_TASK_RELEASE || (!lir_cleanup_retirement(op->op) &&
+                    !(op->op == XR_LIR_CALL && m->functions[op->callee - 1].cleanup_owner == owner)))
+                    return false;
             }
         }
         const XrLirInstructionView *push = lir_directory_push_status(f,term);

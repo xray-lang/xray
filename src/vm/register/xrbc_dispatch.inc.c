@@ -581,6 +581,11 @@ XR_RBC_CASE(TASK_RELEASE) {
     XR_RBC_REG(XR_RBC_A()) = 0;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_UNWIND_RELEASE) {
+    rbc_task_status(xrt_single_unwind_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = 0;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(CALL) {
     uint32_t target = instruction >> 16;
     const XrRbcFunction *callee = &module->functions[target];

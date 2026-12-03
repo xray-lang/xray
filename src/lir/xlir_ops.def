@@ -213,6 +213,7 @@ XR_LIR_OP(STRING_HELD_LEN, "string_held_len", 1)
 XR_LIR_OP(GO, "go", -1)
 XR_LIR_OP(TASK_AWAIT, "task_await", 1)
 XR_LIR_OP(TASK_RELEASE, "task_release", 1)
+XR_LIR_OP(TASK_UNWIND_RELEASE, "task_unwind_release", 1)
 
 XR_LIR_OP(CHANNEL_NEW, "channel_new", 1)
 XR_LIR_OP(CHANNEL_TRY_SEND, "channel_try_send", 2)
