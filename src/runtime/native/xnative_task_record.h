@@ -48,6 +48,7 @@ struct XrtSingleTask {
         struct { XrtTaskFrameDrop revoke; void *context; } promise;
     } registration;
     uint32_t name_length;
+    bool isolated_scalar;
     const char *name;
     TaskStart start;
     XrtTaskStep step;

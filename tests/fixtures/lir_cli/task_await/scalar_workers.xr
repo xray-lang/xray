@@ -1,0 +1,23 @@
+fn accumulate(seed: i64, repeat: i64) -> i64 {
+    var value = seed
+    for (i in 0..repeat) {
+        value = value * 3 + i
+    }
+    return value
+}
+
+fn checkedDiv(n: i64) -> i64 { return 42 / n }
+fn withOutput(n: i64) -> i64 {
+    print(n)
+    return n
+}
+
+fn exercise() {
+    const a = go accumulate(3, 4)
+    const b = go accumulate(5, 4)
+    const c = go checkedDiv(2)
+    const d = go withOutput(17)
+    const results = Task.all([a, b, c, d, a])
+    for (value in results) { print(value) }
+}
+exercise()

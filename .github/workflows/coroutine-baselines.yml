@@ -62,6 +62,10 @@ jobs:
         run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
       - name: Measure timer wheels against Go
         run: python bench/native/coro/timer_wheel/run.py --cxx ${{ matrix.cxx }} --output measurements/timer-wheel.json
+      - name: Measure independent CPU tasks in the real VM and native runtime
+        run: >-
+          python bench/native/coro/scheduler_baseline/product_compute.py
+          --output measurements/product-compute.json
       - name: Measure Go scheduling and the single-worker C model
         env:
           CGO_ENABLED: '1'
