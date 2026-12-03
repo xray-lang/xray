@@ -1479,44 +1479,70 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
     return block == definition;
 }
 
-/* Local tasks have one reference per spawn. In the initial straight-line
- * family, reads borrow that owner and every normal exit consumes it once.
- * A scalar, borrowed parameter or alias cannot stand in for a published ID. */
+/* A spawn publishes one linear owner. At a join every incoming path must
+ * bring the same live set, including backedges to a previously visited
+ * block. Only task-typed values take a bit in these per-block states. */
 static XrLirStatus lir_task_owners(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
-    uint8_t *task_refs, XrLirDiagnostic *d) {
-    bool tasks = false;
-    for (uint32_t id = 0; id < f->value_count; ++id) tasks |= f->values[id].type == XR_LIR_TASK_I64;
-    if (!tasks) return XR_LIR_OK;
-    memset(task_refs, 0, f->value_count);
-    uint32_t owners = 0;
-    for (uint32_t n = 0; n < g->count; ++n) {
+    XrLirDiagnostic *d) {
+    uint32_t count = 0;
+    for (uint32_t id = 0; id < f->value_count; ++id) count += f->values[id].type == XR_LIR_TASK_I64;
+    if (!count) return XR_LIR_OK;
+    size_t bytes = count / 8 + (count % 8 != 0);
+    /* Byte zero marks a block's incoming row as initialized. The last row
+     * is scratch, so a backedge never compares against a mutated entry. */
+    size_t stride = 1 + bytes;
+    if (g->count >= SIZE_MAX / stride) return XR_LIR_OUT_OF_MEMORY;
+    uint8_t *rows = xr_calloc((size_t)g->count + 1, stride);
+    uint32_t *bits = xr_calloc(f->value_count, sizeof(*bits));
+    if (!rows || !bits) { xr_free(rows); xr_free(bits); return XR_LIR_OUT_OF_MEMORY; }
+    uint32_t ordinal = 0;
+    for (uint32_t id = 0; id < f->value_count; ++id)
+        if (f->values[id].type == XR_LIR_TASK_I64) bits[id] = ordinal++;
+    rows[(size_t)g->entry * stride] = 1;
+    uint8_t *live = rows + (size_t)g->count * stride;
+    XrLirStatus status = XR_LIR_OK;
+    for (uint32_t n = 0; n < g->count && status == XR_LIR_OK; ++n) {
         uint32_t b = g->order[n];
         const XrLirBlockData *block = &f->blocks[b];
+        const uint8_t *incoming = rows + (size_t)b * stride;
+        XR_DCHECK(incoming[0], "each reachable block has a preceding path in reverse postorder");
+        memcpy(live, incoming + 1, bytes);
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
-            if (v->op == XR_LIR_GO) { task_refs[v->result - 1] = 1; ++owners; }
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
+            const char *error = NULL;
+            if (v->op == XR_LIR_GO) {
+                uint32_t bit = bits[v->result - 1];
+                uint8_t mask = (uint8_t)(1u << (bit % 8));
+                if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
+                live[bit / 8] |= mask;
+            }
+            for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
                 if (f->values[id].type != XR_LIR_TASK_I64) continue;
-                if (!task_refs[id] || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE))
-                    return xr_lir_internal_error(d, "task read requires its live local owner",
-                        function, b + 1, i + 1, &v->source);
-                if (v->op == XR_LIR_TASK_RELEASE) { task_refs[id] = 0; --owners; }
+                uint32_t bit = bits[id];
+                uint8_t mask = (uint8_t)(1u << (bit % 8));
+                if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE))
+                    error = "task read requires its live local owner";
+                if (v->op == XR_LIR_TASK_RELEASE) live[bit / 8] &= (uint8_t)~mask;
             }
-            for (uint32_t e = 0; e < v->edge_count; ++e) {
-                if (v->edge_count != 1 || n + 1 == g->count || v->edges[e].target != g->order[n + 1] + 1)
-                    return xr_lir_internal_error(d, "task owner requires a straight-line continuation",
-                        function, b + 1, i + 1, &v->source);
-                for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
-                    if (f->values[v->edges[e].arguments[a] - 1].type == XR_LIR_TASK_I64)
-                        return xr_lir_internal_error(d, "task owner cannot be copied on an edge",
-                            function, b + 1, i + 1, &v->source);
+            for (uint32_t e = 0; !error && e < v->edge_count; ++e) {
+                const XrLirEdgeView *edge = &v->edges[e];
+                for (uint32_t a = 0; a < edge->argument_count; ++a)
+                    if (f->values[edge->arguments[a] - 1].type == XR_LIR_TASK_I64)
+                        error = "task owner cannot be copied on an edge";
+                uint8_t *target = rows + (size_t)(edge->target - 1) * stride;
+                if (target[0] && memcmp(target + 1, live, bytes)) error = "incoming task owners disagree at join";
+                if (!target[0]) { target[0] = 1; memcpy(target + 1, live, bytes); }
             }
-            if (v->op == XR_LIR_RET && owners)
-                return xr_lir_internal_error(d, "return leaves a task owner live", function, b + 1, i + 1, &v->source);
+            if (v->op == XR_LIR_RET)
+                for (size_t k = 0; k < bytes; ++k)
+                    if (live[k]) { error = "return leaves a task owner live"; break; }
+            if (error) { status = xr_lir_internal_error(d, error, function, b + 1, i + 1, &v->source); break; }
         }
     }
-    return XR_LIR_OK;
+    xr_free(bits);
+    xr_free(rows);
+    return status;
 }
 
 static XrLirStatus lir_uses(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
@@ -2239,7 +2265,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             graph.multiplicity=blocks.may_repeat;graph.cleanup_rank=blocks.sink_first;
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
-        if (status == XR_LIR_OK) status = lir_task_owners(f, index + 1, &graph, seen, d);
+        if (status == XR_LIR_OK) status = lir_task_owners(f, index + 1, &graph, d);
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
