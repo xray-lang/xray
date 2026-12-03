@@ -1,0 +1,68 @@
+name: Windows Path parent and replay comparison
+
+on:
+  push:
+    branches: [probe/product-json-path-windows-9b2778e6]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  PARENT_SHA: 9d7b81d7742c375da278dfecbd436b1c6e343294
+  CANDIDATE_SHA: 9b2778e65ec0f5e893b78cd585b5ff3e45a2aa12
+
+jobs:
+  compare:
+    name: Compare serial Windows Path compile phases
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: parent
+          ref: ${{ env.PARENT_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build the full parent product
+        shell: cmd
+        working-directory: parent
+        run: |
+          chcp 65001 >nul
+          cmake --preset default || exit /b 1
+          cmake --build build --parallel 4 --target all -- -k 0
+      - name: Build the full candidate product
+        shell: cmd
+        working-directory: candidate
+        run: |
+          chcp 65001 >nul
+          cmake --preset default || exit /b 1
+          cmake --build build --parallel 4 --target all -- -k 0
+      - name: Measure both products serially
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          set "tools=%GITHUB_WORKSPACE%\harness\.github\product-receipts"
+          python -B "%tools%\measure-path-windows.py" "%GITHUB_WORKSPACE%\parent" "%PARENT_SHA%" "%GITHUB_WORKSPACE%\candidate" "%CANDIDATE_SHA%" "%GITHUB_WORKSPACE%\receipts"
+      - name: Archive Path comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: path-parent-candidate-${{ env.CANDIDATE_SHA }}
+          path: receipts/
+          if-no-files-found: error
