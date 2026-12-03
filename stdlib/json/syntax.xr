@@ -1,3 +1,6 @@
+import {jsonEscapeScalar, jsonRawScalar} from "./lexical-string"
+import {jsonNumberEnd} from "./number-decoding"
+
 // These helpers consume validated UTF-8 bytes and return exclusive token ends.
 fn jsonStringEnd(bytes:Array<u8>,start:i64)->i64 {
     const size=len(bytes)
