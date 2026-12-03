@@ -1,0 +1,6 @@
+enum Failure { Bad }
+fn maybe() throws(Failure) -> i64 { return 42 }
+fn generic<E: Error>(action: fn() throws(E) -> i64) throws(E) -> i64 {
+    return try action()
+}
+print(try generic<Failure>(maybe))
