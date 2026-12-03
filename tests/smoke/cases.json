@@ -165,13 +165,9 @@
       "id": "demos/05-concurrency/atomic.xr",
       "path": "demos/05-concurrency/atomic.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/atomic.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/atomic.xr:44:1: task scope with non-linear body control flow is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/atomic.txt"
     },
     {
       "id": "demos/05-concurrency/channels.xr",
@@ -809,13 +805,9 @@
       "id": "native:demos/05-concurrency/atomic.xr",
       "path": "demos/05-concurrency/atomic.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/atomic.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/atomic.xr:44:1: task scope with non-linear body control flow is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/atomic.txt"
     },
     {
       "id": "native:demos/05-concurrency/channels.xr",

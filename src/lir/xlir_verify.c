@@ -1588,7 +1588,7 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
  * bring the same live set, including backedges to a previously visited
  * block. Only task-typed values take a bit in these per-block states. */
 static bool lir_scope_operation(const XrLirFunctionData *, const XrLirInstructionView *);
-static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t, uint32_t);
+static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t);
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
     uint32_t count = 0;
@@ -1597,12 +1597,12 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         const XrLirValueData *value = &f->values[id];
         groups |= value->type == XR_LIR_TASK_GROUP;
         if (value->type == XR_LIR_TASK_GROUP && (!value->block || value->parameter || value->instruction ||
-            !lir_scope_body(m, f, function, g, value->block - 1, id + 1)))
+            !lir_scope_body(m, f, function, g, value->block - 1)))
             return xr_lir_internal_error(d, "task group requires its registered lexical body and drain",
                 function, value->block, value->instruction + 1, NULL);
         count += xr_lir_task_type(value->type);
     }
-    if (!count) return XR_LIR_OK;
+    if (!count && !groups) return XR_LIR_OK;
     size_t bytes = count / 8 + (count % 8 != 0);
     /* Byte zero marks a block's incoming row as initialized. The last row
      * is scratch, so a backedge never compares against a mutated entry. */
@@ -1649,9 +1649,15 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
                 if (f->values[id].type == XR_LIR_TASK_GROUP) {
-                    uint32_t origin = f->values[id].block - 1;
-                    if (group != id + 1 || (v->op == XR_LIR_SCOPED_GO && origin != b))
+                    if (group != id + 1)
                         error = "task group used outside its registered scope";
+                    if (v->op == XR_LIR_SCOPED_GO) {
+                        const XrLirInstructionView *next = i + 1 < block->instruction_count ?
+                            &block->instructions[i + 1].view : NULL;
+                        if (!next || next->op != XR_LIR_TASK_RELEASE || next->operands[0] != v->result)
+                            error = "scope membership must immediately release its local task handle";
+                        bits[id] = 1; /* Group values carry no task-owner ordinal. */
+                    }
                     if (v->op == XR_LIR_SCOPE_JOIN) {
                         const XrLirBlockData *leaving = &f->blocks[v->edges[0].target - 1];
                         const XrLirInstructionView *cleanup = &leaving->instructions[0].view;
@@ -1697,6 +1703,14 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             if (error) { status = xr_lir_internal_error(d, error, function, b + 1, i + 1, &v->source); break; }
         }
     }
+    if (groups && status == XR_LIR_OK)
+        for (uint32_t id = 0; id < f->value_count; ++id) {
+            const XrLirValueData *value = &f->values[id];
+            if (value->type == XR_LIR_TASK_GROUP && !bits[id]) {
+                status = xr_lir_internal_error(d, "task group has no lexical member", function, value->block, 1, NULL);
+                break;
+            }
+        }
     xr_free(bits);
     xr_free(incoming_groups);
     xr_free(rows);

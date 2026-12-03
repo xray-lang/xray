@@ -193,7 +193,7 @@ typedef struct LowerFunction {
     XrLirType *cell_types, *cell_elements;
     uint32_t *cell_for, *phis, *order, *stack, *next;
     uint8_t *reachable, *use, *define, *live;
-    uint8_t *literal_uses, *string_updates;
+    uint8_t *literal_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     LowerArrayCells array_cells;
     LowerLexical lexical;
@@ -1558,6 +1558,43 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
 }
 
 #include "xlir_lower_optional_error.inc.c"
+
+static void lower_scope_note_reference(const XrXirFunction *body, uint8_t *uses, uint32_t value) {
+    if (value >= body->parameter_count && value - body->parameter_count < body->instruction_count)
+        uses[value - body->parameter_count] = 1;
+}
+
+/* Direct scope submission receives the worker declaration and its arguments.
+ * Elide only an unobserved, nonallocating reference. Count indirect callees and
+ * lexical uses too, since neither is an ordinary instruction operand. */
+static bool lower_scope_reference_uses(Lower *c, const XrXirFunction *body, uint8_t **cache) {
+    if (*cache) return true;
+    uint8_t *uses = *cache = lower_alloc(c, body->instruction_count, 1);
+    if (!uses) return false;
+    lower_count_operand_uses(c, body, uses);
+    for (uint32_t i = 0; i < body->instruction_count; ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
+            lower_scope_note_reference(body, uses, (uint32_t)op->immediate);
+    }
+    XirLexicalFunction lexical = {0};
+    XrXirStatus status = xr_xir_compile_lexical_function(c->request->closed, c->function, &lexical);
+    if (status != XR_XIR_OK && status != XR_XIR_UNRESOLVED)
+        return lower_unsupported(c, "scope worker binding provenance");
+    for (uint32_t i = 0; i < lexical.binding_count; ++i)
+        lower_scope_note_reference(body, uses, lexical.bindings[i].value);
+    for (uint32_t i = 0; i < lexical.event_count; ++i)
+        lower_scope_note_reference(body, uses, lexical.events[i].value);
+    return true;
+}
+
+static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, uint32_t instruction,
+    const uint8_t *uses) {
+    XirClosureStorage storage;
+    return !uses[instruction] && xr_xir_compile_closure_placement(c->request->closed, c->function,
+        body->parameter_count + instruction, &storage) == XR_XIR_OK && storage == XIR_CLOSURE_FRAME;
+}
+
 #include "xlir_lower_catch.inc.c"
 static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields[2]);
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
@@ -2183,7 +2220,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint32_t count = 1;
     queue[0] = 0;
     seen[0] = 1;
-    uint8_t *literal_uses = NULL;
+    uint8_t *literal_uses = NULL, *scope_reference_uses = NULL;
     bool good = true;
     bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
@@ -2209,6 +2246,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
+            if (xr_lir_scope_worker_reference(block, f, instruction)) {
+                if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
+                if (lower_unused_scope_reference(c, f, i, scope_reference_uses)) continue;
+            }
             if (instruction->op == XR_XIR_SCOPE_BEGIN) {
                 XrLirScopePlan scope;
                 const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
@@ -2258,6 +2299,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     xr_free(seen);
     xr_free(queue);
     xr_free(literal_uses);
+    xr_free(scope_reference_uses);
     return good;
 }
 
@@ -2414,6 +2456,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->array_cells.define);
     xr_free(f->array_cells.live);
     xr_free(f->literal_uses);
+    xr_free(f->scope_reference_uses);
     xr_free(f->string_updates);
     xr_free(f->frame_cells);
     xr_free(f->promoted_arrays);
@@ -3086,6 +3129,7 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
         &f->values[f->source->parameter_count + instruction]));
 }
 
+
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -3355,6 +3399,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
     if (op->op == XR_XIR_FUNCTION_REF) {
+        if (xr_lir_scope_worker_reference(&f->source->blocks[b], f->source, op)) {
+            if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
+            if (lower_unused_scope_reference(c, f->source, i, f->scope_reference_uses)) return true;
+        }
         uint32_t callee = (uint32_t)op->immediate, hidden = lower_hidden_state(c, callee);
         if (op->args[1] > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
         uint32_t count = op->args[1] + hidden;
