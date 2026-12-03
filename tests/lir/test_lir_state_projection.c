@@ -21,9 +21,6 @@
 #define LIR(c) CHECK((c) == XR_LIR_OK)
 #define LAYOUT(c) CHECK((c) == XR_LIR_VALUE_LAYOUT_OK)
 #define MANAGED(c) CHECK((c) == XRT_MANAGED_OK)
-XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source) {
-    fprintf(stderr,"unexpected execution failure %d at %u\n",(int)status,source); abort();
-}
 typedef struct Record { uint8_t flag; XrtManagedHeader *text; } Record;
 typedef struct MaybeRecord { uint8_t tag; Record payload; } MaybeRecord;
 typedef struct MaybeString { uint8_t tag; XrtManagedHeader *payload; } MaybeString;
