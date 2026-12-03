@@ -370,6 +370,12 @@ jobs:
         run: |
           chcp 65001 >nul
           python scripts/ci_build_log.py --log current-evidence/workspace-installed-msvc.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_installed_msvc$"
+      - name: Verify audited Windows package through AOT and VM commands
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          python scripts/ci_build_log.py --log current-evidence/native-package-msvc-products.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^test_native_package_msvc_products$"
       - name: Verify Windows compiler transitive header invalidation
         if: runner.os == 'Windows'
         shell: cmd

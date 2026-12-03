@@ -1482,8 +1482,11 @@ endif()
 add_library(xray_cli_lir STATIC src/app/cli/xcli_lir.c src/app/cli/xcli_lir_native.c)
 target_link_libraries(xray_cli_lir PUBLIC xray_source_compile xray_lir_lower xray_lir_c
     xray_host_toolchain xray_xir_workspace xray_xir_publication xray_cli_toolchain_config)
-if(APPLE)
+if(APPLE OR WIN32)
     target_link_libraries(xray_cli_lir PRIVATE xray_toolchain_dependencies)
+endif()
+if(WIN32)
+    target_sources(xray_cli_lir PRIVATE src/app/cli/xcli_pe_scalar.c)
 endif()
 target_include_directories(xray_cli_lir PUBLIC "${PROJECT_SOURCE_DIR}/src"
     PRIVATE "${PROJECT_BINARY_DIR}/generated")
