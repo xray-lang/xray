@@ -346,6 +346,23 @@ static XrtTaskStep timeout_start_queued_value(void *context, uint32_t function,
     return timeout_value(context);
 }
 
+typedef struct TimeoutStartFrame {
+    XrtTaskId input;
+    bool *dropped;
+} TimeoutStartFrame;
+
+static void timeout_start_drop(void *context) {
+    TimeoutStartFrame *frame = context;
+    xrt_native_task_unwind_release(frame->input,1);
+    *frame->dropped = true;
+    xrt_native_task_frame_free(frame);
+}
+
+static void timeout_start_fails(void *context) {
+    TimeoutStartFrame *frame = context;
+    (void)xrt_native_task_timeout_start(frame->input,100,1,frame,timeout_start_drop);
+}
+
 static void timeout_contract(void *context) {
     Clock *clock = context;
     XrtSingleScheduler *s = xrt_execution_tasks();
@@ -393,6 +410,25 @@ static void timeout_contract(void *context) {
     OK(xrt_single_release(s,observation));
     OK(xrt_single_drain(s));
     CHECK(!s->live && !xrt_single_timer_pending(s));
+
+    task = 0;
+    bool fresh_dropped = false;
+    OK(xrt_single_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(xrt_single_retain(s,task));
+    TimeoutStartFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame),1);
+    *frame = (TimeoutStartFrame){.input=task,.dropped=&fresh_dropped};
+    XrtExecutionFailure failed_start = {0};
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(timeout_start_fails,frame,&failed_start));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(fresh_dropped && !s->frames && failed_start.kind == XRT_FAILURE_VALUE &&
+        failed_start.detail.value.status == XR_XIR_VALUE_OOM && failed_start.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failed_start);
+    OK(xrt_single_await(s,task,&result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 42);
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_drain(s));
+    CHECK(!s->live);
 
     for (size_t budget = 0; budget < 5; ++budget) {
         task = 0; observation = 0;
