@@ -15,6 +15,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: 22a447279f
+          path: product
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -24,15 +28,18 @@ jobs:
           cache: false
       - uses: ilammy/msvc-dev-cmd@v1
       - run: cmake --preset default
+        working-directory: product
       - run: cmake --build build --parallel 4 --target xray
-      - run: python scripts/diagnostics/spawn_windows/waits.py
+        working-directory: product
+      - run: python ../scripts/diagnostics/spawn_windows/growth.py
+        working-directory: product
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-spawn-phases-${{ github.sha }}
           path: |
-            measurements/waits.json
-            measurements/observer.patch
-            measurements/spawn/*.c
-            measurements/spawn/*.xr
-            measurements/spawn/*.go
+            product/measurements/growth.json
+            product/measurements/observer.patch
+            product/measurements/spawn/*.c
+            product/measurements/spawn/*.xr
+            product/measurements/spawn/*.go

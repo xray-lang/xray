@@ -1,0 +1,77 @@
+diff --git a/src/runtime/native/xnative_task_array.inc.c b/src/runtime/native/xnative_task_array.inc.c
+index ca70c6c2ff..af732f95f3 100644
+--- a/src/runtime/native/xnative_task_array.inc.c
++++ b/src/runtime/native/xnative_task_array.inc.c
+@@ -150,6 +150,29 @@ static XrtManagedStatus task_array_try_append(XrtManagedHeader *owner, void *con
+     edit->applied=status==XRT_MANAGED_OK;
+     return status;
+ }
++/* A reserved binding holds the unique source throughout publication. The new
++ * item is independently owned before any of the existing rows move. Until
++ * publish succeeds their bytes also remain intact in the original backing. */
++static XrtManagedStatus task_array_move_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit,
++    XrtArrayBacking *source, XrtArrayBacking *destination) {
++    XrtManagedStatus status=task_array_append_row(edit->scheduler,destination,edit->item);
++    if (status!=XRT_MANAGED_OK) return status;
++    status=xrt_managed_slot_reserved_commit(replacement);
++    if (status!=XRT_MANAGED_OK) return status;
++
++    size_t count=source->length;
++    memcpy(destination->elements+count*sizeof(XrtTaskId),&edit->item,sizeof(XrtTaskId));
++    memcpy(destination->elements,source->elements,count*sizeof(XrtTaskId));
++    destination->length=count+1;
++    source->length=0;
++    status=xrt_place_replacement_publish(replacement);
++    if (status!=XRT_MANAGED_OK) {
++        source->length=count;
++        memcpy(destination->elements,&edit->item,sizeof(XrtTaskId));
++        destination->length=1;
++    }
++    return status;
++}
+ static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit) {
+     const XrtArrayBacking *source=edit->source;
+     size_t capacity;
+@@ -161,6 +184,9 @@ static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement,
+         sizeof(*source)+capacity*sizeof(XrtTaskId),&pending);
+     if (status!=XRT_MANAGED_OK) return status;
+     XrtArrayBacking *destination=(XrtArrayBacking *)pending;
++    XrtArrayBacking *old=(XrtArrayBacking *)source;
++    if (source->length && xr_signed_rc_unique(&old->managed.references))
++        return task_array_move_append(replacement,edit,old,destination);
+     for (size_t i=0; i<source->length && status==XRT_MANAGED_OK; ++i)
+         status=task_array_append_row(edit->scheduler,destination,task_array_row(source,i));
+     if (status==XRT_MANAGED_OK) status=task_array_append_row(edit->scheduler,destination,edit->item);
+diff --git a/tests/native_runtime/single_task_array_cases.h b/tests/native_runtime/single_task_array_cases.h
+index a828c0bfb2..cf5682210a 100644
+--- a/tests/native_runtime/single_task_array_cases.h
++++ b/tests/native_runtime/single_task_array_cases.h
+@@ -59,7 +59,27 @@ static void task_array_owners(void *context) {
+     CHECK(xrt_native_task_array_length(current,1)==4);
+     check_task_array_read_rejected(current,-1);
+     check_task_array_read_rejected(current,4);
+-    XrtTaskId a=xrt_native_task_array_get(old,1,1), b=xrt_native_task_array_get(current,3,1);
++    /* The unique backing is full. Both allocation denial and an invalid
++     * appended handle must leave all four existing owners intact. */
++    xrt_billing_owner_fail_after(s->billing,0);
++    denied=xrt_native_task_array_push_checked(binding,frame,2,id);
++    CHECK(denied==XRT_MANAGED_OOM || denied==XRT_MANAGED_LIMIT);
++    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
++    CHECK(xrt_native_task_array_push_checked(binding,frame,2,0)==XRT_MANAGED_ARGUMENT);
++    XrtManagedHeader *grown=NULL;
++    CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK && grown==current);
++    CHECK(xrt_native_task_array_length(grown,1)==4);
++    int64_t other_arg=7;
++    XrtTaskId other=xrt_native_task_spawn(scalar,&other_arg,1,1);
++    xrt_native_task_array_push(binding,frame,2,other,1);
++    xrt_native_task_release(other,1);
++    grown=NULL;
++    CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK);
++    CHECK(xrt_native_task_array_length(grown,1)==5 && xrt_native_task_array_length(old,1)==2);
++    XrtTaskId last=xrt_native_task_array_get(grown,4,1);
++    CHECK(xrt_native_task_await(last,1).value==7);
++    xrt_native_task_release(last,1);
++    XrtTaskId a=xrt_native_task_array_get(old,1,1), b=xrt_native_task_array_get(grown,3,1);
+     xrt_native_task_release(id,1);
+     CHECK(xrt_managed_slot_drop(frame,0)==XRT_MANAGED_OK && xrt_managed_slot_drop(frame,1)==XRT_MANAGED_OK);
+     CHECK(a==b && xrt_native_task_await(a,1).value==42);
