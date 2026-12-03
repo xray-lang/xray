@@ -8,6 +8,7 @@ endif()
 get_filename_component(XRAY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 add_executable(native_package_msvc_execution
     driver.c
+    "${XRAY_ROOT}/src/app/cli/xcli_pe_scalar.c"
     "${XRAY_ROOT}/src/base/xsha256.c"
     "${XRAY_ROOT}/src/os/win/mem_win.c")
 target_include_directories(native_package_msvc_execution PRIVATE "${XRAY_ROOT}/src" "${XRAY_ROOT}/include")

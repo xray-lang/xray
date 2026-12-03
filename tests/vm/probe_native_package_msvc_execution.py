@@ -20,11 +20,14 @@ def same_case(actual, recorded):
     return json.dumps(actual, sort_keys=True) == json.dumps(recorded, sort_keys=True)
 
 
-def verified_inputs(root):
+def verified_inputs(root, *, require_preflight=False):
     receipt = json.loads(bounded_read(root / 'receipt.json'))
     if (receipt['status'], receipt['msvc_execution'], receipt['dll_execution'], receipt['identical_images']) != (
             'PASS', 'PASS', 'NOT_RUN', True):
         raise ProbeError('the execution requires a passing real MSVC artifact receipt')
+    if require_preflight and receipt.get('coff_preflight') != {
+            'leaf first': 'ACCEPTED', 'leaf second': 'ACCEPTED', 'directives': 'REFUSED'}:
+        raise ProbeError('missing C prelink verification of the MSVC objects')
     cases = receipt['cases']
     for name in ('leaf first', 'leaf second'):
         image = root / name / 'package.dll'
@@ -48,23 +51,24 @@ def verified_inputs(root):
         facts = inspect_pair(obj, image)
         if not same_case(facts, cases[name]) or reason not in facts['rejections']:
             raise ProbeError(f'{name} differs from its real MSVC rejection evidence')
-        negative_paths[name] = image or obj
-    return first, negative_paths
+        negative_paths[name] = (obj, image or first)
+    return (first.with_suffix('.obj'), first), negative_paths
 
 
 def run_proof(driver, artifacts, output):
-    positive, refused = verified_inputs(artifacts)
-    data = bytearray(bounded_read(positive))
+    positive, refused = verified_inputs(artifacts, require_preflight=True)
+    data = bytearray(bounded_read(positive[1]))
     data[TEXT_OFFSET] ^= 1
     modified = output / 'changed-text.dll'
     modified.write_bytes(data)
-    refused['changed-text'] = modified
-    result = subprocess.run([str(driver), str(positive), *map(str, refused.values())],
+    refused['changed-text'] = (positive[0], modified)
+    result = subprocess.run([str(driver), *map(str, positive),
+                             *(str(path) for pair in refused.values() for path in pair)],
                             capture_output=True, timeout=30)
     (output / 'driver.log').write_bytes(result.stdout + result.stderr)
     if result.returncode:
         raise ProbeError(f'Windows execution proof returned {result.returncode}, see driver.log')
-    expected = {'rejected_before_map': len(refused), 'mapped': 1, 'published_rx': 1,
+    expected = {'rejected_before_map': len(refused), 'code_bytes': TEXT_BYTES, 'mapped': 1, 'published_rx': 1,
                 'typed_calls': 3, 'retired': 1, 'result': -42}
     if json.loads(result.stdout) != expected:
         raise ProbeError('unexpected Windows execution or lifetime evidence')

@@ -5,7 +5,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/native-msvc-u4-execution.yml
+      - src/app/cli/xcli_pe_scalar.*
       - tests/vm/native_package_msvc_execution/**
+      - tests/vm/probe_native_package_msvc.py
       - tests/vm/probe_native_package_msvc_execution.py
 
 permissions:
@@ -23,14 +25,17 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Reproduce and inspect the authenticated MSVC fixture
-        run: python tests/vm/probe_native_package_msvc.py --output-dir "${{ runner.temp }}/msvc-pe-artifacts"
       - name: Configure the private execution driver
         run: >-
           cmake -S tests/vm/native_package_msvc_execution
           -B "${{ runner.temp }}/msvc-pe-driver" -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compile the Windows x64 execution driver
         run: cmake --build "${{ runner.temp }}/msvc-pe-driver" --parallel 2
+      - name: Reproduce the MSVC fixture with C prelink verification
+        run: >-
+          python tests/vm/probe_native_package_msvc.py
+          --output-dir "${{ runner.temp }}/msvc-pe-artifacts"
+          --coff-verifier "${{ runner.temp }}/msvc-pe-driver/native_package_msvc_execution.exe"
       - name: Prove RX admission, execution and retirement
         run: >-
           python tests/vm/probe_native_package_msvc_execution.py

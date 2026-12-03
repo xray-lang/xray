@@ -7,6 +7,7 @@
  *
  * driver.c - Execute the exact audited Windows scalar fixture through an RX lease
  */
+#include "app/cli/xcli_pe_scalar.h"
 #include "base/xchecks.h"
 #include "base/xsha256.h"
 #include "os/os_mem.h"
@@ -21,10 +22,11 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <string.h>
+#include <wchar.h>
 
-enum { FIXTURE_IMAGE_BYTES = 2048, FIXTURE_TEXT_OFFSET = 1024, FIXTURE_TEXT_BYTES = 35 };
-/* The exact reproducible fixture fixes the direct export at the start of this
- * text range. Neither the image path nor the caller supplies an entry offset. */
+enum { FIXTURE_LIMIT = 8192 };
+static const char bridge_name[] = "xrp_call_fixture_double";
+/* The caller supplies paths, never the authorized digest or entry offset. */
 static const uint8_t fixture_sha256[32] = {
     0xc1, 0x86, 0x55, 0xfe, 0x49, 0x2c, 0x15, 0x58, 0x22, 0x36, 0x25, 0xf8, 0xa8, 0x99, 0xfd, 0x3d,
     0xbc, 0x00, 0xa1, 0xdb, 0xac, 0x81, 0x56, 0x79, 0xf9, 0xe6, 0x48, 0x1c, 0x43, 0xfd, 0xea, 0x94,
@@ -33,9 +35,14 @@ static const uint8_t fixture_sha256[32] = {
 typedef int64_t (__cdecl *FixtureScalar)(int64_t);
 typedef enum FixtureResult { FIXTURE_IO_ERROR, FIXTURE_REFUSED, FIXTURE_PUBLISHED } FixtureResult;
 typedef struct FixtureStats { unsigned mapped, published, calls, retired; } FixtureStats;
+typedef struct FixtureInput {
+    uint8_t object[FIXTURE_LIMIT], image[FIXTURE_LIMIT];
+    size_t object_size, image_size;
+} FixtureInput;
 typedef struct FixtureText {
     volatile LONG references;
     void *address;
+    size_t length;
     FixtureStats *stats;
 } FixtureText;
 
@@ -55,7 +62,7 @@ static void text_release(void *context) {
     LONG count = InterlockedDecrement(&text->references);
     XR_CHECK(count >= 0, "only a held reference can release text");
     if (!count) {
-        XR_CHECK(xr_mem_unmap(text->address, FIXTURE_TEXT_BYTES), "retire the owned executable mapping");
+        XR_CHECK(xr_mem_unmap(text->address, text->length), "retire the owned executable mapping");
         text->address = NULL;
         ++text->stats->retired;
     }
@@ -67,36 +74,49 @@ static bool text_protection(const void *address, DWORD protection) {
         region.AllocationBase == address && region.State == MEM_COMMIT && region.Protect == protection;
 }
 
-static FixtureResult text_prepare(const wchar_t *path, FixtureText *text) {
+static bool read_fixture(const wchar_t *path, uint8_t *bytes, size_t *size) {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (file == INVALID_HANDLE_VALUE) return FIXTURE_IO_ERROR;
+    if (file == INVALID_HANDLE_VALUE) return false;
     BY_HANDLE_FILE_INFORMATION info = {0};
     bool ordinary = GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
         !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
-    bool sized = ordinary && !info.nFileSizeHigh && info.nFileSizeLow == FIXTURE_IMAGE_BYTES;
-    uint8_t bytes[FIXTURE_IMAGE_BYTES];
     DWORD received = 0;
-    bool read = !sized || (ReadFile(file, bytes, FIXTURE_IMAGE_BYTES, &received, NULL) &&
-        received == FIXTURE_IMAGE_BYTES);
-    if (!CloseHandle(file) || !ordinary || !read) return FIXTURE_IO_ERROR;
-    if (!sized) return FIXTURE_REFUSED;
+    bool read = ordinary && !info.nFileSizeHigh && info.nFileSizeLow <= FIXTURE_LIMIT &&
+        ReadFile(file, bytes, info.nFileSizeLow, &received, NULL) && received == info.nFileSizeLow;
+    if (!CloseHandle(file) || !read) return false;
+    *size = received;
+    return true;
+}
+
+static bool fixture_shape(const FixtureInput *input, XrCliPeTextRange *text) {
+    XrCliPeTextRange code;
+    size_t name_length = sizeof(bridge_name) - 1;
+    return xr_cli_pe_scalar_coff(input->object, input->object_size, bridge_name, name_length, &code) &&
+        xr_cli_pe_scalar_image(input->image, input->image_size, bridge_name, name_length,
+            input->object + code.offset, code.length, text);
+}
+
+static FixtureResult text_prepare(const FixtureInput *input, FixtureText *text) {
     uint8_t digest[sizeof(fixture_sha256)];
-    xr_sha256(bytes, sizeof(bytes), digest);
+    xr_sha256(input->image, input->image_size, digest);
     if (memcmp(digest, fixture_sha256, sizeof(digest))) return FIXTURE_REFUSED;
+    XrCliPeTextRange code;
+    if (!fixture_shape(input, &code)) return FIXTURE_REFUSED;
 
     ++text->stats->mapped;
-    void *memory = xr_mem_map(FIXTURE_TEXT_BYTES, XR_MEM_PROT_READ | XR_MEM_PROT_WRITE);
+    void *memory = xr_mem_map(code.length, XR_MEM_PROT_READ | XR_MEM_PROT_WRITE);
     if (!memory) return FIXTURE_IO_ERROR;
     XR_CHECK(text_protection(memory, PAGE_READWRITE), "initial staging may write and has no execution access");
-    memcpy(memory, bytes + FIXTURE_TEXT_OFFSET, FIXTURE_TEXT_BYTES);
-    if (!xr_mem_protect(memory, FIXTURE_TEXT_BYTES, XR_MEM_PROT_READ | XR_MEM_PROT_EXEC) ||
-        !FlushInstructionCache(GetCurrentProcess(), memory, FIXTURE_TEXT_BYTES) ||
+    memcpy(memory, input->image + code.offset, code.length);
+    if (!xr_mem_protect(memory, code.length, XR_MEM_PROT_READ | XR_MEM_PROT_EXEC) ||
+        !FlushInstructionCache(GetCurrentProcess(), memory, code.length) ||
         !text_protection(memory, PAGE_EXECUTE_READ)) {
-        XR_CHECK(xr_mem_unmap(memory, FIXTURE_TEXT_BYTES), "retire a failed mapping");
+        XR_CHECK(xr_mem_unmap(memory, code.length), "retire a failed mapping");
         return FIXTURE_IO_ERROR;
     }
     text->address = memory;
+    text->length = code.length;
     text->references = 1;
     ++text->stats->published;
     return FIXTURE_PUBLISHED;
@@ -113,18 +133,43 @@ static int64_t invoke(const XrRbcCodeLease *lease, int64_t value) {
     return bridge(value);
 }
 
+static int verify_coff_file(const wchar_t *path) {
+    uint8_t bytes[FIXTURE_LIMIT];
+    size_t size;
+    XrCliPeTextRange code;
+    if (!read_fixture(path, bytes, &size)) return 2;
+    if (!xr_cli_pe_scalar_coff(bytes, size, bridge_name, sizeof(bridge_name) - 1, &code)) {
+        puts("COFF REFUSED");
+        return 1;
+    }
+    puts("COFF ACCEPTED");
+    return 0;
+}
+
 int wmain(int argc, wchar_t **argv) {
-    XR_CHECK(argc >= 3, "supply the authorized fixture followed by rejected inputs");
+    if (argc == 3 && !wcscmp(argv[1], L"--verify-coff")) return verify_coff_file(argv[2]);
+    XR_CHECK(argc >= 5 && argc % 2 == 1, "supply authorized and refused COFF and PE pairs");
     FixtureStats stats = {0};
-    for (int i = 2; i < argc; ++i) {
+    for (int i = 3; i < argc; i += 2) {
+        FixtureInput input;
+        XR_CHECK(read_fixture(argv[i], input.object, &input.object_size) &&
+            read_fixture(argv[i + 1], input.image, &input.image_size), "read an exact negative fixture pair");
+        XrCliPeTextRange shape = {0};
+        XR_CHECK(!fixture_shape(&input, &shape) && !shape.offset && !shape.length,
+            "each negative fixture fails structural admission");
         FixtureText refused = {.stats = &stats};
-        XR_CHECK(text_prepare(argv[i], &refused) == FIXTURE_REFUSED, "a negative input must fail authentication");
+        XR_CHECK(text_prepare(&input, &refused) == FIXTURE_REFUSED, "a negative pair cannot publish text");
         XR_CHECK(!refused.address && !refused.references, "a negative input owns no executable text");
     }
     XR_CHECK(!stats.mapped && !stats.published && !stats.calls, "negative inputs never reach mapping or execution");
 
     FixtureText text = {.stats = &stats};
-    XR_CHECK(text_prepare(argv[1], &text) == FIXTURE_PUBLISHED, "publish the exact audited fixture");
+    {
+        FixtureInput input;
+        XR_CHECK(read_fixture(argv[1], input.object, &input.object_size) &&
+            read_fixture(argv[2], input.image, &input.image_size), "read the exact positive fixture pair");
+        XR_CHECK(text_prepare(&input, &text) == FIXTURE_PUBLISHED, "publish the exact audited fixture");
+    }
     XrRbcCodeLease execution = {&text, text_retain, text_release};
     XR_CHECK(execution.retain(execution.owner), "execution retains its own reference");
     execution.release(execution.owner);
@@ -141,8 +186,8 @@ int wmain(int argc, wchar_t **argv) {
         region.State == MEM_FREE, "the final release frees the executable pages");
     XR_CHECK(stats.mapped == 1 && stats.published == 1 && stats.calls == 3 && stats.retired == 1,
         "only the authorized image reached execution and retirement");
-    printf("{\"rejected_before_map\":%d,\"mapped\":%u,\"published_rx\":%u,"
+    printf("{\"rejected_before_map\":%d,\"code_bytes\":%zu,\"mapped\":%u,\"published_rx\":%u,"
            "\"typed_calls\":%u,\"retired\":%u,\"result\":%" PRId64 "}\n",
-        argc - 2, stats.mapped, stats.published, stats.calls, stats.retired, result);
+        (argc - 3) / 2, text.length, stats.mapped, stats.published, stats.calls, stats.retired, result);
     return 0;
 }

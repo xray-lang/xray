@@ -269,11 +269,12 @@ def inspect_pair(object_path, image_path=None):
     return facts
 
 
-def run(command, cwd, env, log):
+def run(command, cwd, env, log, expected_exit=0):
     result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=30)
     log.write_bytes(result.stdout + result.stderr)
-    if result.returncode:
+    if result.returncode != expected_exit:
         raise ProbeError(f'{Path(command[0]).name} returned {result.returncode}, see {log.relative_to(cwd.parent)}')
+    return result.stdout
 
 
 def compile_fixture(root, name, body, compiler, includes, env):
@@ -311,7 +312,7 @@ def link_fixture(cwd, obj, linker, env, startup=None, libraries=(), forwarder=Fa
     return image
 
 
-def build_receipt(root, report):
+def build_receipt(root, report, coff_verifier=None):
     if os.name != 'nt':
         raise ProbeError('activate the x64 MSVC toolset on a Windows host')
     if any(os.environ.get(f'VSCMD_ARG_{role}_ARCH', '').lower() != 'x64' for role in ('HOST', 'TGT')):
@@ -325,6 +326,7 @@ def build_receipt(root, report):
     env = {'SystemRoot': os.environ['SystemRoot'], 'VSLANG': '1033'}
     report.update(msvc_execution='STARTED', compiler=str(compiler), linker=str(linker), sdk=sdk_version)
     cases = report['cases']
+    preflight = report['coff_preflight'] = {}
     errors = []
     images = []
     fixtures = [('leaf first', LEAF, None, (), None), ('leaf second', LEAF, None, (), None),
@@ -339,6 +341,15 @@ def build_receipt(root, report):
             time.sleep(1.1)
         try:
             cwd, obj = compile_fixture(root, name, body, compiler, includes, env)
+            if coff_verifier and (expected is None or name == 'directives'):
+                accepted = name != 'directives'
+                outcome = 'ACCEPTED' if accepted else 'REFUSED'
+                result = run([str(coff_verifier), '--verify-coff', str(obj)], cwd,
+                             dict(env, TEMP=str(cwd), TMP=str(cwd)), cwd / 'prelink.log',
+                             expected_exit=0 if accepted else 1)
+                if result.strip() != f'COFF {outcome}'.encode('ascii'):
+                    raise ProbeError(f'{name} has unexpected C prelink evidence')
+                preflight[name] = outcome
             image = None if name == 'directives' else link_fixture(
                 cwd, obj, linker, env, startup, libraries, forwarder=name == 'forwarder')
             if expected is None:
@@ -367,14 +378,17 @@ def main():
     mode.add_argument('--output-dir', type=Path, help='write fresh MSVC artifacts and receipt.json')
     mode.add_argument('--inspect', nargs=2, type=Path, metavar=('OBJECT', 'IMAGE'),
                       help='inspect existing COFF and PE bytes without running MSVC')
+    parser.add_argument('--coff-verifier', type=Path, help='check the MSVC COFF inputs before linking')
     args = parser.parse_args()
+    if args.coff_verifier and not args.output_dir:
+        parser.error('--coff-verifier requires --output-dir')
     receipt = {'msvc_execution': 'NOT_RUN', 'dll_execution': 'NOT_RUN', 'cases': {}}
     output = args.output_dir.resolve() if args.output_dir else None
     if output:
         output.mkdir(parents=True)
     try:
         if output:
-            build_receipt(output, receipt)
+            build_receipt(output, receipt, args.coff_verifier.resolve() if args.coff_verifier else None)
             receipt.update(status='PASS', msvc_execution='PASS')
         else:
             facts = receipt['cases']['inspection'] = inspect_pair(*args.inspect)
