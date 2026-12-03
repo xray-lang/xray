@@ -65,7 +65,12 @@ def main() -> int:
         rejected = invoke("retired-" + str(i), ["build", "--" + flag, source, "-o", protected], 2)
         assert b"unknown option" in rejected.stderr and not rejected.stdout
         assert protected.read_bytes() == sentinel
-    for label, flags in [("long", ["--c-only", "--verbose"]),
+    # The sample has only synchronous functions. C-only builds report the same
+    # source facts for all verbose spellings, without selecting a native compiler.
+    synchronous_report = re.compile(
+        rb"Closed function suspension \(source facts\): potentially_suspending=0/(?P<total>[1-9][0-9]*) "
+        rb"synchronous=(?P=total) may_suspend=0 unresolved=0 unavailable=0\n")
+    for label, flags in [("quiet", ["--c-only"]), ("long", ["--c-only", "--verbose"]),
                          ("short", ["-N", "-c", "-v"]),
                          ("global", ["--c-only"])]:
         output = work / (label + ".c")
@@ -74,13 +79,24 @@ def main() -> int:
             arguments.insert(0, "--verbose")
         emitted = invoke("emit-" + label, arguments, 0)
         assert emitted.stdout == ("Generated: " + str(output) + "\n").encode()
-        # --c-only never selects a native compiler, so --verbose reports nothing here.
-        assert not emitted.stderr
+        if label == "quiet":
+            assert not emitted.stderr, emitted.stderr
+        else:
+            assert synchronous_report.fullmatch(emitted.stderr), emitted.stderr
         assert b"int64_t xray_lir_entry(void)" in output.read_bytes()
-    assert (work / "long.c").read_bytes() == (work / "short.c").read_bytes() == (work / "global.c").read_bytes()
+    assert all((work / (label + ".c")).read_bytes() == (work / "quiet.c").read_bytes()
+               for label in ("long", "short", "global"))
     verbose = invoke("verbose-native", ["build", "--verbose", source, "-o", work / "verbose-native.exe"], 0)
     assert verbose.stdout == ("Built: " + str(work / "verbose-native.exe") + "\n").encode()
+    assert verbose.stderr.startswith((work / "emit-long.stderr").read_bytes())
     assert b"C compiler " in verbose.stderr
+    bad_source = work / "invalid.xr"
+    bad_source.write_bytes(b"print(missingValue)\n")
+    rejected = invoke("invalid-source-vm", ["run", bad_source], 1)
+    invalid_build = invoke("invalid-source-build", ["--verbose", "build", bad_source, "-o", protected], 1)
+    assert not rejected.stdout and not invalid_build.stdout
+    assert b"name is not an initialized value" in rejected.stderr
+    assert invalid_build.stderr == rejected.stderr and protected.read_bytes() == sentinel
     invalid = invoke("compiler-with-c-only", ["build", "-c", "--cc", "unused-cl.exe", source, "-o", protected], 1)
     assert b"unsupported build option --cc" in invalid.stderr and protected.read_bytes() == sentinel
     missing = invoke("missing-explicit-compiler", ["build", "--native", "--cc", work / "missing-cl.exe", source, "-o", protected], 1)
