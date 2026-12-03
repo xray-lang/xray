@@ -385,6 +385,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TASK_RELEASE: case XR_RBC_TASK_UNWIND_RELEASE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
+            s->origin[v.a] = 0;
             break;
         case XR_RBC_CALL: case XR_RBC_CALLN:
             if (!rbc_strings_call(s, v)) return false;
@@ -574,7 +575,8 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
             *changed = true;
         }
         if ((to->state[r] == RBC_STRING_BORROWED || rbc_cell_state(to->state[r]) ||
-             rbc_function_state(to->state[r]) || to->state[r] == RBC_STATE_REFERENCE) &&
+             rbc_function_state(to->state[r]) || to->state[r] == RBC_STATE_REFERENCE ||
+             (kind==XR_RBC_TASK_UNIT_ERROR && to->state[r]==RBC_TASK_OWNED)) &&
             to->origin[r] != from->origin[r]) return false;
     }
     for (uint32_t i=0; i<from->function->spill_count; ++i) {
@@ -892,7 +894,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
     bool package_call = false;
     for (uint32_t r = 0; f->register_kinds && r < f->register_count; ++r)
-        managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
+        managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_handle(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
             f->register_kinds[r] == XR_RBC_FUNCTION || f->register_kinds[r] == XR_RBC_I64_BINDING ||
             f->register_kinds[r] == XR_RBC_CAPTURED_CELL || f->register_kinds[r] == XR_RBC_CAPTURED_CELL_BORROW ||

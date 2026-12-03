@@ -240,7 +240,7 @@ static bool c_managed_leaf(XrLirType type) {
 }
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
-    if (xr_lir_task_type(type)) return "XrtTaskId";
+    if (xr_lir_task_handle(type)) return "XrtTaskId";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
@@ -876,7 +876,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
         case XR_LIR_SCOPE_OPEN_STATUS:
         case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
-        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64:
+        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
@@ -1968,7 +1968,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_type(body->values[id - 1].type))
+            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type))
                 c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
         c_text(c, "        frame = next;\n");
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");

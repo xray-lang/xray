@@ -197,6 +197,12 @@ XR_FUNC XrLirStatus xr_lir_internal_slice_cleanup_batch(XrLirModule *, XrLirFunc
 XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *, XrLirType);
 
 /* Operand validation may reach a later block before its shape is checked. */
+XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *, XrLirType, uint32_t *variants);
+XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
+XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
+    const XrLirInstructionView *, uint32_t *business_arm);
+
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirFunctionData *f, uint32_t id) {
     if (!f || !id || id > f->value_count || f->value_count > f->value_capacity ||

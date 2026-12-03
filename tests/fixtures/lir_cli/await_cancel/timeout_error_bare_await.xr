@@ -1,0 +1,4 @@
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+var task = go fail()
+try { await task } catch(e: Failure) { print("error") }
