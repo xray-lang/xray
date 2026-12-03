@@ -278,6 +278,7 @@ static void c_task_frame(LirC *c) {
      * from definitions and uses, including explicit owner releases. */
     uint32_t epoch = 0;
     bool branched = false, select = false, managed_select = false, sleep = false, group = false;
+    bool parks_sleep_failure = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -290,6 +291,9 @@ static void c_task_frame(LirC *c) {
                 if (c->homes && c->homes->values[v->result].owner_count) managed_select = true;
             }
             if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
+            if (v->op == XR_LIR_CALL && c_task_call_site(c, v) &&
+                block->instructions[block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE)
+                parks_sleep_failure = true;
             if (v->op == XR_LIR_SCOPE_JOIN) group = true;
             if (v->op == XR_LIR_STRING_DROP || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
                 (v->op == XR_LIR_VALUE_DROP && xr_lir_channel_endpoint(f->values[v->operands[0] - 1].type))) {
@@ -323,6 +327,7 @@ static void c_task_frame(LirC *c) {
     c->task_parks_frame = managed && (sleep || managed_select || (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
+    if (parks_sleep_failure) c_text(c, "    XrtSleepFailure sleep_failure;\n");
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtChannelI64Wait wait;\n    XrtSingleScheduler *tasks;\n");

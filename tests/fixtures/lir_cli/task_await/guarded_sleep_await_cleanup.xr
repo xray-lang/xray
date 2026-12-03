@@ -1,0 +1,26 @@
+import time
+
+fn child(n: i64) -> i64 {
+    print("child")
+    return n + 2
+}
+
+fn waiting(ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    defer {
+        print("cleanup")
+        const task = go child(40)
+        print(await task)
+        Task.checkCancelled()
+        print("restored")
+    }
+    time.sleep(10000)
+    return 7
+}
+
+const (tx, rx) = Channel<i64>(1)
+var task = go waiting(tx)
+rx.recv()
+task.cancel()
+print(task.awaitResult().ordinal)
+print(await task)

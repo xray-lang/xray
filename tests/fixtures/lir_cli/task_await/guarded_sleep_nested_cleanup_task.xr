@@ -1,0 +1,15 @@
+import time
+
+fn fail(n: i64) -> i64 { return 1 / n }
+fn spawnAnother() { go fail(0) }
+fn value() -> i64 { spawnAnother(); return 42 }
+
+fn waiting() {
+    defer {
+        const task = go value()
+        print(await task)
+    }
+    time.sleep(1)
+}
+
+waiting()
