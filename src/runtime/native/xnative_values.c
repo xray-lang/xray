@@ -68,7 +68,7 @@ struct XrtNativeValues {
     XrtValuePlan *channel_i64, *channel_string;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
-    const XrtModuleState *state;
+    XrtModuleState *state;
     const XrtValueImage *state_image;
     XrOsFileMetadataOwner metadata;
     XrtHostDirectory *directories;
@@ -200,7 +200,10 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *owne
 XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *root) {
     return root && root->managed ? xrt_module_worker_view(root->managed->state) : NULL;
 }
-XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, const XrtModuleState *state,
+XR_FUNCDEF XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *root) {
+    return root && root->managed ? root->managed->state : NULL;
+}
+XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *state,
     const XrtValueImage *image) {
     XR_CHECK(root && root->managed && state && image && !root->managed->state,
         "a prepared native root borrows its one live State and image");

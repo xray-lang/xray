@@ -55,13 +55,20 @@ typedef struct XrtExecutionBinding {
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
     XrtSingleScheduler *tasks;
+    bool root_driver;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 
 XRAY_API XrtModuleState *xrt_native_worker_state(void) {
-    return current_execution ? current_execution->worker_state : NULL;
+    if (!current_execution) return NULL;
+    return xrt_native_task_is_main() ? xrt_native_values_root_state(current_execution->strings) :
+        current_execution->worker_state;
+}
+
+XR_FUNC bool xrt_execution_root_driver(const XrtSingleScheduler *tasks) {
+    return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
 
 /* The scheduler of the bound execution is mirrored for direct reads. */
@@ -574,7 +581,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
-        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
+        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
     XrtExecutionStatus result;

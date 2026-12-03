@@ -227,6 +227,7 @@ typedef struct XrtExecutionLoan {
     XrtStdoutBinding stdout_guard;
 } XrtExecutionLoan;
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
+XR_FUNC bool xrt_execution_root_driver(const struct XrtSingleScheduler *);
 XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, XrtSynchronousRoot,
     XrtExecutionCaught, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,

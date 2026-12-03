@@ -335,12 +335,12 @@ XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *scope) {
 }
 
 static XrtTaskId scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, bool isolated_scalar) {
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, TaskRoute route) {
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskId child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     XrtManagedStatus status = (!!leaf != !!step) ?
-        submit(scope->scheduler,start,arguments,count,&child,isolated_scalar) : XRT_MANAGED_ARGUMENT;
+        submit(scope->scheduler,start,arguments,count,&child,route) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) {
         xrt_native_scope_member(scope,child,source);
         return child;
@@ -353,12 +353,17 @@ static XrtTaskId scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker le
 
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
     XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_worker(scope, leaf, step, arguments, count, source, false);
+    return scope_submit_worker(scope, leaf, step, arguments, count, source, TASK_ROUTE_WORKER);
+}
+
+XRAY_API XrtTaskId xrt_native_scope_submit_main(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
+    return scope_submit_worker(scope, leaf, step, arguments, count, source, TASK_ROUTE_MAIN);
 }
 
 XRAY_API XrtTaskId xrt_native_scope_submit_scalar(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
     const int64_t *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_worker(scope, leaf, NULL, arguments, count, source, true);
+    return scope_submit_worker(scope, leaf, NULL, arguments, count, source, TASK_ROUTE_SCALAR);
 }
 
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *scope, void **frame, XrtTaskResult *result,

@@ -29,6 +29,7 @@ struct XrtSingleScheduler {
     XrtSingleTask **buckets;
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved, *current;
+    XrtSingleTask *main_first, *main_last;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     struct XrtTaskArrayDomain *task_arrays[3];
@@ -41,6 +42,7 @@ struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
+    uint64_t main_thread;
     bool driving, disposing, native_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;
@@ -66,8 +68,12 @@ XR_FUNC XrtManagedStatus xrt_single_spawn(XrtSingleScheduler *, XrtSingleWorker,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty);
 XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *, XrtSingleWorker, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_single_spawn_main_at(XrtSingleScheduler *, XrtSingleWorker, void *context,
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
 /* Takes context on success and failure, with the same lifetime as the native entry. */
 XR_FUNC XrtManagedStatus xrt_single_spawn_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_single_spawn_main_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
 /* Transfer an already-prepared, private scalar activation. The entry cannot
  * suspend, fail, allocate or use shared execution state. The scheduler owner

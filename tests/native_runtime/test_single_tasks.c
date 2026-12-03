@@ -410,7 +410,74 @@ static void deny_alloc(void *context) {
 #include "single_task_first_cases.h"
 #include "single_task_all_cases.h"
 
+typedef struct MainTaskProbe {
+    uint64_t owner;
+    XrtTaskId ordinary;
+    unsigned visits;
+} MainTaskProbe;
+
+static XrtTaskStep unexpected_main_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)context; (void)role; (void)args; (void)count;
+    CHECK(false);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep main_probe_background(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    MainTaskProbe *probe = context;
+    CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() != probe->owner && probe->visits == 1);
+    XrtTaskId rejected = 0;
+    CHECK(xrt_single_spawn_main_at(xrt_execution_tasks(),unexpected_main_task,NULL,0,NULL,0,1,&rejected) ==
+        XRT_MANAGED_ARGUMENT && !rejected);
+    ++probe->visits;
+    return (XrtTaskStep){.result.value=41};
+}
+
+static void keep_main_probe(void *unused) { (void)unused; }
+
+static XrtTaskStep main_probe_resume(void *context, XrtTaskResult dependency) {
+    MainTaskProbe *probe = context;
+    CHECK(xrt_native_task_is_main() && xr_thread_current_id() == probe->owner && probe->visits == 2);
+    CHECK(dependency.kind == XRT_TASK_VALUE && dependency.value == 41);
+    ++probe->visits;
+    return (XrtTaskStep){.result.value=42};
+}
+
+static XrtTaskStep main_probe_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    MainTaskProbe *probe = context;
+    CHECK(!count && xrt_native_task_is_main() && xr_thread_current_id() == probe->owner && !probe->visits);
+    ++probe->visits;
+    return (XrtTaskStep){.wait_for=probe->ordinary,.resume=main_probe_resume,.frame=probe,.drop_frame=keep_main_probe};
+}
+
+static XrtTaskResult main_only_probe(const int64_t *args, uint32_t count) {
+    CHECK(count == 1 && xrt_native_task_is_main());
+    CHECK(!xrt_execution_tasks()->blocking_pool);
+    return (XrtTaskResult){.value=args[0]};
+}
+
+static void main_task_routes(void *context) {
+    (void)context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_native_task_is_main() && !s->main_thread && !s->blocking_pool);
+    int64_t value = 17;
+    XrtTaskId lone = xrt_native_task_spawn_main(main_only_probe,&value,1,1);
+    CHECK(xrt_native_task_await(lone,1).value == value && !s->blocking_pool);
+    xrt_native_task_release(lone,1);
+    MainTaskProbe probe = {.owner=xr_thread_current_id()};
+    XrtTaskId main = 0;
+    CHECK(xrt_single_spawn(s,main_probe_background,&probe,0,NULL,0,&probe.ordinary) == XRT_MANAGED_OK);
+    CHECK(xrt_single_spawn_main_at(s,main_probe_start,&probe,0,NULL,0,1,&main) == XRT_MANAGED_OK);
+    xrt_native_task_name(main,"main",4);
+    CHECK(xrt_native_task_await(main,1).value == 42 && probe.visits == 3);
+    CHECK(s->suspensions == 1 && xrt_native_task_is_main() && !xrt_single_has_runnable(s));
+    xrt_native_task_release(main,1);
+    xrt_native_task_release(probe.ordinary,1);
+}
+
 int main(int argc,char **argv) {
+    CHECK(!xrt_native_task_is_main());
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
@@ -433,6 +500,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;
