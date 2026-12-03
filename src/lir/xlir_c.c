@@ -230,6 +230,7 @@ static bool c_managed_leaf(XrLirType type) {
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(type)) return "XrtManagedHeader *";
     if (xr_lir_task_type(type)) return "XrtTaskId";
+    if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
@@ -587,9 +588,22 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
     }
-    if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
-        c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope requires an abrupt-exit drain");
-        return;
+    if (v->op == XR_LIR_SCOPE_BEGIN) {
+        const XrLirModule *m = c->request->module;
+        const XrLirFunctionData *f = &m->functions[c->function.id - 1];
+        uint32_t role = f->blocks[c->block - 1].cleanup->frontier;
+        uint32_t registering = m->functions[role - 1].cleanup_registration;
+        if (f->blocks[registering - 1].cleanup->frontier || f->cleanup_owner) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope with outer cleanup obligations");
+            return;
+        }
+    }
+    if (v->op == XR_LIR_SCOPED_GO) {
+        for (uint32_t a = 1; a < v->operand_count; ++a) {
+            if (c_value_type(c, v->operands[a]) == XR_LIR_I64) continue;
+            c_error(c, XR_LIR_C_UNSUPPORTED, "native scope member requires scalar arguments");
+            return;
+        }
     }
     c_scalar(c, v->type);
     if (c_cell_point(c,v)) {
@@ -793,6 +807,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
+        case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_RELEASE:
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
@@ -803,11 +818,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
             }
             c->runtime = c->tasks = true;
-            if (v->op == XR_LIR_GO) {
+            if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= v->bits == XR_LIR_GO_MAY_SUSPEND ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SLEEP) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
                 else ++c->location_count;

@@ -124,9 +124,74 @@ static void scope_owned_body_failure(XrtSingleScheduler *s) {
     CHECK(!s->live && !s->scopes);
 }
 
+typedef struct ScopeFinishProbe {
+    XrtTaskScope *scope;
+    XrtTaskResult result;
+} ScopeFinishProbe;
+
+static void scope_finish_probe(void *context) {
+    ScopeFinishProbe *probe = context;
+    xrt_native_scope_finish(probe->scope,probe->result,1);
+}
+
+/* Deny all further allocations after the first accepted child. Both a
+ * synchronous failure (no children) and a parked drain retain the same OOM. */
+static void scope_submit_oom(XrtSingleScheduler *scheduler, bool has_member) {
+    CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
+    XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
+    const int64_t argument = 12;
+    unsigned started = runs;
+    if (has_member) {
+        XrtTaskId child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+        CHECK(child);
+        xrt_native_task_release(child,1);
+    }
+    xrt_billing_owner_fail_after(scheduler->billing,0);
+    CHECK(!xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1));
+    CHECK(!xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1));
+    ScopeFinishProbe probe = {.scope=scope};
+    void *frame = NULL;
+    XrtTaskId join = xrt_native_scope_poll(scope,&frame,&probe.result,1);
+    CHECK(!!join == has_member && !!frame == has_member);
+    if (join) {
+        CHECK(xrt_single_await(scheduler,join,&probe.result) == XRT_MANAGED_OK);
+        xrt_native_task_frame_free(frame);
+    }
+    CHECK(probe.result.kind == XRT_TASK_PANIC && probe.result.source_id == 1);
+    XrtExecutionFailure caught = {0};
+    CHECK(!xrt_execution_task_guard(scope_finish_probe,&probe,&caught));
+    CHECK(caught.kind == XRT_FAILURE_VALUE && caught.detail.value.source_id == 1 &&
+        caught.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&caught);
+    CHECK(runs == started && !scheduler->live && !scheduler->frames && !scheduler->scopes);
+    xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
+}
+
+static void scope_open_probe(void *context) {
+    (void)context;
+    (void)xrt_native_scope_open_reserved(sizeof(int64_t),1);
+    CHECK(0);
+}
+
+static void scope_open_oom(XrtSingleScheduler *scheduler) {
+    /* The warmed registry needs a promise, a group and a continuation. */
+    for (size_t allowed = 0; allowed < 3; ++allowed) {
+        xrt_billing_owner_fail_after(scheduler->billing,allowed);
+        XrtExecutionFailure failure = {0};
+        CHECK(!xrt_execution_task_guard(scope_open_probe,NULL,&failure));
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
+    }
+    xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
+}
+
 static void scope_kernel(void *context) {
     (void)context;
     XrtSingleScheduler *s = xrt_execution_tasks();
+    scope_submit_oom(s,false);
+    scope_submit_oom(s,true);
+    scope_open_oom(s);
     scope_owned_body_failure(s);
     scope_ordered_panics(s);
     XrtTaskScope *scope = xrt_native_scope_open(1);
