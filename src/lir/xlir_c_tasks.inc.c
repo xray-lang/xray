@@ -15,6 +15,8 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
 }
 
+#include "xlir_c_task_leaf.inc.c"
+
 static bool c_channel_wait(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
@@ -150,6 +152,8 @@ static void c_task_calls(LirC *c) {
         const XrLirFunctionData *f = &c->request->module->functions[id - 1];
         if (c_compact_recursive_step(c, id, f)) {
             c->seen[id - 1] |= LIR_C_COMPACT_STEP;
+            if (c_compact_leaf_returns(f, f->entry, C_COMPACT_LEAF_BLOCKS))
+                c->seen[id - 1] |= LIR_C_COMPACT_READY_LEAF;
             c->compact_steps = true;
         }
         for (uint32_t b = 0; b < f->block_count; ++b) {

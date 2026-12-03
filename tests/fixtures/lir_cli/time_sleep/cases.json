@@ -2,7 +2,7 @@
   "guarded_scalar_return": {"exit": 0, "stdout": "-16\n-22\n9223372036854775806\n9\n10\n11\n12\n", "stderr": ""},
   "guarded_callback": {"exit": 0, "stdout": "9223372036854775809\n9223372036854775807\n", "stderr": ""},
   "ordinary_worker_resume": {"exit": 0, "stdout": "value 42\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
-  "recursive_scalar": {"exit": 0, "stdout": "21\n55\n", "stderr": ""},
+  "recursive_scalar": {"exit": 0, "stdout": "21\n55\n-1\n", "stderr": "", "c_count": {"xrl_fresh": 3}},
   "send_before_deadline": {
     "exit": 0,
     "stdout": "12345678901\n7\n",
