@@ -1,0 +1,21 @@
+import time
+
+fn deliver(tx: Sender<i64>) -> i64 {
+    print(1)
+    time.sleep(86400000)
+    tx.send(-1)
+    return 9
+}
+fn marker() -> i64 { return 2 }
+
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    go deliver(tx)
+    const started = go marker()
+    print(await started)
+    select {
+        value from rx => { print(value) }
+        after 5 => { print(3) }
+    }
+}
+example()

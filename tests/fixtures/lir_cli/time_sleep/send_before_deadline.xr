@@ -1,0 +1,18 @@
+import time
+
+fn deliver(tx: Sender<i64>) -> i64 {
+    time.sleep(5)
+    tx.send(12345678901)
+    return 7
+}
+
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const worker = go deliver(tx)
+    select {
+        value from rx => { print(value) }
+        after 60000 => { print(-1) }
+    }
+    print(await worker)
+}
+example()
