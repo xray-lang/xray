@@ -72,3 +72,28 @@ JSON records every elapsed time, medians, ratio, host and build identities.
 Pass `--build DIR` for a different CMake build. Windows and macOS Release
 jobs archive `current-evidence/ping-pong.json`. Incorrect results fail the
 check. Timings on shared runners are observations for comparison.
+
+## Independent CPU tasks in the product
+
+Run `python3 bench/native/coro/scheduler_baseline/product_compute.py --output product-compute.json`
+after a Release build of `xray`. The traced compiler is built in a temporary
+directory from the recorded Git revision. The benchmark and scheduler sources
+must match that revision. On Linux, `--affinity-cpus 8` restricts the runner
+and every child to eight CPUs within its initial mask. A smaller inherited
+cgroup quota still applies. On macOS the report records active logical CPUs.
+
+Both Xray backends and the Go control spawn 64 independent computations with
+different seeds, execute two million dependent affine updates per task and
+check the same modulo-2^64 checksum against an independent logarithmic-time
+oracle. Each new process measures spawn through completion on a monotonic
+clock. One warmup precedes five rotating rounds. Each Go process reports its
+actual GOMAXPROCS. The product receives XRAY_WORKERS=1 or 8. A separate
+untimed build assigns a thread-local identifier on each thread entering a
+fresh task and checks that it recorded all 64 entries in both backends. The
+report shows the observed number of threads executing these tasks, including
+the root driving thread when it executes all the work itself.
+
+The Task335 eight-worker scaling gate requires an observed change from one
+to eight participating product threads and an available CPU ceiling of at
+least eight. Until both conditions hold the report retains the raw timings
+and the ratio between the two requested configurations.
