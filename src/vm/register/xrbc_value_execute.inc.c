@@ -2084,8 +2084,31 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     if (status!=XRT_MANAGED_OK) return status;
     int64_t number=0;
     uint32_t tag;
-    bool receive=access.operation==XR_RBC_VALUE_CHANNEL_RECV || access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV;
-    if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
+    bool receive=access.operation==XR_RBC_VALUE_CHANNEL_RECV || access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV ||
+        access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
+    if (access.operation==XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {
+        XrtChannelI64Result answer;
+        if (stack->channel_wait.ready) {
+            answer=xrt_native_channel_i64_timed_finish(&stack->channel_wait,source);
+        } else {
+            int64_t ms;
+            memcpy(&ms,&rbc_value_register(stack,activation,receive ? access.other : access.index)->bits,sizeof(ms));
+            if (receive) answer=xrt_native_channel_i64_recv_timeout_begin(endpoint,ms,&stack->channel_wait,source);
+            else {
+                int64_t message;
+                memcpy(&message,&rbc_value_register(stack,activation,access.other)->bits,sizeof(message));
+                answer=xrt_native_channel_i64_send_timeout_begin(endpoint,message,ms,&stack->channel_wait,source);
+            }
+            if (stack->channel_wait.ready) {
+                stack->scheduler=xrt_execution_tasks();
+                stack->task_wait=stack->channel_wait.ready;
+                stack->task_wait_source=source;
+                return XRT_MANAGED_OK;
+            }
+        }
+        tag=answer.tag;
+        number=answer.value;
+    } else if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
         XrtChannelResult outcome;
         if (!rbc_channel_i64_block(stack,endpoint,false,&number,&outcome,source)) return XRT_MANAGED_OK;
         if (outcome!=XRT_CHANNEL_VALUE && outcome!=XRT_CHANNEL_CLOSED) return XRT_MANAGED_ARGUMENT;
@@ -2152,9 +2175,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_OR) {
+    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
-            access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR)
+            access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
+            access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)
             rbc_cancel_point(module, stack, source);
         XrtManagedStatus status=access.operation == XR_RBC_VALUE_CHANNEL_SELECT ?
             rbc_channel_select(module,stack,activation,access,source) : rbc_channel_step(module,stack,activation,access,source);

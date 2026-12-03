@@ -12,7 +12,8 @@ static bool c_task_step(const LirC *c, uint32_t id) {
 }
 
 static bool c_channel_wait(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
+        op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
 }
 
 static bool c_task_points(XrLirOp op) {
@@ -253,6 +254,7 @@ static void c_task_frame(LirC *c) {
         bool optional_i64 = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
         bool channel_result = definition && (definition->op == XR_LIR_CHANNEL_RECV ||
+            definition->op == XR_LIR_CHANNEL_SEND_TIMEOUT || definition->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
             definition->op == XR_LIR_CHANNEL_TRY_RECV || definition->op == XR_LIR_CHANNEL_TRY_SEND ||
             definition->op == XR_LIR_CHANNEL_SELECT);
         uint32_t owners = c_task_channel_owners(c, type);
@@ -457,22 +459,26 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
 }
 
 static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    bool send = v->op == XR_LIR_CHANNEL_SEND;
+    bool send = v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
+    bool timed = v->op == XR_LIR_CHANNEL_SEND_TIMEOUT || v->op == XR_LIR_CHANNEL_RECV_TIMEOUT;
     ++c->task_pc;
     c_format(c, "    { XrtChannelI64Wait pending; XrtChannelI64Result answer;\n"
-        "      pending = (XrtChannelI64Wait){0};\n      answer = xrt_native_channel_i64_%s_begin(", send ? "send" : "recv");
+        "      pending = (XrtChannelI64Wait){0};\n      answer = xrt_native_channel_i64_%s%s_begin(", send ? "send" : "recv", timed ? "_timeout" : "");
     c_value(c, v->operands[0]);
-    if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
+    for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
     c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n", site);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill");
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
-    c_format(c, "      answer = xrt_native_channel_i64_finish(&frame->wait, %" PRIu32 ");\n"
-        "xrl_channel_ready%" PRIu32 ": ;\n", site, c->task_pc);
+    c_format(c, "      answer = xrt_native_channel_i64_%sfinish(&frame->wait, %" PRIu32 ");\n"
+        "xrl_channel_ready%" PRIu32 ": ;\n", timed ? "timed_" : "", site, c->task_pc);
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
         c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
         c_text(c, " : answer.value;\n");
+    } else if (send && timed) {
+        c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)answer.tag;\n",
+            v->result, c_type(c, v->type), v->result);
     } else if (send) c_format(c, "      v%" PRIu32 " = answer.value;\n", v->result);
     else c_format(c, "      v%" PRIu32 " = (%s){0};\n      v%" PRIu32 ".tag = (uint8_t)answer.tag;\n"
         "      v%" PRIu32 ".payload.variant0.f0 = answer.value;\n", v->result, c_type(c, v->type), v->result, v->result);

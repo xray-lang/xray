@@ -223,8 +223,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
-            bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
+            bool send = v->op == XR_LIR_CHANNEL_TRY_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
+            if (v->op == XR_LIR_CHANNEL_SEND_TIMEOUT && f->values[v->operands[2] - 1].type != XR_LIR_I64) return false;
+            if (v->op == XR_LIR_CHANNEL_RECV_TIMEOUT && b != XR_LIR_I64) return false;
             const XrLirRecordField *fields = NULL;
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;

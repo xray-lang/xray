@@ -753,7 +753,10 @@ static bool rbc_value_held_access_valid(const XrRbcModule *module, const XrRbcVa
 }
 static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *fn,XrRbcValueAccess a) {
-    if (!xr_rbc_module_code_owner(module) || a.index || a.first || a.count || a.window) return false;
+    bool timed_send=a.operation==XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT;
+    bool timed_recv=a.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
+    if (!xr_rbc_module_code_owner(module) || a.first || a.count || a.window ||
+        (timed_send ? !rbc_value_scalar(code,fn,a.index,XR_RBC_BITS) : a.index!=0)) return false;
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (a.operation==XR_RBC_VALUE_CHANNEL_NEW) {
         if (a.other || !rbc_value_scalar(code,fn,a.source,XR_RBC_BITS) ||
@@ -772,8 +775,8 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
     if (a.operation==XR_RBC_VALUE_CHANNEL_SEND || a.operation==XR_RBC_VALUE_CHANNEL_RECV_OR)
         return kind==(a.operation==XR_RBC_VALUE_CHANNEL_SEND ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64) && rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
-    bool receive=a.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV || a.operation==XR_RBC_VALUE_CHANNEL_RECV;
-    if (receive ? kind!=XRT_VALUE_RECEIVER_I64 || a.other :
+    bool receive=timed_recv || a.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV || a.operation==XR_RBC_VALUE_CHANNEL_RECV;
+    if (receive ? kind!=XRT_VALUE_RECEIVER_I64 || (timed_recv ? !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) : a.other!=0) :
         kind!=XRT_VALUE_SENDER_I64 || !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS)) return false;
     if (!rbc_value_inline(module,code,a.result,true)) return false;
     const XrtValueImageType *sum=&image->types[rbc_value_home(code,a.result)->type-1];
@@ -852,6 +855,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     switch (a.operation) {
     case XR_RBC_VALUE_CHANNEL_SELECT: return rbc_select_valid(module, code, function, a);
+    case XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT: case XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT:
     case XR_RBC_VALUE_CHANNEL_SEND: case XR_RBC_VALUE_CHANNEL_RECV: case XR_RBC_VALUE_CHANNEL_RECV_OR:
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE:

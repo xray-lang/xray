@@ -36,6 +36,13 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader 
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *, uint32_t source_id);
+/* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
+ * Finish a pending timed token with timed_finish. */
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManagedHeader *, int64_t value,
+    int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManagedHeader *,
+    int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
 /* Allocate a zeroed suspension frame. On success immediately move the token
  * into it. On failure the registration is revoked before unwinding. */
