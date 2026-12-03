@@ -983,7 +983,8 @@ typedef struct LirCleanupCallProof {
 
 /* The indexed states memoize call targets. The same workspace provides a bounded DFS
  * stack: only a previously unseen function may be pushed. A backedge needs a panic landing. */
-static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool masked, LirCleanupCallProof *proofs) {
+static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool masked, bool allow_spawn,
+    LirCleanupCallProof *proofs) {
     enum { ACTIVE = 1, SAFE };
     if (proofs[id - 1].state[masked]) return proofs[id - 1].state[masked] == SAFE;
     uint32_t depth = 1;
@@ -1004,6 +1005,7 @@ static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool ma
             continue;
         }
         const XrLirInstructionView *op = &f->blocks->instructions[frame->next++].view;
+        if (op->op == XR_LIR_GO && !allow_spawn) return false;
         if (op->op == XR_LIR_TASK_CHECK_CANCELLED && masked) continue;
         if (op->op != XR_LIR_CALL || m->functions[op->callee - 1].kind != XR_LIR_FUNCTION_DEFINITION) {
             if (!lir_cleanup_nopanic(m, f, op)) return false;
@@ -1026,10 +1028,13 @@ static bool lir_cleanup_private_children(const XrLirModule *m, const XrLirFuncti
         const XrLirBlockData *block = &cleanup->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
+            if (op->op == XR_LIR_GO || (op->op == XR_LIR_CALL &&
+                    m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION)) {
+                if (!lir_cleanup_ordinary_safe(m, op->callee, op->op == XR_LIR_CALL, false, proofs)) return false;
+            }
             if (op->op == XR_LIR_TASK_AWAIT) {
                 const XrLirInstructionView *spawn = xr_lir_internal_value_definition(cleanup, op->operands[0]);
-                if (!spawn || spawn->op != XR_LIR_GO ||
-                    !lir_cleanup_ordinary_safe(m, spawn->callee, false, proofs)) return false;
+                if (!spawn || spawn->op != XR_LIR_GO) return false;
             } else if (op->op != XR_LIR_TASK_RELEASE && op->op != XR_LIR_TASK_WAIT_RESULT) {
                 for (uint32_t a = 0; a < op->operand_count; ++a)
                     if (xr_lir_task_type(cleanup->values[op->operands[a] - 1].type)) return false;
@@ -1056,7 +1061,7 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
                 if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->cleanup_owner) continue;
                 if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
                 if (!proofs) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
-                else if (!lir_cleanup_ordinary_safe(m, op->callee, masked, proofs))
+                else if (!lir_cleanup_ordinary_safe(m, op->callee, masked, true, proofs))
                     status = xr_lir_internal_error(d, "ordinary call with active cleanup needs a panic-free body", n + 1,
                         b + 1, i + 1, &op->source);
                 if (status != XR_LIR_OK) break;
