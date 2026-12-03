@@ -115,6 +115,7 @@ static void drop_start_context(TaskStart *start) {
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
+    if (t->step.result.kind == XRT_TASK_STRING) xrt_managed_drop(t->step.result.string);
     xrt_execution_failure_drop(&t->failure);
     size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
     if (t->private_event && !s->disposing) xrt_metadata_spare_return(s->billing, &s->event_record, t, bytes);
@@ -348,7 +349,8 @@ static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *n
     if (next->wait_for!=XRT_TASK_PARKED) xrt_single_clear_park(t);
     if (next->wait_for==XRT_TASK_PARKED) s->fault=park_step(s,t);
     else if (next->wait_for) s->fault=register_wait(s,t);
-    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_CANCELLED)
+    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_STRING ||
+        (next->result.kind == XRT_TASK_STRING && !next->result.string))
         s->fault=XRT_MANAGED_ARGUMENT;
     if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
         previous_drop(previous_frame);
