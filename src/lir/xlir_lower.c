@@ -271,10 +271,12 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
 static XrLirType lower_type(const Lower *c, XrXirType type) {
     XrLirType handle = lower_task_type(c, type);
     if (handle) return handle;
-    if (xr_xir_type_is_sender(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
-        return XR_LIR_SENDER_I64;
-    if (xr_xir_type_is_receiver(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
-        return XR_LIR_RECEIVER_I64;
+    if (xr_xir_type_is_sender(c->source->types, type) || xr_xir_type_is_receiver(c->source->types, type)) {
+        bool sender = xr_xir_type_is_sender(c->source->types, type);
+        XrXirType element = xr_xir_channel_element(c->source->types, type);
+        if (element == XR_XIR_I64) return sender ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
+        if (element == XR_XIR_STRING) return sender ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+    }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     XrLirType owned = lower_constructed_type(c, type);
     if (owned) return owned;
@@ -1179,7 +1181,7 @@ static bool lower_initializer_task_uses(Lower *c) {
 static bool lower_channel_slot_pair(const Lower *c, uint32_t first, uint32_t count) {
     const XrXirSlot *slots = c->source->declarations->slots + first;
     return count == 2 && !slots[0].mutable && !slots[1].mutable &&
-        lower_type(c, slots[0].type) == XR_LIR_SENDER_I64 && lower_type(c, slots[1].type) == XR_LIR_RECEIVER_I64;
+        xr_lir_channel_element_for_pair(lower_type(c, slots[0].type), lower_type(c, slots[1].type)) != XR_LIR_TYPE_INVALID;
 }
 static bool lower_state_constructors(Lower *c) {
     const XrXirDeclarations *d = c->source->declarations;
@@ -1768,7 +1770,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             if (worker->consume_parameter_count) return lower_unsupported(c, "go worker argument type");
             uint32_t value = f->operands[first + a];
-            if (xr_lir_channel_endpoint(lower_type(c, worker->parameters[a])) &&
+            XrLirType formal = lower_type(c, worker->parameters[a]);
+            if ((formal == XR_LIR_SENDER_I64 || formal == XR_LIR_RECEIVER_I64 ||
+                (worker->parameter_count == 1 && xr_lir_channel_endpoint(formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
@@ -3065,8 +3069,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (count > 1 && op->args[1] != count) return lower_unsupported(c, "non-i64 channel argument");
         for (uint32_t n = 0; n < count; ++n)
             if (!lower_value(f, inputs[n], &args[n])) return false;
-        if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f->source, inputs[0]))))
-            return lower_unsupported(c, "non-i64 channel endpoint");
+        XrLirType endpoint = lower_type(c, xr_xir_operand_type(f->source, inputs[0]));
+        if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(endpoint))
+            return lower_unsupported(c, "channel endpoint element type");
+        if ((endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING) &&
+            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_OR ||
+             channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
+            return lower_unsupported(c, "blocking string channel operation");
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE)
@@ -3674,7 +3683,8 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
     XrLirValue args[2] = {f->state, {0}};
     XrLirType type = XR_LIR_TYPE_INVALID;
     if (good && channel_pair) {
-        const XrLirRecordField fields[] = {{.type=XR_LIR_SENDER_I64},{.type=XR_LIR_RECEIVER_I64}};
+        const XrXirSlot *slots = c->source->declarations->slots + first;
+        const XrLirRecordField fields[] = {{.type=lower_type(c,slots[0].type)},{.type=lower_type(c,slots[1].type)}};
         good = lower_build(c, xr_lir_tuple_type(c->module, fields, 2, &type));
     } else if (good) good = lower_build(c, xr_lir_tuple_i64_type(c->module, count, &type));
     /* Pack already evaluated fields into the existing atomic publication carrier. */

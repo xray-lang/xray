@@ -186,7 +186,7 @@ static inline bool xr_lir_task_mixed_parameters(uint32_t count, const XrLirType 
     if (count < 2 || !types) return false;
     bool endpoint = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_channel_endpoint(types[i])) endpoint = true;
+        if (types[i] == XR_LIR_SENDER_I64 || types[i] == XR_LIR_RECEIVER_I64) endpoint = true;
         else if (types[i] != XR_LIR_I64) return false;
     }
     return endpoint;
@@ -211,13 +211,22 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
     return XR_LIR_SELECT_INVALID;
 }
 
-static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
+static inline XrLirType xr_lir_channel_element_for_pair(XrLirType sender, XrLirType receiver) {
+    if (sender == XR_LIR_SENDER_I64 && receiver == XR_LIR_RECEIVER_I64) return XR_LIR_I64;
+    if (sender == XR_LIR_SENDER_STRING && receiver == XR_LIR_RECEIVER_STRING) return XR_LIR_STRING;
+    return XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
     XrLirTypeView shape;
-    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_TUPLE && xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK &&
-        count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_RECEIVER_I64;
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
+        shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK ||
+        count != 2) return XR_LIR_TYPE_INVALID;
+    return xr_lir_channel_element_for_pair(fields[0].type, fields[1].type);
+}
+static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
+    return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,

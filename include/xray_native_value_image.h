@@ -36,10 +36,12 @@ typedef enum XrtValueKind {
     XRT_VALUE_MAP_STRING_STRING,
     XRT_VALUE_ARRAY_F64,
     XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64,
-    XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT
+    XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT,
+    XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING
 } XrtValueKind;
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
-    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64;
+    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ||
+        kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */

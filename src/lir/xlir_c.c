@@ -1519,11 +1519,18 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_channel_i64_new(xrl_frame, %zu, ", home->first_owner);
+        c_format(c, "    xrt_native_channel_%s_new(xrl_frame, %zu, ",
+            xr_lir_channel_pair_element(c->request->module, v->type) == XR_LIR_STRING ? "string" : "i64", home->first_owner);
     } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
-        c_format(c, "    v%" PRIu32 " = (%s){0};\n    v%" PRIu32 ".tag = (uint8_t)xrt_native_channel_i64_try_%s(",
-            v->result, c_type(c, v->type), v->result, send ? "send" : "recv");
+        XrLirType endpoint = c_value_type(c, v->operands[0]);
+        bool text = endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING;
+        if (text && !send) c_values_ensure(c, source);
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_format(c, " = (%s){0};\n    ", c_type(c, v->type));
+        c_value(c, v->result);
+        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", text ? "string" : "i64", send ? "send" : "recv");
     } else {
         c_text(c, "    ");
         if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
@@ -1532,7 +1539,11 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     c_value(c, v->operands[0]);
     if (v->op == XR_LIR_CHANNEL_TRY_SEND) { c_text(c, ", "); c_value(c, v->operands[1]); }
-    if (v->op == XR_LIR_CHANNEL_TRY_RECV) c_format(c, ", &v%" PRIu32 ".payload.variant0.f0", v->result);
+    if (v->op == XR_LIR_CHANNEL_TRY_RECV) {
+        c_text(c, ", &");
+        c_value(c, v->result);
+        c_text(c, ".payload.variant0.f0");
+    }
     c_format(c, ", %" PRIu32 ");\n", source);
 }
 

@@ -132,12 +132,24 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (!xrt_value_kind_is_channel_endpoint(kind) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
+    if ((kind != XRT_VALUE_SENDER_I64 && kind != XRT_VALUE_RECEIVER_I64) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
     const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
     return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue && end->queue->i64 ? end->queue->element : NULL;
 }
 
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if ((kind != XRT_VALUE_SENDER_STRING && kind != XRT_VALUE_RECEIVER_STRING) ||
+        !xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
+    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
+    XrtValuePlanSpec spec;
+    if (end->sender != (kind == XRT_VALUE_SENDER_STRING) || !end->queue ||
+        xrt_value_plan_view(end->queue->element,&spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_STRING) return NULL;
+    return end->queue->element;
+}
+
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING)
+        return xrt_channel_endpoint_string_plan(owner,kind) != NULL;
     return xrt_channel_endpoint_i64_plan(owner,kind)!=NULL;
 }
 

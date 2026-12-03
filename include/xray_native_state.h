@@ -85,7 +85,10 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, 
 XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
 /* Snapshot the two endpoint owners and publish both immutable slots together.
- * Values are contiguous Sender<i64>, Receiver<i64> pointer object bytes. */
+ * The receiving slot types determine the required endpoint element type. */
+XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *, uint32_t first,
+    const void *values, size_t value_size);
+/* Compatibility entry point restricted to Sender<i64>, Receiver<i64>. */
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *, uint32_t first,
     const void *values, size_t value_size);
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);

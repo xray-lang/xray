@@ -14,6 +14,9 @@ extern "C" {
 
 /* The two destinations are managed owners in the current activation. An
  * allocation failure preserves both prior values. */
+XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *, size_t first_owner, int64_t capacity, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *, size_t first_owner,
     int64_t capacity, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
