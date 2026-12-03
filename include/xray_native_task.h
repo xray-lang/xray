@@ -71,6 +71,14 @@ XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t 
  * own any captured values it needs after that callback returns. */
 XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void *context,
     XrtTaskFrameDrop, uint32_t source_id);
+/* The callback borrows a snapshot containing one retained channel endpoint
+ * and one copied scalar. A suspended worker saves its own live arguments. */
+typedef struct XrtTaskEndpointI64Args {
+    struct XrtManagedHeader *endpoint;
+    int64_t scalar;
+} XrtTaskEndpointI64Args;
+XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
+    const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
 /* Name the just-enqueued task before any other scheduler operation. The
  * static C bytes or immutable bytecode metadata live for the execution. */
 XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
