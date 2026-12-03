@@ -1,0 +1,7 @@
+fn provide(value: i64) -> i64 { return value + 1 }
+fn local() -> i64 {
+    var provide = 40
+    provide = provide + 1
+    return provide
+}
+print(provide(local()))

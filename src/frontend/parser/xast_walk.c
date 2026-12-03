@@ -458,6 +458,13 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             emit(w, n->as.select_case.value);
             emit(w, n->as.select_case.body);
             return true;
+        case AST_PROVIDE_BLOCK:
+            for (int i = 0; i < n->as.provide_block.count; ++i) {
+                emit(w, n->as.provide_block.bindings[i].key);
+                emit(w, n->as.provide_block.bindings[i].value);
+            }
+            emit(w, n->as.provide_block.body);
+            return true;
         case AST_SCOPE_BLOCK:
             emit(w, n->as.scope_block.body);
             return true;
@@ -1083,6 +1090,9 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_add(s, " send=%d default=%d timeout=%d", n->as.select_case.kind == XR_SELECT_SEND,
                     n->as.select_case.kind == XR_SELECT_DEFAULT, n->as.select_case.kind == XR_SELECT_TIMEOUT);
             if (n->as.select_case.kind == XR_SELECT_CLOSED) sig_add(s, " closed");
+            return true;
+        case AST_PROVIDE_BLOCK:
+            sig_add(s, " bindings=%d", n->as.provide_block.count);
             return true;
         case AST_SCOPE_BLOCK:
             sig_add(s, " mode=%u", (unsigned) n->as.scope_block.scope_mode);
