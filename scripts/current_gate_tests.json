@@ -116,6 +116,7 @@
     "native_managed_status",
     "native_capture_backing",
     "rbc_code_owner",
+    "rbc_package_bindings",
     "native_array_slice",
     "native_f64_i64_conversion",
     "native_f64_text",

@@ -2219,6 +2219,7 @@ static void rbc_code_retire(XrRbcCodeOwner *owner) {
     xr_free(image->callable_entries);
     xr_free(image->type_callables);
     xr_free(image->uncaught_error_roots);
+    xr_rbc_package_i64_bindings_free(owner->package_i64);
     xr_free(image);
 }
 static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunction *actions,

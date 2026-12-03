@@ -149,7 +149,8 @@
     X(SLEEP_GUARD, AB) \
     X(SLEEP_RAISE, NONE) \
     X(TASK_SPAWN_MAIN, ABX) \
-    X(TASK_IS_MAIN, A)
+    X(TASK_IS_MAIN, A) \
+    X(PACKAGE_CALL_I64, ABX)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -600,6 +601,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // window. CALLN selects a fixed native kind with Bx. Integer output reads
 // value/id at A+1/A+2; clocks read id at A+1 and return I64 bits into A.
 // UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
+// PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
+// code owner's typed package table. Raw modules have no package call authority.
 // Callee locals may overwrite slots beyond the call window. LT/LE/EQ compare
 // A,B as signed 64-bit values, LTU/LEU compare the same bits as unsigned, and
 // each executes the following JMP only when the comparison is true.
