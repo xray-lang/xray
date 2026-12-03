@@ -5,6 +5,8 @@
  */
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_task_record.h"
+#include "xray_native_channel.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -548,6 +550,93 @@ static void ordinary_worker_timer_handoff(void *context) {
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
+typedef struct PeerChannelProbe {
+    XrtManagedHeader *sender, *receiver;
+    XrtTaskId receive_task;
+    XrtSinglePark original_park;
+    XrtChannelI64Wait receive;
+    XrtSleepWait sleep;
+    uint64_t parked_worker, sending_worker, resumed_worker;
+    unsigned resumes;
+    bool cancel_ready;
+} PeerChannelProbe;
+
+static XrtTaskStep peer_channel_receive_resume(void *context, XrtTaskResult dependency) {
+    PeerChannelProbe *probe = context;
+    probe->resumed_worker = xr_thread_current_id();
+    ++probe->resumes;
+    CHECK(dependency.kind == XRT_TASK_VALUE && !xrt_native_task_is_main());
+    XrtChannelI64Result received = xrt_native_channel_i64_finish(&probe->receive,1);
+    CHECK(!received.tag && received.value == INT64_C(-9000000000));
+    XrtTaskResult result = {.value=received.value};
+    CHECK(xrt_native_task_take_cancel(1,&result) == probe->cancel_ready);
+    return (XrtTaskStep){.result=result};
+}
+
+static XrtTaskStep peer_channel_receive_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    PeerChannelProbe *probe = context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    CHECK(!count && !xrt_native_task_is_main());
+    probe->parked_worker = xr_thread_current_id();
+    (void)xrt_native_channel_i64_recv_begin(s,probe->receiver,&probe->receive,1);
+    CHECK(probe->receive.ready == XRT_TASK_PARKED && probe->receive.operation);
+    probe->original_park = (XrtSinglePark){.task=s->current,.epoch=s->current->park_epoch};
+    return (XrtTaskStep){.wait_for=probe->receive.ready,.resume=peer_channel_receive_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static XrtTaskStep peer_channel_send_resume(void *context, XrtTaskResult dependency) {
+    PeerChannelProbe *probe = context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    probe->sending_worker = xr_thread_current_id();
+    CHECK(dependency.kind == XRT_TASK_VALUE && !xrt_native_task_is_main());
+    CHECK(probe->sending_worker != probe->parked_worker);
+    xrt_native_sleep_finish(&probe->sleep,1);
+    XrtChannelI64Wait sent = {0};
+    (void)xrt_native_channel_i64_send_begin(s,probe->sender,INT64_C(-9000000000),&sent,1);
+    CHECK(!sent.ready && !sent.operation && s->peer_first == probe->original_park.task);
+    xrt_single_unpark(s,probe->original_park);
+    if (probe->cancel_ready) xrt_native_task_cancel(probe->receive_task,1);
+    CHECK(s->peer_first == s->peer_last && !s->first && !probe->resumes);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep peer_channel_send_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    PeerChannelProbe *probe = context;
+    CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() == probe->parked_worker);
+    xrt_native_sleep_begin(100,&probe->sleep,1);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=peer_channel_send_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static void ordinary_peer_channel(void *context) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    PeerChannelProbe probe = {.cancel_ready=context && *(const bool *)context};
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *entry = NULL;
+    CHECK(xrt_managed_frame_enter(root,2,&entry) == XRT_MANAGED_OK);
+    xrt_native_channel_i64_new(entry,0,0,1);
+    CHECK(xrt_managed_slot_borrow(entry,0,&probe.sender) == XRT_MANAGED_OK && probe.sender);
+    CHECK(xrt_managed_slot_borrow(entry,1,&probe.receiver) == XRT_MANAGED_OK && probe.receiver);
+    XrtTaskId send_task = 0;
+    CHECK(xrt_single_spawn(s,peer_channel_receive_start,&probe,0,NULL,0,&probe.receive_task) == XRT_MANAGED_OK);
+    CHECK(xrt_single_spawn(s,peer_channel_send_start,&probe,0,NULL,0,&send_task) == XRT_MANAGED_OK);
+    XrtTaskResult received = {0};
+    CHECK(xrt_single_await(s,probe.receive_task,&received) == XRT_MANAGED_OK);
+    CHECK(probe.resumes == 1 && probe.resumed_worker == probe.parked_worker && probe.resumed_worker != xr_thread_current_id());
+    CHECK((received.kind == XRT_TASK_CANCELLED) == probe.cancel_ready);
+    CHECK(probe.cancel_ready ? received.source_id == 1 : received.value == INT64_C(-9000000000));
+    CHECK(xrt_native_task_await(send_task,1).kind == XRT_TASK_VALUE && s->suspensions == 2);
+    CHECK(!probe.receive.ready && !s->peer_first && !s->peer_last);
+    xrt_native_task_release(send_task,1);
+    xrt_native_task_release(probe.receive_task,1);
+    CHECK(!s->live && !s->frames && xrt_managed_frame_boundary(root) == entry);
+    CHECK(xrt_managed_frame_leave(root,entry) == XRT_MANAGED_OK);
+}
+
 typedef struct OrdinaryAllocationProbe {
     bool await, ran;
 } OrdinaryAllocationProbe;
@@ -718,6 +807,9 @@ int main(int argc,char **argv) {
     bool deny_timer_peer = true;
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_timer_handoff,&deny_timer_peer)==
         XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_peer_channel,NULL)==XRT_EXECUTION_COMPLETED);
+    bool cancel_peer_ready = true;
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_peer_channel,&cancel_peer_ready)==XRT_EXECUTION_COMPLETED);
     OrdinaryAllocationProbe await_ordinary = {.await=true};
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
         XRT_EXECUTION_COMPLETED && await_ordinary.ran);
