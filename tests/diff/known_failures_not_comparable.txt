@@ -17,7 +17,6 @@ tests/diff/cases/semantics/cleanup/defer_block_assignment.xr  # CLEANUP_REGISTER
 tests/diff/cases/semantics/cleanup/defer_block_scope_exits.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/cleanup/defer_builtin_method_mix.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_conditional_early_return.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_coroutine.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_coroutine_local_panic_handler.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
@@ -83,7 +82,6 @@ tests/diff/cases/semantics/compare/relation_owner.xr  # module slot payload type
 tests/diff/cases/semantics/concurrency/atomic_rawptr.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/concurrency/barrier_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/condvar_compose.xr  # error: struct declaration contract is not admitted
-tests/diff/cases/semantics/concurrency/go_lambda_local_scope.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/concurrency/mutex_cross_coroutine.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/mutex_generic_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/concurrency/once_compose.xr  # error: struct declaration contract is not admitted
@@ -224,7 +222,6 @@ tests/diff/cases/semantics/modules/value_struct_arg_without_type_import.xr  # er
 tests/diff/cases/semantics/modules/value_struct_copy_without_type_import.xr  # error: this fixed array element is not yet supported by the compiler
 tests/diff/cases/semantics/modules/value_struct_return_release.xr  # function without a scalar body is not supported by LIR lowering yet
 tests/diff/cases/semantics/modules/xmod_class.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/modules/xmod_coro.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/modules/xmod_dead_net_helper.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/narrowing/narrowed_types_reach_codegen.xr  # error: len receiver family is not admitted
@@ -451,7 +448,6 @@ tests/diff/cases/semantics/value_struct_param_copy.xr  # error: name is not an i
 tests/diff/cases/spread/array_object_spread.xr  # module slot payload type is not supported by LIR lowering yet
 tests/regression/11_coroutine/1100_cancelled.xr  # error: this expression syntax is not yet supported by the compiler
 tests/regression/11_coroutine/1101_channel_basic.xr  # CHANNEL_NEW is not supported by LIR lowering yet
-tests/regression/11_coroutine/1102_go_await.xr  # GO is not supported by LIR lowering yet
 tests/regression/11_coroutine/1103_defer.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/regression/11_coroutine/1104_coroutine_combined.xr  # error: this expression syntax is not yet supported by the compiler
 tests/regression/11_coroutine/1105_defer_args.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
