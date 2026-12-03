@@ -543,11 +543,11 @@ static void c_task_resume_homes(LirC *c, uint32_t site);
 /* A borrowed callback can outlive its caller's activation while a child is
  * waiting. Keep its environment alive until this continuation is destroyed. */
 static void c_task_save_callable(LirC *c, uint32_t id, uint32_t site) {
-    c_text(c, "        { XrtFunction value = "); c_value(c,id); c_text(c,";\n");
-    c_format(c,"          if (value.owner != frame->v%" PRIu32 ".owner) {\n",id);
-    c_format(c, "              if (value.owner && !xrt_managed_retain(value.owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n", site);
+    c_text(c, "        { XrtFunction saved_callable = "); c_value(c,id); c_text(c,";\n");
+    c_format(c,"          if (saved_callable.owner != frame->v%" PRIu32 ".owner) {\n",id);
+    c_format(c, "              if (saved_callable.owner && !xrt_managed_retain(saved_callable.owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n", site);
     c_format(c, "              if (frame->v%" PRIu32 ".owner) xrt_managed_drop(frame->v%" PRIu32 ".owner);\n"
-        "          } frame->v%" PRIu32 " = value; }\n", id, id, id);
+        "          } frame->v%" PRIu32 " = saved_callable; }\n", id, id, id);
 }
 
 static void c_task_save(LirC *c, uint32_t site) {
