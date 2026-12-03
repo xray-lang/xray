@@ -91,6 +91,7 @@ typedef struct {
     XrtTaskId task_wait;
     uint32_t task_wait_source;
     XrtChannelI64Wait channel_wait;
+    XrtChannelI64Select selection;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -990,6 +991,7 @@ static void xr_rbc_root(void *context) {
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_complete_waits, execution, &failure);
     xrt_native_channel_i64_wait_drop(&execution->stack.channel_wait);
+    xrt_native_channel_i64_select_drop(&execution->stack.selection);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
@@ -1102,6 +1104,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, uint32_t worker
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
+    xrt_native_channel_i64_select_drop(&stack->selection);
     xr_rbc_values_free(stack);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);

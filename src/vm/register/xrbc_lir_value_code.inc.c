@@ -546,6 +546,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             ((uint32_t *)code->literals)[i->result] = access.index + 1;
         }
         break;
+    case XR_LIR_CHANNEL_SELECT:
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_CHANNEL_SELECT, .result=i->result,
+            .index=(uint32_t)i->bits, .count=i->operand_count};
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        break;
     case XR_LIR_CHANNEL_NEW: access.operation=XR_RBC_VALUE_CHANNEL_NEW; break;
     case XR_LIR_CHANNEL_SEND: access.operation=XR_RBC_VALUE_CHANNEL_SEND; break;
     case XR_LIR_CHANNEL_RECV: access.operation=XR_RBC_VALUE_CHANNEL_RECV; break;

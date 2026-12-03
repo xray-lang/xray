@@ -1957,6 +1957,80 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
         xrt_value_image_class(resolver->stack->values->plans, id, binding);
 }
+static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value, XrtChannelI64SelectArm *arm) {
+    const XrtValueImage *image = activation->image;
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    RbcValueOrigin origin = rbc_value_origin(activation, value);
+    if (!origin.activation || !home || !rbc_select_arm_kind(image, home->type, &arm->kind))
+        return XRT_MANAGED_ARGUMENT;
+    if (arm->kind == XRT_SELECT_I64_RECEIVE) {
+        const XrtManagedHeader *endpoint = NULL;
+        XrtManagedStatus status = rbc_value_borrow_header(origin, rbc_value_home(origin.activation->code, origin.value), &endpoint);
+        arm->endpoint = (XrtManagedHeader *)endpoint;
+        return status;
+    }
+    RbcValuePayload payload;
+    XrtManagedStatus status = rbc_value_payload(module, stack, origin, &payload);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtValueImageSlot *fields = image->slots + image->types[home->type - 1].first_field;
+    memcpy(&arm->endpoint, payload.address + fields[0].offset, sizeof(arm->endpoint));
+    if (arm->kind == XRT_SELECT_I64_SEND)
+        memcpy(&arm->value, payload.address + fields[1].offset, sizeof(arm->value));
+    return XRT_MANAGED_OK;
+}
+static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
+    /* Acquire the complete POD destination before committing a queue operation.
+     * A resume uses only its token: a notification can race another receiver
+     * and park the same selection again against its original deadline. */
+    RbcValuePayload out;
+    XrtManagedStatus status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &out);
+    if (status != XRT_MANAGED_OK) return status;
+    uint32_t count = access.count - (access.index == XRT_SELECT_I64_AFTER);
+    XrtChannelI64SelectResult answer;
+    if (stack->selection.ready) answer = xrt_native_channel_i64_select_resume(&stack->selection, source);
+    else {
+        XrtChannelI64SelectArm local[8] = {0};
+        bool large = count > sizeof(local) / sizeof(local[0]);
+        XrtChannelI64SelectArm *arms = large ? xrt_native_channel_i64_select_arms_new(count, source) : local;
+        const uint32_t *args = activation->code->arguments + access.first;
+        for (uint32_t i = 0; status == XRT_MANAGED_OK && i < count; ++i) {
+            arms[i] = (XrtChannelI64SelectArm){0};
+            status = rbc_select_arm(module, stack, activation, args[i], &arms[i]);
+        }
+        int64_t timeout = 0;
+        if (access.index == XRT_SELECT_I64_AFTER)
+            memcpy(&timeout, &rbc_value_register(stack, activation, args[count])->bits, sizeof(timeout));
+        if (status != XRT_MANAGED_OK) {
+            if (large) xrt_native_channel_i64_select_arms_drop(arms, count);
+            return status;
+        }
+        XrtChannelI64Fallback fallback = (XrtChannelI64Fallback)access.index;
+        answer = large ? xrt_native_channel_i64_select_begin_owned(arms, count, fallback, timeout, &stack->selection, source) :
+            xrt_native_channel_i64_select_begin(arms, count, fallback, timeout, &stack->selection, source);
+    }
+    if (stack->selection.ready) {
+        stack->scheduler = xrt_execution_tasks();
+        stack->task_wait = stack->selection.ready;
+        stack->task_wait_source = source;
+        return XRT_MANAGED_OK;
+    }
+    const XrtValueImage *image = activation->image;
+    const XrtValueImageType *tuple = &image->types[rbc_value_home(activation->code, access.result)->type - 1];
+    const XrtValueImageSlot *fields = image->slots + tuple->first_field;
+    int64_t winner = answer.arm;
+    memset(out.address, 0, out.size);
+    memcpy(out.address + fields[0].offset, &winner, sizeof(winner));
+    if (answer.received) {
+        const XrtValueImageSlot *field = &fields[answer.arm + 1];
+        const XrtValueImageType *option = &image->types[field->type - 1];
+        uint8_t *value = out.address + field->offset;
+        value[option->nullable_tag] = 1;
+        memcpy(value + option->nullable_payload, &answer.value, sizeof(answer.value));
+    }
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
@@ -2068,8 +2142,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV) {
-        XrtManagedStatus status=rbc_channel_step(module,stack,activation,access,source);
+    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_SELECT) {
+        XrtManagedStatus status=access.operation == XR_RBC_VALUE_CHANNEL_SELECT ?
+            rbc_channel_select(module,stack,activation,access,source) : rbc_channel_step(module,stack,activation,access,source);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
