@@ -205,7 +205,7 @@
       "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:17:1: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {
@@ -857,7 +857,7 @@
       "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:17:1: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {
