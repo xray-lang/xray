@@ -109,7 +109,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_STRING_RESULT, XR_RBC_VALUE_TASK_POLL,
     XR_RBC_VALUE_PANIC_INFO_CODE, XR_RBC_VALUE_PANIC_INFO_MESSAGE, XR_RBC_VALUE_TASK_ARRAY_RESULT,
     XR_RBC_VALUE_CHANNEL_SEND_GUARD,
-    XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP
+    XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
+    XR_RBC_VALUE_CHECKED_CHANNEL_NEW, XR_RBC_VALUE_CHECKED_CHANNEL_FIELD
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -163,8 +164,13 @@ typedef struct XrRbcValueAccess {
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 
+static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
+    return operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD;
+}
+
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY;
+    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
+        rbc_value_checked_channel(operation);
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload

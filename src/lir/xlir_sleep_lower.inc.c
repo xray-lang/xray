@@ -5,7 +5,7 @@
  *
  * xlir_sleep_lower.inc.c - Preserve scalar wrapper control flow around a guarded wait
  */
-static bool lower_sleep_frontier(const XrXirFunction *fn,uint32_t frontier) {
+static bool lower_lexical_defer_frontier(const XrXirFunction *fn,uint32_t frontier) {
     return frontier && fn->instructions[frontier-1].op==XR_XIR_CLEANUP_REGISTER &&
         (frontier==fn->instruction_count || fn->instructions[frontier].op!=XR_XIR_SCOPE_BEGIN);
 }

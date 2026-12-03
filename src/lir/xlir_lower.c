@@ -1720,6 +1720,16 @@ static bool lower_cleanup_channel_send(const Lower *c, const XrXirFunction *f, u
     return sender == XR_LIR_SENDER_STRING || sender == XR_LIR_SENDER_I64;
 }
 
+static bool lower_cleanup_channel_field(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *op) {
+    if (op->op != XR_XIR_TUPLE_FIELD || op->immediate < 0 || op->immediate >= 2) return false;
+    const XrXirTypes *types = c->source->types;
+    const XrXirTypeNode *pair = xr_xir_tuple_signature(types, xr_xir_operand_type(f, op->args[0]));
+    return pair && pair->parameter_count == 2 && pair->parameters[op->immediate].type == op->type &&
+        xr_lir_channel_element_for_pair(lower_type(c, pair->parameters[0].type),
+            lower_type(c, pair->parameters[1].type)) != XR_LIR_TYPE_INVALID;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
@@ -1736,8 +1746,13 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
+    if (!cleanup_body && lower_lexical_defer_frontier(f, frontier)) {
+        if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
+        if (op->op == XR_XIR_CHANNEL_CLOSE &&
+            xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f, op->args[0])))) return true;
+    }
     if (!cleanup_body && lower_cleanup_channel_send(c,f,block,op)) return true;
-    if (!cleanup_body && lower_sleep_frontier(f,frontier) &&
+    if (!cleanup_body && lower_lexical_defer_frontier(f,frontier) &&
         (op->op==XR_XIR_TIMER_AFTER_MS || lower_sleep_wrapper(c,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
@@ -4067,7 +4082,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
             continue;
         }
-        if (lower_sleep_frontier(f->source,block->frontier)) {
+        if (lower_lexical_defer_frontier(f->source,block->frontier)) {
             const XrXirFunction *wrapper=lower_sleep_wrapper(c,op);
             if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS) {
                 XrLirValue ms={0};
@@ -4076,6 +4091,17 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }
+        }
+        if (lower_lexical_defer_frontier(f->source, block->frontier) &&
+            (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f->source, op))) {
+            LowerGuardOwners owners = {0};
+            bool ok = lower_guard_owners(f, f->blocks[b], &owners) &&
+                lower_checked_channel(f, b, result, op, &owners);
+            xr_free(owners.types);
+            xr_free(owners.values);
+            xr_free(owners.forward);
+            if (!ok || (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i]))) return false;
+            continue;
         }
         if (lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;

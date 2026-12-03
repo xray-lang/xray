@@ -340,13 +340,12 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     }
     c_text(c, "    }\n");
 }
-static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
+static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     XR_CHECK(home->owner_count && !home->parameter && home->temporary_offset != SIZE_MAX,
         "an inline replacement has its own real value and staging owner homes");
     const XrtValuePlanSpec *spec = &c->value_types->rows[home->type - 1].spec;
-    c_values_ensure(c, source);
-    c_text(c, "    { XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){xrl_frame, ");
+    c_text(c, "&(XrtInlineValueHome){xrl_frame, ");
     c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu), %zu, %zu},\n",
         home->offset, home->temporary_offset, home->first_owner, home->temporary_first_owner);
     c_format(c, "        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){", spec->size, spec->alignment);
@@ -355,6 +354,11 @@ static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
         c_format(c, "%zu", spec->owned_offsets[i]);
     }
     c_format(c, "}, %zu}, ", spec->owned_count);
+}
+static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
+    c_values_ensure(c, source);
+    c_text(c, "    { XrtManagedStatus status = xrt_inline_value_replace(");
+    c_values_replace_arguments(c, value);
 }
 static void c_values_replace_end(LirC *c, uint32_t source) {
     c_text(c, ");\n");

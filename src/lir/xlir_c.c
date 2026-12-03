@@ -140,6 +140,7 @@ static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
 static void c_values_leave(LirC *, uint32_t);
+static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
@@ -845,7 +846,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
+        case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD: case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
             c->runtime = c->channels = true;
             if (c_located(&v->source)) {
@@ -1083,7 +1084,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_checked_channel(v.op) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1576,6 +1577,37 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "    }\n");
 }
 
+static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[1].target}, &failure);
+    const XrLirValueHome *home = c->homes ? &c->homes->values[normal.parameters[0]] : NULL;
+    bool field = v->op == XR_LIR_CHECKED_CHANNEL_FIELD;
+    if (!home || home->owner_count != (field ? 1u : 2u) || home->first_owner == SIZE_MAX) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "checked Channel operation requires its endpoint homes");
+        return;
+    }
+    c_checked_managed_frame(c);
+    if (field) {
+        c_text(c, "        xrl_checked_status = xrt_inline_value_replace(");
+        c_values_replace_arguments(c, normal.parameters[0]);
+        c_text(c, "&");
+        c_value(c, v->operands[0]);
+        c_format(c, ".f%" PRIu64 ");\n", v->bits);
+    } else {
+        c_format(c, "        xrl_checked_status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %s);\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false");
+    }
+    c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     uint32_t group = v->op == XR_LIR_CHANNEL_CLOSE ? c_current_group(c) : 0;
@@ -1713,6 +1745,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
+    if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {

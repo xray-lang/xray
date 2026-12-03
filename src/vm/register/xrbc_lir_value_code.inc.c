@@ -258,13 +258,19 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"checked empty Array requires its exact result home");
         access.index = c->homes->values[access.result].type;
     }
+    bool forwards = i->edges[0].argument_count || i->edges[1].argument_count;
+    access.count = forwards;
     XrRbcValueAccess failed = {.operation=XR_RBC_VALUE_CHECKED_ERROR,.index=origin,.result=access.other};
     XrRbcValueAccess returned = {.operation=XR_RBC_VALUE_CHECKED_RESULT,.index=origin,.result=access.result};
     c->invoke_edges = true;
     return rbc_lir_value_append(c,access) &&
-        rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) && rbc_lir_emit(c,XR_RBC_JMP,0,0,0,2) &&
-        rbc_lir_value_append(c,failed) && rbc_lir_jump(c,i->edges[1].target) &&
-        rbc_lir_value_append(c,returned) && rbc_lir_jump(c,i->edges[0].target);
+        rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) && rbc_lir_emit(c,XR_RBC_JMP,0,0,0,2 + forwards) &&
+        rbc_lir_value_append(c,failed) &&
+        (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
+        rbc_lir_jump(c,i->edges[1].target) &&
+        rbc_lir_value_append(c,returned) &&
+        (!forwards || rbc_lir_value_edge(c,i->edges[0],1,1,false)) &&
+        rbc_lir_jump(c,i->edges[0].target);
 }
 static bool rbc_lir_value_display(RbcLirCompiler *c,const XrLirInstructionView *i,XrRbcValueAccess *access) {
     XrLirType type=rbc_lir_value_type(c,i->operands[0]);
@@ -694,6 +700,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY_FRAME;
         c->value_code->directory_frame_source = c->current_source_id;
         break;
+    case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD:
+        *handled = true;
+        access.operation = i->op == XR_LIR_CHECKED_CHANNEL_FIELD ? XR_RBC_VALUE_CHECKED_CHANNEL_FIELD :
+            XR_RBC_VALUE_CHECKED_CHANNEL_NEW;
+        access.index = (uint32_t)i->bits;
+        return rbc_lir_checked_primitive(c,i,access);
     case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_LIR_CHECKED_EMPTY_ARRAY:
         *handled = true;
