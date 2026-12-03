@@ -989,7 +989,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             field_count != 3 || variant_count != 4 || fields[0].type != xr_lir_task_payload(task) ||
             fields[1].type != XR_LIR_ERASED_ERROR || fields[2].type != XR_LIR_PANIC_INFO) goto invalid;
         for (uint32_t i = 0; i < variant_count; ++i)
-            if (variants[i].field_begin != i || variants[i].field_count != (i < 3)) goto invalid;
+            if (variants[i].field_begin != i || variants[i].field_count != (i < 3 ? 1u : 0u)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
