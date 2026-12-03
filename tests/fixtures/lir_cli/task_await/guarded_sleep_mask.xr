@@ -1,0 +1,20 @@
+import time
+
+fn waiting(ready: Sender<i64>) -> i64 {
+    defer {
+        Task.checkCancelled()
+        print("masked")
+    }
+    ready.send(1)
+    time.sleep(10000)
+    return 7
+}
+fn run() {
+    const (ready, receiver) = Channel<i64>(1)
+    var task = go waiting(ready)
+    print(receiver.recvOr(-1))
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(task.poll()!.ordinal)
+}
+run()

@@ -23,7 +23,7 @@ static bool c_channel_checked(XrLirOp op) {
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
+        c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
 
@@ -136,7 +136,7 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_SCOPE_JOIN || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT || c_task_call_site(c, v);
+    return v->op == XR_LIR_SCOPE_JOIN || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT || c_task_call_site(c, v);
 }
 
 static bool c_task_spilled(const LirC *c, uint32_t id, uint32_t pc) {
@@ -289,7 +289,7 @@ static void c_task_frame(LirC *c) {
                 select = true;
                 if (c->homes && c->homes->values[v->result].owner_count) managed_select = true;
             }
-            if (v->op == XR_LIR_SLEEP) sleep = true;
+            if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
             if (v->op == XR_LIR_SCOPE_JOIN) group = true;
             if (v->op == XR_LIR_STRING_DROP || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
                 (v->op == XR_LIR_VALUE_DROP && xr_lir_channel_endpoint(f->values[v->operands[0] - 1].type))) {
@@ -409,6 +409,8 @@ static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
+    if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SLEEP)
+        c_text(c, "    XrtSleepFailure xrl_sleep_failure = {0};\n");
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SEND)
         c_text(c, "    XrtChannelSendFailure xrl_send_failure = {0};\n");
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
@@ -731,8 +733,8 @@ static void c_task_restore_frame_values(LirC *c) {
  * the scheduler resumes it. A token-aware spill rolls back on allocation failure. */
 static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const char *spill, const char *masked,
     bool scheduler) {
-    c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &pending, %" PRIu32 ");\n"
-        "        frame->%s = pending;\n", spill, site, member);
+    if (spill) c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &pending, %" PRIu32 ");\n",spill,site);
+    c_format(c,"        frame->%s = pending;\n",member);
     if (scheduler) c_text(c, "        frame->tasks = xrl_tasks;\n");
     if (c->task_parks_frame) c_task_save_frame(c, site);
     else c_task_save(c, site);
@@ -947,6 +949,25 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_SLEEP_RAISE) {
+        c_text(c,"    xrt_native_sleep_raise(xrl_sleep_failure);\n");
+        return;
+    }
+    if (v->op == XR_LIR_SLEEP_GUARD) {
+        ++c->task_pc;
+        c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = xrt_native_sleep_guard_begin(",v->result);
+        c_value(c,v->operands[0]);
+        c_format(c,", &pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n      if (pending.ready) {\n",site);
+        c_format(c,"        if (!frame) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
+            "        if (!frame) { v%u = 1; goto xrl_sleep_done%u; }\n",site,v->result,c->task_pc);
+        c_task_park_leaf(c,site,"sleep",NULL,"xrt_native_task_cancel_masked()",false);
+        c_format(c,"      }\n      goto xrl_sleep_done%u;\nxrl_resume%u: ;\n",c->task_pc,c->task_pc);
+        if (c->task_parks_frame) c_task_resume_homes(c,site);
+        else c_task_restore_values(c,site);
+        c_format(c,"      v%u = xrt_native_sleep_guard_resume(&frame->sleep, dependency, &xrl_sleep_failure, %u);\nxrl_sleep_done%u: ; }\n",
+            v->result,site,c->task_pc);
+        return;
+    }
     if (v->op == XR_LIR_CHANNEL_SEND_RAISE) {
         c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
         return;

@@ -995,7 +995,7 @@ static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *valu
 }
 
 static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *probe,
-    XrLirOp failure_op, LowerGuardOwners *owners) {
+    XrLirOp failure_op, LowerGuardOwners *owners, bool forward) {
     Lower *c = f->owner;
     uint32_t frontier = f->source->blocks[b].frontier, role = lower_cleanup_role(f, frontier);
     XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
@@ -1025,7 +1025,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     }
     XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
-    if (owners->count) {
+    if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
     }
@@ -1037,7 +1037,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
 static bool lower_cleanup_guard_edge(LowerFunction *f, uint32_t b, const XrXirInstruction *send) {
     XrLirInstruction probe = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,.source=lower_source(f->owner)};
     LowerGuardOwners owners = {0};
-    if (!send) return lower_guard_split(f,b,&probe,XR_LIR_TASK_RAISE_CANCEL,&owners);
+    if (!send) return lower_guard_split(f,b,&probe,XR_LIR_TASK_RAISE_CANCEL,&owners,true);
     const uint32_t *inputs = f->source->operands + send->args[0];
     XrLirValue args[2];
     if (!lower_value(f, inputs[0], &args[0]) || !lower_value(f, inputs[1], &args[1])) return false;
@@ -1045,7 +1045,7 @@ static bool lower_cleanup_guard_edge(LowerFunction *f, uint32_t b, const XrXirIn
     probe.operands = args;
     probe.operand_count = 2;
     bool ok = lower_guard_owners(f, f->blocks[b], &owners) &&
-        lower_guard_split(f,b,&probe,XR_LIR_CHANNEL_SEND_RAISE,&owners);
+        lower_guard_split(f,b,&probe,XR_LIR_CHANNEL_SEND_RAISE,&owners,true);
     xr_free(owners.types);
     xr_free(owners.values);
     xr_free(owners.forward);

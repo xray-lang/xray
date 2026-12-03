@@ -90,3 +90,74 @@ XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t
     }
     return frame;
 }
+
+typedef struct GuardedSleep {
+    XrtSleepWait *wait;
+    XrtTaskResult dependency;
+    int64_t milliseconds;
+    uint32_t source;
+    bool masked, resume;
+    size_t spill_size;
+    void *frame;
+} GuardedSleep;
+
+static void run_guarded_sleep(void *context) {
+    GuardedSleep *call=context;
+    if (call->spill_size) {
+        call->frame=xrt_native_sleep_spill(call->spill_size,call->wait,call->source);
+    } else if (call->resume) {
+        xrt_native_task_check_result(call->dependency,call->source);
+        xrt_native_sleep_finish(call->wait,call->source);
+    } else {
+        if (!call->masked) xrt_native_task_checkpoint(call->source);
+        xrt_native_sleep_begin(call->milliseconds,call->wait,call->source);
+    }
+}
+
+static bool sleep_guard(GuardedSleep *call,XrtSleepFailure *out) {
+    if (!out) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,call->source);
+    *out=(XrtSleepFailure){0};
+    XrtExecutionFailure failure={0};
+    if (xrt_execution_task_guard(run_guarded_sleep,call,&failure)) return false;
+    /* Cancellation unlinks the timer without delivering it. Only a winning
+     * timer may be finished; an abrupt outcome retires the token instead. */
+    xrt_native_sleep_drop(call->wait);
+    if (failure.kind==XRT_FAILURE_VALUE) {
+        const XrtValueFailure *v=&failure.detail.value;
+        *out=(XrtSleepFailure){failure.kind,v->source_id,v->status,v->cancel_scope,
+            v->directory_close_source_id,v->directory_primary,v->directory_secondary};
+    } else if (failure.kind==XRT_FAILURE_HOST_CLOCK) {
+        const XrtHostClockFailure *clock=&failure.detail.clock;
+        *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.scope=clock->kind};
+    } else if (failure.kind==XRT_FAILURE_TYPED_PANIC) {
+        *out=(XrtSleepFailure){.kind=failure.kind,.source=failure.detail.panic.source_id,.code=failure.detail.panic.code};
+    } else xrt_execution_rethrow_take(&failure);
+    return true;
+}
+XRAY_API bool xrt_native_sleep_guard_begin(int64_t ms,XrtSleepWait *wait,XrtSleepFailure *out,bool masked,uint32_t source) {
+    GuardedSleep call={.wait=wait,.milliseconds=ms,.source=source,.masked=masked};
+    return sleep_guard(&call,out);
+}
+XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *wait,XrtTaskResult dependency,XrtSleepFailure *out,uint32_t source) {
+    GuardedSleep call={.wait=wait,.dependency=dependency,.source=source,.resume=true};
+    return sleep_guard(&call,out);
+}
+XRAY_API void *xrt_native_sleep_guard_spill(size_t size,XrtSleepWait *wait,XrtSleepFailure *out,uint32_t source) {
+    if (!size) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    GuardedSleep call={.wait=wait,.spill_size=size,.source=source};
+    (void)sleep_guard(&call,out);
+    return call.frame;
+}
+_Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
+    XrtExecutionFailure failure={.kind=(XrtExecutionFailureKind)saved.kind};
+    if (failure.kind==XRT_FAILURE_VALUE)
+        failure.detail.value=(XrtValueFailure){.status=(XrXirValueStatus)saved.code,.source_id=saved.source,
+            .cancel_scope=saved.scope,.directory_close_source_id=saved.close_source,
+            .directory_primary=saved.primary,.directory_secondary=saved.secondary};
+    else if (failure.kind==XRT_FAILURE_HOST_CLOCK)
+        failure.detail.clock=(XrtHostClockFailure){saved.scope,saved.source,(XrtHostClockReason)saved.code};
+    else if (failure.kind==XRT_FAILURE_TYPED_PANIC)
+        failure.detail.panic=(XrtArithmeticPanic){saved.code,saved.source};
+    else xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,saved.source);
+    xrt_execution_rethrow_take(&failure);
+}

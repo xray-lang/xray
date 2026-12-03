@@ -1,0 +1,11 @@
+import time
+
+fn run(ms: i64) {
+    defer { print("restored") }
+    time.sleep(ms)
+    print(ms)
+}
+
+run(-1)
+run(0)
+run(1)

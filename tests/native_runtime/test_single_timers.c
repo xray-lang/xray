@@ -108,6 +108,52 @@ static void finish_sleep(void *context) {
 static void spill_sleep(void *context) {
     (void)xrt_native_sleep_spill(64, context, 1);
 }
+static void raise_guarded_sleep(void *context) {
+    xrt_native_sleep_raise(*(XrtSleepFailure *)context);
+}
+
+static void guarded_sleep_outcomes(Clock *clock,XrtSingleScheduler *scheduler) {
+    const XrtBillingStats before=xrt_billing_owner_stats(scheduler->billing);
+    XrtSleepWait token={0};
+    XrtSleepFailure saved={0};
+    XrtTaskResult result={0};
+    XrtExecutionFailure failure={0};
+    CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,false,0) && !token.ready);
+    CHECK(xrt_native_sleep_guard_begin(-1,&token,&saved,false,1) && !token.ready);
+    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
+    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.source_id==1);
+    xrt_execution_failure_drop(&failure);
+
+    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,0) && token.ready);
+    CHECK(xrt_native_sleep_guard_resume(&token,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1,.cancel_scope=77},&saved,0));
+    CHECK(!token.ready && !xrt_single_timer_pending(scheduler));
+    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
+    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id==1 && failure.detail.value.cancel_scope==77);
+    xrt_execution_failure_drop(&failure);
+
+    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,true,1) && token.ready);
+    xrt_billing_owner_fail_after(scheduler->billing,0);
+    CHECK(!xrt_native_sleep_guard_spill(64,&token,&saved,1));
+    xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
+    CHECK(!token.ready && !xrt_single_timer_pending(scheduler));
+    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
+    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+
+    CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,1) && token.ready);
+    clock->stopped=true;
+    OK(xrt_single_await(scheduler,token.ready,&result));
+    CHECK(xrt_native_sleep_guard_resume(&token,result,&saved,1));
+    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
+    CHECK(failure.kind==XRT_FAILURE_HOST_CLOCK && failure.detail.clock.source_id==1 &&
+        failure.detail.clock.kind==3 && failure.detail.clock.reason==XRT_CLOCK_READ_FAILED);
+    xrt_execution_failure_drop(&failure);
+    clock->stopped=false;
+    CHECK(!token.ready && !scheduler->live && !xrt_single_timer_pending(scheduler));
+    const XrtBillingStats after=xrt_billing_owner_stats(scheduler->billing);
+    CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
+}
 static void sleep_contract(void *context) {
     Clock *clock = context;
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
@@ -142,6 +188,7 @@ static void sleep_contract(void *context) {
         CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
     }
     CHECK(succeeded);
+    guarded_sleep_outcomes(clock,scheduler);
     start_sleep(&token);
     clock->stopped = true;
     OK(xrt_single_await(scheduler, token.ready, &result));

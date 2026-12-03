@@ -55,6 +55,16 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+/* Sleep failures carry the original scalar value, clock or panic details. */
+typedef struct XrtSleepFailure {
+    uint32_t kind, source, code, scope, close_source;
+    uint64_t primary, secondary;
+} XrtSleepFailure;
+XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
+XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
+_Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure failure);
+
 /* Encode an unsigned return in the scalar step payload without narrowing an
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
