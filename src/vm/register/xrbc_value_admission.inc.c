@@ -178,7 +178,8 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
 static bool rbc_value_dynamic(const XrRbcValueCode *code,const XrLirValueHome *home,const XrtValueImageType *type,
     bool destination) {
     const XrtManagedFrameSpec *frame=&code->homes->frame;
-    if (type->kind!=XRT_VALUE_SUM || !type->dynamic_owners || home->owner_count || home->byte_count ||
+    if ((type->kind!=XRT_VALUE_SUM && type->kind!=XRT_VALUE_NULLABLE) || !type->dynamic_owners ||
+        home->owner_count || home->byte_count ||
         home->first_owner!=SIZE_MAX || home->size!=type->size || home->borrow_source) return false;
     if (!home->value_home) return !destination && !home->temporary_value_home && home->parameter &&
         home->offset==SIZE_MAX;

@@ -335,6 +335,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->kind = XRT_VALUE_NULLABLE; spec->alignment = child.alignment;
         spec->nullable = (XrtValueNullableSpec){0, child.alignment, plan};
         spec->size = child.alignment; spec->owned_count = child.owned_count;
+        spec->dynamic_owners = child.dynamic_owners;
         if (!extent_add(&spec->size, child.size, 1) || !align_size(&spec->size, child.alignment) ||
             !extent_add(scratch_bytes, child.owned_count, sizeof(size_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
         return XR_LIR_VALUE_LAYOUT_OK;

@@ -31,7 +31,7 @@ struct XrtValuePlan {
     _Atomic(int32_t) references;
     bool checked_leaf_owners;
     bool class_payload_only;
-    /* Nesting of dynamic sums below and including this plan; zero when static. */
+    /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
     size_t allocation_bytes, dependency_count;
@@ -232,12 +232,13 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     XrtValueKind kind = element->view.kind;
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
-        kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT &&
+        kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
         !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
-        spec->owned_count != element->view.owned_count) return false;
+        spec->owned_count != element->view.owned_count || spec->dynamic_owners != element->view.dynamic_owners ||
+        (spec->dynamic_owners && element->owner_depth >= XRT_VALUE_OWNER_DEPTH_LIMIT)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i)
         if (spec->owned_offsets[i] != spec->nullable.payload_offset + element->view.owned_offsets[i]) return false;
     return true;
@@ -375,7 +376,8 @@ static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
 static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
-        ((spec->dynamic_owners || spec->json_scalar) && spec->kind != XRT_VALUE_SUM) ||
+        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE) ||
+        (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -478,7 +480,8 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
-    plan->owner_depth = spec->dynamic_owners ? sum_owner_depth(spec) : 0;
+    plan->owner_depth = !spec->dynamic_owners ? 0 : spec->kind == XRT_VALUE_NULLABLE ?
+        spec->nullable.element->owner_depth + 1 : sum_owner_depth(spec);
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
@@ -984,6 +987,10 @@ static uint32_t sum_tag(const XrtValuePlanSpec *view, const unsigned char *paylo
 static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload) {
     const XrtValuePlanSpec *view = &plan->view;
     if (!view->dynamic_owners) return true;
+    if (view->kind == XRT_VALUE_NULLABLE) {
+        uint8_t present = payload[view->nullable.tag_offset];
+        return !present || (present == 1 && owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset));
+    }
     uint32_t tag = sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
@@ -1004,6 +1011,9 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
         }
         return true;
     }
+    if (view->kind == XRT_VALUE_NULLABLE)
+        return !payload[view->nullable.tag_offset] ||
+            owner_walk(view->nullable.element, payload + view->nullable.payload_offset, visit, context);
     XrtValueSumVariantSpec variant = view->sum.variants[sum_tag(view, payload)];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];

@@ -172,17 +172,22 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool record = node && node->kind == XR_XIR_TYPE_NOMINAL &&
             (class_type ? lower_class_description(c, frame->type, &description, &base) : lower_record_description(c, frame->type, &description));
         if (class_type && !record) return false;
+        bool enumeration = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, frame->type);
+        if (enumeration && xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
+            c->source->types, frame->type, &description) != XR_XIR_OK) {
+            good = lower_unsupported(c, "enum type has no resolved Checked variants"); break;
+        }
         bool callable = node && node->kind == XR_XIR_TYPE_CALLABLE;
         bool tuple = node && node->kind == XR_XIR_TYPE_TUPLE;
-        if (!node || (!record && !callable && !tuple && node->kind != XR_XIR_TYPE_NULLABLE)) {
+        if (!node || (!record && !enumeration && !callable && !tuple && node->kind != XR_XIR_TYPE_NULLABLE)) {
             good = lower_unsupported(c, "Nullable payload has no inline POD layout"); break;
         }
         uint32_t count = record ? description.field_count + description.instance->argument_count + (base != 0) :
-            callable ? node->parameter_count + 1u : tuple ? node->parameter_count : 1u;
+            enumeration ? description.field_count : callable ? node->parameter_count + 1u : tuple ? node->parameter_count : 1u;
         if (frame->next < count) {
             XrXirType dependency = node->element;
             bool class_field = class_type && frame->next < description.field_count;
-            if (record) {
+            if (record || enumeration) {
                 if (frame->next < description.field_count) {
                     XrXirFieldDescription member = {0};
                     if (!lower_record_member(c, &description, frame->next, &member)) { good = false; break; }
@@ -219,6 +224,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             continue;
         }
         if (record) good = lower_record_finish(c, frame->type, &description, class_type, base);
+        else if (enumeration) good = lower_receive_enum_sum(c, frame->type);
         else if (callable) good = lower_receive_callable(c, frame->type, node);
         else if (tuple) good = lower_tuple_finish(c, frame->type, node);
         else {

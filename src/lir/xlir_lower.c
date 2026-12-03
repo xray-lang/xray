@@ -495,6 +495,7 @@ static bool lower_build(Lower *c, XrLirStatus status) {
 }
 
 static bool lower_receive_type(Lower *, XrXirType);
+static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
 #include "xlir_lower_record_types.inc.c"
 
