@@ -24,7 +24,9 @@ typedef struct TaskStart {
     XrtNativeTaskOwnedStart owned;
     XrtTaskFrameDrop drop_context;
     void *context;
-    uint32_t worker_id, source_id;
+    /* ID-based entries and native scalar leaves use distinct call ABIs. */
+    union { uint32_t worker_id; bool isolated_scalar; };
+    uint32_t source_id;
 } TaskStart;
 struct XrtSingleTask {
     XrtSingleTask *hash_next, *waiting_first, *waiting_last, *dependency, *wait_previous;

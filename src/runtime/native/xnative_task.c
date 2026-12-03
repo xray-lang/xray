@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "xnative_scalar_worker.inc.c"
+
 typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
@@ -246,7 +248,7 @@ static XrtTaskStep invoke(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->start.worker) return t->start.worker(t->start.context,t->start.worker_id,arguments,t->argument_count);
     if (t->start.owned) return t->start.owned(t->start.context);
     if (t->start.native) return t->start.native(arguments,t->argument_count);
-    return (XrtTaskStep){.result=t->start.leaf(arguments,t->argument_count)};
+    return (XrtTaskStep){.result=scalar_entry(t->start.leaf,arguments,t->argument_count)};
 }
 static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
     XrtSingleTask *dep=lookup(s,t->step.wait_for);
@@ -499,13 +501,17 @@ static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *n
     if (!next->wait_for && s->fault==XRT_MANAGED_OK) finish(s,t);
 }
 /* Steps run without a landing pad of their own; the driving loop holds one. */
-static void run_one(XrtSingleScheduler *s) {
+static XrtSingleTask *claim_ready(XrtSingleScheduler *s) {
     XrtSingleTask *t=s->first;
     s->first=t->next;
     if (!s->first) s->last=NULL;
     t->state=TASK_RUNNING;
     t->started=true;
     t->next=NULL;
+    return t;
+}
+static void run_one(XrtSingleScheduler *s) {
+    XrtSingleTask *t=claim_ready(s);
     s->current=t;
     XrtTaskStep next=invoke(s,t);
     s->current=NULL;
@@ -537,7 +543,7 @@ static bool drive_done(const XrtSingleScheduler *s,const XrtSingleTask *until,bo
 static XR_NOINLINE bool bound_here(const XrtSingleScheduler *s) {
     return xrt_execution_tasks()==s;
 }
-static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
+static XrtManagedStatus drive_single_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
     while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
         if (s->timers && xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
         if (drive_done(s,until,root)) break;
@@ -549,6 +555,35 @@ static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,b
         if (s->unobserved && bound_here(s)) break;
     }
     return s->fault;
+}
+/* Mutable scheduler records, cancellation, completion, and waiters stay on
+ * this thread. A worker only receives immutable arguments after their ready
+ * publication has been claimed. Cancellable work is checked before claim. */
+static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
+    while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
+        bool timers=xrt_single_timer_pending(s);
+        bool working=s->scalar_worker && s->scalar_worker->task;
+        if (timers) xrt_single_timer_step(s,!s->first && !working);
+        if (drive_done(s,until,root)) break;
+        XrtTaskResult result={0};
+        XrtSingleTask *done=scalar_worker_take(s->scalar_worker,!s->first,timers,&result);
+        if (done) {
+            step_end(s,done,&(XrtTaskStep){.result=result});
+        } else if (s->first) {
+            if (!working && s->first->next && s->first->start.leaf && s->first->start.isolated_scalar && !s->first->cancel_requested) {
+                s->fault=scalar_worker_prepare(s);
+                if (s->fault==XRT_MANAGED_OK) scalar_worker_publish(s->scalar_worker,claim_ready(s));
+            } else run_one(s);
+        } else if (!working && !xrt_single_timer_pending(s)) break;
+        if (s->unobserved && bound_here(s)) break;
+    }
+    return s->fault;
+}
+static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
+    return s->extra_scalar_worker ? drive_scalar_tasks(s,until,root) : drive_single_tasks(s,until,root);
+}
+XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
+    return s->first || (s->scalar_worker && s->scalar_worker->task);
 }
 typedef struct Drive {
     XrtSingleScheduler *scheduler;
@@ -635,6 +670,7 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
+    scalar_worker_dispose(s);
     task_array_detach(s);
     while (s->races) race_drop(s,&s->races);
     xrt_managed_ops_drop(s->failure_snapshot_ops);
@@ -668,6 +704,9 @@ static XrtTaskId native_spawn(TaskStart start,const int64_t *args,uint32_t count
 }
 XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source);
+}
+XRAY_API XrtTaskId xrt_native_task_spawn_scalar(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
+    return native_spawn((TaskStart){.leaf=worker,.isolated_scalar=true,.source_id=source},args,count,source);
 }
 XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source);

@@ -937,6 +937,27 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         "xrl_send_done%u: v%u = 0; }\n",text ? "string_" : "",group,site,group,c->task_pc,v->result);
 }
 
+/* This closed subset has no panic, suspension, managed values or shared
+ * state. Its generated entry needs only its own C stack and copied scalars. */
+static bool c_isolated_scalar_worker(const XrLirFunctionData *f) {
+    if (f->kind==XR_LIR_FUNCTION_EXTERNAL || f->result!=XR_LIR_I64 || f->has_cleanups || f->error) return false;
+    for (uint32_t p=0;p<f->parameter_count;++p) if (f->parameter_types[p]!=XR_LIR_I64) return false;
+    for (uint32_t i=0;i<f->value_count;++i) {
+        if (f->values[i].type<XR_LIR_I1 || f->values[i].type>XR_LIR_U64) return false;
+    }
+    for (uint32_t b=0;b<f->block_count;++b) {
+        const XrLirBlockData *block=&f->blocks[b];
+        for (uint32_t i=0;i<block->instruction_count;++i) {
+            switch (block->instructions[i].view.op) {
+            case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+            case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
+            case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
+            default: return false;
+            }
+        }
+    }
+    return true;
+}
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {
@@ -974,7 +995,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         bool step = v->bits == XR_LIR_GO_MAY_SUSPEND;
         c_format(c, "    v%" PRIu32 " = %s(%s%" PRIu32 ", ", v->result,
-            step ? "xrt_native_task_spawn_step" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);
+            step ? "xrt_native_task_spawn_step" : c_isolated_scalar_worker(worker) ?
+                "xrt_native_task_spawn_scalar" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);
         c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
         c_task_source_name(c, v);

@@ -16,6 +16,7 @@ typedef struct XrtSingleTask XrtSingleTask;
 struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
+    struct XrtScalarWorker *scalar_worker;
     XrtTimerWheel *timers;
     XrtTimerClock timer_clock;
     XrtSingleTask **buckets;
@@ -32,7 +33,7 @@ struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
-    bool driving, disposing, native_cancel_mask, root_woken;
+    bool driving, disposing, native_cancel_mask, root_woken, extra_scalar_worker;
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */
     XrtMetadataPool channel_waits;
@@ -83,6 +84,7 @@ XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *, XrtTaskId, c
 XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTaskResult *output);
 XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);
+XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *);
 XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC void xrt_single_checkpoint(XrtSingleScheduler *, uint32_t source_id);

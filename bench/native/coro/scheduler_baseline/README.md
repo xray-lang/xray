@@ -87,7 +87,7 @@ different seeds, execute two million dependent affine updates per task and
 check the same modulo-2^64 checksum against an independent logarithmic-time
 oracle. Each new process measures spawn through completion on a monotonic
 clock. One warmup precedes five rotating rounds. Each Go process reports its
-actual GOMAXPROCS. The product receives XRAY_WORKERS=1 or 8. A separate
+actual GOMAXPROCS. By default the product receives XRAY_WORKERS=1 or 8. A separate
 untimed build assigns a thread-local identifier on each thread entering a
 fresh task and checks that it recorded all 64 entries in both backends. The
 report shows the observed number of threads executing these tasks, including
@@ -100,7 +100,7 @@ and the ratio between the two requested configurations.
 
 ### First multi-worker integration boundary
 
-In the current product, `xrt_single_enqueue` in
+On the single-worker path, `xrt_single_enqueue` in
 `src/runtime/native/xnative_task_record.h` links a ready task into one FIFO.
 `run_one` in `src/runtime/native/xnative_task.c` takes the item, installs
 the scheduler's single `current` pointer, calls its start/resume function
@@ -126,3 +126,13 @@ during transfer. The archived fixed-capacity ring and its owner/thief tests
 can be adapted to this runnable type once its lifetime is explicit. Calling
 the current `run_one` concurrently would race the shared current task and
 intrusive state, even with a correct ready queue.
+
+The native scalar slice accepts `XRAY_WORKERS=2` and uses at most one
+additional thread for generated closed integer leaves. Each submitted job
+borrows the argument tail under its existing execution pin. The scheduler
+owner settles results, drives timers and retains its ordinary inline path
+when the worker request is absent or one. VM tasks and native tasks with
+external effects still run on the scheduler owner. Request the two-thread
+control with `product_compute.py --parallel-request 2 --samples 9 --output result.json`.
+Its observer records the distribution of all 64 actual entries. Task335's
+eight-worker scaling criterion requires an independent eight-thread observation.
