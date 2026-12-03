@@ -650,8 +650,7 @@ static void c_task_restore(LirC *c, uint32_t site) {
  * byte, so only scalars, borrowed leaves and endpoint parameters are copied.
  * Resuming links the same frame into the root that runs the next step: the
  * continuation sees exactly the state an immediate completion would have. */
-static void c_task_save_frame(LirC *c, uint32_t site) {
-    c_task_held_views(c, false);
+static void c_task_frame_fields(LirC *c, uint32_t site, bool captures_retained) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
     for (uint32_t id = 1; id <= f->value_count && c_request_poll(c); ++id) {
@@ -662,6 +661,10 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
                 c_value(c, id);
                 c_text(c, ".f1;\n");
             }
+        } else if (captures_retained && (c_task_callable_parameter(c, id) || c_task_borrowed_parameter(c, id))) {
+            c_format(c, "        frame->v%u = ", id);
+            c_value(c, id);
+            c_text(c, ";\n");
         } else if (c_task_callable_parameter(c, id)) {
             c_task_save_callable(c, id, site);
         } else if (c_task_borrowed_parameter(c, id)) {
@@ -677,6 +680,11 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
             c_text(c, ";\n");
         }
     }
+}
+
+static void c_task_save_frame(LirC *c, uint32_t site) {
+    c_task_held_views(c, false);
+    c_task_frame_fields(c, site, false);
     c_format(c, "        if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n"
         "            if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 ");\n"
         "            frame->root = xrl_root; }\n", site);
@@ -746,6 +754,38 @@ static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const c
     c_format(c, "        return (XrtTaskStep){.wait_for=frame->%s.ready, .resume=%s%" PRIu32
         ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=%s};\n",
         member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, masked);
+}
+
+/* Prepare all fallible work before the scheduler owns the continuation. Its
+ * old fields and the active homes stay intact if a later capture fails. */
+static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    uint32_t captures = 0;
+    for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        uint32_t id = f->parameters[p];
+        bool callable = c_task_callable_parameter(c, id);
+        if (!c_task_spilled(c, id, c->task_pc) || (!callable && !c_task_borrowed_parameter(c, id))) continue;
+        if (!captures) c_text(c, "        const XrtSleepCapture captures[] = {\n");
+        ++captures;
+        c_format(c, "            {frame->v%u%s, ", id, callable ? ".owner" : "");
+        c_value(c, id);
+        c_text(c, callable ? ".owner},\n" : "},\n");
+    }
+    if (captures) c_text(c, "        };\n");
+    c_task_held_views(c, false);
+    if (c->task_parks_frame || captures) {
+        c_format(c, "        if (xrt_native_sleep_guard_park(&pending, &xrl_sleep_failure, %s, %s, %u, %u)) {\n"
+            "            if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }\n"
+            "            v%u = 1; goto xrl_sleep_done%u;\n        }\n",
+            c->task_parks_frame ? "xrl_root, xrl_frame, &frame->owned" : "NULL, NULL, NULL",
+            captures ? "captures" : "NULL", captures, site, result, c->task_pc);
+    }
+    if (c->task_parks_frame) c_text(c, "        if (xrl_frame) frame->root = xrl_root;\n");
+    c_task_frame_fields(c, site, true);
+    c_format(c, "        frame->sleep = pending;\n"
+        "        return (XrtTaskStep){.wait_for=pending.ready, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
+        " .cancel_masked=xrt_native_task_cancel_masked()};\n",
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
 }
 
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -963,9 +1003,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = xrt_native_sleep_guard_begin(",v->result);
         c_value(c,v->operands[0]);
         c_format(c,", &pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n      if (pending.ready) {\n",site);
-        c_format(c,"        if (!frame) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
+        c_format(c,"        bool fresh = !frame;\n        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
             "        if (!frame) { v%u = 1; goto xrl_sleep_done%u; }\n",site,v->result,c->task_pc);
-        c_task_park_leaf(c,site,"sleep",NULL,"xrt_native_task_cancel_masked()",false);
+        c_guarded_sleep_park(c, site, v->result);
         c_format(c,"      }\n      goto xrl_sleep_done%u;\nxrl_resume%u: ;\n",c->task_pc,c->task_pc);
         if (c->task_parks_frame) c_task_resume_homes(c,site);
         else c_task_restore_values(c,site);

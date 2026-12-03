@@ -63,6 +63,12 @@ typedef struct XrtSleepFailure {
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
 XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
+/* Retain every changed parameter before detaching the active homes. On failure
+ * the caller still owns its original activation and can run lexical cleanups. */
+typedef struct XrtSleepCapture { XrtManagedHeader *previous, *next; } XrtSleepCapture;
+struct XrtManagedRoot;
+XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *, XrtSleepFailure *, struct XrtManagedRoot *,
+    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const XrtSleepCapture *, size_t, uint32_t source);
 _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure failure);
 
 /* Encode an unsigned return in the scalar step payload without narrowing an
