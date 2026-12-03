@@ -1,0 +1,5 @@
+class Box {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+const key = TaskLocal<Box>(Box(3))

@@ -520,6 +520,10 @@ XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
     XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(CHANNEL_SEND_RAISE) {
+    if (!stack->values || !stack->values->top || stack->values->top->depth != stack->depth) return XR_RBC_INVALID;
+    xrt_native_channel_send_raise(stack->values->top->send_failure);
+}
 XR_RBC_CASE(TASK_RAISE_CANCEL) {
     xrt_native_task_raise_cancel(XR_RBC_SOURCE());
 }

@@ -275,6 +275,16 @@ typedef struct DeferStmtNode {
 typedef enum XrSourceScopeMode {
     XR_SOURCE_SCOPE_NORMAL = 0, XR_SOURCE_SCOPE_ISOLATED = 2
 } XrSourceScopeMode;
+typedef struct ProvideBinding {
+    AstNode *key, *value;
+} ProvideBinding;
+
+typedef struct ProvideBlockNode {
+    ProvideBinding *bindings;
+    int count;
+    AstNode *body;
+} ProvideBlockNode;
+
 typedef struct ScopeBlockNode {
     AstNode *body;
     uint8_t scope_mode;  // XrSourceScopeMode; no execution permission is encoded here.

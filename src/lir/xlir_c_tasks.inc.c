@@ -12,18 +12,18 @@ static bool c_task_step(const LirC *c, uint32_t id) {
 }
 
 static bool c_channel_wait(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
+    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
 }
 /* An untimed begin is its own cancellation checkpoint and records the mask. */
 static bool c_channel_checked(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
 
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
-        op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
+        op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
@@ -403,6 +403,8 @@ static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
+    if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SEND)
+        c_text(c, "    XrtChannelSendFailure xrl_send_failure = {0};\n");
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtSingleScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
@@ -939,6 +941,23 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_CHANNEL_SEND_RAISE) {
+        c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
+        return;
+    }
+    if (v->op == XR_LIR_CHANNEL_SEND_GUARD) {
+        ++c->task_pc;
+        c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_string_send_guard(", v->result);
+        c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
+        c_format(c, ", &pending, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
+        c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
+        c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
+        if (c->task_parks_frame) c_task_resume_homes(c, site);
+        else c_task_restore_values(c, site);
+        c_format(c, "      v%u = xrt_native_channel_string_send_guard_resume(&frame->wait, dependency, "
+            "&xrl_send_failure, %u);\nxrl_channel_ready%u: ; }\n", v->result, site, c->task_pc);
+        return;
+    }
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {
         c_scope_send(c,v,c_current_group(c),site);
         return;

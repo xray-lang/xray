@@ -487,6 +487,29 @@ TEST(parser_select_closed_has_its_own_arm_and_contextual_name) {
     teardown();
 }
 
+TEST(parser_provide_context_and_ordered_bindings) {
+    setup();
+    AstNode *stmt = parse_first("provide key = f(1, 2), next = key { provide next = 3 { print(next) } }");
+    ASSERT_NOT_NULL(stmt);
+    ASSERT_EQ_INT(stmt->type, AST_PROVIDE_BLOCK);
+    const ProvideBlockNode *block = &stmt->as.provide_block;
+    ASSERT_EQ_INT(block->count, 2);
+    ASSERT_STR_EQ(block->bindings[0].key->as.variable.name, "key");
+    ASSERT_EQ_INT(block->bindings[0].value->type, AST_CALL_EXPR);
+    ASSERT_STR_EQ(block->bindings[1].key->as.variable.name, "next");
+    ASSERT_EQ_INT(block->body->as.block.statements[0]->type, AST_PROVIDE_BLOCK);
+    teardown();
+}
+
+TEST(parser_provide_requires_a_named_binding_and_a_block) {
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide key = 1, 2 = 3 {}"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide key = 1"));
+    teardown();
+}
+
 TEST(parser_select_closed_requires_receiver_and_arrow) {
     setup();
     ASSERT_NULL(parse_program(X_session, "select { closed => {} }"));
@@ -1805,6 +1828,8 @@ int main(void) {
     RUN_TEST(parser_if_else);
     RUN_TEST(parser_while_stmt);
     RUN_TEST(parser_for_stmt);
+    RUN_TEST(parser_provide_context_and_ordered_bindings);
+    RUN_TEST(parser_provide_requires_a_named_binding_and_a_block);
     RUN_TEST(parser_select_wildcard_default_arm);
     RUN_TEST(parser_select_channel_arrow_remains_arm_delimiter);
     RUN_TEST(parser_select_closed_has_its_own_arm_and_contextual_name);

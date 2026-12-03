@@ -631,6 +631,42 @@ static AstNode *parse_scope_body(Parser *parser, uint8_t scope_mode) {
     return node;
 }
 
+XR_FUNC AstNode *xr_parse_provide_block(Parser *parser) {
+    int line = parser->current.line;
+    xr_parser_advance(parser);
+    ProvideBinding *bindings = NULL;
+    int count = 0, capacity = 0;
+    do {
+        if (!xr_parser_healthy(parser)) return NULL;
+        Token key_token = parser->current;
+        if (!xr_parser_match(parser, TK_NAME)) {
+            xr_parser_error_at_current(parser, "expected a TaskLocal key name after ','");
+            return NULL;
+        }
+        if (!xr_parser_match(parser, TK_ASSIGN)) {
+            xr_parser_error_at_current(parser, "expected '=' after TaskLocal key name");
+            return NULL;
+        }
+        char *name = xr_parser_token_string(parser, &key_token);
+        if (!name) return NULL;
+        AstNode *key = xr_ast_variable(parser->compiler_session, name, key_token.line);
+        if (!key) return NULL;
+        key->column = key_token.column;
+        AstNode *value = xr_parse_expression(parser);
+        if (!value || !xr_parser_healthy(parser)) return NULL;
+        ProvideBinding binding = {key, value};
+        XR_PARSE_PUSH(parser, bindings, count, capacity, binding);
+    } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (!xr_parser_match(parser, TK_LBRACE)) {
+        xr_parser_error_at_current(parser, "expected '{' after TaskLocal bindings");
+        return NULL;
+    }
+    AstNode *body = xr_parse_block(parser);
+    if (!body || !xr_parser_healthy(parser)) return NULL;
+    return xr_ast_provide_block(parser->compiler_session, bindings, count, body, line);
+}
+
 AstNode *xr_parse_scope_block(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     return parse_scope_body(parser, XR_SOURCE_SCOPE_NORMAL);

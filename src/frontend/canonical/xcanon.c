@@ -841,6 +841,11 @@ static void canon_node(XrCanonCtx *ctx, AstNode *node) {
             canon_node(ctx, node->as.ternary.false_expr);
             break;
 
+        case AST_PROVIDE_BLOCK:
+            for (int i = 0; i < node->as.provide_block.count; ++i)
+                canon_node(ctx, node->as.provide_block.bindings[i].value);
+            canon_node(ctx, node->as.provide_block.body);
+            break;
         case AST_SCOPE_BLOCK:
             canon_node(ctx, node->as.scope_block.body);
             break;

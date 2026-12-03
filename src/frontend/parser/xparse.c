@@ -1265,8 +1265,21 @@ AstNode *xr_parse_statement(Parser *parser) {
     }
     return node;
 }
+static bool parser_starts_provide(Parser *parser) {
+    if (!xr_parser_check_name(parser, "provide")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+            sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    Token key = xr_scanner_scan(&lookahead);
+    if (key.type != TK_NAME || key.line != parser->current.line) return false;
+    Token equals = xr_scanner_scan(&lookahead);
+    return equals.type == TK_ASSIGN && equals.line == key.line;
+}
+
 static AstNode *parse_statement_body(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
+    if (parser_starts_provide(parser)) return xr_parse_provide_block(parser);
     if (parser->current.type == TK_NAME) {
         Parser checkpoint;
         if (xr_compile_state_copy(parser->state, &checkpoint, parser, sizeof(checkpoint)) != XR_COMPILE_RESOURCE_OK) return NULL;

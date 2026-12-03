@@ -334,7 +334,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (!rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
-        case XR_RBC_TASK_RAISE_CANCEL: return rbc_string_exit(s);
+        case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return rbc_string_exit(s);
         case XR_RBC_TASK_CHECK_CANCELLED: break;
         case XR_RBC_TASK_CANCEL:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;

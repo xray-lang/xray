@@ -2079,6 +2079,8 @@ const char *xr_ast_typename(AstNodeType type) {
             return "SelectCase";
         case AST_DEFER_STMT:
             return "DeferStmt";
+        case AST_PROVIDE_BLOCK:
+            return "ProvideBlock";
         case AST_SCOPE_BLOCK:
             return "ScopeBlock";
         case AST_YIELD_STMT:
@@ -2795,6 +2797,14 @@ AstNode *xr_ast_defer_stmt(XrCompilerSession *session, AstNode *body, int line) 
     AstNode *node = alloc_node(session, AST_DEFER_STMT, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     node->as.defer_stmt.body = body;
+    return node;
+}
+
+AstNode *xr_ast_provide_block(XrCompilerSession *session, ProvideBinding *bindings, int count,
+    AstNode *body, int line) {
+    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
+    AstNode *node = alloc_node(session, AST_PROVIDE_BLOCK, line);
+    if (node) node->as.provide_block = (ProvideBlockNode){bindings, count, body};
     return node;
 }
 

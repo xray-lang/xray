@@ -509,6 +509,21 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_newline(ctx);
             break;
 
+        case AST_PROVIDE_BLOCK: {
+            const ProvideBlockNode *block = &node->as.provide_block;
+            xfmt_write_indent(ctx);
+            xfmt_write_str(ctx, "provide ");
+            for (int i = 0; i < block->count; ++i) {
+                if (i) xfmt_write_str(ctx, ", ");
+                xfmt_emit_expression(ctx, block->bindings[i].key);
+                xfmt_write_str(ctx, " = ");
+                xfmt_emit_expression(ctx, block->bindings[i].value);
+            }
+            xfmt_write_space(ctx);
+            xfmt_emit_block(ctx, block->body);
+            xfmt_write_newline(ctx);
+            break;
+        }
         case AST_SCOPE_BLOCK: {
             xfmt_write_indent(ctx);
             xfmt_scope(ctx, node);

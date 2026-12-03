@@ -1,0 +1,12 @@
+fn send(tx: Sender<string>, id: i64) {
+    const message = "payload ${id}"
+    defer { print("done") }
+    tx.send(message)
+    print(message)
+}
+fn main() {
+    const (tx, rx) = Channel<string>(1)
+    send(tx, 41)
+    print(match (rx.recv()) { Recv.Value { value: msg } => msg, _ => "closed" })
+}
+main()

@@ -53,6 +53,7 @@ typedef struct RbcFormalOwner {
     size_t slot;
 } RbcFormalOwner;
 struct RbcValueActivation {
+    XrtChannelSendFailure send_failure;
     RbcValueActivation *previous;
     /* The selected edge may move owners before publishing the awaited owner. */
     XrtManagedHeader *awaited_owner;
@@ -2094,6 +2095,30 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             (uint64_t)value : rbc_value_register(stack,activation,access.other)->bits;
         return XRT_MANAGED_OK;
     }
+    case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
+        bool failed;
+        if (stack->guarded_send_wait) {
+            failed = xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->send_dependency,
+                &activation->send_failure, source);
+            stack->guarded_send_wait = stack->resuming_wait = false;
+            stack->send_dependency = (XrtTaskResult){0};
+        } else {
+            const XrtStringBacking *value = NULL;
+            status = rbc_value_string_borrow(activation, access.other, &value);
+            if (status != XRT_MANAGED_OK) return status;
+            failed = xrt_native_channel_string_send_guard(endpoint, (XrtManagedHeader *)value,
+                &stack->channel_wait, &activation->send_failure, source);
+            if (stack->channel_wait.ready) {
+                stack->scheduler = xrt_execution_tasks();
+                stack->task_wait = stack->channel_wait.ready;
+                stack->task_wait_source = source;
+                stack->guarded_send_wait = true;
+                return XRT_MANAGED_OK;
+            }
+        }
+        rbc_value_register(stack,activation,access.result)->bits = failed;
+        return XRT_MANAGED_OK;
+    }
     case XR_RBC_VALUE_CHANNEL_SEND: {
         if (kind==XRT_VALUE_SENDER_STRING) {
             const XrtStringBacking *value=NULL;
@@ -2328,7 +2353,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc = activation->atomic_retry ? pc - 1 : pc;
         return XR_RBC_OK;
     }
-    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {
+    if ((access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) ||
+        access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
             access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)

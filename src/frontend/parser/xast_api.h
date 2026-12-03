@@ -405,6 +405,7 @@ XR_FUNC AstNode *xr_ast_select_stmt(XrCompilerSession *session, AstNode **cases,
 XR_FUNC AstNode *xr_ast_defer_stmt(XrCompilerSession *session, AstNode *body, int line);
 
 // Create scope block node (supports scope mode)
+XR_FUNC AstNode *xr_ast_provide_block(XrCompilerSession *, ProvideBinding *, int count, AstNode *body, int line);
 XR_FUNC AstNode *xr_ast_scope_block(XrCompilerSession *session, AstNode *body, uint8_t scope_mode,
                                     int line);
 

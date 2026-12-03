@@ -1,0 +1,16 @@
+fn send(tx: Sender<string>, started: Sender<i64>) -> i64 {
+    started.send(1)
+    defer { print("cancel cleanup") }
+    tx.send("owned payload")
+    return 99
+}
+fn main() {
+    const (tx, rx) = Channel<string>(0)
+    const (ready, seen) = Channel<i64>(0)
+    var writer = go send(tx, ready)
+    print(seen.recvOr(0))
+    writer.cancel()
+    print(await writer)
+    print(rx.isClosed())
+}
+main()

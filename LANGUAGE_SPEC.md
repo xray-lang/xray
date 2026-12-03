@@ -807,6 +807,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
+| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
