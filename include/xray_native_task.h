@@ -43,6 +43,11 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+/* Encode an unsigned return in the scalar step payload without narrowing an
+ * out-of-range value. Conversion back to uint64_t recovers the same number. */
+static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
+    return value <= INT64_MAX ? (int64_t)value : -1 - (int64_t)(UINT64_MAX - value);
+}
 typedef struct XrtTaskScope XrtTaskScope;
 typedef enum XrtScopeExit {
     XRT_SCOPE_NORMAL, XRT_SCOPE_TRANSFER, XRT_SCOPE_PARENT_CANCEL, XRT_SCOPE_MEMBER_CANCEL

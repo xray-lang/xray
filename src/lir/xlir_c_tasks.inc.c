@@ -74,11 +74,11 @@ static void c_task_calls(LirC *c) {
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
-                        if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_UNIT)) {
+                        if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
                         for (uint32_t p = 0; p < target->parameter_count; ++p)
-                            if (target->parameter_types[p] != XR_LIR_I64) {
+                            if (target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
                             }
                         for (uint32_t t = 0; t < c->constructed_count; ++t)
@@ -165,11 +165,12 @@ static uint32_t c_task_channel_owners(const LirC *c, XrLirType type) {
     return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED || kind == XR_LIR_SELECT_STRING_CLOSED ? 1 : 0;
 }
 
-static bool c_task_borrowed_parameter(const LirC *c, uint32_t id) {
+static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     const XrLirValueData *value = &f->values[id - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     return value->parameter && !value->block && (xr_lir_channel_endpoint(value->type) ||
+        (value->type == XR_LIR_ARRAY && c_step_typed_arguments(c, count, f->parameter_types)) ||
         (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(count, f->parameter_types)));
 }
 
@@ -251,12 +252,12 @@ static void c_task_frame(LirC *c) {
     c->task_parks_aggregates = false;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64 && !c_task_callable_parameter(c, f->parameters[p]) &&
+        if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
-    if (f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64)) {
+    if (f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 && f->result != XR_LIR_U64)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");
         return;
     }
