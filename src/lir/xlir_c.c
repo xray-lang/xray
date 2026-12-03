@@ -43,7 +43,8 @@ typedef struct LirCConstructedType {
 } LirCConstructedType;
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
-    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u };
+    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
+    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -58,7 +59,8 @@ typedef struct LirC {
     size_t length, capacity;
     uint32_t *closure;
     uint32_t closure_count;
-    uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
+    uint16_t *seen;
+    uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
     struct LirCTaskLive { uint32_t birth, last; bool spilled; } *task_live;
     uint8_t *task_spills;
@@ -584,6 +586,10 @@ static void c_path(LirC *, const XrLirSource *);
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->callee && v->callee <= c->request->module->function_count) {
+        bool root_call = c->function.id == c->request->entry.id && v->op == XR_LIR_CALL;
+        c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+    }
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
@@ -854,7 +860,7 @@ static void c_admit(LirC *c) {
                                                   (size_t) count * sizeof(uint32_t), &queue)))
         return;
     c->closure = queue;
-    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, 1, &seen)))
+    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*c->seen), &seen)))
         return;
     c->seen = seen;
     c_visit(c, c->request->entry.id);
@@ -1916,7 +1922,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         }
         c_signature(c, false);
-        uint8_t roles = c->seen[c->function.id - 1];
+        uint16_t roles = c->seen[c->function.id - 1];
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)

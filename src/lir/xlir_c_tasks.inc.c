@@ -29,6 +29,21 @@ static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
         ret->operand_count == 1 && ret->operands[0] == call->result : ret->operand_count == 0);
 }
 
+/* A scalar adapter called only by a synchronous image root is itself still
+ * on the root stack. Its direct call can drive the callee without allocating
+ * another continuation or catching the same failure at every resume. */
+static bool c_task_root_adapter(const LirC *c, uint32_t id) {
+    uint16_t roles = c->seen[id - 1], root_roles = c->seen[c->request->entry.id - 1];
+    if (!(roles & LIR_C_CALLED_FROM_ROOT) || (roles & (LIR_C_NONROOT_USE | LIR_C_TASK_BODY)) ||
+        (root_roles & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE | LIR_C_TASK_BODY))) return false;
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    if (f->block_count != 1 || f->parameter_count || f->closure.callable || f->error || f->result > XR_LIR_F64 ||
+        f->cleanup_owner || f->scope_count || f->blocks[0].cleanup) return false;
+    for (uint32_t i = 0; i < f->value_count; ++i)
+        if (f->values[i].type < XR_LIR_UNIT || f->values[i].type > XR_LIR_F64) return false;
+    return true;
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other synchronous call
  * sites need a separate continuation of their own. */
@@ -44,6 +59,7 @@ static void c_task_calls(LirC *c) {
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
             uint32_t id = c->closure[n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+            bool root_driver = c_task_root_adapter(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
@@ -54,7 +70,7 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
-                    if (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY)) continue;
+                    if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
                         bool forward = !f->parameter_count && f->block_count == 1 &&
                             block->instruction_count == 2 && c_task_tail_call(block, i);

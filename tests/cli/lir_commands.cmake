@@ -543,7 +543,7 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
         target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/include" "${probe_dir}")
         target_link_libraries(${target} PRIVATE xray_native_runtime)
     endfunction()
-    xray_add_task_probe(test_native_task_frame_counts task_await/ready task_frame_probe.c)
+    xray_add_task_probe(test_native_task_frame_counts task_await/root_scalar_adapter task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
     set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 
