@@ -1119,7 +1119,7 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
-        if (xr_lir_task_type(physical.payload) && slot->module == d->root_module && slot->mutable) {
+        if (xr_lir_task_handle(physical.payload) && slot->module == d->root_module && slot->mutable) {
             if (!c->initializer_tasks)
                 c->initializer_tasks = lower_alloc(c, d->slot_count, sizeof(*c->initializer_tasks));
             if (!c->initializer_tasks) return false;
@@ -1766,7 +1766,7 @@ static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op, const uint8_t *uses) {
     if (op->op != XR_XIR_TASK_AWAIT || !lower_lexical_defer_frontier(f, frontier)) return false;
     XrLirType task = lower_type(c, xr_xir_operand_type(f, op->args[0]));
-    if (!xr_lir_task_type(task) || task == XR_LIR_TASK_UNIT_ERROR) return false;
+    if (!xr_lir_task_type(task)) return false;
     if (task == XR_LIR_TASK_UNIT) return true;
     const XrXirBlock *normal = &f->blocks[op->targets[0]];
     if (!uses || !normal->count || normal->frontier != frontier || uses[normal->first]) return false;
@@ -1972,7 +1972,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         uint32_t first, count;
         if (!xr_xir_direct_argument_range(op, &first, &count)) return lower_unsupported(c, "go argument range");
         if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-            !xr_lir_task_type(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
+            !xr_lir_task_handle(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
         bool typed = lower_type(c,op->type) == XR_LIR_TASK_UNIT_ERROR;
@@ -2013,7 +2013,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) {
         XrLirType task = lower_type(c,xr_xir_operand_type(f,op->args[0]));
-        return (xr_lir_task_type(task) && task != XR_LIR_TASK_UNIT_ERROR) ||
+        return xr_lir_task_type(task) ||
             lower_unsupported(c, "await Task result or error type");
     }
     if (op->op == XR_XIR_TASK_TIMEOUT)
@@ -2342,10 +2342,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
-    if (xr_lir_task_type(lower_type(c, f->result)))
+    if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_task_type(lower_type(c, f->parameters[p])))
+        if (xr_lir_task_handle(lower_type(c, f->parameters[p])))
             return lower_unsupported(c, "task handle passed across a function boundary");
     if (!lower_timeout_error_types(c,f) || !lower_class_calls_plan(c,function) ||
         !lower_receive_type(c, f->result)) return false;
@@ -2989,7 +2989,7 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
 static bool lower_task_local(const LowerFunction *f, uint32_t block, uint32_t cell) {
     if (!f->task_predecessors) return false;
     const LowerTaskPredecessor *prior = &f->task_predecessors[block];
-    return prior->first_forward && (xr_lir_task_type(f->cell_types[cell]) ||
+    return prior->first_forward && (xr_lir_task_handle(f->cell_types[cell]) ||
         (!prior->multiple && lir_pod_scalar(f->cell_types[cell]) < XR_POD_SCALAR_COUNT));
 }
 
@@ -4501,7 +4501,7 @@ static bool lower_edge(LowerFunction *f, uint32_t from, uint32_t target, XrLirEd
     const LowerTaskPredecessor *prior = f->task_predecessors ? &f->task_predecessors[target] : NULL;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         if (lower_block_state_parameter(f,target,cell)) ++count;
-        else if (prior && prior->multiple && prior->first_forward && xr_lir_task_type(f->cell_types[cell]) &&
+        else if (prior && prior->multiple && prior->first_forward && xr_lir_task_handle(f->cell_types[cell]) &&
             f->live[(size_t)target * f->cell_count + cell]) {
             size_t first = (size_t)(prior->first_forward - 1) * f->cell_count;
             if (f->states[first + cell].id !=

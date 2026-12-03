@@ -894,7 +894,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
     bool package_call = false;
     for (uint32_t r = 0; f->register_kinds && r < f->register_count; ++r)
-        managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
+        managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_handle(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
             f->register_kinds[r] == XR_RBC_FUNCTION || f->register_kinds[r] == XR_RBC_I64_BINDING ||
             f->register_kinds[r] == XR_RBC_CAPTURED_CELL || f->register_kinds[r] == XR_RBC_CAPTURED_CELL_BORROW ||

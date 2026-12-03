@@ -1074,13 +1074,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_type(task) || task==XR_LIR_TASK_UNIT_ERROR || v->type != xr_lir_task_payload(task)) goto invalid;
+        if (!xr_lir_task_type(task) || v->type != xr_lir_task_payload(task)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
-        if (!xr_lir_task_type(task) || task==XR_LIR_TASK_UNIT_ERROR || v->type != result || v->bits || v->edge_count) goto invalid;
+        if (!xr_lir_task_type(task) || v->type != result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
@@ -1113,7 +1113,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
-        if (v->type != XR_LIR_UNIT || !xr_lir_task_type(f->values[v->operands[0] - 1].type)) goto invalid;
+        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(f->values[v->operands[0] - 1].type)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
@@ -1135,7 +1135,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
-        if (!v->callee || v->callee > m->function_count || !xr_lir_task_type(v->type) ||
+        if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
             (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN))) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
@@ -1752,7 +1752,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             !lir_scope_body(m, f, function, g, value->block - 1)))
             return xr_lir_internal_error(d, "task group requires its registered lexical body and drain",
                 function, value->block, value->instruction + 1, NULL);
-        count += xr_lir_task_type(value->type);
+        count += xr_lir_task_handle(value->type);
     }
     if (!count && !groups) return XR_LIR_OK;
     size_t bytes = count / 8 + (count % 8 != 0);
@@ -1768,7 +1768,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
     }
     uint32_t ordinal = 0;
     for (uint32_t id = 0; id < f->value_count; ++id)
-        if (xr_lir_task_type(f->values[id].type)) bits[id] = ordinal++;
+        if (xr_lir_task_handle(f->values[id].type)) bits[id] = ordinal++;
     rows[(size_t)g->entry * stride] = 1;
     uint8_t *live = rows + (size_t)g->count * stride;
     XrLirStatus status = XR_LIR_OK;
@@ -1836,11 +1836,14 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_OPEN_STATUS) group = 0;
                     continue;
                 }
-                if (!xr_lir_task_type(f->values[id].type)) continue;
+                if (!xr_lir_task_handle(f->values[id].type)) continue;
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
                     v->op == XR_LIR_TASK_AWAIT_RAISE;
+                bool typed = f->values[id].type==XR_LIR_TASK_UNIT_ERROR;
+                if (typed && v->op!=XR_LIR_TASK_TIMEOUT_ERROR && v->op!=XR_LIR_TASK_CANCEL && !release)
+                    error = "typed task requires its verified error receiver";
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
                     v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && !xr_lir_task_timeout(v->op) &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
@@ -1852,7 +1855,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             for (uint32_t e = 0; !error && e < v->edge_count; ++e) {
                 const XrLirEdgeView *edge = &v->edges[e];
                 for (uint32_t a = 0; a < edge->argument_count; ++a)
-                    if (xr_lir_task_type(f->values[edge->arguments[a] - 1].type))
+                    if (xr_lir_task_handle(f->values[edge->arguments[a] - 1].type))
                         error = "task owner cannot be copied on an edge";
                 uint8_t *target = rows + (size_t)(edge->target - 1) * stride;
                 bool produces = !e && v->op == XR_LIR_CHECKED_TASK_AGGREGATE;
@@ -1949,7 +1952,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     if (f->result == XR_LIR_FUNCTION_SCOPE || f->result == XR_LIR_MAP_STRING_STRING ||
         f->result == XR_LIR_MAP_STRING_I64_CELL ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
-    if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||
+    if (!f->name || !f->name_length || f->result == XR_LIR_TASK_UNIT_ERROR || !xr_lir_internal_type_valid(m, f->result, true) ||
         f->result == XR_LIR_I64_CELL || f->result == XR_LIR_I64_REF || f->result == XR_LIR_STRING_REF || f->result == XR_LIR_STRING_CELL ||
         f->result == XR_LIR_STATE || f->result == XR_LIR_STATE_REF ||
         f->value_count > f->value_capacity || (f->value_count && !f->values) ||
@@ -1988,7 +1991,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     } else if (f->cleanup_registration) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_internal_type_valid(m, f->parameter_types[p], false) ||
-            f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE ||
+            f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE || f->parameter_types[p] == XR_LIR_TASK_UNIT_ERROR ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
     if (f->package_main_only &&

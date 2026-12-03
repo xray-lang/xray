@@ -89,7 +89,12 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
 }
 
 static inline bool xr_lir_task_type(XrLirType type) {
-    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_UNIT_ERROR;
+    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64;
+}
+
+/* All task handles share ownership. Result observation has distinct lanes. */
+static inline bool xr_lir_task_handle(XrLirType type) {
+    return xr_lir_task_type(type) || type == XR_LIR_TASK_UNIT_ERROR;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {

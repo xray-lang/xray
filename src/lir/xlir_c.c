@@ -240,7 +240,7 @@ static bool c_managed_leaf(XrLirType type) {
 }
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
-    if (xr_lir_task_type(type)) return "XrtTaskId";
+    if (xr_lir_task_handle(type)) return "XrtTaskId";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
@@ -1950,7 +1950,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_type(body->values[id - 1].type))
+            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type))
                 c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
         c_text(c, "        frame = next;\n");
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");

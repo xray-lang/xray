@@ -323,7 +323,10 @@ typedef enum XrRbcRegisterKind {
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
-    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_UNIT_ERROR;
+    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64;
+}
+static inline bool xr_rbc_task_handle(XrRbcRegisterKind kind) {
+    return xr_rbc_task_kind(kind) || kind == XR_RBC_TASK_UNIT_ERROR;
 }
 
 typedef enum XrRbcArrayOperation {

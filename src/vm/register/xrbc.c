@@ -303,7 +303,7 @@ static bool xr_rbc_function_valid(const XrRbcFunction *function) {
     for (uint32_t i = 0; function->register_kinds && i < function->register_count; ++i)
         if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_UNIT_ERROR ||
             (i < function->parameter_count &&
-                (function->register_kinds[i] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(function->register_kinds[i]) ||
+                (function->register_kinds[i] == XR_RBC_TASK_GROUP || xr_rbc_task_handle(function->register_kinds[i]) ||
                  function->register_kinds[i] == XR_RBC_CALL_WINDOW ||
                  function->register_kinds[i] == XR_RBC_STATE_REF || function->register_kinds[i] == XR_RBC_VIEW_FRAME ||
                  (function->register_kinds[i] == XR_RBC_STATE && i + 1 != function->parameter_count)))) return false;
@@ -484,8 +484,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             return false;
         if (op == XR_RBC_SCOPE_BEGIN) return !b || (b == 1 && xr_rbc_module_code_owner(module));
         if (op != XR_RBC_SCOPE_MEMBER) return !b;
-        if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b)) ||
-            rbc_register_kind(function,b)==XR_RBC_TASK_UNIT_ERROR) return false;
+        if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
         uint32_t prior = function->code[pc - 1];
         XrRbcOp spawn = xr_rbc_word_op(prior);
         if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN) return ((prior >> 8) & 255u) == b;
@@ -503,7 +502,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcFunction *worker = &module->functions[index];
         if (worker->parameter_count > worker->register_count) return false;
         uint32_t count = rbc_worker_arguments(worker);
-        if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || function->register_kinds[a] == XR_RBC_TASK_UNIT_ERROR || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
+        if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
             worker->capture_count || worker->state_capture || worker->cleanup_only ||
@@ -543,11 +542,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             rbc_register_kind(function,c) == XR_RBC_BITS;
     case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
         return xr_rbc_module_code_owner(module) && a < registers && b < registers && !c &&
-            rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b)) &&
-            rbc_register_kind(function,b) != XR_RBC_TASK_UNIT_ERROR;
+            rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b));
     case XR_RBC_TASK_AWAIT_RAISE:
         return xr_rbc_module_code_owner(module) && a < registers && !b && !c &&
-            xr_rbc_task_kind(rbc_register_kind(function, a)) && rbc_register_kind(function,a)!=XR_RBC_TASK_UNIT_ERROR;
+            xr_rbc_task_kind(rbc_register_kind(function, a));
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
@@ -572,7 +570,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_RELEASE:
     case XR_RBC_TASK_UNWIND_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
-            !xr_rbc_task_kind(function->register_kinds[a]) ||
+            !xr_rbc_task_handle(function->register_kinds[a]) ||
             (op == XR_RBC_TASK_UNWIND_RELEASE && !xr_rbc_module_code_owner(module))) return false;
         break;
     case XR_RBC_CALL:
