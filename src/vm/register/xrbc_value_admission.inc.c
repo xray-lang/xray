@@ -339,22 +339,25 @@ static bool rbc_select_field_fits(const XrtValueImageType *row, const XrtValueIm
     return field->offset <= row->size && size <= row->size - field->offset;
 }
 static bool rbc_select_arm_kind(const XrtValueImage *image, uint32_t id, XrtChannelI64ArmKind *kind) {
-    if (rbc_image_value_kind(image, id) == XRT_VALUE_RECEIVER_I64) {
-        *kind = XRT_SELECT_I64_RECEIVE;
+    XrtValueKind endpoint = rbc_image_value_kind(image, id);
+    if (endpoint == XRT_VALUE_RECEIVER_I64 || endpoint == XRT_VALUE_RECEIVER_STRING) {
+        *kind = endpoint == XRT_VALUE_RECEIVER_STRING ? XRT_SELECT_STRING_RECEIVE : XRT_SELECT_I64_RECEIVE;
         return true;
     }
     const XrtValueImageType *row = rbc_select_tuple(image, id);
     if (!row || !row->field_count) return false;
     const XrtValueImageSlot *fields = image->slots + row->first_field;
     if (!rbc_select_field_fits(row, fields, sizeof(XrtManagedHeader *))) return false;
-    if (row->field_count == 1 && rbc_image_value_kind(image, fields[0].type) == XRT_VALUE_RECEIVER_I64) {
-        *kind = XRT_SELECT_I64_CLOSED;
+    endpoint = rbc_image_value_kind(image, fields[0].type);
+    if (row->field_count == 1 && (endpoint == XRT_VALUE_RECEIVER_I64 || endpoint == XRT_VALUE_RECEIVER_STRING)) {
+        *kind = endpoint == XRT_VALUE_RECEIVER_STRING ? XRT_SELECT_STRING_CLOSED : XRT_SELECT_I64_CLOSED;
         return true;
     }
-    if (row->field_count != 2 || !rbc_select_field_fits(row, &fields[1], sizeof(int64_t)) ||
-        rbc_image_value_kind(image, fields[0].type) != XRT_VALUE_SENDER_I64 ||
-        rbc_image_value_kind(image, fields[1].type) != XRT_VALUE_I64) return false;
-    *kind = XRT_SELECT_I64_SEND;
+    bool text = endpoint == XRT_VALUE_SENDER_STRING;
+    if (row->field_count != 2 || (!text && endpoint != XRT_VALUE_SENDER_I64) ||
+        !rbc_select_field_fits(row, &fields[1], text ? sizeof(XrtManagedHeader *) : sizeof(int64_t)) ||
+        rbc_image_value_kind(image, fields[1].type) != (text ? XRT_VALUE_STRING : XRT_VALUE_I64)) return false;
+    *kind = text ? XRT_SELECT_STRING_SEND : XRT_SELECT_I64_SEND;
     return true;
 }
 static bool rbc_select_valid(const XrRbcModule *module, const XrRbcValueCode *code,
@@ -368,20 +371,31 @@ static bool rbc_select_valid(const XrRbcModule *module, const XrRbcValueCode *co
     const uint32_t *args = code->arguments + access.first;
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     const XrtValueImageType *tuple = rbc_select_tuple(image, rbc_value_home(code, access.result)->type);
-    if (!tuple || !xrt_value_image_type_owner_free(tuple) || tuple->field_count != arms + 1) return false;
+    if (!tuple || tuple->dynamic_owners || tuple->field_count != arms + 1) return false;
     const XrtValueImageSlot *fields = image->slots + tuple->first_field;
     if (!rbc_select_field_fits(tuple, fields, sizeof(int64_t)) ||
         rbc_image_value_kind(image, fields[0].type) != XRT_VALUE_I64) return false;
+    size_t owners = 0;
     for (uint32_t i = 0; i < arms; ++i) {
         XrtChannelI64ArmKind kind;
         if (!rbc_value_inline(module, code, args[i], false) ||
             !rbc_select_arm_kind(image, rbc_value_home(code, args[i])->type, &kind) ||
             rbc_image_value_kind(image, fields[i + 1].type) != XRT_VALUE_NULLABLE) return false;
         const XrtValueImageType *option = &image->types[fields[i + 1].type - 1];
+        bool text = kind >= XRT_SELECT_STRING_RECEIVE;
         if (!rbc_select_field_fits(tuple, &fields[i + 1], option->size) || option->nullable_tag >= option->size ||
-            option->nullable_payload > option->size || sizeof(int64_t) > option->size - option->nullable_payload ||
-            rbc_image_value_kind(image, option->nullable_element) != XRT_VALUE_I64) return false;
+            option->nullable_payload > option->size ||
+            (text ? sizeof(XrtManagedHeader *) : sizeof(int64_t)) > option->size - option->nullable_payload ||
+            rbc_image_value_kind(image, option->nullable_element) != (text ? XRT_VALUE_STRING : XRT_VALUE_I64)) return false;
+        if (text) {
+            if (!image->owned_offsets || owners >= tuple->owned_count || tuple->first_owned >= image->owned_count ||
+                owners >= image->owned_count - tuple->first_owned ||
+                image->owned_offsets[tuple->first_owned+owners] != fields[i+1].offset + option->nullable_payload)
+                return false;
+            ++owners;
+        }
     }
+    if (owners != tuple->owned_count) return false;
     return !timed || rbc_value_scalar(code, fn, args[arms], XR_RBC_BITS);
 }
 static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCode *code,

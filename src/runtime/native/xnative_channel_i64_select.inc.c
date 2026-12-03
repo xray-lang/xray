@@ -32,7 +32,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
     XrtChannelI64SelectResult result = {.arm=token->count};
     XrtChannelArmKind kind = XRT_CHANNEL_ARM_CLOSED;
     if (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_SELECTED) {
-        status = xrt_channel_select_i64_outcome(token->selection, winner, &kind, &result.value);
+        status = xrt_channel_select_outcome(token->selection, winner, &kind, &result);
         result.arm = winner.arm;
         result.received = kind == XRT_CHANNEL_ARM_RECEIVE;
     }
@@ -96,15 +96,19 @@ static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64Sel
     for (uint32_t i = 0; status == XRT_MANAGED_OK && i < count; ++i) {
         XrtChannelArmKind kind;
         switch (arms[i].kind) {
-        case XRT_SELECT_I64_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
-        case XRT_SELECT_I64_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
-        case XRT_SELECT_I64_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
+        case XRT_SELECT_I64_RECEIVE: case XRT_SELECT_STRING_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
+        case XRT_SELECT_I64_SEND: case XRT_SELECT_STRING_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
+        case XRT_SELECT_I64_CLOSED: case XRT_SELECT_STRING_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
         default: status = XRT_MANAGED_ARGUMENT; continue;
         }
         bool send = kind == XRT_CHANNEL_ARM_SEND;
-        inputs[i] = (XrtChannelArm){.kind=kind, .endpoint=arms[i].endpoint,
-            .element=xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64),
-            .message=send ? &arms[i].value : NULL};
+        bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
+        if (send && text && !xrt_backing_string_matches(arms[i].text)) { status = XRT_MANAGED_ARGUMENT; break; }
+        const XrtValuePlan *plan = text ? xrt_channel_endpoint_string_plan(arms[i].endpoint,
+            send ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING) :
+            xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
+        inputs[i] = (XrtChannelArm){.kind=kind, .endpoint=arms[i].endpoint, .element=plan,
+            .message=send ? (text ? (const void *)&arms[i].text : (const void *)&arms[i].value) : NULL};
     }
     if (status == XRT_MANAGED_OK) {
         XrtChannelFallback mode = fallback == XRT_SELECT_I64_WAIT ? XRT_CHANNEL_WAIT :

@@ -1971,7 +1971,7 @@ static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *st
     RbcValueOrigin origin = rbc_value_origin(activation, value);
     if (!origin.activation || !home || !rbc_select_arm_kind(image, home->type, &arm->kind))
         return XRT_MANAGED_ARGUMENT;
-    if (arm->kind == XRT_SELECT_I64_RECEIVE) {
+    if (arm->kind == XRT_SELECT_I64_RECEIVE || arm->kind == XRT_SELECT_STRING_RECEIVE) {
         const XrtManagedHeader *endpoint = NULL;
         XrtManagedStatus status = rbc_value_borrow_header(origin, rbc_value_home(origin.activation->code, origin.value), &endpoint);
         arm->endpoint = (XrtManagedHeader *)endpoint;
@@ -1982,13 +1982,15 @@ static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *st
     if (status != XRT_MANAGED_OK) return status;
     const XrtValueImageSlot *fields = image->slots + image->types[home->type - 1].first_field;
     memcpy(&arm->endpoint, payload.address + fields[0].offset, sizeof(arm->endpoint));
-    if (arm->kind == XRT_SELECT_I64_SEND)
+    if (arm->kind == XRT_SELECT_STRING_SEND)
+        memcpy(&arm->text, payload.address + fields[1].offset, sizeof(arm->text));
+    else if (arm->kind == XRT_SELECT_I64_SEND)
         memcpy(&arm->value, payload.address + fields[1].offset, sizeof(arm->value));
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
-    /* Acquire the complete POD destination before committing a queue operation.
+    /* Acquire the complete destination before committing a queue operation.
      * A resume uses only its token: a notification can race another receiver
      * and park the same selection again against its original deadline. */
     RbcValuePayload out;
@@ -2034,7 +2036,9 @@ static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack
         const XrtValueImageType *option = &image->types[field->type - 1];
         uint8_t *value = out.address + field->offset;
         value[option->nullable_tag] = 1;
-        memcpy(value + option->nullable_payload, &answer.value, sizeof(answer.value));
+        if (image->types[option->nullable_element-1].kind == XRT_VALUE_STRING)
+            memcpy(value + option->nullable_payload, &answer.text, sizeof(answer.text));
+        else memcpy(value + option->nullable_payload, &answer.value, sizeof(answer.value));
     }
     return XRT_MANAGED_OK;
 }

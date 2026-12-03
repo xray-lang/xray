@@ -137,7 +137,8 @@ static bool c_task_owned_leaf(const LirC *c, uint32_t id) {
 static uint32_t c_task_channel_owners(const LirC *c, XrLirType type) {
     if (xr_lir_channel_pair(c->request->module, type)) return 2;
     XrLirChannelArm kind = xr_lir_channel_select_arm(c->request->module, type);
-    return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED ? 1 : 0;
+    if (kind == XR_LIR_SELECT_STRING_SEND) return 2;
+    return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED || kind == XR_LIR_SELECT_STRING_CLOSED ? 1 : 0;
 }
 
 static bool c_task_borrowed_parameter(const LirC *c, uint32_t id) {
@@ -236,7 +237,7 @@ static void c_task_frame(LirC *c) {
     /* The initial local-owner family uses an acyclic chain. Derive live ranges
      * from definitions and uses, including explicit owner releases. */
     uint32_t epoch = 0;
-    bool branched = false, select = false, sleep = false, group = false;
+    bool branched = false, select = false, managed_select = false, sleep = false, group = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -244,7 +245,10 @@ static void c_task_frame(LirC *c) {
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) c_task_use(c, v->operands[a], epoch);
-            if (v->op == XR_LIR_CHANNEL_SELECT) select = true;
+            if (v->op == XR_LIR_CHANNEL_SELECT) {
+                select = true;
+                if (c->homes && c->homes->values[v->result].owner_count) managed_select = true;
+            }
             if (v->op == XR_LIR_SLEEP) sleep = true;
             if (v->op == XR_LIR_SCOPE_JOIN) group = true;
             if (v->op == XR_LIR_STRING_DROP || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
@@ -276,7 +280,7 @@ static void c_task_frame(LirC *c) {
     if (c->seen[c->function.id - 1] & LIR_C_TASK_CALLER) c_text(c, "XrtTaskCaller caller; ");
     c_text(c, "uint32_t pc;\n");
     bool managed = c->homes && c->homes->owned_frame_needed;
-    c->task_parks_frame = managed && (sleep || (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT));
+    c->task_parks_frame = managed && (sleep || managed_select || (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
@@ -313,7 +317,8 @@ static void c_task_frame(LirC *c) {
             c->task_parks_records = true;
             continue;
         }
-        bool local_home = !c->task_live[id].spilled && c->homes && c->homes->values[id].value_home;
+        bool local_home = !c->task_live[id].spilled && c->homes &&
+            (c->homes->values[id].value_home || c->homes->values[id].owner_count);
         if (!local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_type(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;

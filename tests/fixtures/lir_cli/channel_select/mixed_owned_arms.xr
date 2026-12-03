@@ -1,0 +1,27 @@
+fn choose() {
+    const (numbers, input) = Channel<i64>(1)
+    const (texts, words) = Channel<string>(1)
+    const n = 23
+    texts.send("message ${n}")
+    select {
+        a from input => { print(a) }
+        b from input => { print(b) }
+        c from input => { print(c) }
+        d from input => { print(d) }
+        e from input => { print(e) }
+        f from input => { print(f) }
+        g from input => { print(g) }
+        h from input => { print(h) }
+        message from words => { print(message) }
+    }
+    numbers.send(41)
+    select {
+        message from words => { print(message) }
+        number from input => { print(number) }
+    }
+    select {
+        message from words => { print(message) }
+        after 1 => { print("timeout") }
+    }
+}
+choose()
