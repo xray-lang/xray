@@ -1,0 +1,16 @@
+import time
+fn work(sender: Sender<i64>, other: Sender<i64>) -> i64 {
+    defer { print("cleanup") }
+    time.sleep(1)
+    time.sleep(1)
+    sender.send(41)
+    other.send(42)
+    return 9
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(2)
+    var t = go work(tx, tx)
+    print(t.awaitResult().ordinal)
+    print(rx.isClosed())
+}
+run()

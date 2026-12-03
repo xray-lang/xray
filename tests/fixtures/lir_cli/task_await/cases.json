@@ -1,4 +1,5 @@
 {
+  "guarded_sleep_captures": {"exit": 0, "stdout": "cleanup\n0\ntrue\n", "stderr": ""},
   "guarded_sleep_cancel": {"exit": 0, "stdout": "child-cleanup\n3\n3\nalive\n", "stderr": ""},
   "guarded_sleep_wake": {"exit": 0, "stdout": "-1\nrestored\n0\nrestored\n1\nrestored\n", "stderr": ""},
   "guarded_sleep_mask": {"exit": 0, "stdout": "1\nmasked\n3\n3\n", "stderr": ""},
