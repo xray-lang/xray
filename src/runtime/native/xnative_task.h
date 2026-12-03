@@ -50,6 +50,9 @@ struct XrtSingleScheduler {
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */
     XrtMetadataPool channel_waits;
+#if XR_SCHEDULER_TRACE
+    struct XrtSchedulerTraceRow *trace;
+#endif
 };
 
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
