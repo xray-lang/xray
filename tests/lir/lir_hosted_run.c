@@ -6,6 +6,10 @@
  *
  * lir_hosted_run.c - Foreign process entry for a generated hosted program
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "lir_host_loop_fixture.h"
 
 extern int64_t xray_lir_entry_hosted(const XrtHostLoop *, XrtSynchronousRoot, void *);
