@@ -265,7 +265,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
 static void c_values_declarations(LirC *c) {
-    if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_text(c, "    (void)xrl_result;\n");
+    if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
     /* Borrowed literals never touch the Frame, so a function may declare
      * one that this code never enters or projects. */
@@ -450,7 +450,7 @@ static void c_values_helpers(LirC *c) {
             if (!returns) c_value_landing(c, c->homes);
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
-        if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_value_returns(c, c->homes);
+        if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
@@ -542,6 +542,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
     c_held_entry(c, edge, &target, offset);
+    if (offset) c_awaited_string(c, &target, source);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }

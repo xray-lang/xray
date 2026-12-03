@@ -180,16 +180,17 @@ XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirTyp
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
-/* Single-argument and pure-scalar workers retain their dedicated transports.
+/* Sole endpoint/Array and pure-scalar workers retain their dedicated transports.
  * Other supported parameter lists are borrowed as ordered, typed words. */
 static inline bool xr_lir_task_mixed_parameters(uint32_t count, const XrLirType *types) {
-    if (count < 2 || !types) return false;
-    bool endpoint = false;
+    if (!count || !types) return false;
+    if (count == 1) return types[0] == XR_LIR_STRING;
+    bool managed = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_channel_endpoint(types[i])) endpoint = true;
-        else if (types[i] != XR_LIR_I64 && types[i] != XR_LIR_STRING) return false;
+        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING) managed = true;
+        else if (types[i] != XR_LIR_I64) return false;
     }
-    return endpoint;
+    return managed;
 }
 
 typedef enum XrLirChannelArm {

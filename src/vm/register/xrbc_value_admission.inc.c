@@ -231,19 +231,19 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
 static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
     const XrRbcFunction *function, XrRbcValueAccess a) {
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) ||
-        a.window || a.source || a.other || !a.count || !caller->arguments ||
+        a.window || a.source || a.other || (a.count && !caller->arguments) ||
         a.first > caller->argument_count || a.count > caller->argument_count - a.first) return false;
     const XrRbcFunction *worker = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
     if (worker->parameter_count > worker->register_count) return false;
     uint32_t logical = rbc_worker_arguments(worker);
     uint32_t hidden = worker->parameter_count - logical;
-    if ((hidden && !module->state_spec) || !callee || !callee->parameters ||
+    if ((hidden && !module->state_spec) || !callee || (callee->parameter_count && !callee->parameters) ||
         callee->parameter_count != (uint64_t)a.count + hidden || callee->error_type ||
         worker->capture_count || worker->state_capture || worker->cleanup_only ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
         logical > a.count || worker->spill_parameter_count != a.count - logical ||
-        worker->result_kind != XR_RBC_BITS) return false;
+        (worker->result_kind != XR_RBC_BITS && worker->result_kind != XR_RBC_STRING)) return false;
     const uint32_t *args = rbc_value_arguments(caller, a);
     bool managed = false;
     for (uint32_t p = 0; p < a.count; ++p) {
@@ -260,9 +260,10 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
             rbc_value_kind(module, caller, args[p]) != kind) return false;
         managed = true;
     }
-    return managed && rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(callee)) ==
-        (worker->unit_result ? XRT_VALUE_UNIT : XRT_VALUE_I64) &&
-        rbc_value_scalar(caller, function, a.result, worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
+    bool string = worker->result_kind == XR_RBC_STRING;
+    return (managed || string) && rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(callee)) ==
+        (string ? XRT_VALUE_STRING : worker->unit_result ? XRT_VALUE_UNIT : XRT_VALUE_I64) &&
+        rbc_value_scalar(caller, function, a.result, string ? XR_RBC_TASK_STRING : worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
 }
 static bool rbc_value_owner(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     return rbc_value_string(module,code,value,destination) || rbc_value_container(module,code,value,destination) ||
@@ -906,6 +907,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE:
         return rbc_channel_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);

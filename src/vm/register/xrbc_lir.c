@@ -909,6 +909,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
     if (type == XR_LIR_TASK_I64) return XR_RBC_TASK_I64;
     if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
+    if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
@@ -990,9 +991,10 @@ static uint32_t rbc_lir_window_arguments(uint32_t physical) {
  * argument list needs no contiguous register window or spill temporaries. */
 static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
+    if (i->type == XR_LIR_TASK_STRING) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY) return true;
+        if (xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
     }
     return false;
 }
@@ -1020,7 +1022,7 @@ static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     if (c->aggregate_parameter_count || target.capture_count || c->view.error)
         return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
             "only a plain function receives parameters beyond the register window");
-    bool mixed = xr_lir_task_mixed_parameters(c->view.parameter_count, c->view.parameter_types);
+    bool mixed = xr_lir_task_mixed_parameters(xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types), c->view.parameter_types);
     for (uint32_t p = 0; !mixed && p < c->view.parameter_count; ++p)
         if (!rbc_lir_scalar(c->view.parameter_types[p]))
             return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
@@ -1515,6 +1517,13 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         XrLirBlockView target;
         xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
         uint32_t formal = target.parameters[0], home = c->slots[formal];
+        if (i->type == XR_LIR_STRING) {
+            bool scratch = false;
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], 2, 0) &&
+                (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
+                rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
+                rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+        }
         uint32_t result_slot = (!edge.argument_count && home != UINT32_MAX) ? home : c->register_count - 1;
         bool scratch = false;
         /* Forward the existing owners before publishing the new scalar. The

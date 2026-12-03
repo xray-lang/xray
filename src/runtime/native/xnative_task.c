@@ -567,6 +567,19 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
         xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
 }
+XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    if (result.kind != XRT_TASK_STRING || !result.string) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &result.string);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(result.string);
+        xrt_native_managed_failure(status, source);
+    }
+}
+XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    if (result.kind != XRT_TASK_STRING || !result.string) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!xrt_managed_retain(result.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+    xrt_native_task_take_string(result, frame, slot, source);
+}
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
     check_status(xrt_single_poll(xrt_execution_tasks(),id,&ready,out),source);

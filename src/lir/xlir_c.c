@@ -1357,6 +1357,18 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_format(c, " = xrt_f64_to_i64(xrl_bits, UINT32_C(%" PRIu32 "));\n    }\n", source);
     }
 }
+/* A typed edge forwards its existing owners before the awaited result enters
+ * its destination. The task still owns the observed string on this edge. */
+static void c_awaited_string(LirC *c, const XrLirBlockView *target, uint32_t source) {
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+    const XrLirInstructionView *term = &block->instructions[c->instruction - 1].view;
+    if (term->op != XR_LIR_TASK_AWAIT || term->type != XR_LIR_STRING) return;
+    c->array_frame_block = 0;
+    c_values_ensure(c, source);
+    c_format(c, "    xrt_native_task_copy_string(dependency, xrl_frame, %zu, %u);\n",
+        c->homes->values[target->parameters[0]].first_owner, source);
+}
+
 static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     uint32_t source, uint32_t offset) {
     if (c_values_edge(c, edge, selected, source, offset)) return;
@@ -1400,6 +1412,7 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
     c_held_entry(c, edge, &block, offset);
+    if (offset) c_awaited_string(c, &block, source);
     c_format(c, "        goto bb%" PRIu32 ";\n    }\n", edge->target);
 }
 static void c_conditional(LirC *c, const XrLirInstructionView *v) {
@@ -1558,6 +1571,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         bool cleanup = c->request->module->functions[v->callee - 1].cleanup_owner != 0;
+        bool string = v->type == XR_LIR_STRING && !forward;
+        if (string) c_values_ensure(c, site);
         if (c->task_live || cleanup) c_text(c, "    { ");
         if (cleanup) c_text(c, "bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n      ");
         if (c->task_live) {
@@ -1567,7 +1582,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    return ");
         } else {
             c_text(c, "    ");
-            if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+            if (string) c_text(c, "xrt_native_task_take_string(");
+            else if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
             else c_text(c, "(void)");
             c_text(c, "xrt_native_task_drive_step(");
         }
@@ -1591,6 +1607,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (cleanup) c_text(c, "), xrl_parent_mask");
         if (!c->task_live) {
             if (forward) c_text(c, ");\n");
+            else if (string) c_format(c, "), %u), xrl_frame, %zu, %u);\n", site,
+                c->homes->values[v->result].first_owner, site);
             else c_format(c, "), %" PRIu32 ").value;\n", site);
             if (cleanup) c_text(c, "    }\n");
             return;
@@ -1608,16 +1626,32 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
         /* A completed direct call normally carries only a value. Avoid passing
          * the full result to the runtime unless it may propagate a failure. */
-        c_format(c, "    if (dependency.kind != XRT_TASK_VALUE || dependency.failure)\n"
-            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n"
-            "    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
+        c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
+            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
+            string ? "XRT_TASK_STRING" : "XRT_TASK_VALUE", site);
+        if (string) c_format(c, "    xrt_native_task_take_string(dependency, xrl_frame, %zu, %u);\n",
+            c->homes->values[v->result].first_owner, site);
+        c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
+        if (string) {
+            c->array_frame_block = 0;
+            c_values_ensure(c, site);
+            c_format(c, "    xrt_native_task_copy_string(dependency, xrl_frame, %zu, %u);\n",
+                c->homes->values[v->result].first_owner, site);
+        }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-        if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
+        if (v->result && !string) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
         return;
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
+        if (c->view.result == XR_LIR_STRING) {
+            c_text(c, "    { XrtManagedHeader *value = "); c_value(c, v->operands[0]);
+            c_text(c, ";\n      if (!xrt_managed_retain(value)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, 0);\n");
+            c_values_leave(c, 0);
+            c_text(c, "      return (XrtTaskStep){.result={.kind=XRT_TASK_STRING,.string=value}}; }\n");
+            return;
+        }
         c_values_leave(c, 0);
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
         if (v->operand_count) { c_text(c, ", .value="); c_value(c, v->operands[0]); }

@@ -218,6 +218,7 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     if (task && task->kind == XR_XIR_TYPE_TASK && task->result == XR_XIR_NEVER) {
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
+        if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
     }
     return XR_LIR_TYPE_INVALID;
 }
@@ -656,7 +657,8 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_task = lower_array_element(c, type);
-    if (xr_lir_task_type(array_task))
+    if (array_task == XR_LIR_TASK_STRING) return lower_unsupported(c, "Array of String-result tasks");
+    if (array_task == XR_LIR_TASK_I64 || array_task == XR_LIR_TASK_UNIT)
         c->module->task_array_families[array_task == XR_LIR_TASK_UNIT] = true;
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
@@ -1623,8 +1625,8 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
     const XrXirInstruction *call = &f->instructions[marker->immediate];
     if (call->op == XR_XIR_TASK_AWAIT && !error && call->targets[0] == block &&
         marker == &f->instructions[f->blocks[block].first] &&
-        lower_type(c, xr_xir_operand_type(f, call->args[0])) == XR_LIR_TASK_I64 &&
-        marker->op == XR_XIR_INVOKE_RESULT && marker->type == XR_XIR_I64) return call;
+        xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
+        marker->op == XR_XIR_INVOKE_RESULT && marker->type == xr_xir_task_element(c->source->types, xr_xir_operand_type(f, call->args[0]))) return call;
     return call->op == XR_XIR_INVOKE && call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
@@ -1774,14 +1776,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 suspend == XR_XIR_EFFECT_UNKNOWN) return lower_unsupported(c, "unresolved go worker suspension effect");
             c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_MAY ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC);
         }
-        bool endpoint_argument = false;
-        for (uint32_t a = 0; a < worker->parameter_count; ++a)
-            if (xr_lir_channel_endpoint(lower_type(c,worker->parameters[a]))) endpoint_argument = true;
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || (endpoint_argument && formal == XR_LIR_STRING)) &&
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
