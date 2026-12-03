@@ -92,6 +92,7 @@ typedef struct {
     uint32_t task_wait_source;
     XrtChannelI64Wait channel_wait;
     XrtChannelI64Select selection;
+    XrtSleepWait sleep;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -463,6 +464,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             if (a || c != 1) return false;
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
+        break;
+    case XR_RBC_SLEEP:
+        if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
     case XR_RBC_TASK_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
@@ -992,6 +996,7 @@ static void xr_rbc_root(void *context) {
     bool completed = xrt_execution_task_guard(rbc_root_complete_waits, execution, &failure);
     xrt_native_channel_i64_wait_drop(&execution->stack.channel_wait);
     xrt_native_channel_i64_select_drop(&execution->stack.selection);
+    xrt_native_sleep_drop(&execution->stack.sleep);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
@@ -1105,6 +1110,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, uint32_t worker
 static void xr_rbc_stack_free(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
+    xrt_native_sleep_drop(&stack->sleep);
     xr_rbc_values_free(stack);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);

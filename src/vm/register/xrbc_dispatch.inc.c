@@ -462,6 +462,23 @@ XR_RBC_CASE(TASK_AWAIT) {
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(SLEEP) {
+    uint32_t source = XR_RBC_SOURCE();
+    if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
+    else {
+        int64_t milliseconds;
+        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
+        xrt_native_sleep_begin(milliseconds, &stack->sleep, source);
+        if (stack->sleep.ready) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->sleep.ready;
+            stack->task_wait_source = source;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+    }
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_RELEASE) {
     rbc_task_status(xrt_single_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;
