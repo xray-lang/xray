@@ -561,6 +561,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index=i->operands[2];
         break;
     case XR_LIR_CHANNEL_TRY_SEND: access.operation=XR_RBC_VALUE_CHANNEL_TRY_SEND; break;
+    case XR_LIR_PANIC_INFO_CODE: access.operation=XR_RBC_VALUE_PANIC_INFO_CODE; break;
+    case XR_LIR_PANIC_INFO_MESSAGE: access.operation=XR_RBC_VALUE_PANIC_INFO_MESSAGE; break;
     case XR_LIR_TASK_POLL: access.operation=XR_RBC_VALUE_TASK_POLL; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;

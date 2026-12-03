@@ -839,6 +839,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
+        case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
             if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
                 c->explicit_checkpoint = true;

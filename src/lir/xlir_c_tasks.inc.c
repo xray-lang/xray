@@ -21,7 +21,7 @@ static bool c_channel_checked(XrLirOp op) {
 }
 
 static bool c_task_points(XrLirOp op) {
-    return op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
+    return op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
         op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
@@ -935,6 +935,17 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t arg = v->operands[0];
+    if (v->op == XR_LIR_PANIC_INFO_MESSAGE) {
+        c_values_ensure(c, site);
+        c_text(c, "    xrt_native_panic_info_message("); c_value(c, arg);
+        c_format(c, ", xrl_frame, %zu, UINT32_C(%" PRIu32 "));\n", c->homes->values[v->result].first_owner, site);
+        return;
+    }
+    if (v->op == XR_LIR_PANIC_INFO_CODE) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_panic_info_code(", v->result); c_value(c, arg);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+        return;
+    }
     if (v->op == XR_LIR_TASK_POLL) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, site);

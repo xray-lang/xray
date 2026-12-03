@@ -1,0 +1,24 @@
+fn fail(n:i64) -> i64 {
+    assert(n == 0, "payload-${n}-界\0done")
+    return n
+}
+fn show(info:PanicInfo) {
+    print(info.code)
+    print(info.message)
+}
+fn printResult(r: TaskResult<i64,Never>) {
+    match (r) {
+        TaskResult.Panic { info } => show(info),
+        _ => print(0),
+    }
+}
+fn main() {
+    var v: TaskResult<i64,Never>? = null
+    {
+        var t = go fail(9)
+        printResult(t.awaitResult())
+        v = t.poll()
+    }
+    if (v != null) { printResult(v!) }
+}
+main()

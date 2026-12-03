@@ -54,6 +54,8 @@ XR_FUNC XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *, size
 XR_FUNC XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *, size_t slot,
     const XrtBackingTypes *, const XrtStringBacking *, const XrtStringBacking *, size_t reserve);
 /* The adapter must keep every formatted borrow stable through allocation. */
+XR_FUNC XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, const char *prefix);
 XR_FUNC XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode);
 /* Borrow a display-admitted Tuple from a validated value image. Its bytes

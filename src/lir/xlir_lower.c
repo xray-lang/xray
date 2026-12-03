@@ -249,11 +249,11 @@ static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
         xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
         xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_STRING_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
@@ -318,6 +318,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         return XR_LIR_I1;
     if (type == XR_XIR_F64)
         return XR_LIR_F64;
+    if (type == XR_XIR_PANIC_INFO) return XR_LIR_PANIC_INFO;
     if (type == XR_XIR_STRING)
         return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
@@ -864,6 +865,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
@@ -3999,6 +4001,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
                 if (!lower_cleanup_cancel_edge(f,b)) return false;
             } else if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check))) return false;
+        } else if (!handled && (op->op == XR_XIR_PANIC_CODE || op->op == XR_XIR_PANIC_MESSAGE)) {
+            XrLirValue info;
+            if (!lower_value(f, op->args[0], &info)) return false;
+            XrLirInstruction field = {.op=op->op == XR_XIR_PANIC_CODE ? XR_LIR_PANIC_INFO_CODE : XR_LIR_PANIC_INFO_MESSAGE,
+                .type=lower_type(c, op->type), .operands=&info, .operand_count=1, .source=lower_call_point(c)};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &field, &f->values[result]))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_POLL) {
             XrLirValue task;
             if (!lower_value(f, op->args[0], &task) || !lower_receive_type(c, op->type)) return false;

@@ -108,12 +108,12 @@ static int string_format_write(void *context, const void *bytes, size_t count) {
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix) {
     if (!types || !types->string) return XRT_MANAGED_ARGUMENT;
     StringFormatBuffer buffer = {0};
     XrValueFormatSink sink = {&buffer, string_format_write};
-    if (!xr_value_format_value(reader, root, sink, 0))
+    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0))
         return buffer.overflow ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_ARGUMENT;
     size_t length = buffer.length, extent = 0;
     XrtManagedStatus status = string_extent(length, 0, &extent);
@@ -123,7 +123,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *fr
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "format pending storage covers the measured text");
     buffer = (StringFormatBuffer){.bytes = string->bytes, .capacity = length};
-    if (!xr_value_format_value(reader, root, sink, 0) || buffer.length != length) {
+    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0) || buffer.length != length) {
         XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK,
             "a failed formatter retires only its pending String");
         return buffer.overflow ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_ARGUMENT;
@@ -134,6 +134,11 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *fr
     string->length = length;
     string->runes = scan.rune_count;
     return string_finish(frame, slot);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root) {
+    return xrt_string_backing_format_prefixed_create(frame, slot, types, reader, root, NULL);
 }
 
 static const XrtValueImageType *tuple_format_unwrap(const XrtValueImage *image, XrValueFormatNode *node) {

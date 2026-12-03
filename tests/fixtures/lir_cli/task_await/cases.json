@@ -1,4 +1,7 @@
 {
+  "panic_info_arithmetic": {"exit": 0, "stdout": "420\ndivision by zero\n420\ndivision by zero\ncancelled\n12\n", "stderr": ""},
+  "panic_info_assertion": {"exit": 0, "stdout": "445\npayload-9-界\u0000done\n445\npayload-9-界\u0000done\n", "stderr": ""},
+  "panic_info_try_assert": {"exit": 0, "stdout": "446\ntry! failed: Problem.Detail(\"err-9-界\")\n446\ntry! failed: Problem.Detail(\"err-9-界\")\n", "stderr": ""},
   "await_result_string": {"exit": 0, "stdout": "result-17\nresult-17\n", "stderr": ""},
   "await_result_failure": {"exit": 0, "stdout": "panic\npanic\ncancelled\n12\n", "stderr": ""},
   "await_result_waiter_cancel": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},

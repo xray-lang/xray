@@ -248,8 +248,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
+        case XR_LIR_PANIC_INFO_CODE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_I64;
+        case XR_LIR_PANIC_INFO_MESSAGE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_STRING;
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_CLASS_ADOPT: {
             XrLirTypeView target;
             return v->operand_count == 1 && xr_lir_type_view(m, v->type, &target) == XR_LIR_OK &&
@@ -265,7 +267,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target.kind == XR_LIR_TYPE_CLASS;
         }
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&

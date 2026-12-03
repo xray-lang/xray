@@ -14,6 +14,10 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+struct XrtManagedFrame;
+XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
+XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
+    uint32_t source_id);
 struct XrtValueImage;
 XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
     uint32_t optional_type, void *destination, uint32_t source_id);
@@ -151,7 +155,6 @@ XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length
 XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
-struct XrtManagedFrame;
 /* Direct-call completion transfers an owner. A result observed through an
  * await or a continuation's input is borrowed and must be copied. */
 XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
