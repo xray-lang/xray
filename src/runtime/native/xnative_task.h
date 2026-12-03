@@ -30,6 +30,7 @@ struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved, *current;
     XrtSingleTask *main_first, *main_last;
+    XrtSingleTask *peer_first, *peer_last;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     struct XrtTaskArrayDomain *task_arrays[3];
@@ -42,7 +43,7 @@ struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
-    uint64_t main_thread;
+    uint64_t main_thread, ordinary_worker;
     bool driving, disposing, native_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;

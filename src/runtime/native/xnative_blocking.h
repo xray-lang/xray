@@ -22,6 +22,7 @@ typedef struct XrtBlockingCall {
     const char *operation;
     uint32_t source_id;
     XrtManagedStrand strand;
+    uint64_t ordinary_worker;
     bool mask, driving;
 } XrtBlockingCall;
 

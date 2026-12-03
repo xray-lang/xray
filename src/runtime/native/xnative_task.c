@@ -581,7 +581,8 @@ static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
     return true;
 }
-static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *, XrtSingleTask *, bool, uint64_t *timer_wake);
+typedef struct XrtWorkerDrive XrtWorkerDrive;
+static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *, XrtSingleTask *, bool, XrtWorkerDrive *);
 #include "xnative_blocking.inc.c"
 #include "xnative_main_host.inc.c"
 #include "xnative_main_callback.inc.c"
@@ -612,7 +613,7 @@ static XrtManagedStatus drive_single_tasks(XrtSingleScheduler *s,XrtSingleTask *
 /* Only the lease owner mutates scheduler records. Scalar lanes receive
  * immutable arguments and publish completions for that owner to settle. */
 static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root,
-    uint64_t *timer_wake) {
+    XrtWorkerDrive *worker) {
     /* A private root wait can wake on each rendezvous. Keep its work local
      * so that the channel round trip stays within the existing lease. */
     const bool loan_entry = !root && xrt_execution_root_driver(s);
@@ -622,11 +623,25 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
         bool working=pool && pool->outstanding;
         bool host_wait=blocking_pending(s);
         if (host_wait && blocking_pause(s,true)) continue;
+        if (s->peer_first) {
+            if (host_wait) blocking_merge_peer_ready(s);
+            else {
+                XR_CHECK(worker && s->ordinary_worker,"only an ordinary worker receives a peer wake");
+                uint64_t destination = s->peer_first->park_worker;
+                if (destination != s->ordinary_worker) {
+                    worker->next_worker = destination;
+                    return XRT_MANAGED_OK;
+                }
+                run_one(s,claim_ready(&s->peer_first,&s->peer_last));
+                if (s->unobserved && bound_here(s)) break;
+                continue;
+            }
+        }
         if (timers) {
             bool idle = !s->first && !working && !host_wait;
-            if (idle && timer_wake) {
-                *timer_wake = blocking_timer_handoff(s);
-                if (*timer_wake) return XRT_MANAGED_OK;
+            if (idle && worker) {
+                worker->timer_wake = blocking_timer_handoff(s);
+                if (worker->timer_wake) return XRT_MANAGED_OK;
             }
             xrt_single_timer_step(s,idle);
         }
@@ -681,7 +696,8 @@ static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,b
     return s->requested_workers>=2 ? drive_scalar_tasks(s,until,root,NULL) : drive_single_tasks(s,until,root);
 }
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
-    return s->first || s->main_first || (s->scalar_pool && s->scalar_pool->outstanding) || blocking_pending(s);
+    return s->first || s->main_first || s->peer_first ||
+        (s->scalar_pool && s->scalar_pool->outstanding) || blocking_pending(s);
 }
 typedef struct Drive {
     XrtSingleScheduler *scheduler;

@@ -37,6 +37,7 @@ struct XrtSingleTask {
     /* A private wakeup that arrived while its own step was still running. */
     bool wake_pending;
     uint32_t cancel_source, park_epoch;
+    uint64_t park_worker;
     XrtTaskFrameDrop park_revoke;
     void *park_context;
     XrtTaskId cancel_scope;
@@ -103,6 +104,7 @@ static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTas
     if (t->state != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
     if (t->pins == UINT32_MAX) return XRT_MANAGED_REFCOUNT;
     ++t->pins;
+    t->park_worker = s->ordinary_worker;
     t->wake_pending = false;
     t->park_revoke = revoke;
     t->park_context = borrowed;
