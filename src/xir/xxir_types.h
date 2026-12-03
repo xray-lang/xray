@@ -96,6 +96,8 @@ XR_FUNC XrXirStatus xr_xir_callable_weakening_admit(const XrXirTypes *types,
 XR_FUNC XrXirStatus xr_xir_compile_callable_weakening(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType source, XrXirType target);
 /* Classification requires a verified pool and grants no operation authority. */
 /* Structural classification grants no construction or execution authority. */
+XR_FUNC bool xr_xir_type_is_sender(const XrXirTypes *types, XrXirType type);
+XR_FUNC bool xr_xir_type_is_receiver(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_channel(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_channel_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_atomic(const XrXirTypes *types, XrXirType type);

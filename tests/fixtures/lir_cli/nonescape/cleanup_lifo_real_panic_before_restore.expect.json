@@ -1,4 +1,4 @@
 {
   "line": 8,
-  "message": "E0392: defer may suspend or create a task. Reason probe via $cleanup7 parameter `callback` -> suspending (suspending operation)"
+  "message": "declared no_suspend function may suspend or call an unqualified callable. Reason probe via $cleanup7 parameter `callback` -> suspending (suspending operation)"
 }

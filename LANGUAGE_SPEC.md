@@ -339,7 +339,8 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 Writing `unknown` in a type annotation is rejected by the parser; it is not a lexical keyword, and remains usable as an ordinary identifier in expression position.
 
 > **Note**: the following names are **not** lexer keywords; `stdlib/prelude/builtin_symbols.def` introduces them automatically:
-> `Array` · `Atomic` · `BigInt` · `Channel` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Regex` · `Set` · `Slice` · `StringBuilder` · `Thread`.
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `StringBuilder` · `Thread`.
+> `Channel` is the prelude constructor for an endpoint pair.
 > `Array<u8>` is an `Array` specialization, not a separate name. Module-owned types such as `DateTime` and `Logger` require explicit imports from their modules.
 > These names **cannot be redeclared**: `class Array {}`, `enum TaskResult {}` and `interface Stringable {}` are all compile errors.
 > The reserved set is every entry in that registry -- types, enums and constraint interfaces -- not only the prelude types listed above.
@@ -742,7 +743,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Primitive | `i64`, `f64`, `bool`, `string`, `rune`, `()` (Unit, no return value) |
 | Sized integers | `i8`, `i16`, `i32`, `i64`, `u8`..`u64` |
 | Sized floats | `f32`, `f64` |
-| Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Channel<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
+| Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Sender<T>` / `Receiver<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
 | Fixed layout | `[T; N]` |
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `StringBuilder`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
@@ -775,7 +776,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
-| `Channel<T>` | prelude |
+| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -1171,13 +1172,13 @@ var empty = Set<i64>()
 ```
 <!-- /xr-source -->
 
-#### 2.4.5 `Channel<T>`
+#### 2.4.5 `Sender<T>` / `Receiver<T>`
 
-Inter-coroutine communication channel. A named channel uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
+Directional endpoints for inter-coroutine communication (§10.5). A named endpoint uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
 
 <!-- xr-source:example types-channel -->
 ```xray
-const ch: Channel<i64> = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
 
@@ -2631,7 +2632,7 @@ Construction has the same form as a function call: `TypeName(args)`. `new` is re
 ```xray
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
-const ch = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 var m = Map<string, i64>()
 ```
 <!-- /xr-source -->
@@ -3166,7 +3167,7 @@ var empty: string = ""            // string requires an explicit initializer
 - Reassignable.
 - Must have an initializer **or** a type annotation; otherwise compile error `E0303`.
 - Omitted initializers are allowed only for **default-initializable** types: numeric types default to `0` / `0.0`, `bool` defaults to `false`, `()` defaults to unit, `T?` defaults to `null`, and structs are allowed only when every field is default-initializable.
-- Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Channel`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
+- Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
 #### 5.1.2 `const` — immutable binding
 
@@ -3181,12 +3182,12 @@ const MAX_LEN: i64 = 1024
 - Like `var`, each declaration binds one name or destructuring pattern. Use separate declarations for independent names, or destructure related values with `const (a, b) = pair`.
 - `const` fixes the binding and its value-semantic components: Array elements, appends, and value-type fields cannot be mutated through it. Ordinary `const snapshot = source` is legal and preserves a logical copy; it does not require explicit `move` / `copy` or a unique source backing store.
 - Value semantics stop at class and synchronized identity boundaries. `const xs = [Counter()]` does not freeze Counter; ordinary class methods may still mutate the referenced object. Replacing an array element through a writable copy does not change the elements of `xs`.
-- Audited synchronization handles such as `Channel`, `Atomic`, and `Mutex` may use `const` to fix the binding. Their audited APIs can still change protected internal state. `const` alone proves neither Sendable nor concurrency safety.
+- Audited synchronization handles such as `Sender`, `Receiver`, `Atomic`, and `Mutex` may use `const` to fix the binding. Their audited APIs can still change protected internal state. `const` alone proves neither Sendable nor concurrency safety.
 - Saving a copyable read-only value into `var` produces a writable logical copy. It does not acquire a writable borrow of the original place or remove the referenced class object's own permission restrictions.
 
 <!-- xr-source:example decl-capability -->
 ```xray
-const channel = Channel<i64>(16)
+const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
 var source = [1, 2, 3]
@@ -5054,9 +5055,9 @@ fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
     try { fail() } catch panic { print("unexpected panic") }
 }
-const ch = Channel<i64>(1)
-ch.close()
-try { ch.send(1) } catch panic (p) { print(p.code) }
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+try { tx.send(1) } catch panic (p) { print(p.code) }
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
 ```
@@ -5651,7 +5652,7 @@ Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a
 | `Comparable` | usable with `<` `<=` `>` `>=`; i64/f64/string and types implementing `Comparable` |
 | `Hashable` | usable as a `Map` key or `Set` element; built-in `i64` / `f64` / `string` / `bool` / `enum` / `BigInt` satisfy it by default, and user types must provide both `equals(other: T) -> bool` and `hash() -> i64` (signature below) |
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
-| `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Channel<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
+| `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
 `Hashable` is a static contract: when a concrete class / struct / enum is used as a `Map<K, V>` key, a `Set<T>` element, or declares `implements Hashable`, the compiler must see a non-`static`, non-`private` `equals(other: T) -> bool` and `hash() -> i64`. The parameter type of `equals` must be **spelled as the name of the declaring type itself** — Xray has no `Self` type, and writing `Self` produces diagnostic `E0365`:
 
@@ -6035,49 +6036,50 @@ Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCa
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-03 -->
 ```ebnf
-ChannelType ::= 'Channel' '<' Type '>'
-ChannelNew  ::= 'Channel' ('<' Type '>')? '(' Expression ')'
+ChannelEndpointType ::= ('Sender' | 'Receiver') '<' Type '>'
+ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 ```
 <!-- /xr-source -->
 
-Channels use stable `const` bindings. Their audited synchronization capability permits `send`/`recv` to mutate protected internal state:
+`Channel<T>(n)` constructs a pair of endpoints, `(Sender<T>, Receiver<T>)`. Both endpoints are copyable. All copies of an endpoint share its identity. A `const` binding permits synchronized operations on the protected internal state.
 
 <!-- xr-source:example channel-decl-variants -->
 ```xray
-const ch  = Channel<i64>(10)    // buffered, capacity = 10
-const ch0 = Channel<i64>(0)     // unbuffered (synchronous handshake)
-const cha: Channel<i64> = Channel(3)   // element type from the type context
+const (tx, rx) = Channel<i64>(10)    // buffered, capacity = 10
+const (tx0, rx0) = Channel<i64>(0)     // unbuffered (synchronous handshake)
+const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // element type from the type context
 ```
 <!-- /xr-source -->
 
-The element type must be known at construction: write `Channel<T>(n)` or provide a type context. It is never inferred from a later `send`.
+Capacity defaults to zero. The element type must be known at construction: write `Channel<T>(n)` or provide a type context. It is never inferred from a later `send`.
 
 **API** (note that all method names are **camelCase**):
 
 | Method | Signature | Behaviour |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | Blocking send; waits for a consumer when full; panics (`E0702`) if the channel is closed |
+| `send(v)` | `(T) -> ()` | Blocking send; waits for a consumer when full; panics (`E0702`) after explicit sender closure; losing all receivers cancels the sending task |
 | `recv()` | `() -> Recv<T>` | Blocking receive; returns `Recv.Closed` when closed and drained |
 | `recvOr(default)` | `(T) -> T` | Blocking receive; returns the payload directly, or `default` when closed and drained, without allocating a `Recv<T>` wrapper |
 | `trySend(v)` | `(T) -> SendResult` | Non-blocking send; returns `Sent` / `Full` / `Closed` |
 | `tryRecv()` | `() -> Recv<T>` | Non-blocking receive; returns `Recv.Empty` when empty |
 | `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | Send with timeout; timeout returns `SendResult.Timeout` |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | Receive with timeout; timeout returns `Recv.Timeout` |
-| `close()` | `() -> ()` | Close the channel; idempotent |
-| `isClosed` | `bool` (property) | Whether the channel is closed |
+| `close()` | `() -> ()` | Close this endpoint for all aliases; idempotent |
+| `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |
+| `capacity` | `i64` (property) | Capacity, readable on either endpoint |
 
 **Timeout semantics**: `ms` must be an `i64` in `0..86_400_000`; an out-of-range value raises `NumericRange` before the Channel operation. Zero milliseconds performs one queue attempt. A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-**Payload ownership**: `Channel<T>` requires copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence.
+**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence.
 
-In type position, a channel is written as `Channel<T>` and may be used in function parameters, fields, and return types:
+Parameters, fields and return types use `Sender<T>` or `Receiver<T>`. Send methods belong to the sender. Receive methods and iteration belong to the receiver.
 
 <!-- xr-source:example channel-param-type -->
 ```xray
-fn producer(ch: Channel<i64>) {
-    ch.send(42)
+fn producer(tx: Sender<i64>) {
+    tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -6086,8 +6088,27 @@ fn producer(ch: Channel<i64>) {
 - **MPMC** (multi-producer, multi-consumer).
 - Buffered channel: senders suspend when full; receivers suspend when empty.
 - Unbuffered channel: send and receive must rendezvous (synchronous handshake).
-- After close: `send` panics with `E0702`. Sending on a closed channel is a programming error, as in Go; use `trySend` or `sendTimeout`, which return `SendResult.Closed`, when closure is an expected outcome. `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
-- `for (msg in ch)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Channels do not support key-value iteration.
+- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
+- Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
+- `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
+- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
+
+Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
+
+<!-- xr-source:example coro-produce-worker-pool -->
+```xray @fragment
+fn jobs(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield i }
+}
+fn worker(id: i64, jobs: Receiver<i64>) {
+    for (job in jobs) { print("worker-${id}: ${job}") }
+}
+const queue = produce(10, jobs(9))
+scope {
+    for (id in 1..4) { go worker(id, queue) }
+}
+```
+<!-- /xr-source -->
 
 ### 10.6 `select`
 
@@ -6096,12 +6117,10 @@ fn producer(ch: Channel<i64>) {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-04 -->
 ```ebnf
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
 RecvArm    ::= Identifier 'from' Expression '=>' Block
 SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 ```
@@ -6109,23 +6128,25 @@ DefaultArm ::= '_' '=>' Block
 
 <!-- xr-source:example coro-select -->
 ```xray @fragment
-const ch1 = Channel<i64>(2)
-const ch2 = Channel<i64>(2)
+const (tx1, rx1) = Channel<i64>(2)
+const (tx2, rx2) = Channel<i64>(2)
 
 select {
-    msg from ch1 => { print("got from ch1:", msg) }      // receive arm
-    msg from ch2 => { print("got from ch2:", msg) }      // receive arm
-    100  to   ch1 => { print("sent 100 to ch1") }        // send arm
+    msg from rx1 => { print("got from rx1:", msg) }      // receive arm
+    msg from rx2 => { print("got from rx2:", msg) }      // receive arm
+    100  to   tx1 => { print("sent 100 to tx1") }        // send arm
+    closed rx1 => { print("rx1 closed") }
     _ => { print("no channel ready") }                   // default arm (non-blocking)
 }
 ```
 <!-- /xr-source -->
 
 **Semantics**:
-- Receive arm `name from ch -> body`: selected when ch has data, and binds the `Recv.Value { value: name }` payload to `name`.
-- Send arm `value to ch -> body`: equivalent to `ch.send(value)`, but selected only when `ch` has capacity; a selected send arm on a closed channel panics with `E0702`, exactly like `send`; `value` follows the same value-transfer contract as `ch.send`. Copyable Sendable values preserve logical copies, identity types preserve identity, and `move` guarantees transfer without copying.
-- Default arm `_ -> body`: runs immediately when no arm is ready; **omitting the default arm** makes `select` block until an arm becomes ready.
-- When multiple arms are ready at the same time, one is selected **randomly** (matching Go).
+- A receive arm `name from rx => body` requires a `Receiver<T>` and binds the received payload to `name`. It can no longer become ready once the channel is closed and drained.
+- A `closed rx => body` arm requires a `Receiver<T>`. It is ready only when the channel is closed and drained and binds no payload. The contextual marker `closed` remains available as an identifier elsewhere.
+- A send arm `value to tx => body` requires a `Sender<T>`. When selected it follows the readiness, closure and cancellation rules of `send` (§10.5). Copyable Sendable values retain logical copies, identity types retain identity, and `move` guarantees transfer without copying.
+- The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
+- When multiple arms are ready, one is selected randomly.
 
 ### 10.7 `scope` — structured concurrency
 
@@ -6147,7 +6168,7 @@ Both forms are statements without an aggregate value and wait for all members to
 
 Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms need no scope propagation marker when B and E are Never; possible panic does not change this rule. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration; try does not enlarge its signature.
 
-Normal block completion only joins members. Body Error, Panic or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure, so return cannot swallow child panic. Multiple panics select the first successful publisher without promising wall-clock order. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
+On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. Body Error, Panic or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure, so return cannot swallow child panic. Multiple panics select the first successful publisher without promising wall-clock order. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
 <!-- xr-source:example coro-scope -->
 ```xray @check
@@ -6187,7 +6208,7 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 
 | Primitive | Contract |
 |--|--|
-| `Channel<T>` | Synchronized send and receive of Sendable values |
+| `Sender<T>`, `Receiver<T>` | Synchronized sending or receiving of Sendable values |
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
 | `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`, `tryLock<U>(body: fn(ref T) -> U) -> U?` |
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`, `write<U>(body: fn(ref T) -> U) -> U` |
@@ -7044,21 +7065,11 @@ The key position of a subscript is typed and checked against `K`, symmetrically 
 
 `toArray()` uses the same owned-snapshot rules as `values()`. The four algebra operations and two relations use a non-consuming READ receiver and an ordinary `other: Set<T>` argument with exactly the same T, under the key equivalence relation of §9.2. Evaluate the receiver once, followed by other once. Union preserves left order then appends right-only elements. Intersection and difference preserve the order of qualifying left elements. Symmetric difference preserves left-only order followed by right-only order. Results are independently owned Sets: later mutations of either input, an old alias or a returned result do not rewrite the others. The empty Set is a subset of every same-typed Set, and both relations include equality. Failure preserves the inputs and publishes no partial result. These operations neither consume nor require REF and add no Equal/Compare/Sendable constraints beyond T's existing Hashable obligation.
 
-### 14.10 `Channel<T>` Methods
+### 14.10 `Sender<T>` and `Receiver<T>` methods
 
-| Member | Type / Description |
-|--|--|
-| `send(v)` | blocking send; panics (`E0702`) if the channel is closed |
-| `recv()` | blocking receive, returns `Recv<T>`; closed and drained is `Recv.Closed` |
-| `recvOr(default)` | receives a payload, or returns the supplied default when none is available |
-| `trySend(v)` | non-blocking send, returns `SendResult` |
-| `tryRecv()` | non-blocking receive, returns `Recv<T>`; empty is `Recv.Empty` |
-| `sendTimeout(v, ms)` | timed send, returns `SendResult`; timeout is `SendResult.Timeout` |
-| `recvTimeout(ms)` | timed receive, returns `Recv<T>`; timeout is `Recv.Timeout` |
-| `close()` | close the channel |
-| `capacity` / `isClosed` | capacity and closed-state fields |
+See §10.5 for the complete operation table and the timeout, disconnection and explicit closure rules. Senders provide `send`, `trySend` and `sendTimeout`. Receivers provide `recv`, `recvOr`, `tryRecv` and `recvTimeout`. Both provide idempotent `close()`, advisory `isClosed()` and a `capacity` property.
 
-`Recv.Value { value: v }` carries the channel payload, so `Channel<i64?>` can distinguish a real `Recv.Value { value: null }` from `Recv.Closed`.
+A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `Recv.Closed`.
 
 ### 14.11 `JSON` Namespace
 
@@ -7461,7 +7472,7 @@ Reference-count updates are themselves memory accesses: concurrent retain/releas
 |--:|---|---|
 | 1 | Channel send → recv | Everything sequenced **before** the k-th successful `send(v)` happens-before everything sequenced **after** the `recv` / `recvOr` / `tryRecv` / `for-in` iteration that receives v. Buffered and unbuffered channels follow the same rule |
 | 2 | Channel recv → later send (capacity edge) | On a channel of capacity N, completion of the k-th `recv` happens-before completion of the (k + N)-th `send`. This edge is what makes `Channel(N)` correct as a semaphore or rate limiter |
-| 3 | Channel close | Everything before `close()` happens-before everything after any observation of `Recv.Closed` or `isClosed == true` |
+| 3 | Channel close | Everything before `close()` happens-before everything after any observation of `Recv.Closed` or `isClosed() == true` |
 | 4 | `go` spawn | Evaluation of the arguments, capture values and `move` transfers at the `go expr` happens-before the first statement of the coroutine body |
 | 5 | Task completion → terminal observation | The task body's last action happens-before operations after a waiter successfully observes that terminal outcome through `await t`, `awaitResult()`, or `poll()`; a `null` poll establishes no completion edge and does not drive the child |
 | 6 | scope exit | Completion of every child task in a scope happens-before the statements after the scope block. `Task.all` / `Task.first` / `Task.firstSuccess` establish edge 5 for every terminal outcome they actually observe; remaining tasks still running when they return establish no edge |
@@ -9329,10 +9340,12 @@ DeferStmt ::= 'defer' Block
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
+RecvArm    ::= Identifier 'from' Expression '=>' Block
+SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
+TimeoutArm ::= 'after' Expression '=>' Block
+DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
 ```
 <!-- /xr-source -->
@@ -9567,7 +9580,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Error handling | multiple return values + `err != nil` | value-return error channel (`throw` / `catch`) + `T?` |
 | Coroutines | `go func() {}` (statement) | `go expr` (expression returning `Task<T>`) |
 | Awaiting | no direct equivalent (channels/WaitGroup) | `await t`, `Task.all([...])`, `Task.first([...])` |
-| Channels | built-in `chan T`, `<-` operator | `Channel<T>` class with `send`/`recv`/`trySend`/`tryRecv` methods |
+| Channels | built-in `chan T`, `<-` operator | `Sender<T>` and `Receiver<T>` endpoints with `send`/`recv`/`trySend`/`tryRecv` methods |
 | `select` arms | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
 | Memory management | concurrent tri-color tracing GC | coroutine-local reference counting, no cycle collector; cycles are handled by static proof, `weak`, and the coroutine-heap bound. Published const roots and synchronized handles use a verified shared domain |
 | Classes / inheritance | none (struct + interface only) | classes with inheritance |

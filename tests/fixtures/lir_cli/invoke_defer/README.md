@@ -21,3 +21,9 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 `panic/assertion_panic` requires the callee's cleanup before the business failure becomes E0446 and the caller's cleanup during panic unwinding. A later registration remains unexecuted.
 
 Clean Windows Release `f24409284` stops at `CLEANUP_REGISTER` after Source checking. The synchronous profile and lowering refusal target the subsequent synchronous implementation. The propagation and panic runtime byte oracles cover later execution support.
+
+## Suspending cleanup
+
+The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. Use the profile with the VM/native runner once suspending exit lowering is available. The Source CLI suite checks the six cases supported by the current source frontend. The seventh uses `sys.Thread.spawn`, which still requires its Source binding.
+
+The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the inferred prohibition for a contextual `nosuspend` function literal, and the existing restrictions on business errors and returns.

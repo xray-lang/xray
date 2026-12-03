@@ -28,7 +28,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | Primitive | `i64`、`f64`、`bool`、`string`、`rune`、`()`（Unit，无返回值） |
 | 精确整数 | `i8`、`i16`、`i32`、`i64`、`u8`..`u64` |
 | 精确浮点 | `f32`、`f64` |
-| 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Channel<T>` |
+| 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Sender<T>` / `Receiver<T>` |
 | 定长布局 | `[T; N]` |
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
 | Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`StringBuilder`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
@@ -61,7 +61,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
-| `Channel<T>` | prelude |
+| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -444,13 +444,13 @@ var empty = Set<i64>()
 ```
 <!-- /xr-source -->
 
-#### 2.4.5 `Channel<T>`
+#### 2.4.5 `Sender<T>` / `Receiver<T>`
 
-协程间通信通道。命名通道句柄使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
+协程间通信的发送端和接收端见 §10.5。端点使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
 
 <!-- xr-source:example types-channel -->
 ```xray @id=types-channel
-const ch: Channel<i64> = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
 
@@ -1179,7 +1179,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Primitive | `i64`, `f64`, `bool`, `string`, `rune`, `()` (Unit, no return value) |
 | Sized integers | `i8`, `i16`, `i32`, `i64`, `u8`..`u64` |
 | Sized floats | `f32`, `f64` |
-| Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Channel<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
+| Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Sender<T>` / `Receiver<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
 | Fixed layout | `[T; N]` |
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `StringBuilder`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
@@ -1212,7 +1212,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
-| `Channel<T>` | prelude |
+| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -1608,13 +1608,13 @@ var empty = Set<i64>()
 ```
 <!-- /xr-source -->
 
-#### 2.4.5 `Channel<T>`
+#### 2.4.5 `Sender<T>` / `Receiver<T>`
 
-Inter-coroutine communication channel. A named channel uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
+Directional endpoints for inter-coroutine communication (§10.5). A named endpoint uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
 
 <!-- xr-source:example types-channel -->
 ```xray @id=types-channel
-const ch: Channel<i64> = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
 

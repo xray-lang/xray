@@ -148,8 +148,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " = ");
     }
     lir_print_text(p, xr_lir_op_name(v->op));
-    if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
-        lir_print_text(p, " ");
+    if (v->op == XR_LIR_GO || v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
+        lir_print_text(p, v->op == XR_LIR_GO && v->bits == XR_LIR_GO_MAY_SUSPEND ? " may_suspend " : " ");
         lir_print_name(p, &m->functions[v->callee - 1]);
         lir_print_text(p, "(");
         lir_print_values(p, v->operands, v->operand_count);
@@ -160,6 +160,11 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             lir_print_text(p," error ");
             lir_print_edge(p,&v->edges[1]);
         }
+    } else if (v->op == XR_LIR_TASK_AWAIT) {
+        lir_print_text(p, " ");
+        lir_print_value(p, v->operands[0]);
+        lir_print_text(p, " resume ");
+        lir_print_edge(p, &v->edges[0]);
     } else if (v->op == XR_LIR_CALL_INTRINSIC) {
         lir_print_format(p, " #%" PRIu32 "(", v->intrinsic);
         lir_print_values(p, v->operands, v->operand_count);

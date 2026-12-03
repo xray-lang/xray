@@ -92,8 +92,9 @@ var combined = (...p, true)         // spread → (1, "hi", true)
 // Concurrency
 var task = go compute(42)      // spawn coroutine
 var result = await task         // wait for result
-const ch = Channel<int>(10)
-ch.send(val); match (ch.recv()) { Recv.Value { value: v } -> use(v); _ -> {} }
+const (tx, rx) = Channel<i64>(10)
+tx.send(val)
+match (rx.recv()) { Recv.Value { value: v } => use(v), _ => {} }
 const CFG = { ... }     // immutable cross-coroutine data
 ```
 
@@ -105,7 +106,7 @@ Fresh mutable reference graphs bound to `var` are inferred as unique. No storage
 - `move source` transfers the same root without copying and invalidates the source binding.
 - `copy(source)` preserves the source and explicitly creates an independent graph.
 - A `Slice`, `ref`, or raw pointer borrowed from a graph must not remain live when that graph is moved.
-- Stable `const` data and audited synchronization handles such as `Channel` may cross execution boundaries through their verified capability.
+- Stable `const` data and audited synchronization handles such as `Sender` and `Receiver` may cross execution boundaries through their verified capability.
 
 ```xray
 fn byteCount(data: Array<u8>) -> int {

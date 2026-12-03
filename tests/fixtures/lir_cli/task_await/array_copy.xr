@@ -1,0 +1,18 @@
+fn count(xs: Array<i64>) -> i64 {
+    var sum = 0
+    for (n in xs) {
+        sum += n
+    }
+    return sum
+}
+
+fn example() {
+    var input = [1, 2, 3]
+    const first = go count(copy input)
+    input[0] = 10
+    const second = go count(copy input)
+    print(await first)
+    print(await second)
+}
+
+example()

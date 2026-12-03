@@ -1,0 +1,17 @@
+fn makeEndpoints() -> (Sender<i64>, Receiver<i64>) { return Channel(1) }
+fn unitValue() {}
+const (tx, rx) = makeEndpoints()
+tx.send(1)
+print(rx.recvOr(0))
+print(tx.capacity)
+print(rx.isClosed())
+tx.close()
+rx.close()
+
+const (signal, events) = Channel<()>()
+signal.send(unitValue())
+events.close()
+
+const (batches, pending) = Channel<Array<i64>>(2)
+batches.send([1, 2])
+print(pending.isClosed())

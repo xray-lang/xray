@@ -65,6 +65,8 @@ enum XrLirBuiltinType {
     XR_LIR_SET_I64_REF,
     XR_LIR_I64_REF,
     XR_LIR_MAP_STRING_STRING,
+    /* Execution-scoped handle to Task<i64, Never>. */
+    XR_LIR_TASK_I64,
     XR_LIR_TYPE_COUNT
 };
 
@@ -101,6 +103,9 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * STRING_REF borrows the actual String binding under the same synchronous
  * lifetime. Neither reference has a return, edge, storage or external-argument
  * representation. */
+/* GO publishes this Checked worker mode in its bits field. */
+enum { XR_LIR_GO_SYNC, XR_LIR_GO_MAY_SUSPEND };
+
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,
 #define XR_LIR_OP(name, text, arity) XR_LIR_##name,
@@ -240,7 +245,7 @@ typedef struct XrLirInstructionView {
  * An ordinary forwarded argument starts after that value. */
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
-    return term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+    return term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
 }
 

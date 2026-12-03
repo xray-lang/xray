@@ -1,0 +1,11 @@
+import sys
+
+fn owner() {
+    defer {
+        const thread = sys.Thread.spawn(fn() -> i64 { return 41 })
+        print(thread.join())
+    }
+    print("body")
+}
+
+owner()

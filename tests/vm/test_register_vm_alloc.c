@@ -13,7 +13,9 @@
 #include "register_vm_programs.h"
 #include "base/xmalloc.h"
 
-static struct { void *pointer; size_t size; } blocks[4];
+/* Root and started worker each have four separately movable VM banks. */
+enum { VM_TEST_BANKS = 8 };
+static struct { void *pointer; size_t size; } blocks[VM_TEST_BANKS];
 static enum { NO_FAILURE, OUTCOME_FAILURE, INITIAL_STACK_FAILURE, GROWTH_FAILURE,
     CELL_INITIAL_FAILURE, CELL_GROWTH_FAILURE, CFG_INDEX_FAILURE, CFG_JOIN_FAILURE,
     SPILL_STATE_FAILURE, SPILL_INITIAL_FAILURE, SPILL_GROWTH_FAILURE,
@@ -41,8 +43,8 @@ static void *moving_realloc(void *old, size_t size) {
     if (nullable_allocation_fails()) return NULL;
     if (observe_aggregate_allocations) ++aggregate_allocations;
     size_t index = 0;
-    while (index < 4 && blocks[index].pointer != old) ++index;
-    XR_CHECK(index < 4, "unknown stack allocation");
+    while (index < VM_TEST_BANKS && blocks[index].pointer != old) ++index;
+    XR_CHECK(index < VM_TEST_BANKS, "unknown stack allocation");
     if ((fault == INITIAL_STACK_FAILURE && !old) || (fault == GROWTH_FAILURE && old) ||
         (fault == FRAME_GROWTH_FAILURE && old && index == 1) ||
         (fault == CELL_INITIAL_FAILURE && !old && index == 2) ||
@@ -70,7 +72,7 @@ static void *moving_realloc(void *old, size_t size) {
 static void moving_free(void *pointer) {
     if (!pointer) return;
     if (nullable_observe) { XR_CHECK(nullable_live, "nullable allocation belongs to its VM owner"); --nullable_live; }
-    for (size_t i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < VM_TEST_BANKS; ++i) {
         if (blocks[i].pointer != pointer) continue;
         blocks[i].pointer = NULL;
         blocks[i].size = 0;
@@ -591,7 +593,36 @@ static void aggregate_bank_failures(void) {
     xrt_locations_release(locations);
 }
 
+static void ready_await_allocations(void) {
+    XrtLocationOwner *locations = NULL;
+    XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "task locations");
+    size_t baseline = 0;
+    for (int repeat = 0; repeat <= 1; ++repeat) {
+        TaskWordFixture fixture;
+        make_task_words(&fixture, repeat != 0);
+        XrRbcExecution *execution = NULL;
+        nullable_failure = SIZE_MAX;
+        nullable_attempts = 0;
+        nullable_observe = true;
+        XR_CHECK(xr_rbc_module_prepare(&fixture.module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
+            "scalar task prepares");
+        size_t prepared = nullable_attempts;
+        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+        size_t allocations = nullable_attempts - prepared;
+        uint64_t value = 0;
+        XR_CHECK(xr_rbc_outcome_bits(outcome, &value) && value == 42, "both waits see the completed result");
+        if (!repeat) baseline = allocations;
+        else XR_CHECK(allocations == baseline, "ready await adds zero VM allocations");
+        xr_rbc_outcome_free(&outcome);
+        xr_rbc_execution_free(&execution);
+        nullable_observe = false;
+        XR_CHECK(!nullable_live, "task VM and worker VM release their banks");
+    }
+    xrt_locations_release(locations);
+}
+
 int main(void) {
+    ready_await_allocations();
     nullable_allocation_failures();
     aggregate_call_failures();
     aggregate_bank_failures();

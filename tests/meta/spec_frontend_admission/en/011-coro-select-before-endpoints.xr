@@ -1,0 +1,9 @@
+const ch1 = Channel<i64>(2)
+const ch2 = Channel<i64>(2)
+
+select {
+    msg from ch1 => { print("got from ch1:", msg) }      // receive arm
+    msg from ch2 => { print("got from ch2:", msg) }      // receive arm
+    100  to   ch1 => { print("sent 100 to ch1") }        // send arm
+    _ => { print("no channel ready") }                   // default arm (non-blocking)
+}

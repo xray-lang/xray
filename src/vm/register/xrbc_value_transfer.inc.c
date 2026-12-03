@@ -156,6 +156,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     XrRbcValueAccess access=code->accesses[index];
     RbcValueEdgeState incoming={0};
     switch (access.operation) {
+    case XR_RBC_VALUE_TASK_ARRAY_SPAWN: {
+        uint32_t slot=code->locations[access.result].index;
+        if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,access.source,&incoming)) return false;
+        state->state[slot]=RBC_TASK_OWNED;
+        return true;
+    }
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {
         uint32_t view=access.window;
         if (view>=state->function->register_count || rbc_register_kind(state->function,view)!=XR_RBC_BITS)

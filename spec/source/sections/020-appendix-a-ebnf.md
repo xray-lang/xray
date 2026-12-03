@@ -255,10 +255,12 @@ DeferStmt ::= 'defer' Block
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
+RecvArm    ::= Identifier 'from' Expression '=>' Block
+SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
+TimeoutArm ::= 'after' Expression '=>' Block
+DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
 ```
 <!-- /xr-source -->
@@ -592,10 +594,12 @@ DeferStmt ::= 'defer' Block
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
+RecvArm    ::= Identifier 'from' Expression '=>' Block
+SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
+TimeoutArm ::= 'after' Expression '=>' Block
+DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
 ```
 <!-- /xr-source -->

@@ -1,0 +1,13 @@
+fn drain(receiver: Receiver<i64>) -> i64 {
+    return receiver.recvOr(-1)
+}
+
+fn body(receiver: Receiver<i64>) -> i64 {
+    defer { print(drain(receiver)) }
+    return 1
+}
+
+const (tx, rx) = Channel<i64>()
+const task = go body(rx)
+tx.send(7)
+print(await task)

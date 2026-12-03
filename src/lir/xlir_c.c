@@ -42,7 +42,8 @@ typedef struct LirCConstructedType {
     char name[32];
 } LirCConstructedType;
 
-enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u };
+enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
+    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -58,6 +59,8 @@ typedef struct LirC {
     uint32_t *closure;
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
+    struct LirCTaskLive { uint32_t first, last, birth_epoch; bool spilled; } *task_live;
+    bool tasks;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -126,6 +129,8 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_values_leave(LirC *, uint32_t);
+static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
@@ -220,6 +225,7 @@ static bool c_managed_leaf(XrLirType type) {
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
+    if (type == XR_LIR_TASK_I64) return "XrtTaskId";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
@@ -568,6 +574,7 @@ static bool c_export_instruction(XrLirOp op) {
             return false;
     }
 }
+#include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
@@ -766,6 +773,18 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_error(c,XR_LIR_C_UNSUPPORTED,"floating operation requires f64 operands");
             else if (!c->export_symbol)
                 c->runtime = true;
+            break;
+        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_RELEASE:
+            c->runtime = c->tasks = true;
+            if (v->op == XR_LIR_GO) {
+                c_visit(c, v->callee);
+                c->seen[v->callee - 1] |= v->bits == XR_LIR_GO_MAY_SUSPEND ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
+            }
+            if (v->op == XR_LIR_TASK_AWAIT) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
+                else ++c->location_count;
+            }
             break;
         case XR_LIR_CALL: case XR_LIR_INVOKE:
             c_visit(c, v->callee);
@@ -966,7 +985,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!c_task_points(v.op) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -992,6 +1011,19 @@ static void c_locations(LirC *c) {
               "static source locations match admitted calls");
 }
 static void c_signature(LirC *c, bool definition) {
+    if (c_task_step(c, c->function.id)) {
+        bool state = c->view.parameter_count == 1 &&
+            c->view.parameter_types[0] == XR_LIR_STATE;
+        c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
+            c->function.id, state ? ", XrtModuleState *p0" : c->view.parameter_count ? ", const int64_t *args" : "",
+            definition ? " {" : ";");
+        if (definition) {
+            c_text(c, "    (void)saved; (void)dependency;\n");
+            for (uint32_t p = 0; !state && p < c->view.parameter_count; ++p)
+                c_format(c, "    int64_t p%" PRIu32 " = args ? args[%" PRIu32 "] : 0; (void)p%" PRIu32 ";\n", p, p, p);
+        }
+        return;
+    }
     if (c_values_signature(c, definition)) return;
     XR_DCHECK(c_type(c, c->view.result) != NULL, "function result passed scalar admission");
     if (c->runtime || c->function.id != c->request->entry.id)
@@ -1392,6 +1424,33 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
+    if (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) {
+        bool forward = c_task_step(c, c->function.id);
+        c_text(c, "    ");
+        if (forward) c_text(c, "return ");
+        else {
+            if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+            else c_text(c, "(void)");
+            c_text(c, "xrt_native_task_drive_step(");
+        }
+        c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
+        if (v->operand_count) {
+            c_text(c, ", ");
+            if (v->operand_count == 1 && c_value_type(c, v->operands[0]) == XR_LIR_STATE)
+                c_value(c, v->operands[0]);
+            else c_task_arguments(c, v);
+        }
+        c_text(c, forward ? ");\n" : "), 0).value;\n");
+        return;
+    }
+    if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
+        if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
+        c_values_leave(c, 0);
+        c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
+        if (v->operand_count) { c_text(c, ", .value="); c_value(c, v->operands[0]); }
+        c_text(c, "}};\n"); return;
+    }
     if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -1614,8 +1673,13 @@ static void c_standalone_root(LirC *c, XrLirType result) {
         c_text(c, "    (void)context;\n    ");
     else
         c_format(c, "    *(%s *)context = ", type);
-    c_function_name(c, c->request->entry.id);
-    c_text(c, "();\n}\n\n");
+    if (c_task_step(c, c->request->entry.id)) {
+        c_format(c, "xrt_native_task_drive_step(xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}), 0).value;\n}\n\n",
+            c->request->entry.id);
+    } else {
+        c_function_name(c, c->request->entry.id);
+        c_text(c, "();\n}\n\n");
+    }
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     const char *runner = c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone";
     if (result == XR_LIR_UNIT) {
@@ -1691,6 +1755,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_preamble(c);
     if (c->test_action_count)
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
+    if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
@@ -1739,6 +1804,12 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         }
         c_signature(c, false);
+        uint8_t roles = c->seen[c->function.id - 1];
+        if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
+        if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
+        if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
+            c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
+                "    return xrl_f%" PRIu32 "(frame, result, NULL);\n}\n", c->function.id, c->function.id);
     }
     c_callable_entries(c);
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
@@ -1762,7 +1833,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot analyse held Array operations");
             return;
         }
-        if (!c_deferred_literals(c) || !c_scalar_forms(c)) return;
+        c_task_frame(c);
+        if (c->status != XR_LIR_C_OK || !c_deferred_literals(c) || (!c->task_live && !c_scalar_forms(c))) return;
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
             XrLirType type = c->view.parameter_types[p];
@@ -1773,6 +1845,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c->cold_length = 0;
         c->cold_count = 0;
         c_declarations(c);
+        c_task_dispatch(c);
         c_format(c, "    goto bb%" PRIu32 ";\n", c->view.entry);
         uint32_t *layout = c_block_layout(c);
         if (!layout) return;
@@ -1812,6 +1885,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->cold_length) c_bytes(c, c->cold, c->cold_length);
         XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
+        xr_compile_resources_free(c->task_live); c->task_live = NULL;
         xr_lir_loop_reads_free(&c->loop_reads);
         xr_lir_held_facts_free(&c->held_facts);
         xr_compile_resources_free(c->deferred_literals); c->deferred_literals = NULL;
@@ -1976,6 +2050,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     }
     if (c.status == XR_LIR_C_OK)
         c_admit(&c);
+    if (c.status == XR_LIR_C_OK) c_task_calls(&c);
     if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
     if (c.status == XR_LIR_C_OK)
@@ -2038,6 +2113,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         c.text = NULL;
     }
     xr_compile_resources_free(c.text);
+    xr_compile_resources_free(c.task_live);
     xr_compile_resources_free(c.closure);
     xr_compile_resources_free(c.seen);
     xr_compile_resources_free(c.fixed_divisors);

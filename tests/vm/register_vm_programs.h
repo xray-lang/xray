@@ -26,6 +26,29 @@ static void immediate(uint32_t *code, size_t pc, XrRbcOp op, uint32_t a, int64_t
     XR_CHECK(xr_rbc_encode(code + pc, (XrRbcOperands) {op, a, 0, 0, value}), "fixture immediate");
 }
 
+typedef struct TaskWordFixture {
+    uint32_t code[6], worker[1];
+    XrRbcRegisterKind kinds[3];
+    XrRbcFunction functions[2];
+    XrRbcModule module;
+} TaskWordFixture;
+
+static inline void make_task_words(TaskWordFixture *f, bool repeat) {
+    *f = (TaskWordFixture){.kinds={XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW}};
+    immediate(f->code, 0, XR_RBC_LOADI, 2, 42);
+    immediate(f->code, 1, XR_RBC_TASK_SPAWN, 0, 1);
+    emit(f->code, 2, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    if (repeat) emit(f->code, 3, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    else emit(f->code, 3, XR_RBC_MOV, 1, 1, 0);
+    emit(f->code, 4, XR_RBC_TASK_RELEASE, 0, 0, 0);
+    emit(f->code, 5, XR_RBC_RET, 1, 0, 0);
+    emit(f->worker, 0, XR_RBC_RET, 0, 0, 0);
+    f->functions[0] = (XrRbcFunction){.code=f->code, .code_count=6, .register_count=3,
+        .register_kinds=f->kinds, .register_kind_count=3};
+    f->functions[1] = (XrRbcFunction){.code=f->worker, .code_count=1, .register_count=1, .parameter_count=1};
+    f->module = (XrRbcModule){.functions=f->functions,.function_count=2};
+}
+
 static XrRbcFunction make_fib(uint32_t code[13]) {
     immediate(code, 0, XR_RBC_LOADI, 1, 2);
     emit(code, 1, XR_RBC_LT, 0, 1, 0);

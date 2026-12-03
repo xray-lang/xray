@@ -63,7 +63,7 @@
   },
   "types-channel": {
     "fence": "xray @id=types-channel",
-    "code": "const ch: Channel<i64> = Channel<i64>(10)"
+    "code": "const (tx, rx) = Channel<i64>(10)"
   },
   "003-2-type-system-example-010": {
     "fence": "xray",

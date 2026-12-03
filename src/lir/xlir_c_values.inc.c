@@ -675,6 +675,14 @@ static void c_values_literal_keeper(LirC *c, const XrLirInstructionView *literal
     if (c->deferred_literals && c->deferred_literals[literal->result])
         c_values_string_literal_at(c, literal, source, true);
 }
+static void c_values_leave(LirC *c, uint32_t source) {
+    if (c->homes && c->homes->owned_frame_needed) {
+        c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
+        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+        c_owned_source(c, source);
+        c_text(c, "); }\n");
+    }
+}
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_CLASS_IS) {
         /* The target class identity is an image row; resolve its one-based id. */
@@ -755,12 +763,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "); }\n    return UINT8_C(1);\n");
         return true;
     }
-    if (xr_lir_function_exit(v->op) && c->homes && c->homes->owned_frame_needed) {
-        c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
-        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, "); }\n");
-    }
+    if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_STRING_I64) {
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_string_i64_create(xrl_frame, %zu, ",c->homes->values[v->result].temporary_first_owner);

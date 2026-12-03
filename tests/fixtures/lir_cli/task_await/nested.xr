@@ -1,0 +1,22 @@
+fn leaf(value: i64) -> i64 {
+    print(value)
+    return value + 1
+}
+
+fn middle(value: i64) -> i64 {
+    print(2)
+    const t = go leaf(value)
+    print(3)
+    const answer = await t
+    print(4)
+    return answer + value - 39
+}
+
+fn observe() {
+    const task = go middle(40)
+    print(1)
+    print(await task)
+    print(await task)
+}
+
+observe()

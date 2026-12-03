@@ -848,48 +848,70 @@ def render_iterator_identity(root):
 
 
 def render_channel_identity(root):
-    """Bind the complete source identity without granting unimplemented recipes."""
-    source = (root / 'stdlib/types/channel.xr').read_text(encoding='utf-8').replace('\r\n', '\n')
+    path = 'stdlib/types/channel.xr'
+    source = (root / path).read_text(encoding='utf-8')
     prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
-    bindings = re.findall(r'^\s*XR_BUILTIN_PRELUDE_TYPE\("Channel",\s*1,\s*XR_TCHANNEL,\s*GENERIC_1\)\s*$', prelude, re.M)
-    registrations = re.findall(r'^\s*XR_BUILTIN_[A-Z_]+\(\s*"Channel"', prelude, re.M)
-    if len(bindings) != 1 or len(registrations) != 1:
-        raise ValueError('Channel registry needs one exact one-parameter binding')
+    endpoints = {
+        'Sender': (25, ['capacity: i64', 'isClosed() -> bool', 'send(value: T)',
+                        'trySend(value: T) -> SendResult',
+                        'sendTimeout(value: T, timeout: i64) -> SendResult', 'close()']),
+        'Receiver': (26, ['capacity: i64', 'isClosed() -> bool', 'recv() -> Recv<T>',
+                          'recvOr(default: T) -> T', 'tryRecv() -> Recv<T>',
+                          'recvTimeout(timeout: i64) -> Recv<T>', 'close()']),
+    }
     if re.search(r'@native-|@lowered', source):
-        raise ValueError('Channel identity grants no native member operation')
-    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
+        raise ValueError('Channel endpoints require governed declaration recipes')
+    rows = [(line, raw) for line, raw in enumerate(source.splitlines(), 1)
             if raw.strip() and not raw.strip().startswith('//')]
     expected = ['enum Recv<T> {', 'Value { value: T },', 'Empty,', 'Timeout,', 'Closed,', '}',
                 'enum SendResult {', 'Sent,', 'Full,', 'Timeout,', 'Closed,', '}',
-                'class Channel<T> {', 'capacity: i64', 'isClosed: bool',
-                'send(value: T)', 'recv() -> Recv<T>', 'recvOr(default: T) -> T',
-                'trySend(value: T) -> SendResult', 'tryRecv() -> Recv<T>',
-                'sendTimeout(value: T, timeout: i64) -> SendResult',
-                'recvTimeout(timeout: i64) -> Recv<T>', 'close()', '}']
+                'fn Channel<T>(capacity: i64 = 0) -> (Sender<T>, Receiver<T>)']
+    for name, (_, signatures) in endpoints.items():
+        bindings = re.findall(r'^\s*XR_BUILTIN_TYPE\("' + name + r'",\s*1\)\s*$', prelude, re.M)
+        if len(bindings) != 1:
+            raise ValueError(f'{name} requires one unary builtin type declaration')
+        expected.extend([f'class {name}<T> {{', *signatures, '}'])
     if [raw.strip() for _, raw in rows] != expected:
-        raise ValueError('Channel source differs from its complete governed declaration')
+        raise ValueError('Channel source differs from its constructor and endpoint contracts')
+    digest = ', '.join(str(byte) for byte in hashlib.sha256(source.encode('utf-8')).digest())
+    output = ['static const char *const xr_native_channel_type_parameters[] = {"T"};']
+    def identity(name, declaration_id, line, raw, members, count):
+        output.extend([f'static const XrNativeTypeDeclaration xr_native_{name.lower()} = {{',
+            f'    {declaration_id}, XR_NATIVE_DECLARATION_IDENTITY, "{name}", xr_native_channel_type_parameters, 1,',
+            f'    "{path}", "xray-native:prelude/{name}", ' + '{{' + digest + '}},',
+            f'    {line}, {raw.index(name) + 1}, {members}, {count}', '};'])
+    identity('Channel', 6, *rows[12], 'NULL', 0)
+    offset = 13
+    for name, (declaration_id, signatures) in endpoints.items():
+        count = len(signatures)
+        prefix = name.lower()
+        output.extend(render_endpoint_members(prefix, rows[offset + 1:offset + 1 + count]))
+        identity(name, declaration_id, *rows[offset], f'xr_native_{prefix}_members', count)
+        offset += count + 2
+    return output
+
+
+def render_endpoint_members(prefix, rows):
     output, facts = [], []
-    for index, (number, raw) in enumerate(rows[13:-1]):
+    for index, (number, raw) in enumerate(rows):
         text = raw.strip(); name = IDENT.match(text).group(); signature = text[len(name):]
         parser = TypeParser(signature); method = parser.peek() == '('
         parameters = parser.parameters() if method else []; result_text = '()'
-        if method and parser.peek() == 'throws':
-            parser.take('throws'); parser.take('('); parser.take('SendResult'); parser.take(')')
         if not method:
             parser.take(':'); result_text = signature[1:].strip(); parser.type()
         elif parser.peek() == '->':
             parser.take('->'); result_text = signature.split('->', 1)[1].strip(); parser.type()
         if parser.peek() is not None: raise ValueError('trailing Channel member signature')
         if parameters:
-            output.append(f'static const XrNativeParameter xr_native_channel_parameters_{index}[] = {{')
+            output.append(f'static const XrNativeParameter xr_native_{prefix}_parameters_{index}[] = {{')
             for pname, _, spelling, optional, variadic in parameters:
                 output.append('    {' + ', '.join([c_string(pname), c_string(spelling),
                     'XR_NATIVE_TERM_'+{'T':'ELEMENT','i64':'I64'}.get(spelling,'UNADMITTED'), str(optional).lower(), str(variadic).lower(), 'false']) + '},')
             output.append('};')
         facts.append((index, number, raw, name, signature, method, parameters, result_text))
-    output.append('static const XrNativeMemberDeclaration xr_native_channel_members[] = {')
+    output.append(f'static const XrNativeMemberDeclaration xr_native_{prefix}_members[] = {{')
     for index, number, raw, name, signature, method, parameters, result_text in facts:
-        params = f'xr_native_channel_parameters_{index}' if parameters else 'NULL'
+        params = f'xr_native_{prefix}_parameters_{index}' if parameters else 'NULL'
         admitted = {'capacity': ('CHANNEL_CAPACITY', 'I64'),
                     'isClosed': ('CHANNEL_IS_CLOSED', 'BOOL'), 'close': ('CHANNEL_CLOSE', 'UNIT'),
                     'trySend': ('CHANNEL_TRY_SEND', 'SEND_RESULT'), 'tryRecv': ('CHANNEL_TRY_RECV', 'RECV_ELEMENT'),
@@ -907,13 +929,7 @@ def render_channel_identity(root):
             ('XR_NATIVE_RESULT_OWNERSHIP_UNIT' if admitted[1]=='UNIT' else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED')
                 if admitted else 'XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN', params, str(len(parameters)),
             'XR_NATIVE_TERM_'+(admitted[1] if admitted else 'UNADMITTED')]) + '},')
-    number, raw = rows[12]; digest = hashlib.sha256(source.encode('utf-8')).digest()
-    output += ['};', 'static const char *const xr_native_channel_type_parameters[] = {"T"};',
-        'static const XrNativeTypeDeclaration xr_native_channel = {',
-        '    6, XR_NATIVE_DECLARATION_IDENTITY, "Channel", xr_native_channel_type_parameters, 1,',
-        '    "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{' +
-        ', '.join(str(byte) for byte in digest) + '}},',
-        f'    {number}, {len(raw[:raw.index("Channel")].encode("utf-8")) + 1}, xr_native_channel_members, 10', '};']
+    output.append('};')
     return output
 
 

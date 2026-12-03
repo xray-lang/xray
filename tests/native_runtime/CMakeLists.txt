@@ -396,3 +396,30 @@ set_tests_properties(native_clock_standalone PROPERTIES LABELS "unit;native-runt
 
 add_test(NAME native_offset_scope COMMAND test_native_clock offset)
 set_tests_properties(native_offset_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 30)
+
+add_executable(test_native_single_tasks test_single_tasks.c)
+target_link_libraries(test_native_single_tasks PRIVATE xray_native_runtime)
+target_include_directories(test_native_single_tasks PRIVATE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(test_native_single_tasks PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(test_native_single_tasks PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(test_native_single_tasks PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+add_test(NAME native_single_tasks COMMAND test_native_single_tasks)
+set_tests_properties(native_single_tasks PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+add_test(NAME native_single_task_exit COMMAND "${XRAY_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_single_task_exit.py"
+    "$<TARGET_FILE:test_native_single_tasks>")
+set_tests_properties(native_single_task_exit PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+
+add_executable(test_native_channel_endpoints test_channel_endpoints.c test_channel_rendezvous.c test_channel_task_wait.c)
+target_include_directories(test_native_channel_endpoints PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(test_native_channel_endpoints PRIVATE xray_native_runtime)
+add_test(NAME native_channel_endpoints COMMAND test_native_channel_endpoints)
+set_tests_properties(native_channel_endpoints PROPERTIES LABELS "unit;native-runtime;channel;ownership" TIMEOUT 30)
+
+add_executable(test_native_single_timers test_single_timers.c)
+target_include_directories(test_native_single_timers PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(test_native_single_timers PRIVATE xray_native_runtime)
+add_test(NAME native_single_timers COMMAND test_native_single_timers)
+set_tests_properties(native_single_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)

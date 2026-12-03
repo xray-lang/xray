@@ -1,0 +1,10 @@
+fn child() -> i64 { return 1 }
+
+fn values() -> Iterator<i64> {
+    defer {
+        defer {
+            const task = go child()
+        }
+    }
+    yield 1
+}

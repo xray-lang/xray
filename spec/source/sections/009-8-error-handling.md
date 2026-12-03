@@ -288,9 +288,9 @@ fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
     try { fail() } catch panic { print("unexpected panic") }
 }
-const ch = Channel<i64>(1)
-ch.close()
-try { ch.send(1) } catch panic (p) { print(p.code) }
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+try { tx.send(1) } catch panic (p) { print(p.code) }
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
 ```
@@ -1046,9 +1046,9 @@ fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
     try { fail() } catch panic { print("unexpected panic") }
 }
-const ch = Channel<i64>(1)
-ch.close()
-try { ch.send(1) } catch panic (p) { print(p.code) }
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+try { tx.send(1) } catch panic (p) { print(p.code) }
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
 ```

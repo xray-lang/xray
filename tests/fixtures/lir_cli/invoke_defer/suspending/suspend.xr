@@ -1,0 +1,11 @@
+fn body() -> i64 {
+    defer {
+        print("enter")
+        Coro.yield()
+        print("resumed")
+    }
+    return 1
+}
+
+const task = go body()
+print(await task)

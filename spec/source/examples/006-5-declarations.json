@@ -18,7 +18,7 @@
   },
   "decl-capability": {
     "fence": "xray @id=decl-capability",
-    "code": "const channel = Channel<i64>(16)\nconst counter = Atomic(0)\n\nvar source = [1, 2, 3]\nconst snapshot = source\nsource[0] = 9\nvar current = snapshot\ncurrent.push(4)\nprint(snapshot[0])          // 1\nprint(len(snapshot))        // 3"
+    "code": "const (tx, rx) = Channel<i64>(16)\nconst counter = Atomic(0)\n\nvar source = [1, 2, 3]\nconst snapshot = source\nsource[0] = 9\nvar current = snapshot\ncurrent.push(4)\nprint(snapshot[0])          // 1\nprint(len(snapshot))        // 3"
   },
   "decl-destructuring": {
     "fence": "xray @id=decl-destructuring @fragment",

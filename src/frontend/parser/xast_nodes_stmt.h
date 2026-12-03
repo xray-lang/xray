@@ -235,14 +235,20 @@ typedef struct ChannelNewNode {
     AstNode *buffer_size;
 } ChannelNewNode;
 
+typedef enum XrSelectArmKind {
+    XR_SELECT_RECV,
+    XR_SELECT_SEND,
+    XR_SELECT_CLOSED,
+    XR_SELECT_DEFAULT,
+    XR_SELECT_TIMEOUT
+} XrSelectArmKind;
+
 typedef struct SelectCaseNode {
     char *var_name;
     AstNode *channel;
     AstNode *value;
     AstNode *body;
-    bool is_send;
-    bool is_default;
-    bool is_timeout;
+    XrSelectArmKind kind;
     uint32_t var_symbol_id; /* symbol ID for recv variable; 0 = unresolved */
 } SelectCaseNode;
 

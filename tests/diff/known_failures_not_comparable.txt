@@ -457,7 +457,6 @@ tests/regression/11_coroutine/1103_defer.xr  # CLEANUP_REGISTER is not supported
 tests/regression/11_coroutine/1104_coroutine_combined.xr  # error: this expression syntax is not yet supported by the compiler
 tests/regression/11_coroutine/1105_defer_args.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/regression/11_coroutine/1106_select.xr  # error: Channel construction requires a contextual element type
-tests/regression/11_coroutine/1107_go_deferred.xr  # GO is not supported by LIR lowering yet
 tests/regression/11_coroutine/1108_await_all.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1109_await_any.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1110_scope.xr  # error: scope has no direct go member; use an ordinary block

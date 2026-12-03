@@ -215,38 +215,7 @@ traceId.get()                // 没有绑定时返回默认值
 
 ### 6.16 流与通道（C18）
 
-值流与任务间通信分三层（§8.18）：
-
-| 场景 | 用什么 | 关闭与泄漏 |
-|---|---|---|
-| 单生产者、单消费者、按需拉取 | 生成器（规范 §3.16） | 不需要关闭；消费者 `break` 或丢弃迭代器时生产者被关闭，已登记的 `defer` 恰好执行一次；不另开任务，背压天然存在 |
-| 生产者要并发地提前运行 | `produce(容量, 迭代器)`，返回 `Receiver<T>` | 迭代器耗尽时自动关闭；消费者释放全部接收端后，内部泵任务在 `send` 处被取消，迭代器随之关闭；创建者拿不到发送端 |
-| 多对多、actor 邮箱、请求应答、广播注册表 | `const (tx, rx) = Channel<T>(n)` | 引用计数驱动的自动关闭，加显式 `close()` 与 `trySend` |
-
-```xray
-fn jobs(n: i64) -> Iterator<i64> {
-    for (i in 0..n) { yield i }
-}
-fn worker(id: i64, jobs: Receiver<i64>) {
-    for (job in jobs) { print("worker-${id}: ${job}") }
-}
-const queue = produce(10, jobs(9))      // 同一个生成器，在调用处决定是否并发
-scope {
-    for (id in 1..4) { go worker(id, queue) }
-}
-```
-
-- **端点**：`Channel<T>(n)` 只作为构造函数，返回 `(Sender<T>, Receiver<T>)`；不再有同时能收能发的 `Channel` 值。两端都可复制，副本共享身份，引用计数覆盖全部副本；保留多对多。签名中的 `Sender<T>` / `Receiver<T>` 表明方向。
-- **自动关闭**：一端的全部副本释放，等于关闭该端。所有发送端释放或关闭且缓冲区取空时，`recv` 返回 `Recv.Closed`，`for (m in rx)` 结束。
-- **接收端全部消失后**：`send` 让发送任务进入取消展开（不可捕获，执行 `defer`），相当于 Unix 的 SIGPIPE、Kotlin 的 `produce`；`trySend` / `sendTimeout` 返回 `SendResult.Closed`，不取消。长期存在、面向多个接收方的发送方用后两者。发送端已被 `close()` 后再 `send` 是 `E0702` panic（Task331 G11）。
-- **显式 `close()`**：两端都有，幂等。`tx.close()` 供仍持有句柄的发送方提前宣布结束；`rx.close()` 供消费方宣布不再接收。
-- **`select`**：发送分支同 `send`；接收分支在通道关闭且取空后不再触发；新增 `closed rx => { }` 分支，在关闭且取空时触发；所有分支都不可能再触发时 panic。
-- **`isClosed()`**：两端都提供，改为方法，只作提示。
-- **`produce`**：`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>`。`source` 与 `T` 须 Sendable，迭代器移入内部任务；迭代器的业务错误类型须为 `Never`；内部任务 panic 时，消费方在读到流末尾处重新抛出，视为已观察（不触发 §6.12）。合流用 `merge(receivers) -> Receiver<T>`。
-- **`scope` 的释放顺序**：主体正常结束时，先执行主体的 `defer`，再释放主体中声明的局部绑定，最后等待成员。在 `scope` 内用原始 Channel 写的 worker 池因此不需要 `close()`，也不会死锁。这条规则只影响引用计数的释放时机。
-- **模块级常量持有的端点**永不释放、永不自动关闭；退出时的死锁诊断（§6.4）提示"由模块常量持有，需要显式 `close()`"。
-- §16.8 的回收时机不变：局部绑定的引用到作用域结束才释放。2026-11-13 补充（[释放时机决策](../../../../xray-docs/analysis/313-decision-release-timing-2026-11-13-cn.md)）：已交出的除外，例如 `go producer(tx)` 是 `tx` 的最后一次使用时，本函数不再持有 `tx`，生产者结束后通道即关闭。在函数级直接使用原始 Channel 时仍可能因本函数持有 `tx` 而等不到结束，由死锁诊断指出（§8.18）。
-- 生成器内部挂起（例如等待 I/O）规范已写、尚未实现，随 Task339 M3 落地。
+[语言规范 §10.5–§10.7](../sections/011-10-concurrency-and-coroutines.md#105-channel) 统一维护值流的三层选择、端点方向、关闭与断开、`select` 分支及 `scope` 的释放顺序。生成器的提前关闭见 §3.16，引用交出的时机见 §16.8 和 [2026-11-13 释放时机决策](../../../../xray-docs/analysis/313-decision-release-timing-2026-11-13-cn.md)。本决定源自 C18／§8.18。生成器内部挂起（例如等待 I/O）与两端通道的运行时验收归 Task339 M3。
 
 ### 6.17 可挂起的 `defer`（C19）
 

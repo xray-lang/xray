@@ -500,13 +500,17 @@ class StringBuilder {
             source_path = root / 'stdlib/types/channel.xr'
             source = source_path.read_text(encoding='utf-8')
             original = '\n'.join(schema.render_channel_identity(root))
-            self.assertIn('6, XR_NATIVE_DECLARATION_IDENTITY, "Channel", xr_native_channel_type_parameters, 1,', original)
+            for identity, name in [(6, 'Channel'), (25, 'Sender'), (26, 'Receiver')]:
+                self.assertIn(f'{identity}, XR_NATIVE_DECLARATION_IDENTITY, "{name}", xr_native_channel_type_parameters, 1,', original)
+            self.assertIn('xr_native_sender_members, 6', original)
+            self.assertIn('xr_native_receiver_members, 7', original)
             self.assertIn('xr_native_channel_type_parameters[] = {"T"};', original)
             self.assertEqual(original.count('XR_NATIVE_OPERATION_NONE'), 0)
             for operation in ['CHANNEL_CAPACITY', 'CHANNEL_IS_CLOSED', 'CHANNEL_CLOSE', 'CHANNEL_TRY_SEND',
                               'CHANNEL_TRY_RECV', 'CHANNEL_SEND', 'CHANNEL_RECV', 'CHANNEL_RECV_OR',
                               'CHANNEL_SEND_TIMEOUT', 'CHANNEL_RECV_TIMEOUT']:
-                self.assertEqual(original.count('XR_NATIVE_OPERATION_' + operation + ','), 1)
+                owners = 2 if operation in ('CHANNEL_CAPACITY', 'CHANNEL_IS_CLOSED', 'CHANNEL_CLOSE') else 1
+                self.assertEqual(original.count('XR_NATIVE_OPERATION_' + operation + ','), owners, operation)
             for member in ['sendTimeout', 'recvTimeout']:
                 rows = [row for row in original.splitlines() if '"' + member + '",' in row]
                 self.assertEqual(len(rows), 1)
@@ -519,9 +523,14 @@ class StringBuilder {
                                   ('recvTimeout(timeout: i64) -> Recv<T>', 'recvTimeout(timeout: i64) -> T'),
                                   ('capacity: i64', 'capacity: i32'),
                                   ('recv() -> Recv<T>', 'recv() -> T'),
-                                  ('class Channel<T>', 'class Channel'),
+                                  ('class Sender<T>', 'class Channel<T>'),
+                                  ('class Receiver<T>', 'class Receiver'),
+                                  ('(Sender<T>, Receiver<T>)', '(Receiver<T>, Sender<T>)'),
+                                  ('isClosed() -> bool', 'isClosed: bool'),
+                                  ('tryRecv() -> Recv<T>', 'trySend(value: T) -> SendResult'),
+                                  ('send(value: T)', 'send(value: T) throws(SendResult)'),
                                   ('close()', 'ref close()'),
-                                  ('class Channel<T>', '// @native-operation CHANNEL_NEW\nclass Channel<T>')]:
+                                  ('fn Channel<T>', '// @native-operation CHANNEL_NEW\nfn Channel<T>')]:
                 with self.subTest(before=before):
                     mutated = source.replace(before, after)
                     self.assertNotEqual(mutated, source)

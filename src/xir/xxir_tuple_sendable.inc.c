@@ -140,7 +140,7 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
         if (!node->parameter_count || !node->parameters) return XR_XIR_BAD_STRUCTURE;
     } else if (node->kind != XR_XIR_TYPE_ARRAY && node->kind != XR_XIR_TYPE_MAP &&
                node->kind != XR_XIR_TYPE_SET && node->kind != XR_XIR_TYPE_NULLABLE &&
-               node->kind != XR_XIR_TYPE_TASK && node->kind != XR_XIR_TYPE_CHANNEL) return XR_XIR_BAD_TYPE;
+               node->kind != XR_XIR_TYPE_TASK && !xr_xir_type_kind_is_channel_endpoint(node->kind)) return XR_XIR_BAD_TYPE;
     uint32_t identities=(walk->depth?walk->frames[walk->depth-1].identities:0)+(identity_edge?1u:0u);
     walk->state[index] = walk->depth+1; walk->frames[(walk->depth)++] = (SendableFrame){index, 0,identities};
     return XR_XIR_OK;

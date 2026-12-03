@@ -1,0 +1,58 @@
+name: Coroutine reference measurements
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'bench/native/coro/**'
+      - '.github/workflows/coroutine-baselines.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.compiler }} reference measurements
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            compiler: cl
+            cxx: cl
+          - os: ubuntu-24.04
+            compiler: gcc
+            cxx: g++
+          - os: macos-15
+            compiler: clang
+            cxx: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Measure synchronous call conventions against C and Go
+        run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
+      - name: Measure timer wheels against Go
+        run: python bench/native/coro/timer_wheel/run.py --cxx ${{ matrix.cxx }} --output measurements/timer-wheel.json
+      - name: Build the ordinary C computation reference
+        run: cmake --preset default
+      - run: cmake --build build --target native_bench_reference
+      - name: Measure Go scheduling and the single-worker C model
+        env:
+          CGO_ENABLED: '1'
+        run: python bench/native/coro/scheduler_baseline/run.py --cc ${{ matrix.compiler }} --output measurements/scheduler.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coroutine-baselines-${{ matrix.os }}-${{ github.sha }}
+          path: measurements/*.json
+          if-no-files-found: warn

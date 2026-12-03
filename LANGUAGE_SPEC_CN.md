@@ -340,7 +340,8 @@ IdContinue ::= IdStart | '0'..'9'
 类型注解中写 `unknown` 会被解析器拒绝；它不是词法关键字，表达式位置仍可作为普通标识符使用。
 
 > **注意**：以下名字**不是**词法关键字，而是 `stdlib/prelude/builtin_symbols.def` 自动引入的类型符号：
-> `Array` · `Atomic` · `BigInt` · `Channel` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Regex` · `Set` · `Slice` · `StringBuilder` · `Thread`。
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `StringBuilder` · `Thread`。
+> `Channel` 是构造端点对的 prelude 函数。
 > `DateTime`、`Logger` 等模块类型必须从对应模块显式 import。
 > 这些名字**不可被重新声明**：`class Array {}`、`enum TaskResult {}`、`interface Stringable {}` 一律是编译错误。
 > 完整的保留集是该注册表的全部条目（类型、枚举、约束接口），不止上面列出的 prelude 类型；
@@ -743,7 +744,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | Primitive | `i64`、`f64`、`bool`、`string`、`rune`、`()`（Unit，无返回值） |
 | 精确整数 | `i8`、`i16`、`i32`、`i64`、`u8`..`u64` |
 | 精确浮点 | `f32`、`f64` |
-| 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Channel<T>` |
+| 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Sender<T>` / `Receiver<T>` |
 | 定长布局 | `[T; N]` |
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
 | Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`StringBuilder`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
@@ -776,7 +777,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
-| `Channel<T>` | prelude |
+| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -1159,13 +1160,13 @@ var empty = Set<i64>()
 ```
 <!-- /xr-source -->
 
-#### 2.4.5 `Channel<T>`
+#### 2.4.5 `Sender<T>` / `Receiver<T>`
 
-协程间通信通道。命名通道句柄使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
+协程间通信的发送端和接收端见 §10.5。端点使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
 
 <!-- xr-source:example types-channel -->
 ```xray
-const ch: Channel<i64> = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
 
@@ -2603,7 +2604,7 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 ```xray
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
-const ch = Channel<i64>(10)
+const (tx, rx) = Channel<i64>(10)
 var m = Map<string, i64>()
 ```
 <!-- /xr-source -->
@@ -3136,7 +3137,7 @@ var empty: string = ""            // string 必须显式初始化
 - 可重新赋值。
 - 必须有初值**或**类型标注；否则编译错误 `E0303`。
 - 无初值只允许 **default-initializable** 类型：数值类型默认 `0` / `0.0`，`bool` 默认 `false`，`()` 默认 unit，`T?` 默认 `null`，struct 仅当所有字段都可默认初始化时允许。
-- 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Channel`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
+- 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Sender`、`Receiver`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
 
 #### 5.1.2 `const` — 不可变绑定
 
@@ -3151,12 +3152,12 @@ const MAX_LEN: i64 = 1024
 - 与 `var` 一样，每条声明绑定一个名字或解构模式。多个独立名字使用多条声明；相关值可用 `const (a, b) = pair` 解构。
 - `const` 固定绑定及其值语义部分：不得经该绑定改写 Array 元素、追加元素或修改值类型字段。普通 `const snapshot = source` 合法并保留逻辑副本，不要求显式 `move` / `copy` 或源数组 backing 唯一。
 - 值语义在 class 和同步身份边界停止。`const xs = [Counter()]` 不冻结 Counter；普通 class 方法仍可修改所引用的对象。经一个可写副本替换数组元素，不影响 `xs` 的元素。
-- `Channel`、`Atomic`、`Mutex` 等受审计同步句柄可用 `const` 固定绑定；其受审计 API 仍可改变同步保护的内部状态。`const` 本身不是 Sendable 或并发安全的证明。
+- `Sender`、`Receiver`、`Atomic`、`Mutex` 等受审计同步句柄可用 `const` 固定绑定；其受审计 API 仍可改变同步保护的内部状态。`const` 本身不是 Sendable 或并发安全的证明。
 - 从只读可复制值保存到 `var` 时得到可写的逻辑副本；不能借此取得原 place 的可写借用，或解除 class 对象自身的权限限制。
 
 <!-- xr-source:example decl-capability -->
 ```xray
-const channel = Channel<i64>(16)
+const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
 var source = [1, 2, 3]
@@ -5029,9 +5030,9 @@ fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
     try { fail() } catch panic { print("unexpected panic") }
 }
-const ch = Channel<i64>(1)
-ch.close()
-try { ch.send(1) } catch panic (p) { print(p.code) }
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+try { tx.send(1) } catch panic (p) { print(p.code) }
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
 ```
@@ -5607,7 +5608,7 @@ fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
 | `Comparable` | 可用 `<` `<=` `>` `>=` 比较；i64/f64/string/Comparable 实现者 |
 | `Hashable` | 可作为 `Map` 键或 `Set` 元素；内置 `i64` / `f64` / `string` / `bool` / `enum` / `BigInt` 默认满足，用户类型必须同时提供 `equals(other: T) -> bool` 与 `hash() -> i64`（签名见下） |
 | `Stringable` | 可调 `.toString()`；几乎所有内置类型默认实现 |
-| `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Channel<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
+| `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Receiver<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
 
 `Hashable` 是静态契约：具体 class / struct / enum 用作 `Map<K, V>` 的键、`Set<T>` 的元素，或声明 `implements Hashable` 时，编译器必须看到非 `static`、非 `private` 的 `equals(other: T) -> bool` 与 `hash() -> i64`。`equals` 的参数类型必须**写成声明它的那个类型自己的名字**——Xray 没有 `Self` 类型，写 `Self` 会得到诊断 `E0365`：
 
@@ -5986,49 +5987,50 @@ var outcome = t.awaitResult()
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-03 -->
 ```ebnf
-ChannelType ::= 'Channel' '<' Type '>'
-ChannelNew  ::= 'Channel' ('<' Type '>')? '(' Expression ')'
+ChannelEndpointType ::= ('Sender' | 'Receiver') '<' Type '>'
+ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 ```
 <!-- /xr-source -->
 
-Channel 以稳定的 `const` 绑定命名；其类型来自受审计的同步能力 registry，因此 `send`/`recv` 可修改受保护的内部状态：
+`Channel<T>(n)` 是构造函数，返回发送端与接收端组成的元组 `(Sender<T>, Receiver<T>)`。两端都可复制，同一端的全部副本共享身份。端点可绑定到 `const`，其同步操作仍可改变受保护的内部状态。
 
 <!-- xr-source:example channel-decl-variants -->
 ```xray
-const ch  = Channel<i64>(10)    // 有缓冲，capacity = 10
-const ch0 = Channel<i64>(0)     // 无缓冲（同步握手）
-const cha: Channel<i64> = Channel(3)   // 元素类型由类型上下文给出
+const (tx, rx) = Channel<i64>(10)    // 有缓冲，capacity = 10
+const (tx0, rx0) = Channel<i64>(0)     // 无缓冲（同步握手）
+const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型上下文给出
 ```
 <!-- /xr-source -->
 
-构造时必须能确定元素类型：写 `Channel<T>(n)`，或由类型上下文给出；不从后续 `send` 推断。
+容量默认为零。构造时必须能确定元素类型：写 `Channel<T>(n)`，或由类型上下文给出；不从后续 `send` 推断。
 
 **API**（注意全部为 **camelCase**）：
 
 | 方法 | 签名 | 行为 |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | 阻塞发送；满则等待消费者；channel 已关闭时 panic（`E0702`） |
+| `send(v)` | `(T) -> ()` | 阻塞发送；满则等待消费者；发送端已显式关闭时 panic（`E0702`）；接收端全部消失时取消发送任务 |
 | `recv()` | `() -> Recv<T>` | 阻塞接收；关闭且缓冲为空时返回 `Recv.Closed` |
 | `recvOr(default)` | `(T) -> T` | 阻塞接收；收到值时直接返回 `T`，关闭且缓冲为空时返回 `default`，不分配 `Recv<T>` 包装 |
 | `trySend(v)` | `(T) -> SendResult` | 非阻塞发送；返回 `Sent` / `Full` / `Closed` |
 | `tryRecv()` | `() -> Recv<T>` | 非阻塞接收；空时返回 `Recv.Empty` |
 | `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | 带超时发送；超时返回 `SendResult.Timeout` |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | 带超时接收；超时返回 `Recv.Timeout` |
-| `close()` | `() -> ()` | 关闭 channel；幂等 |
-| `isClosed` | `bool`（属性） | channel 是否已关闭 |
+| `close()` | `() -> ()` | 关闭本端；同一端的别名可见；幂等 |
+| `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
+| `capacity` | `i64`（属性） | 两端均可读取容量 |
 
 **超时语义**：`ms` 必须是 `0..86_400_000` 范围内的 `i64`；越界在 Channel 操作前产生 `NumericRange`。零毫秒只尝试一次队列操作。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
 
 完整类型及操作族的当前实现资格见 §17。
 
-**载荷所有权**：`Channel<T>` 要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。
+**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。
 
-Channel 在类型位置写作 `Channel<T>`，可用于函数参数、字段和返回类型：
+函数参数、字段和返回类型写 `Sender<T>` 或 `Receiver<T>`。发送方法仅属于发送端，接收方法及迭代仅属于接收端。
 
 <!-- xr-source:example channel-param-type -->
 ```xray
-fn producer(ch: Channel<i64>) {
-    ch.send(42)
+fn producer(tx: Sender<i64>) {
+    tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -6037,8 +6039,27 @@ fn producer(ch: Channel<i64>) {
 - **MPMC**（多生产者多消费者）。
 - 有缓冲 ch：满则发送方挂起，空则接收方挂起。
 - 无缓冲 ch：发送/接收必须同时握手（rendezvous）。
-- 关闭后：`send` 产生 `E0702` panic——向已关闭的 channel 发送是编程错误，与 Go 一致；需要把关闭当作正常结果处理时用 `trySend` 或 `sendTimeout`，它们返回 `SendResult.Closed`。`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
-- `for (msg in ch)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。Channel 不支持 key-value 迭代。
+- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。发送端已显式关闭后再调用 `send` 产生 `E0702` panic。接收端全部消失后，`send` 令发送任务进入不可捕获的取消展开，执行已登记的 `defer`。`trySend` 和 `sendTimeout` 遇到关闭返回 `SendResult.Closed`，不取消任务。
+- 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
+- `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
+- 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。模块级常量终身持有端点，退出时的死锁诊断提示需要显式 `close()`。
+
+单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵在 `send` 处取消并关闭迭代器。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
+
+<!-- xr-source:example coro-produce-worker-pool -->
+```xray @fragment
+fn jobs(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield i }
+}
+fn worker(id: i64, jobs: Receiver<i64>) {
+    for (job in jobs) { print("worker-${id}: ${job}") }
+}
+const queue = produce(10, jobs(9))
+scope {
+    for (id in 1..4) { go worker(id, queue) }
+}
+```
+<!-- /xr-source -->
 
 ### 10.6 `select`
 
@@ -6047,12 +6068,10 @@ fn producer(ch: Channel<i64>) {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-04 -->
 ```ebnf
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
 RecvArm    ::= Identifier 'from' Expression '=>' Block
 SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 ```
@@ -6060,23 +6079,25 @@ DefaultArm ::= '_' '=>' Block
 
 <!-- xr-source:example coro-select -->
 ```xray @fragment
-const ch1 = Channel<i64>(2)
-const ch2 = Channel<i64>(2)
+const (tx1, rx1) = Channel<i64>(2)
+const (tx2, rx2) = Channel<i64>(2)
 
 select {
-    msg from ch1 => { print("got from ch1:", msg) }      // 接收分支
-    msg from ch2 => { print("got from ch2:", msg) }      // 接收分支
-    100  to   ch1 => { print("sent 100 to ch1") }        // 发送分支
+    msg from rx1 => { print("got from rx1:", msg) }      // 接收分支
+    msg from rx2 => { print("got from rx2:", msg) }      // 接收分支
+    100  to   tx1 => { print("sent 100 to tx1") }        // 发送分支
+    closed rx1 => { print("rx1 closed") }
     _ => { print("no channel ready") }                   // 默认分支（非阻塞）
 }
 ```
 <!-- /xr-source -->
 
 **语义**：
-- 接收分支 `name from ch -> body`：在 ch 有数据时被选中，并把 `Recv.Value { value: name }` 的 payload 绑定到 `name`。
-- 发送分支 `value to ch -> body`：等价于 `ch.send(value)`，但仅在 ch 有空间时被选中；向已关闭 channel 的发送分支被选中时与 `send` 相同，产生 `E0702` panic；`value` 与 `ch.send` 保持同一值传递合同，可复制 Sendable 值保留逻辑副本，身份类型保持身份，`move` 保证不复制。
-- 默认分支 `_ -> body`：当前无任何分支就绪时立即执行；**省略默认分支**会让 select 阻塞直到某个分支就绪。
-- 多个分支同时就绪时**随机**选择一个（与 Go 一致）。
+- 接收分支 `name from rx => body` 要求 `Receiver<T>`，收到数据时将载荷绑定到 `name`。通道关闭且缓冲排空后，此分支不再就绪。
+- `closed rx => body` 要求 `Receiver<T>`，仅在通道已关闭且缓冲已排空时就绪，不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
+- 发送分支 `value to tx => body` 要求 `Sender<T>`。被选中时遵循 `send` 的就绪、关闭及取消语义（§10.5）。可复制的 Sendable 值保留逻辑副本，身份类型保持身份，`move` 保证不复制。
+- 默认分支 `_ => body` 在没有其他就绪操作时立即执行。省略默认分支时等待就绪操作；若所有分支永久不可能触发，则 panic。
+- 多个分支同时就绪时随机选择一个。
 
 ### 10.7 `scope` — 结构化并发
 
@@ -6098,7 +6119,7 @@ TryScopeStmt ::= 'try' ScopeStmt
 
 设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 均免除 scope 传播标记；可能 panic 不改变该规则。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明，写 try 不扩大签名。
 
-正常块末仅 join 成员；主体 Error、Panic 或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行，不能用 return 吞掉子 panic。多个 panic 选择首个成功发布者，不承诺墙钟顺序；其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
+主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体 Error、Panic 或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行，不能用 return 吞掉子 panic。多个 panic 选择首个成功发布者，不承诺墙钟顺序；其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
 
 <!-- xr-source:example coro-scope -->
 ```xray @check
@@ -6138,7 +6159,7 @@ MoveExpr ::= 'move' Identifier
 
 | 原语 | 合同 |
 |--|--|
-| `Channel<T>` | 同步发送与接收 Sendable 值 |
+| `Sender<T>`、`Receiver<T>` | 同步发送或接收 Sendable 值 |
 | `Atomic<T>` | 经受控原子方法修改内部值 |
 | `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`，`tryLock<U>(body: fn(ref T) -> U) -> U?` |
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`，`write<U>(body: fn(ref T) -> U) -> U` |
@@ -6987,21 +7008,11 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 `toArray()` 使用与 `values()` 相同的拥有式快照规则。四种集合运算和两种包含关系均以零消费的 READ receiver 和普通 `other: Set<T>` 实参执行，要求相同的精确 T，使用 §9.2 键等价关系，按 receiver 后 other 各一次的顺序求值。并集先保留左侧顺序，再追加仅右侧存在的元素；交集和差集保留左侧中符合条件元素的顺序；对称差集先放仅左侧存在的元素，再放仅右侧存在的元素，各自保持原顺序。结果是独立拥有的 Set；两个输入、旧别名和已返回结果的后续修改不相互改写。空集是任意同型集合的子集；子集/超集包含相等情形。失败保留输入且不发布部分结果，不消费或要求 REF，不添加 Equal/Compare/Sendable 约束；T 已有 Hashable 义务保持。
 
-### 14.10 `Channel<T>` 方法
+### 14.10 `Sender<T>` 与 `Receiver<T>` 方法
 
-| 成员 | 类型/说明 |
-|--|--|
-| `send(v)` | 阻塞发送；channel 已关闭时 panic（`E0702`） |
-| `recv()` | 阻塞接收，返回 `Recv<T>`；关闭且缓冲为空时为 `Recv.Closed` |
-| `recvOr(default)` | 接收 payload；没有值时返回给定默认值 |
-| `trySend(v)` | 非阻塞发送，返回 `SendResult` |
-| `tryRecv()` | 非阻塞接收，返回 `Recv<T>`；空时为 `Recv.Empty` |
-| `sendTimeout(v, ms)` | 带超时发送，返回 `SendResult`；超时为 `SendResult.Timeout` |
-| `recvTimeout(ms)` | 带超时接收，返回 `Recv<T>`；超时为 `Recv.Timeout` |
-| `close()` | 关闭 channel |
-| `capacity` / `isClosed` | 容量和关闭状态属性 |
+见 §10.5 的完整操作表、超时、断开和显式关闭规则。发送端提供 `send`、`trySend`、`sendTimeout`；接收端提供 `recv`、`recvOr`、`tryRecv`、`recvTimeout`。两端都有幂等的 `close()`、提示性的 `isClosed()` 和 `capacity` 属性。
 
-`Recv.Value { value: v }` 中的 `v` 就是 channel payload，因此 `Channel<i64?>` 可以区分真实的 `Recv.Value { value: null }` 和 `Recv.Closed`。
+`Receiver<i64?>` 可以区分实际收到的 `Recv.Value { value: null }` 和 `Recv.Closed`。
 
 ### 14.11 `JSON` 命名空间
 
@@ -7404,7 +7415,7 @@ class PanicInfo {
 |--:|---|---|
 | 1 | Channel send → recv | 第 k 次成功 `send(v)` **之前**发生的一切，happens-before 接收到 v 的那次 `recv` / `recvOr` / `tryRecv` / `for-in` 迭代**之后**发生的一切。有缓冲与无缓冲同规则 |
 | 2 | Channel recv → 后续 send（容量边） | 容量为 N 的 channel 上，第 k 次 `recv` 完成 happens-before 第 (k + N) 次 `send` 完成。这条边是把 `Channel(N)` 当信号量/限流器使用的正确性基础 |
-| 3 | Channel close | `close()` 之前发生的一切，happens-before 任何观测到 `Recv.Closed` 或 `isClosed == true` 之后发生的一切 |
+| 3 | Channel close | `close()` 之前发生的一切，happens-before 任何观测到 `Recv.Closed` 或 `isClosed() == true` 之后发生的一切 |
 | 4 | `go` 启动 | `go expr` 处对实参、capture values 与 `move` 转移的求值，happens-before 协程体的第一条语句 |
 | 5 | Task 完成 → 终态观察 | 任务体的最后一个动作，happens-before 等待者通过 `await t`、`awaitResult()` 或 `poll()` 成功观察到该终态后的操作；`poll()` 返回 `null` 不建立这条完成边，也不驱动子任务 |
 | 6 | scope 退出 | scope 内全部子任务的完成，happens-before scope 块之后的语句。`Task.all` / `Task.first` / `Task.firstSuccess` 对它们实际观察到的每个终态建立第 5 条边；返回时仍在运行的余任务不建立边 |
@@ -9102,10 +9113,12 @@ DeferStmt ::= 'defer' Block
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
-SelectArm  ::= Identifier 'from' Expression '=>' Block      // receive
-            |  Expression 'to' Expression '=>' Block        // send
-            |  'after' Expression '=>' Block                // timeout
-            |  '_' '=>' Block                                // default
+SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
+RecvArm    ::= Identifier 'from' Expression '=>' Block
+SendArm    ::= Expression 'to' Expression '=>' Block
+ClosedArm  ::= 'closed' Expression '=>' Block
+TimeoutArm ::= 'after' Expression '=>' Block
+DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
 ```
 <!-- /xr-source -->
@@ -9340,7 +9353,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 错误处理 | 多返回值 + `err != nil` | 值返回错误通道（`throw` / `catch`）+ `T?` |
 | 协程 | `go func() {}`（语句） | `go expr`（表达式，返回 `Task<T>`） |
 | 等待结果 | 无直接等价（通过 channel/WaitGroup） | `await t`、`Task.all([...])`、`Task.first([...])` |
-| Channel | 内置 `chan T`，`<-` 操作符 | `Channel<T>` 类，方法 `send`/`recv`/`trySend`/`tryRecv` |
+| Channel | 内置 `chan T`，`<-` 操作符 | `Sender<T>`、`Receiver<T>` 两端，方法 `send`/`recv`/`trySend`/`tryRecv` |
 | select 分支 | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
 | 内存管理 | 三色并发 tracing GC | execution-local 引用计数，无环收集器；环由静态证明/`weak`/物理协程回收域封顶三层处理。已发布 const 根与同步句柄使用 verified shared domain |
 | 类与继承 | 无（仅 struct + interface） | class 支持继承 |

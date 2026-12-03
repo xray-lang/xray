@@ -1,0 +1,18 @@
+fn wait(t: Task<i64, Never>) -> i64 {
+    return await t
+}
+
+fn apply<T>(f: fn(T) -> T, value: T) -> T {
+    return f(value)
+}
+
+fn increment(n: i64) -> i64 {
+    return n + 1
+}
+
+fn same(value: bool) -> bool {
+    return value
+}
+
+print(apply(increment, 41))
+print(apply(same, true))

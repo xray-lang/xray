@@ -260,15 +260,13 @@ static bool rbc_lir_aggregate_state_emit(RbcLirCompiler *c, const XrLirInstructi
     return rbc_lir_aggregate_append(c, access);
 }
 
-static bool rbc_lir_aggregate_edge(RbcLirCompiler *c, XrLirEdgeView edge) {
+static bool rbc_lir_aggregate_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLirBlockView *target) {
     if (!c->aggregate_scratch) return true;
-    XrLirBlockView target;
-    xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, edge.target}, &target);
     /* Every old source reaches a distinct scratch home before any destination
      * is overwritten, including cycles through loop block parameters. */
     for (uint32_t pass = 0; pass < 2; ++pass)
         for (uint32_t p = 0; p < edge.argument_count; ++p) {
-            uint32_t actual = edge.arguments[p], formal = target.parameters[p];
+            uint32_t actual = edge.arguments[p], formal = target->parameters[p];
             if (c->aggregate_home[actual] == UINT32_MAX) continue;
             uint32_t temporary = c->aggregate_scratch[formal];
             XrRbcAggregateAccess access = {.operation = XR_RBC_AGGREGATE_COPY,

@@ -1,0 +1,137 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ */
+static void wait_release(XrtChannelWait *w) {
+    if (atomic_fetch_sub_explicit(&w->refs, 1, memory_order_acq_rel) != 1) return;
+    ChannelEndpoint *end = w->endpoint;
+    ChannelQueue *q = end->queue;
+    if (w->value && !w->offer) {
+        if (w->owns_value) xrt_value_drop(q->element, w->value);
+        xrt_managed_metadata_free_aligned(q->billing, w->value, q->stride, q->alignment);
+    }
+    if (w->wake.lease.drop) w->wake.lease.drop(w->wake.lease.context);
+    xrt_managed_metadata_free(q->billing, w, sizeof(*w));
+    xrt_managed_drop(&end->header);
+}
+
+static void wait_notify(XrtChannelWait *w) {
+    while (w) {
+        XrtChannelWait *next = w->next;
+        w->next = NULL;
+        if (w->wake.ready) w->wake.ready(w->wake.lease.context);
+        wait_release(w); /* the list's reference survives a reentrant callback */
+        w = next;
+    }
+}
+
+static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan, const void *message,
+    XrtChannelWake wake, XrtChannelWait **empty) {
+    if (!end || !empty || *empty || plan != end->queue->element ||
+        (!message && end->sender && end->queue->stride) ||
+        ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
+    ChannelQueue *q = end->queue;
+    void *block = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(q->billing, sizeof(XrtChannelWait), &block);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_managed_retain(&end->header)) {
+        xrt_managed_metadata_free(q->billing, block, sizeof(XrtChannelWait));
+        return XRT_MANAGED_REFCOUNT;
+    }
+    XrtChannelWait *w = block;
+    *w = (XrtChannelWait){.endpoint = end};
+    atomic_init(&w->refs, 1);
+    if (wake.lease.retain && !wake.lease.retain(wake.lease.context)) {
+        wait_release(w);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    w->wake = wake;
+    if (q->stride) {
+        status = xrt_managed_metadata_allocate_aligned(q->billing, q->stride, q->alignment, &w->value);
+        if (status == XRT_MANAGED_OK) {
+            memset(w->value, 0, q->stride);
+            if (end->sender) {
+                status = xrt_value_copy_empty(plan, message, w->value);
+                w->owns_value = status == XRT_MANAGED_OK;
+            }
+        }
+    }
+    if (status != XRT_MANAGED_OK) { wait_release(w); return status; }
+
+    XrtChannelWait *notify = NULL;
+    channel_lock(q);
+    status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL) :
+        channel_recv_locked(q, w->value, &w->result, &notify, NULL);
+    if (status == XRT_MANAGED_OK) {
+        atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
+        if (w->result == XRT_CHANNEL_FULL || w->result == XRT_CHANNEL_EMPTY) {
+            ChannelWaitList *list = end->sender ? &q->senders : &q->receivers;
+            w->state = WAIT_LINKED; w->prev = list->tail;
+            if (list->tail) list->tail->next = w; else list->head = w;
+            list->tail = w;
+            wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
+        } else {
+            w->state = WAIT_DONE;
+            if (w->result == XRT_CHANNEL_VALUE) w->owns_value = true;
+            w->next = notify; notify = w;
+        }
+        *empty = w;
+    }
+    channel_unlock(q);
+    wait_notify(notify);
+    if (status != XRT_MANAGED_OK) wait_release(w);
+    return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const XrtValuePlan *plan,
+    const void *message, XrtChannelWake wake, XrtChannelWait **empty) {
+    ChannelEndpoint *end = channel_endpoint(sender);
+    return end && end->sender ? wait_new(end, plan, message, wake, empty) : XRT_MANAGED_ARGUMENT;
+}
+XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *plan,
+    XrtChannelWake wake, XrtChannelWait **empty) {
+    ChannelEndpoint *end = channel_endpoint(receiver);
+    return end && !end->sender ? wait_new(end, plan, NULL, wake, empty) : XRT_MANAGED_ARGUMENT;
+}
+XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValuePlan *plan,
+    void *empty, bool *ready, XrtChannelResult *result) {
+    if (!w || !ready || !result || plan != w->endpoint->queue->element) return XRT_MANAGED_ARGUMENT;
+    ChannelQueue *q = w->endpoint->queue;
+    channel_lock(q);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (w->state == WAIT_TAKEN) status = XRT_MANAGED_ARGUMENT;
+    else if (w->state == WAIT_LINKED) *ready = false;
+    else {
+        if (w->result == XRT_CHANNEL_VALUE && q->stride)
+            status = xrt_value_move_empty(q->element, w->value, empty);
+        if (status == XRT_MANAGED_OK) {
+            if (w->result == XRT_CHANNEL_VALUE) w->owns_value = false;
+            w->state = WAIT_TAKEN; *ready = true; *result = w->result;
+        }
+    }
+    channel_unlock(q);
+    return status;
+}
+
+XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *w) {
+    if (!w) return false;
+    ChannelEndpoint *end = w->endpoint;
+    ChannelQueue *q = end->queue;
+    XrtChannelWait *notify = NULL;
+    channel_lock(q);
+    if (w->state == WAIT_LINKED) {
+        ChannelWaitList *list = w->watching ? &q->watchers : end->sender ? &q->senders : &q->receivers;
+        wait_finish_locked(list, w, XRT_CHANNEL_CANCELLED, &notify);
+    }
+    channel_unlock(q);
+    bool cancelled = notify != NULL;
+    wait_notify(notify);
+    return cancelled;
+}
+
+XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *w) {
+    if (!w) return;
+    xrt_channel_wait_cancel(w);
+    wait_release(w);
+}

@@ -50,6 +50,8 @@ const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id) {
         id == xr_native_ordering.id ? &xr_native_ordering :
         id == xr_native_task.id ? &xr_native_task :
         id == xr_native_channel.id ? &xr_native_channel :
+        id == xr_native_sender.id ? &xr_native_sender :
+        id == xr_native_receiver.id ? &xr_native_receiver :
         id == xr_native_recv.id ? &xr_native_recv :
         id == xr_native_send_result.id ? &xr_native_send_result :
         id == xr_native_iterator.id ? &xr_native_iterator :
@@ -75,7 +77,7 @@ XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char 
     if (!name) return NULL;
     const XrNativeTypeDeclaration *const declarations[] = {&xr_native_array,
         &xr_native_string, &xr_native_atomic, &xr_native_ordering, &xr_native_task,
-        &xr_native_channel, &xr_native_recv, &xr_native_send_result, &xr_native_iterator,
+        &xr_native_channel, &xr_native_sender, &xr_native_receiver, &xr_native_recv, &xr_native_send_result, &xr_native_iterator,
         &xr_native_map, &xr_native_set, &xr_native_i64, &xr_native_f64,
         &xr_native_bool, &xr_native_rune, &xr_native_utf8_error, &xr_native_cancelled,
         &xr_native_task_result, &xr_native_file_stat, &xr_native_net_conn_storage,
@@ -100,9 +102,7 @@ XR_FUNC bool xr_native_declaration_validate(const XrNativeTypeDeclaration *decla
         !declaration->name || !declaration->source_path ||
         (!!declaration->parameter_count != !!declaration->parameter_names) ||
         !declaration->identity ||
-        (declaration->kind == XR_NATIVE_DECLARATION_STORAGE
-            ? (declaration->members || declaration->member_count)
-            : (!declaration->members || !declaration->member_count)) ||
+        (!!declaration->member_count != !!declaration->members) ||
         declaration->member_count > 64) return false;
     const XrNativeTypeDeclaration *canonical = xr_native_declaration_by_id(declaration->id);
     if (!canonical || declaration->kind != canonical->kind ||

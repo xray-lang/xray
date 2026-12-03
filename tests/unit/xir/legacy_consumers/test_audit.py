@@ -27,7 +27,7 @@ class PreparationChecks(unittest.TestCase):
             cls.actual_runner_entries[audit.relative(path)].append({"suite":"regression", "entry":"test" if regression.is_test_module(path) else "run"})
         for path in differential.collect_cases("", str(differential.SCRIPT_DIR / "coro_regression_cases.txt")):
             cls.actual_runner_entries[audit.relative(path)].append({"suite":"differential", "entry":"run"})
-        for path in errors.collect_cases():
+        for path in audit.historical_error_cases(errors):
             cls.actual_runner_entries[audit.relative(path)].append({"suite":"compile_errors", "entry":"implicit_compile"})
 
     def validate_runner_routes(self, data):

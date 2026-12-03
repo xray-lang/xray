@@ -1,0 +1,123 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ */
+#include "runtime/native/xnative_task.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
+#define OK(c) CHECK((c) == XRT_MANAGED_OK)
+#define MS UINT64_C(1000000)
+
+typedef struct Clock {
+    uint64_t now, slept;
+    unsigned reads, sleeps;
+    bool stopped;
+} Clock;
+typedef struct Observation {
+    Clock *clock;
+    unsigned calls;
+    uint64_t at;
+    XrtTimerEvent event;
+} Observation;
+static uint64_t read_time(void *arg) {
+    Clock *clock = arg;
+    ++clock->reads;
+    return clock->now;
+}
+static void sleep_time(void *arg, uint64_t delay) {
+    Clock *clock = arg;
+    CHECK(delay > 0);
+    ++clock->sleeps;
+    if (!clock->stopped) { clock->slept += delay; clock->now += delay; }
+}
+static void mark(void *arg, XrtTimerEvent event) {
+    Observation *o = arg;
+    ++o->calls; o->at = o->clock->now; o->event = event;
+}
+static void tick_boundaries(XrtSingleScheduler *s, Clock *clock) {
+    const int64_t delays[] = {1048591, 1025, 1023, 7, 1, 86400000};
+    enum { N = sizeof(delays) / sizeof(delays[0]) };
+    XrtTimerEntry entries[N] = {0};
+    Observation outcomes[N] = {0};
+    uint64_t generation[N] = {0};
+    uint64_t start = clock->now;
+    for (unsigned i = 0; i < N; ++i) {
+        outcomes[i].clock = clock;
+        OK(xrt_single_timer_arm(s, entries+i, delays[i], mark, outcomes+i, generation+i));
+    }
+    CHECK(xrt_single_timer_cancel(entries+2, generation[2]));
+    CHECK(!xrt_single_timer_cancel(entries+2, generation[2]));
+    uint64_t fresh;
+    OK(xrt_single_timer_arm(s, entries+2, 4, mark, outcomes+2, &fresh));
+    CHECK(fresh != generation[2] && !xrt_single_timer_cancel(entries+2, generation[2]));
+    xrt_single_timer_step(s, false); CHECK(!clock->sleeps);
+    while (xrt_single_timer_pending(s)) xrt_single_timer_step(s, true);
+    for (unsigned i = 0; i < N; ++i) {
+        uint64_t expected = start + (uint64_t)(i == 2 ? 4 : delays[i]) * MS;
+        CHECK(outcomes[i].calls == 1 && outcomes[i].event == XRT_TIMER_DUE);
+        CHECK(outcomes[i].at >= expected && outcomes[i].at - expected < MS);
+        CHECK(!entries[i].wheel);
+    }
+    CHECK(clock->sleeps < 14 && clock->slept == outcomes[5].at - start);
+}
+static void bounds_and_budget(XrtSingleScheduler *s, Clock *clock) {
+    XrtTimerEntry entries[200] = {0};
+    Observation o = {.clock=clock};
+    uint64_t generation = 0;
+    unsigned reads = clock->reads;
+    CHECK(xrt_single_timer_arm(s, entries, -1, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_single_timer_arm(s, entries, 86400001, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
+    OK(xrt_single_timer_arm(s, entries, 0, mark, &o, &generation));
+    CHECK(o.calls == 1 && o.event == XRT_TIMER_DUE && reads == clock->reads);
+    for (unsigned i = 0; i < 200; ++i) OK(xrt_single_timer_arm(s, entries+i, 1, mark, &o, &generation));
+    clock->now += 2 * MS;
+    xrt_single_timer_step(s, false); CHECK(o.calls == 129);
+    xrt_single_timer_step(s, false); CHECK(o.calls == 201 && !xrt_single_timer_pending(s));
+}
+static void failures_and_shutdown(XrtSingleScheduler *s, Clock *clock) {
+    XrtTimerEntry e = {0};
+    Observation o = {.clock=clock};
+    uint64_t gen = 0;
+    uint64_t real = clock->now;
+    OK(xrt_single_timer_arm(s, &e, 5, mark, &o, &gen));
+    clock->now = real - 1; xrt_single_timer_step(s, false);
+    CHECK(o.calls == 1 && o.event == XRT_TIMER_CLOCK_FAILED && !e.wheel);
+    clock->now = 0;
+    OK(xrt_single_timer_arm(s, &e, 2, mark, &o, &gen));
+    CHECK(o.calls == 2 && o.event == XRT_TIMER_CLOCK_FAILED && !e.wheel);
+    clock->now = real;
+    OK(xrt_single_timer_arm(s, &e, 1, mark, &o, &gen));
+    clock->stopped = true;
+    xrt_single_timer_step(s, true);
+    CHECK(o.calls == 3 && o.event == XRT_TIMER_CLOCK_FAILED);
+    clock->stopped = false;
+    OK(xrt_single_timer_arm(s, &e, 1, mark, &o, &gen));
+    xrt_single_dispose(s);
+    CHECK(o.calls == 4 && o.event == XRT_TIMER_SHUTDOWN && !e.wheel);
+}
+int main(void) {
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    XrtBillingStats initial = xrt_billing_owner_stats(billing);
+    XrtValueRoot values = {0};
+    XrtSingleScheduler scheduler = {.values=&values, .billing=billing};
+    Clock clock = {.now=123*MS+421};
+    OK(xrt_single_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
+    XrtTimerEntry empty = {0};
+    Observation o = {.clock=&clock};
+    uint64_t generation = 0;
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_single_timer_arm(&scheduler, &empty, 1, mark, &o, &generation) == XRT_MANAGED_OOM);
+    CHECK(!empty.wheel && !generation && !scheduler.timers && !o.calls);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    tick_boundaries(&scheduler, &clock);
+    bounds_and_budget(&scheduler, &clock);
+    failures_and_shutdown(&scheduler, &clock);
+    XrtBillingStats final = xrt_billing_owner_stats(billing);
+    CHECK(final.blocks == initial.blocks && final.bytes == initial.bytes);
+    xrt_billing_owner_drop(billing);
+    return 0;
+}

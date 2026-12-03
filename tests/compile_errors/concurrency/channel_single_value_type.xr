@@ -1,0 +1,1 @@
+fn closeChannel(ch: Channel<i64>) { ch.close() }

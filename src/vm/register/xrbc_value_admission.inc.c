@@ -103,6 +103,20 @@ static bool rbc_value_array(const XrRbcModule *module,const XrRbcValueCode *code
         (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
             home->temporary_first_owner<code->homes->frame.slot_count));
 }
+/* A task receiving a managed argument enters through verified code and can
+ * only borrow the immutable Array owned by its scheduler submission. */
+static bool rbc_task_array_worker(const XrRbcModule *module, uint32_t index) {
+    if (index>=module->function_count || !xr_rbc_module_code_owner(module)) return false;
+    const XrRbcFunction *worker=&module->functions[index];
+    const XrRbcValueCode *code=xr_rbc_module_value_code(module,index);
+    if (!code || !code->parameters || code->parameter_count!=1 || code->error_type ||
+        worker->capture_count || worker->state_capture || worker->cleanup_only ||
+        worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
+        worker->parameter_count!=1 || worker->result_kind!=XR_RBC_BITS) return false;
+    uint32_t parameter=code->parameters[0];
+    return rbc_value_array(module,code,parameter,false) && rbc_value_kind(module,code,parameter)==XRT_VALUE_ARRAY_I64 &&
+        !rbc_requires_typed_value(xr_rbc_module_value_image(module),rbc_result_value_type(code));
+}
 static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind = rbc_value_kind(module,code,value);
@@ -715,7 +729,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
-        a.operation!=XR_RBC_VALUE_CALL &&
+        a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_ARRAY_SPAWN &&
         a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY && a.operation!=XR_RBC_VALUE_MAP &&
         a.operation!=XR_RBC_VALUE_DISPLAY && a.operation!=XR_RBC_VALUE_RECORD_FIELD && a.operation!=XR_RBC_VALUE_CLASS_FIELD &&
         a.operation!=XR_RBC_VALUE_CLASS_IS &&
@@ -731,6 +745,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             ((prior >> 8) & 255u) != a.window) return false;
     }
     switch (a.operation) {
+    case XR_RBC_VALUE_TASK_ARRAY_SPAWN:
+        return !a.other && rbc_task_array_worker(module,a.index) &&
+            rbc_value_array(module,code,a.source,false) && rbc_value_kind(module,code,a.source)==XRT_VALUE_ARRAY_I64 &&
+            rbc_value_scalar(code,function,a.result,XR_RBC_TASK_I64);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);
     case XR_RBC_VALUE_CELL: return rbc_value_cell_access_valid(module,code,function,a);

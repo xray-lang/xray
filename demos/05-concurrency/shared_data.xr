@@ -33,19 +33,19 @@ scope {
 
 // === Rule 2: Channel (inter-coroutine communication) ===
 // Channels share identity and carry Sendable values by value.
-const ch = Channel<i64>(1)
+const (tx, rx) = Channel<i64>(1)
 
-fn sender(ch: Channel<i64>) {
-    ch.send(42)
+fn sender(out: Sender<i64>) {
+    out.send(42)
 }
 
-go sender(ch)
-var val = match (ch.recv()) {
+go sender(tx)
+var val = match (rx.recv()) {
     Recv.Value { value: v } => v,
     _             => -1,
 }
 print("received via channel: ${val}")
-ch.close()
+tx.close()
 
 // === Rule 3: Explicit copy or move ===
 // Crossing a go boundary uses copy x, move of an owned source, or shared identity.
@@ -66,7 +66,7 @@ print("parent still has: ${myData}")
 // var x = [1, 2, 3]
 // go fn() { print(x) }()              // ERROR: cannot capture 'x' in go closure
 //
-// const ch2 = Channel<MutSlice<i64>>(1) // ERROR: borrowed payload is not Sendable
+// const (tx2, rx2) = Channel<MutSlice<i64>>(1) // ERROR: borrowed payload is not Sendable
 //
 // var data = [1,2,3]
 // go fn() { data.push(4) }()           // ERROR: cannot capture mutable local data

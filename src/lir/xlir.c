@@ -723,7 +723,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
         lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         return false;
     }
-    if (input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE || input->op == XR_LIR_FUNCTION_REF) {
+    if (input->op == XR_LIR_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE || input->op == XR_LIR_FUNCTION_REF) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;

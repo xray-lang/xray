@@ -130,6 +130,11 @@
     "TryScopeStmt",
     "SelectStmt",
     "SelectArm",
+    "RecvArm",
+    "SendArm",
+    "ClosedArm",
+    "TimeoutArm",
+    "DefaultArm",
     "YieldStmt"
   ],
   "020-appendix-a-ebnf-grammar-06": [
@@ -402,7 +407,7 @@
     "AwaitExpr"
   ],
   "011-10-concurrency-and-coroutines-grammar-03": [
-    "ChannelType",
+    "ChannelEndpointType",
     "ChannelNew"
   ],
   "011-10-concurrency-and-coroutines-grammar-04": [
@@ -410,6 +415,7 @@
     "SelectArm",
     "RecvArm",
     "SendArm",
+    "ClosedArm",
     "TimeoutArm",
     "DefaultArm"
   ],

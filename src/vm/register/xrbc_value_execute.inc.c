@@ -62,6 +62,7 @@ struct RbcValueActivation {
     const uint8_t **borrowed_parameters;
     RbcParameterStorage *parameter_storage;
     RbcFormalOwner *formal_owners;
+    XrtExternalOwner task_argument;
     XrtPlaceEdge *edges;
     RbcValuePublication *publications;
     uint8_t *snapshots;
@@ -378,6 +379,7 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     activation->depth = depth;
     activation->frame = NULL;
     activation->frame_locations = (XrtManagedFrameLocations){0};
+    activation->task_argument=(XrtExternalOwner){0};
     activation->publication_count = 0;
     activation->backings_ready = activation->receiving_call = activation->inline_owner_reads = false;
     activation->invoke_error = activation->invoke_status = 0;
@@ -580,6 +582,10 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
     XrtPlaceNull nulls = kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS ?
         XRT_PLACE_NONNULL : XRT_PLACE_NULLABLE;
+    if (home->parameter==1 && origin.activation->task_argument.owner && !temporary && !leaf) {
+        *out=(XrtPlace){.external=&origin.activation->task_argument,.nulls=nulls};
+        return XRT_MANAGED_OK;
+    }
     const XrRbcHomeLocation location = {origin.activation->code->homes,origin.activation->frame,origin.value,temporary};
     /* An owned activation entered its Frame from exactly this sealed layout,
      * so a local home's slot is its layout ordinal plus the leaf. The full
@@ -1996,6 +2002,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     if (rbc_value_binding_forward(activation, access)) {
         stack->frames[stack->depth-1].pc=pc+1;
+        return XR_RBC_OK;
+    }
+    if (access.operation==XR_RBC_VALUE_TASK_ARRAY_SPAWN) {
+        XrtPlace input;
+        XrtTaskId task=0;
+        const XrtManagedHeader *array=NULL;
+        XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&input);
+        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(input,&array);
+        if (status==XRT_MANAGED_OK) status=rbc_submit_array_task(stack,access.index,array,source,&task);
+        if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        rbc_value_register(stack,activation,access.result)->bits=task;
+        stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_FUNCTION_CALL ||

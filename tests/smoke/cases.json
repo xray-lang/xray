@@ -182,8 +182,8 @@
       "stdout": "tests/smoke/expected/channels.txt",
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:8:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/channels.xr:8:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -195,8 +195,8 @@
       "stdout": "tests/smoke/expected/goroutines.txt",
       "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:17:5: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/goroutines.xr:36:5: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -208,8 +208,8 @@
       "stdout": "tests/smoke/expected/select_and_scope.txt",
       "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -222,7 +222,7 @@
       "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:7: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -305,13 +305,9 @@
       "id": "README.md#xray-1",
       "path": "README.md#xray-1",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme-count.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README.md#xray-1:11:5: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme-count.txt"
     },
     {
       "id": "README.md#xray-2",
@@ -329,21 +325,17 @@
       "exit_code": 1,
       "stdout": "tests/smoke/expected/readme_concurrency.txt",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README.md#xray-3:1:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "README.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
       "id": "README_CN.md#xray-1",
       "path": "README_CN.md#xray-1",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme-count.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README_CN.md#xray-1:11:5: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme-count.txt"
     },
     {
       "id": "README_CN.md#xray-2",
@@ -361,8 +353,8 @@
       "exit_code": 1,
       "stdout": "tests/smoke/expected/readme_concurrency.txt",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README_CN.md#xray-3:1:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "README_CN.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -750,25 +742,17 @@
       "id": "native:README.md#xray-1",
       "path": "README.md#xray-1",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme-count.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README.md#xray-1:11:5: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme-count.txt"
     },
     {
       "id": "native:README_CN.md#xray-1",
       "path": "README_CN.md#xray-1",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme-count.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README_CN.md#xray-1:11:5: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme-count.txt"
     },
     {
       "id": "native:stdlib/csv/csv.xr",
@@ -862,8 +846,8 @@
       "stdout": "tests/smoke/expected/channels.txt",
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:8:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/channels.xr:8:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -875,8 +859,8 @@
       "stdout": "tests/smoke/expected/goroutines.txt",
       "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:17:5: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/goroutines.xr:36:5: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -888,8 +872,8 @@
       "stdout": "tests/smoke/expected/select_and_scope.txt",
       "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:9:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -902,7 +886,7 @@
       "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:7: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -913,8 +897,8 @@
       "exit_code": 1,
       "stdout": "tests/smoke/expected/readme_concurrency.txt",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README.md#xray-3:1:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "README.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -925,8 +909,8 @@
       "exit_code": 1,
       "stdout": "tests/smoke/expected/readme_concurrency.txt",
       "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "README_CN.md#xray-3:1:7: module slot payload type is not supported by LIR lowering yet"
+        "feature": "Task339 M3",
+        "first_diagnostic": "README_CN.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {

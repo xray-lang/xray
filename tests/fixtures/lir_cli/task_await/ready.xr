@@ -1,0 +1,13 @@
+fn worker(value: i64) -> i64 {
+    print(value)
+    return value + 1
+}
+
+fn observe() {
+    const task = go worker(41)
+    print(7)
+    print(await task)
+    print(await task)
+}
+
+observe()

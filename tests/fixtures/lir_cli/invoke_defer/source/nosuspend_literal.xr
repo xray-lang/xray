@@ -1,0 +1,5 @@
+fn checked(callback: nosuspend fn()) { callback() }
+
+checked(fn() {
+    defer { Coro.yield() }
+})
