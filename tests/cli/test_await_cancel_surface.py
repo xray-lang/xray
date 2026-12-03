@@ -7,7 +7,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.diagnostics import fixture_stderr
 
 INVOKE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/lir_cli/invoke_try_assert"
 INVOKE_CASES = json.loads((INVOKE_FIXTURES / "cases.json").read_text(encoding="utf-8"))
@@ -108,7 +112,7 @@ def main() -> int:
                 command = [str(executable)]
             result = subprocess.run(command, cwd=args.root, env=env, capture_output=True, timeout=30)
             actual = (result.stdout, result.returncode, result.stderr)
-            expected = (stdout.encode(), status, stderr.encode())
+            expected = (stdout.encode(), status, fixture_stderr(stderr, source))
             if actual != expected:
                 failures.append(f"{name}: expected {expected!r}, got {actual!r}")
             else:
