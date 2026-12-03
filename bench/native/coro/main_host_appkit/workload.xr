@@ -1,19 +1,19 @@
 import time
 
-fn worker(sample: i64) {
+fn worker(sample: i64, spacing: i64) {
     assert(!Task.isMain() && sample > 0)
-    time.sleep(3)
+    time.sleep(spacing)
     assert(!Task.isMain())
 }
 
-fn updateWindow(count: i64) {
+fn updateWindow(count: i64, spacing: i64) {
     assert(Task.isMain())
     for (index in 0..count) {
         const sample = index + 1
-        scope { go worker(sample) }
+        scope { go worker(sample, spacing) }
         assert(Task.isMain())
         print(sample)
     }
 }
 
-go(main) updateWindow(256)
+go(main) updateWindow(256, 12)

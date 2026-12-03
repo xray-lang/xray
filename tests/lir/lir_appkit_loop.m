@@ -16,6 +16,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 enum { APPKIT_SAMPLE_LIMIT = 256 };
@@ -32,7 +33,7 @@ typedef struct AppKitObservation {
 @implementation LirAppKitLabel
 - (void)drawRect:(NSRect)rect {
     [super drawRect:rect];
-    if (self.sample != 0) self.drawn = xr_time_monotonic_ns();
+    if (self.sample != 0 && !self.drawn) self.drawn = xr_time_monotonic_ns();
 }
 @end
 
@@ -43,6 +44,7 @@ typedef struct AppKitObservation {
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) LirAppKitLabel *label;
 @property(nonatomic, strong) NSBitmapImageRep *drawing;
+@property(nonatomic, strong) NSTimer *finalPaint;
 @property(nonatomic) CFRunLoopSourceRef source;
 @property(nonatomic) uint64_t mainThread;
 @property(nonatomic) unsigned expected;
@@ -50,6 +52,7 @@ typedef struct AppKitObservation {
 @property(nonatomic) unsigned turns;
 @property(nonatomic) unsigned nextSample;
 @property(nonatomic) bool hasDigit;
+@property(nonatomic) bool bitmapMode;
 @property(nonatomic) bool quit;
 @property(nonatomic) int input;
 @property(nonatomic) int originalOutput;
@@ -83,6 +86,13 @@ static void stop_loop(LirAppKitObserver *observer) {
     [NSApp postEvent:wake atStart:YES];
 }
 
+static void collect_passive_paint(LirAppKitObserver *observer) {
+    if (!observer.observed) return;
+    AppKitObservation *row = &observer->rows[observer.observed - 1];
+    uint64_t painted = observer.label.drawn;
+    if (painted >= row->updated) row->drawn = painted;
+}
+
 static void observe_update(LirAppKitObserver *observer) {
     unsigned sample = observer.nextSample;
     require(observer.hasDigit && sample == observer.observed + 1 && sample <= observer.expected,
@@ -90,21 +100,27 @@ static void observe_update(LirAppKitObserver *observer) {
     require(xr_thread_current_id() == observer.mainThread && observer.window.isVisible,
         "updates must reach the visible window on the process main thread");
 
+    if (!observer.bitmapMode) collect_passive_paint(observer);
     LirAppKitLabel *label = observer.label;
     NSString *value = [NSString stringWithFormat:@"%u", sample];
     label.sample = sample;
-    label.drawn = 0;
     label.stringValue = value;
     require([label.stringValue isEqualToString:value], "AppKit did not retain the new label value");
     uint64_t updated = xr_time_monotonic_ns();
-    if (!observer.drawing) {
-        observer.drawing = [label bitmapImageRepForCachingDisplayInRect:label.bounds];
-        require(observer.drawing != nil, "cannot request an AppKit drawing surface");
+    require(updated != 0, "cannot read the AppKit update timestamp");
+    label.drawn = 0;
+    uint64_t drawn = 0;
+    if (observer.bitmapMode) {
+        if (!observer.drawing) {
+            observer.drawing = [label bitmapImageRepForCachingDisplayInRect:label.bounds];
+            require(observer.drawing != nil, "cannot request an AppKit drawing surface");
+        }
+        [label cacheDisplayInRect:label.bounds toBitmapImageRep:observer.drawing];
+        drawn = label.drawn;
+        require(drawn >= updated, "AppKit did not draw the updated control");
     }
-    [label cacheDisplayInRect:label.bounds toBitmapImageRep:observer.drawing];
-    require(updated && label.drawn >= updated, "AppKit did not draw the updated control");
     [label setNeedsDisplay:YES];
-    observer->rows[observer.observed++] = (AppKitObservation){updated, label.drawn};
+    observer->rows[observer.observed++] = (AppKitObservation){updated, drawn};
     observer.nextSample = 0;
     observer.hasDigit = false;
 }
@@ -137,7 +153,18 @@ static void appkit_drain(void *context) {
     ++observer.turns;
     (void)xrt_main_drain(0);
     collect_updates(observer);
-    if (!observer.quit && observer.observed == observer.expected) stop_loop(observer);
+    if (observer.quit || observer.observed != observer.expected) return;
+    if (observer.bitmapMode) {
+        stop_loop(observer);
+    } else if (!observer.finalPaint) {
+        // Wait across a display interval so the final normal repaint can be
+        // observed before the harness closes the window.
+        observer.finalPaint = [NSTimer scheduledTimerWithTimeInterval:0.050 repeats:NO block:^(NSTimer *timer) {
+            (void)timer;
+            collect_passive_paint(observer);
+            stop_loop(observer);
+        }];
+    }
 }
 
 static void appkit_post(void *context) {
@@ -168,6 +195,11 @@ XR_FUNC XrtHostLoop host_loop_fixture(LirHostLoopFixture *fixture) {
         LirAppKitObserver *observer = [LirAppKitObserver new];
         observer.mainThread = xr_thread_current_id();
         observer.expected = expected_samples();
+        const char *mode = getenv("XRAY_APPKIT_MODE");
+        if (mode) {
+            require(!strcmp(mode, "idle") || !strcmp(mode, "bitmap"), "invalid AppKit observation mode");
+            observer.bitmapMode = strcmp(mode, "bitmap") == 0;
+        }
         NSRect frame = NSMakeRect(32, 32, 240, 72);
         observer.window = [[NSWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
@@ -199,6 +231,8 @@ XR_FUNC void host_loop_run(void *fixture_context) {
         }];
         [NSApp run];
         [deadline invalidate];
+        [observer.finalPaint invalidate];
+        observer.finalPaint = nil;
     }
 }
 

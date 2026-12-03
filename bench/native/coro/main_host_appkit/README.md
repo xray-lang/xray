@@ -4,9 +4,14 @@ The fixture runs one source through a register VM driver and generated C on the
 same macOS desktop host. It waits for each ordinary background task to finish,
 wakes the main task, and updates a visible AppKit text field in the application
 event loop. Each sample records publication of the terminal task state on the
-scheduler and AppKit reading back the new value. The fixture requests normal
-window repaint and separately verifies that AppKit draws the same value into a
-view bitmap. The bitmap timing excludes the display compositor.
+scheduler and AppKit reading back the new value. The default idle mode spaces
+background work by 12 ms, requests normal window repaint, and records the
+first draw for any update that the view paints before the next value arrives.
+The report keeps the draw sample count because AppKit may coalesce repaints.
+
+The separate `--mode bitmap` diagnostic spaces background work by 3 ms and
+asks AppKit to draw every update into a bitmap. Neither drawing observation
+measures when the display compositor presents the result.
 
 Run in an active graphical macOS session with Ninja and Apple Clang.
 

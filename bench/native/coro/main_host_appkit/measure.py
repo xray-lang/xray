@@ -13,7 +13,7 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 SOURCE_ROOT = HERE.parents[3]
 SAMPLE_LIMIT = 256
-INVOCATION = "go(main) updateWindow(256)"
+INVOCATION = "go(main) updateWindow(256, 12)"
 
 
 def call(command, directory, settings=None):
@@ -24,14 +24,15 @@ def call(command, directory, settings=None):
     return run
 
 
-def parse_run(run, count):
+def parse_run(run, count, mode):
     updates = []
     turns = 0
     for line in run.stdout.splitlines():
         fields = line.split()
         if fields[:2] == ["appkit", "update"] and len(fields) == 6:
             number, updated, drawn, thread = map(int, fields[2:])
-            if number != len(updates) + 1 or not 0 < updated <= drawn or thread == 0:
+            if (number != len(updates) + 1 or not updated or not thread or
+                    (drawn and drawn < updated) or (mode == "bitmap" and not drawn)):
                 raise ValueError(f"invalid AppKit update: {line}")
             updates.append((updated, drawn, thread))
         elif fields[:2] == ["appkit", "turns"] and len(fields) == 3 and not turns:
@@ -77,7 +78,7 @@ def parse_run(run, count):
         finished, finisher = completions[task]
         if thread != main_thread or worker == main_thread or finisher == main_thread:
             raise ValueError("background completion or window update ran on the incorrect thread")
-        if not previous_update < finished or not submitted <= started <= finished <= updated <= drawn:
+        if not previous_update < finished or not submitted <= started <= finished <= updated:
             raise ValueError("task completion and AppKit update were not observed in order")
         rows.append({"task": task, "finished_ns": finished, "completion_thread": finisher,
                      "updated_ns": updated, "drawn_ns": drawn, "main_thread": thread})
@@ -96,16 +97,20 @@ def main():
     parser.add_argument("--cc", type=Path, default=Path("/usr/bin/clang"))
     parser.add_argument("--samples", type=int, default=SAMPLE_LIMIT)
     parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--mode", choices=("idle", "bitmap"), default="idle")
+    parser.add_argument("--spacing-ms", type=int, choices=range(3, 26), metavar="3..25")
     args = parser.parse_args()
     if platform.system() != "Darwin" or not 1 <= args.samples <= SAMPLE_LIMIT or args.pairs < 1:
         parser.error("use macOS, 1 to 256 samples, and at least one pair")
+    spacing = args.spacing_ms or (12 if args.mode == "idle" else 3)
     build, out = args.build.resolve(strict=True), args.out.resolve()
     out.mkdir(parents=True)
     fixture = out / "workload.xr"
     text = (HERE / "workload.xr").read_text(encoding="utf-8")
     if text.count(INVOCATION) != 1:
         raise ValueError("expected one AppKit workload entry")
-    fixture.write_text(text.replace(INVOCATION, f"go(main) updateWindow({args.samples})"), encoding="utf-8")
+    fixture.write_text(text.replace(INVOCATION, f"go(main) updateWindow({args.samples}, {spacing})"),
+                       encoding="utf-8")
 
     stdlib = SOURCE_ROOT / "stdlib"
     generated = out / "workload.c"
@@ -125,7 +130,7 @@ def main():
 
     commands = {"native": [native], "vm": [vm, fixture, "--stdlib", stdlib, "--hosted"]}
     settings = {"XRAY_WORKERS": "1", "XRAY_SCHEDULER_TRACE": "completion",
-                "XRAY_APPKIT_SAMPLES": str(args.samples), "NO_COLOR": "1"}
+                "XRAY_APPKIT_SAMPLES": str(args.samples), "XRAY_APPKIT_MODE": args.mode, "NO_COLOR": "1"}
     runs = {"native": [], "vm": []}
     for pair in range(args.pairs + 1):
         order = ("native", "vm") if pair % 2 == 0 else ("vm", "native")
@@ -133,24 +138,27 @@ def main():
             run = call(commands[name], out, settings)
             (out / f"{pair:02d}-{name}.stdout").write_text(run.stdout, encoding="utf-8")
             (out / f"{pair:02d}-{name}.stderr").write_text(run.stderr, encoding="utf-8")
-            data = parse_run(run, args.samples)
+            data = parse_run(run, args.samples, args.mode)
             if pair:
                 runs[name].append(data)
 
     metrics = {}
     for name, series in runs.items():
         rows = [row for group in series for row in group["samples"]]
+        drawn = [row["drawn_ns"] - row["finished_ns"] for row in rows if row["drawn_ns"]]
         metrics[name] = {
             "update_p99_ns": p99([row["updated_ns"] - row["finished_ns"] for row in rows]),
-            "bitmap_render_p99_ns": p99([row["drawn_ns"] - row["finished_ns"] for row in rows]),
+            "draw_samples": len(drawn), "observed_draw_p99_ns": p99(drawn) if drawn else None,
             "first_update_ns": [group["samples"][0]["updated_ns"] - group["samples"][0]["finished_ns"]
                                 for group in series],
         }
     files = (fixture, generated, native, vm, appkit, runtime, c_driver)
+    draw_endpoint = ("AppKit draws into the explicit view bitmap" if args.mode == "bitmap" else
+                     "first observed window view draw, when AppKit paints it before the next update")
     receipt = {"host": platform.platform(), "samples": args.samples, "pairs": args.pairs,
+               "mode": args.mode, "background_sleep_ms": spacing,
                "endpoints": {"start": "scheduler publishes the background task terminal state",
-                             "update": "AppKit reads back the new value of the visible field",
-                             "bitmap_render": "AppKit draws the new value into a view bitmap"},
+                             "update": "AppKit reads back the new value of the visible field", "draw": draw_endpoint},
                "xray": json.loads(call([build / "xray", "--version", "--json"], out).stdout),
                "compiler": call([args.cc, "--version"], out).stdout,
                "commands": {name: list(map(str, command))
