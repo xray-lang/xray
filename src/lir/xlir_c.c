@@ -490,6 +490,8 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
 static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_t b) {
     const XrLirBlockData *block = &f->blocks[b];
     if (!block->cleanup || !block->cleanup->frontier) return 0;
+    const XrLirInstructionView *first = &block->instructions[0].view;
+    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
     const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
     if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
     const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
