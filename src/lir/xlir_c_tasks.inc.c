@@ -852,7 +852,7 @@ static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
 
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
-    c_text(c, "    { XrtSleepWait pending;\n      pending = (XrtSleepWait){0};\n      xrt_native_sleep_begin(");
+    c_text(c, "    { XrtSleepWait pending;\n      pending = (XrtSleepWait){0};\n      xrt_native_sleep_park_begin(");
     c_value(c, v->operands[0]);
     c_format(c, ", &pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
         site, c->task_pc);
@@ -1163,7 +1163,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_SLEEP_GUARD) {
         ++c->task_pc;
-        c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = xrt_native_sleep_guard_begin(",v->result);
+        c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = xrt_native_sleep_guard_park_begin(",v->result);
         c_value(c,v->operands[0]);
         c_format(c,", &pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n      if (pending.ready) {\n",site);
         c_format(c,"        bool fresh = !frame;\n        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"

@@ -26,13 +26,15 @@ XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
  * pass it to the operations that park the running task. */
 typedef struct XrtSingleScheduler XrtSingleScheduler;
 XRAY_API XrtSingleScheduler *xrt_native_task_scheduler(void);
-/* A positive sleep owns its timer and one ready promise until finish or
- * unwind. A zero duration completes inline and leaves the token empty. */
+/* A positive sleep owns its timer until finish or unwind. The generic
+ * waiter exposes a promise. A suspending activation parks directly and
+ * passes ready to its continuation. Zero leaves the token empty. */
 typedef struct XrtSleepWait {
     struct XrtSleepOperation *operation;
     XrtTaskId ready;
 } XrtSleepWait;
 XRAY_API void xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
+XRAY_API void xrt_native_sleep_park_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
@@ -61,6 +63,7 @@ typedef struct XrtSleepFailure {
     uint64_t primary, secondary;
 } XrtSleepFailure;
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
 XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
 /* Retain every changed parameter before detaching the active homes. On failure
