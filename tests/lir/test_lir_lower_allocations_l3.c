@@ -60,7 +60,7 @@ static XrLirStatus run(const SourceFixture *fixture) {
         CHECK(!output.module && !output.entry.id);
         CHECK(failure.diagnostic.status == status && failure.diagnostic.message[0]);
         if (status == XR_LIR_UNSUPPORTED) {
-            CHECK(strstr(failure.diagnostic.message, "module group requires I64 slot payloads"));
+            CHECK(strstr(failure.diagnostic.message, "ARRAY_NEW is not supported"));
             CHECK(failure.owned_path && failure.diagnostic.source.path == failure.owned_path);
         }
     }
