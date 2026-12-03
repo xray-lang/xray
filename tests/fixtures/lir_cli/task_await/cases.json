@@ -87,5 +87,5 @@
   "cancel_after_send": {"exit": 0, "stdout": "1\n2\n41\n4\n", "stderr": ""},
   "cancel_after_send_check": {"exit": 1, "stdout": "1\n2\n41\n4\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n"},
   "cancel_in_cleanup": {"exit": 0, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": ""},
-  "cancel_after_cleanup": {"exit": 1, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": "[Uncaught Cancellation] at {source}:24:5-24:5\n"}
+  "cancel_after_cleanup": {"exit": 1, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": "[Uncaught Cancellation] at {source}:30:5-30:5\n"}
 }
