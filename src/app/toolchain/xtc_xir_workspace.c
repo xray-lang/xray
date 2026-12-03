@@ -159,14 +159,23 @@ failed:
 #else
 #include "xtc_xir_workspace_posix.inc.c"
 #endif
-XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create(XtcXirWorkspace *owner) {
+static XtcXirWorkspaceStatus workspace_create(XtcXirWorkspace *owner, bool restricted) {
     if (!owner || owner->attempted || owner->closing) return XTC_XIR_WORKSPACE_INVALID;
     owner->attempted = true;
 #ifdef XR_OS_WINDOWS
-    return workspace_create_windows(owner);
+    return workspace_create_windows(owner, restricted);
 #else
+    if (restricted) return workspace_fail(owner, XTC_XIR_WORKSPACE_UNSUPPORTED, 0);
     return workspace_create_posix(owner);
 #endif
+}
+
+XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create(XtcXirWorkspace *owner) {
+    return workspace_create(owner, false);
+}
+
+XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create_restricted(XtcXirWorkspace *owner) {
+    return workspace_create(owner, true);
 }
 XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_close(XtcXirWorkspace **slot, uint32_t step_limit) {
     if (!slot || !step_limit) return XTC_XIR_WORKSPACE_INVALID;
