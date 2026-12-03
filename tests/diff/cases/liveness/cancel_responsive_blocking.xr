@@ -2,8 +2,8 @@
 // point within a bounded wall clock, on both backends.
 import time
 
-fn sleeper(ch: Channel<i64>) -> i64 {
-    var got = match (ch.recv()) {
+fn sleeper(rx: Receiver<i64>) -> i64 {
+    var got = match (rx.recv()) {
         Recv.Value { value: v } => v,
         _ => 0,
     }
@@ -11,8 +11,8 @@ fn sleeper(ch: Channel<i64>) -> i64 {
 }
 
 print("spawn")
-var ch = Channel<i64>(1)
-var t = go sleeper(ch)
+const (tx, rx) = Channel<i64>(1)
+var t = go sleeper(rx)
 time.sleep(5)
 t.cancel()
 var res = match (t.awaitResult()) {
@@ -20,5 +20,5 @@ var res = match (t.awaitResult()) {
     _ => "other",
 }
 print(res)
-ch.close()
+tx.close()
 print("done")

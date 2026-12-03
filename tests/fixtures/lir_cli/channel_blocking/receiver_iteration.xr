@@ -1,0 +1,27 @@
+struct Source { endpoint: Receiver<string> }
+
+fn once(rx: Receiver<string>) -> Source {
+    print("receiver")
+    return Source{endpoint: rx}
+}
+
+fn example(n: i64) {
+    const (tx, rx) = Channel<string>(4)
+    tx.send("skip-${n}")
+    tx.send("keep-${n}")
+    tx.send("after-${n}")
+    tx.close()
+    for (value in once(rx).endpoint) {
+        if (value == "skip-17") {
+            continue
+        }
+        print(value)
+        break
+    }
+    for (value in rx) {
+        print(value)
+    }
+    print("drained")
+}
+
+example(17)

@@ -24,25 +24,25 @@ fn recv_ok(r: Recv<i64>) -> bool {
 @test
 fn test_channel() {
     // 创建缓冲 Channel（容量 3）
-    const ch: Channel<i64> = Channel(3)
-    print(ch.capacity == 3)  // true
+    const (tx, rx) = Channel<i64>(3)
+    print(tx.capacity == 3)  // true
     
     // 非阻塞发送到缓冲区
-    var ok1 = ch.trySend(10)
-    var ok2 = ch.trySend(20)
-    var ok3 = ch.trySend(30)
+    var ok1 = tx.trySend(10)
+    var ok2 = tx.trySend(20)
+    var ok3 = tx.trySend(30)
     print(sent(ok1))  // true
     print(sent(ok2))  // true
     print(sent(ok3))  // true
     
     // 缓冲区已满，再次发送应失败
-    var ok4 = ch.trySend(40)
+    var ok4 = tx.trySend(40)
     print(sent(ok4))  // false
     
     // 非阻塞接收（返回 Recv<T>）
-    var r1 = ch.tryRecv()
-    var r2 = ch.tryRecv()
-    var r3 = ch.tryRecv()
+    var r1 = rx.tryRecv()
+    var r2 = rx.tryRecv()
+    var r3 = rx.tryRecv()
     var v1 = recv_value(r1)
     var v2 = recv_value(r2)
     var v3 = recv_value(r3)
@@ -52,11 +52,11 @@ fn test_channel() {
     print(recv_ok(r1) && recv_ok(r2) && recv_ok(r3))  // true
     
     // 缓冲区为空，再次接收返回 Recv.Empty
-    var r4 = ch.tryRecv()
+    var r4 = rx.tryRecv()
     print(recv_ok(r4))  // false
     
     // 关闭 Channel
-    ch.close()
+    tx.close()
     
     print("done")
 }

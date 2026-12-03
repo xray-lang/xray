@@ -10,9 +10,10 @@
 // an AOT-standalone core cannot prove "no live threads" and stays silent
 // (documented deviation; the AOT leg follows with a neutral census).
 print("before recv")
-var ch = Channel<i64>(0)
-var got = match (ch.recv()) {
+const (tx, rx) = Channel<i64>(0)
+var got = match (rx.recv()) {
     Recv.Value { value: v } => v,
     _ => -1,
 }
+tx.close()
 print(got)
