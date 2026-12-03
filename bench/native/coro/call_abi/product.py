@@ -25,7 +25,7 @@ def checked(args, cwd):
 
 
 def product_sample(args, cwd, case, count, *, layout=False, observe=False):
-    cold = 8 if case == "fib" else expected_fields("stored", 3, MASK)[0]
+    cold = 8 if case == "fib" else expected_fields(case, 1 if case == "rare" else 3, MASK)[0]
     expected_value = expected_fields(case, count, MASK)[0]
     result = checked(args, cwd)
     fields = result.stdout.splitlines()
@@ -81,14 +81,14 @@ def measure(args, tmp, report, case, source):
     generated = tmp / "kernel.inc"
     vm_source = source
     vm_count = count
-    if case == "stored":
+    if case in ("stored", "rare"):
         # Keep the VM correctness check within the same 30 second command
         # budget on every host. Full-size native timings use the original file.
         vm_count = QUICK_SIZES[case]
         program = source.read_text(encoding="utf-8")
         invocation = f"trial({count})"
         if program.count(invocation) != 1:
-            raise ValueError("stored product has no unique full-size entry")
+            raise ValueError(f"{case} product has no unique full-size entry")
         vm_source = tmp / source.name
         vm_source.write_text(program.replace(invocation, f"trial({vm_count})"), encoding="utf-8")
     product_sample([xray, "run", vm_source], tmp, case, vm_count)
@@ -202,7 +202,7 @@ def main(case):
         with tempfile.TemporaryDirectory(prefix=f"xray-product-{case}-") as directory:
             measure(args, Path(directory), report, case, source)
         report["status"] = "measured"
-        if case == "stored":
+        if case in ("stored", "rare"):
             ratio = report["xray_over_c"]
             report["performance_gate"] = {"metric": "xray_over_c", "limit": 1.15, "target": 1.05,
                                           "status": "pass" if ratio <= 1.15 else "fail",
@@ -215,7 +215,7 @@ def main(case):
     finally:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    if case == "stored":
+    if case in ("stored", "rare"):
         gate = report["performance_gate"]
-        print(f"stored C limit {gate['limit']:.2f}: {gate['status']} (target {gate['target']:.2f})")
+        print(f"{case} C limit {gate['limit']:.2f}: {gate['status']} (target {gate['target']:.2f})")
     print(f"{case} product Xray/Go {report['xray_over_go']:.3f}, Xray/C {report['xray_over_c']:.3f}")

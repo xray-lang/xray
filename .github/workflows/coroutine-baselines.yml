@@ -50,6 +50,10 @@ jobs:
         run: >-
           python bench/native/coro/call_abi/product_stored.py --cc ${{ matrix.compiler }}
           --output measurements/product-stored.json
+      - name: Measure rare stored Xray calls in an unsigned array scan
+        run: >-
+          python bench/native/coro/call_abi/product_rare.py --cc ${{ matrix.compiler }}
+          --output measurements/product-rare.json
       - name: Measure synchronous call conventions against C and Go
         run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
       - name: Measure timer wheels against Go

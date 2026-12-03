@@ -1,0 +1,36 @@
+import time
+fn make(bias: u64, trip: u64) -> fn(u64) -> u64 {
+    return fn(x: u64) -> u64 {
+        if (x == trip) { time.sleep(1) }
+        return x + bias
+    }
+}
+fn run(data: Array<u64>, fnval: fn(u64) -> u64, passes: i64) -> u64 {
+    var sum: u64 = 0
+    for (p in 0..passes) {
+        for (x in data) {
+            if ((x & 4095) == 0) { sum += fnval(x) }
+            sum += x * 31 + (x >> 7)
+        }
+    }
+    return sum
+}
+fn trial(passes: i64) {
+    var data: Array<u64> = []
+    var seed: u64 = 88172645463325252
+    for (i in 0..65536) {
+        seed = seed ^ (seed << 13)
+        seed = seed ^ (seed >> 7)
+        seed = seed ^ (seed << 17)
+        data.push(seed >> 8)
+    }
+    const cold = make(12345, 55322392888160256)
+    print(run(data, cold, 1) as i64)
+    const hot = make(12345, (time.nanos() as u64) | 1)
+    const start = time.nanos()
+    const value = run(data, hot, passes)
+    const elapsed = time.nanos() - start
+    print(value)
+    print(elapsed)
+}
+trial(1024)

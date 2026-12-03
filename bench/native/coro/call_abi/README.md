@@ -67,7 +67,7 @@ The report includes the checked offsets, all fresh-process samples, SHA-256
 identities and the median of the four per-layout Xray/Go and Xray/C ratios.
 Measurements use each program's own monotonic clock around the recursion.
 The host workflow archives this JSON, including ratios over the target.
-The rare indirect loop currently has C model measurements.
+The rare indirect loop also has a product measurement. Run `product_rare.py` with the same options as `product_stored.py`. The program builds a seeded 65,536-element array before timing, resumes a real sleep during its cold scan, and checks the complete unsigned sum after 1,024 hot scans. The VM correctness run uses two hot scans.
 
 ## Product stored callable
 
