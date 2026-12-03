@@ -1,0 +1,12 @@
+import time
+
+fn fail() {
+    assert(Task.isMain())
+    print("panic start")
+    time.sleep(5)
+    assert(Task.isMain())
+    assert(false, "hosted timer panic")
+}
+
+print("guest root")
+go(main) fail()

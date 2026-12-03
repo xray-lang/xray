@@ -1,0 +1,16 @@
+import { File } from io
+import path
+import time
+
+fn publish() {
+    assert(Task.isMain())
+    print("timer start")
+    time.sleep(5)
+    assert(Task.isMain())
+    print("timer resume")
+    const marker = File.openWrite(path.from("host.done"), false)!
+    assert(marker.close())
+}
+
+print("guest root")
+go(main) publish()

@@ -39,13 +39,14 @@ static XrLirFunction fixture_export(const XrLirModule *module, const char *name)
 }
 
 int main(int argc, char **argv) {
-    bool optimize = false, test_plan = false, valid = argc >= 3 && argc <= 8;
+    bool optimize = false, test_plan = false, hosted = false, valid = argc >= 3 && argc <= 8;
     const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *export_name = NULL;
     for (int i = 3; i < argc; ++i) {
         if (!strcmp(argv[i], "--optimize") && !optimize) optimize = true;
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
         else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
         else if (!strcmp(argv[i], "--test-plan") && !test_plan) test_plan = true;
+        else if (!strcmp(argv[i], "--hosted") && !hosted) hosted = true;
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
         else if (!strcmp(argv[i], "--scalar-export") && !export_name && i + 1 < argc)
@@ -53,10 +54,11 @@ int main(int argc, char **argv) {
         else valid = false;
     }
     if (!valid || (test_plan && test_name) || (session_name && (test_plan || test_name)) ||
-        (export_name && (session_name || test_plan || test_name))) {
+        (export_name && (session_name || test_plan || test_name)) ||
+        (hosted && (export_name || session_name || test_plan || test_name))) {
         fputs("usage: lir_c_run <absolute-source.xr> <output.c> [--optimize] "
               "[--stdlib <directory>] [--test NAME | --test-plan | --test-session NAME | "
-              "--scalar-export <fixture-function>]\n", stderr);
+              "--scalar-export <fixture-function> | --hosted]\n", stderr);
         return 2;
     }
     int result = 1;
@@ -106,6 +108,8 @@ int main(int argc, char **argv) {
             emission = xr_lir_emit_c_test_session(&request, actions, action_count, &output, &diagnostic);
         else if (test_name || test_plan)
             emission = xr_lir_emit_c_standalone(&request, &output, &diagnostic);
+        else if (hosted)
+            emission = xr_lir_emit_c_hosted(&request, &output, &diagnostic);
         else
             emission = xr_lir_emit_c(&request, &output, &diagnostic);
         if (emission != XR_LIR_C_OK) {
