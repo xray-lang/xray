@@ -100,7 +100,7 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
     if (w->value) {
         memset(w->value, 0, q->stride);
         if (end->sender) {
-            status = xrt_value_copy_empty(plan, message, w->value);
+            status = queue_copy(q, message, w->value);
             w->owns_value = status == XRT_MANAGED_OK;
         }
     }
@@ -161,7 +161,7 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValue
     else if (w->state == WAIT_LINKED) *ready = false;
     else {
         if (w->result == XRT_CHANNEL_VALUE && q->stride)
-            status = xrt_value_move_empty(q->element, w->value, empty);
+            status = queue_move(q, w->value, empty);
         if (status == XRT_MANAGED_OK) {
             if (w->result == XRT_CHANNEL_VALUE) w->owns_value = false;
             w->state = WAIT_TAKEN; *ready = true; *result = w->result;
@@ -177,9 +177,7 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *w, int64_t *v
     /* The endpoint was admitted when this waiter was created and the waiter
      * owns it, so only the element still needs its i64 check. */
     ChannelEndpoint *end = w->endpoint;
-    XrtValuePlanSpec payload;
-    if (!end->queue || xrt_value_plan_view(end->queue->element, &payload) != XRT_MANAGED_OK ||
-        payload.kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
+    if (!end->queue || !end->queue->i64) return XRT_MANAGED_ARGUMENT;
     *sending = end->sender;
     return xrt_channel_wait_take(w, end->queue->element, value, ready, result);
 }
