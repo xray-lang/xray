@@ -17,8 +17,13 @@ typedef struct XrtTaskAll {
     XrtTaskId promise;
     uint32_t source;
     size_t bytes, distinct, remaining;
-    XrtAllInput pending[];
 } XrtTaskAll;
+
+/* The scheduler bills the header and all pending rows as one allocation. */
+_Static_assert(_Alignof(XrtTaskAll) >= _Alignof(XrtAllInput), "pending rows follow an aligned header");
+static XrtAllInput *all_inputs(XrtTaskAll *group) {
+    return (XrtAllInput *)(group + 1);
+}
 
 static int all_compare_inputs(const void *left, const void *right) {
     XrtTaskId a=((const XrtAllInput *)left)->id, b=((const XrtAllInput *)right)->id;
@@ -96,7 +101,7 @@ static void all_finished(XrtSingleScheduler *s, XrtSingleTask *task) {
     while (*link) {
         XrtTaskAll *group=*link;
         XrtAllInput key={.id=task->id};
-        XrtAllInput *input=bsearch(&key,group->pending,group->distinct,sizeof(key),all_compare_inputs);
+        XrtAllInput *input=bsearch(&key,all_inputs(group),group->distinct,sizeof(key),all_compare_inputs);
         if (!input || input->finished) {
             link=&group->next;
             continue;
@@ -152,15 +157,16 @@ XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *owne
     }
     XrtTaskAll *group=block;
     *group=(XrtTaskAll){.next=s->all_groups,.scheduler=s,.owner=owner,.promise=*empty,.source=source,.bytes=bytes};
+    XrtAllInput *inputs=all_inputs(group);
     size_t n=0;
     for (size_t i=0; i<array->length; ++i) {
         XrtTaskId id=task_array_row(array,i);
-        if (lookup(s,id)->state!=TASK_DONE) group->pending[n++]=(XrtAllInput){.id=id};
+        if (lookup(s,id)->state!=TASK_DONE) inputs[n++]=(XrtAllInput){.id=id};
     }
-    qsort(group->pending,n,sizeof(XrtAllInput),all_compare_inputs);
+    qsort(inputs,n,sizeof(XrtAllInput),all_compare_inputs);
     for (size_t i=0; i<n; ++i) {
-        if (!i || group->pending[i-1].id!=group->pending[i].id)
-            group->pending[group->distinct++]=group->pending[i];
+        if (!i || inputs[i-1].id!=inputs[i].id)
+            inputs[group->distinct++]=inputs[i];
     }
     group->remaining=group->distinct;
     s->all_groups=group;
