@@ -974,7 +974,7 @@ static void payload_clear(void *payload, size_t offset) {
     XrtManagedHeader *empty = NULL;
     memcpy((unsigned char *)payload + offset, &empty, sizeof(empty));
 }
-static uint32_t sum_tag(const XrtValuePlanSpec *view, const unsigned char *payload) {
+XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsigned char *payload) {
     const unsigned char *bytes = payload + view->sum.tag_offset;
     uint16_t wide = 0;
     uint32_t widest = 0;
@@ -994,7 +994,7 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         uint8_t present = payload[view->nullable.tag_offset];
         return !present || (present == 1 && owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset));
     }
-    uint32_t tag = sum_tag(view, payload);
+    uint32_t tag = xrt_value_sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
@@ -1017,7 +1017,7 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
     if (view->kind == XRT_VALUE_NULLABLE)
         return !payload[view->nullable.tag_offset] ||
             owner_walk(view->nullable.element, payload + view->nullable.payload_offset, visit, context);
-    XrtValueSumVariantSpec variant = view->sum.variants[sum_tag(view, payload)];
+    XrtValueSumVariantSpec variant = view->sum.variants[xrt_value_sum_tag(view, payload)];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
         if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;

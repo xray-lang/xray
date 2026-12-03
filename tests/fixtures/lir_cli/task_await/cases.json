@@ -1,4 +1,5 @@
 {
+  "module_poll_snapshot": {"exit": 0, "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n", "stderr": ""},
   "owned_await": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
   "owned_await_panic": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "owned_await_cancel": {"exit": 1, "stdout": "1\n42\n", "stderr": "[Uncaught Cancellation] at {source}:16:5-16:5\n"},
