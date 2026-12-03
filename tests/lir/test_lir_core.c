@@ -2279,7 +2279,47 @@ static void frame_string_cells(void) {
 #include "lir_string_cases.h"
 #include "lir_range_cases.h"
 
+static void task_owner_protocol(void) {
+    enum { VALID, MISSING_RELEASE, DOUBLE_RELEASE, AWAIT_AFTER_RELEASE, WRONG_WORKER, WRONG_CONTINUATION };
+    for (unsigned variant = VALID; variant <= WRONG_CONTINUATION; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType element = variant == WRONG_WORKER ? XR_LIR_I1 : XR_LIR_I64;
+        XrLirFunction worker = test_function(m, "worker", NULL, 0, element);
+        XrLirBlock body = test_block(m, worker, NULL, 0);
+        OK(xr_lir_set_entry(m, worker, body));
+        test_return(m, body, test_constant(m, body, element, 1));
+        XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, root, NULL, 0);
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirValue task = {0};
+        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+        if (variant == WRONG_WORKER) {
+            CHECK(xr_lir_emit_value(m, entry, &spawn, &task) == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m); continue;
+        }
+        OK(xr_lir_emit_value(m, entry, &spawn, &task));
+        XrLirType received = variant == WRONG_CONTINUATION ? XR_LIR_I1 : XR_LIR_I64;
+        XrLirBlock next = test_block(m, root, &received, 1);
+        XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
+        if (variant == AWAIT_AFTER_RELEASE) OK(xr_lir_emit_effect(m, entry, &release));
+        XrLirInstruction await = {.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task, .operand_count=1,
+            .edges={{.target=next}}, .edge_count=1};
+        if (variant == WRONG_CONTINUATION) {
+            CHECK(xr_lir_set_terminator(m, entry, &await) == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m); continue;
+        }
+        OK(xr_lir_set_terminator(m, entry, &await));
+        if (variant != MISSING_RELEASE && variant != AWAIT_AFTER_RELEASE) OK(xr_lir_emit_effect(m, next, &release));
+        if (variant == DOUBLE_RELEASE) OK(xr_lir_emit_effect(m, next, &release));
+        test_return(m, next, (XrLirValue){0});
+        CHECK(xr_lir_module_finish(m, NULL) == (variant == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
+    task_owner_protocol();
     range_catalog_receivers();
     callable_type_owners();
     callable_type_rejections();

@@ -160,7 +160,7 @@ static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, Xr
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_STRING || xr_lir_inline_aggregate_type(m, type) ||
+        type == XR_LIR_STRING || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
@@ -173,7 +173,7 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
         if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
-        managed |= field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);
+        managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);
     }
     /* Offsets and extent belong to the common inline plan. Ownership is also
      * needed before that plan exists to construct valid LIR edges. */
@@ -869,7 +869,7 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
 }
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
+    return xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
         type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
 }
 
@@ -949,6 +949,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
             layout.size = 4; layout.alignment = 4; break;
         case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR:
             layout.size = 8; layout.alignment = 8; break;
+        case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
         case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
             layout.size = 8; layout.alignment = 8; layout.managed = true; break;
         default: return XR_LIR_UNSUPPORTED;

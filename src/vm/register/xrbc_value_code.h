@@ -97,7 +97,10 @@ typedef enum XrRbcValueOperation {
     /* Held Strings. HOLD and UNHOLD move source's owner into result's home.
      * HELD_APPEND appends other's bytes to source's held owner, in place when
      * it is unshared with room and otherwise through the ordinary append. */
-    XR_RBC_VALUE_STRING_HOLD, XR_RBC_VALUE_STRING_UNHOLD, XR_RBC_VALUE_STRING_HELD_APPEND
+    XR_RBC_VALUE_STRING_HOLD, XR_RBC_VALUE_STRING_UNHOLD, XR_RBC_VALUE_STRING_HELD_APPEND,
+    XR_RBC_VALUE_TASK_OWNER_SPAWN,
+    XR_RBC_VALUE_CHANNEL_NEW, XR_RBC_VALUE_CHANNEL_TRY_SEND, XR_RBC_VALUE_CHANNEL_TRY_RECV,
+    XR_RBC_VALUE_CHANNEL_CAPACITY, XR_RBC_VALUE_CHANNEL_IS_CLOSED, XR_RBC_VALUE_CHANNEL_CLOSE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

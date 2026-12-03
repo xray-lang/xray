@@ -52,7 +52,7 @@
   },
   "error-panic-only": {
     "fence": "xray @id=error-panic-only @run",
-    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn relay() throws(Failure) {\n    try { fail() } catch panic { print(\"unexpected panic\") }\n}\nconst ch = Channel<i64>(1)\nch.close()\ntry { ch.send(1) } catch panic (p) { print(p.code) }\ntry { relay() } catch (e: Failure) { print(\"business error\") }\ntry { throw Failure.Bad } catch (e: Failure) { print(\"direct throw\") }"
+    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn relay() throws(Failure) {\n    try { fail() } catch panic { print(\"unexpected panic\") }\n}\nconst (tx, rx) = Channel<i64>(1)\ntx.close()\ntry { tx.send(1) } catch panic (p) { print(p.code) }\ntry { relay() } catch (e: Failure) { print(\"business error\") }\ntry { throw Failure.Bad } catch (e: Failure) { print(\"direct throw\") }"
   },
   "error-panic-mixed-redundant": {
     "fence": "xray @id=error-panic-mixed-redundant @error=E0336",

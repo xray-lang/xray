@@ -179,12 +179,15 @@ static int fmt_select_case_head(XrFmtContext *ctx, SelectCaseNode *sc) {
         xfmt_indent_width(ctx);
 
     xfmt_write_indent(ctx);
-    if (sc->is_default) {
+    if (sc->kind == XR_SELECT_DEFAULT) {
         xfmt_write_char(ctx, '_');
-    } else if (sc->is_timeout) {
+    } else if (sc->kind == XR_SELECT_TIMEOUT) {
         xfmt_write_str(ctx, "after ");
         xfmt_emit_expression(ctx, sc->value);
-    } else if (sc->is_send) {
+    } else if (sc->kind == XR_SELECT_CLOSED) {
+        xfmt_write_str(ctx, "closed ");
+        xfmt_emit_expression(ctx, sc->channel);
+    } else if (sc->kind == XR_SELECT_SEND) {
         xfmt_emit_expression(ctx, sc->value);
         xfmt_write_str(ctx, " to ");
         xfmt_emit_expression(ctx, sc->channel);

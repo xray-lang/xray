@@ -1,0 +1,13 @@
+fn divide(value: i64) -> i64 {
+    print(value)
+    return 12 / value
+}
+
+fn observe() {
+    const task = go divide(0)
+    print(7)
+    print(await task)
+    print(99)
+}
+
+observe()

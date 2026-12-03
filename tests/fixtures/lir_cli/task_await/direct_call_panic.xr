@@ -1,0 +1,21 @@
+fn divide(value: i64) -> i64 { return 20 / value }
+
+fn child(value: i64) -> i64 {
+    const task = go divide(value)
+    return await task
+}
+
+fn owner(value: i64) -> i64 {
+    const label = "saved" + " caller"
+    const answer = child(value)
+    print(label)
+    return answer + 1
+}
+
+fn observe() {
+    const task = go owner(0)
+    print("waiting")
+    print(await task)
+}
+
+observe()

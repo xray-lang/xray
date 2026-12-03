@@ -31,7 +31,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 错误处理 | 多返回值 + `err != nil` | 值返回错误通道（`throw` / `catch`）+ `T?` |
 | 协程 | `go func() {}`（语句） | `go expr`（表达式，返回 `Task<T>`） |
 | 等待结果 | 无直接等价（通过 channel/WaitGroup） | `await t`、`Task.all([...])`、`Task.first([...])` |
-| Channel | 内置 `chan T`，`<-` 操作符 | `Channel<T>` 类，方法 `send`/`recv`/`trySend`/`tryRecv` |
+| Channel | 内置 `chan T`，`<-` 操作符 | `Sender<T>`、`Receiver<T>` 两端，方法 `send`/`recv`/`trySend`/`tryRecv` |
 | select 分支 | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
 | 内存管理 | 三色并发 tracing GC | execution-local 引用计数，无环收集器；环由静态证明/`weak`/物理协程回收域封顶三层处理。已发布 const 根与同步句柄使用 verified shared domain |
 | 类与继承 | 无（仅 struct + interface） | class 支持继承 |
@@ -99,7 +99,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Error handling | multiple return values + `err != nil` | value-return error channel (`throw` / `catch`) + `T?` |
 | Coroutines | `go func() {}` (statement) | `go expr` (expression returning `Task<T>`) |
 | Awaiting | no direct equivalent (channels/WaitGroup) | `await t`, `Task.all([...])`, `Task.first([...])` |
-| Channels | built-in `chan T`, `<-` operator | `Channel<T>` class with `send`/`recv`/`trySend`/`tryRecv` methods |
+| Channels | built-in `chan T`, `<-` operator | `Sender<T>` and `Receiver<T>` endpoints with `send`/`recv`/`trySend`/`tryRecv` methods |
 | `select` arms | `case x := <-ch:` / `case ch <- v:` / `default:` | `x from ch ->` / `v to ch ->` / `after ms ->` / `_ ->` |
 | Memory management | concurrent tri-color tracing GC | coroutine-local reference counting, no cycle collector; cycles are handled by static proof, `weak`, and the coroutine-heap bound. Published const roots and synchronized handles use a verified shared domain |
 | Classes / inheritance | none (struct + interface only) | classes with inheritance |

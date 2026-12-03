@@ -497,6 +497,28 @@ TEST(deep_expression_reports_error_instead_of_crashing) {
     teardown();
 }
 
+TEST(select_closed_missing_receiver_keeps_following_declaration) {
+    setup();
+    Parser parser;
+    DiagSink sink;
+    XrArena *arena = NULL;
+    AstNode *ast = parse_recoverable("select {\n"
+                                     "    closed => {}\n"
+                                     "}\n"
+                                     "var after = 1\n",
+                                     &parser, &sink, 0, &arena);
+    ASSERT_NOT_NULL(ast);
+    ASSERT_TRUE(sink.count >= 1);
+    ASSERT_EQ_INT(sink.records[0].line, 2);
+    ASSERT_TRUE(strstr(sink.records[0].message, "expected receiver expression after 'closed'") != NULL);
+    ASSERT_TRUE(program_decl_count(ast) >= 1);
+    AstNode *after = ast->as.program.statements[ast->as.program.count - 1];
+    ASSERT_EQ_INT(after->type, AST_VAR_DECL);
+    ASSERT_STR_EQ(after->as.var_decl.name, "after");
+    release_arena(arena);
+    teardown();
+}
+
 TEST(malformed_match_arrow_recovers_without_null_assignment_lhs) {
     // Separated `= >` tokens are not the `=>` match-arm delimiter.
     // Error recovery reaches the `=` token after rejecting the arm pattern;
@@ -713,6 +735,7 @@ RUN_TEST(broken_function_body_does_not_eat_following_decls);
 RUN_TEST(empty_and_whitespace_source_no_error);
 RUN_TEST(error_coordinates_in_source_bounds);
 RUN_TEST(deep_expression_reports_error_instead_of_crashing);
+RUN_TEST(select_closed_missing_receiver_keeps_following_declaration);
 RUN_TEST(malformed_match_arrow_recovers_without_null_assignment_lhs);
 RUN_TEST(malformed_type_list_recovers_without_unbounded_growth);
 RUN_TEST(invalid_loop_label_recovers_without_revisiting_tokens);

@@ -2749,10 +2749,8 @@ AstNode *xr_ast_channel_new(XrCompilerSession *session, AstNode *buffer_size, in
 }
 
 // Create select case node
-// msg from ch -> expr or value to ch -> expr
 AstNode *xr_ast_select_case(XrCompilerSession *session, const char *var_name, AstNode *channel,
-                            AstNode *value, AstNode *body, bool is_send, bool is_default,
-                            bool is_timeout, int line) {
+                            AstNode *value, AstNode *body, XrSelectArmKind kind, int line) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_SELECT_CASE, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
@@ -2763,9 +2761,7 @@ AstNode *xr_ast_select_case(XrCompilerSession *session, const char *var_name, As
     node->as.select_case.channel = channel;
     node->as.select_case.value = value;
     node->as.select_case.body = body;
-    node->as.select_case.is_send = is_send;
-    node->as.select_case.is_default = is_default;
-    node->as.select_case.is_timeout = is_timeout;
+    node->as.select_case.kind = kind;
     return node;
 }
 

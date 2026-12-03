@@ -82,16 +82,16 @@ class TimeServices(unittest.TestCase):
         for native, (code, out, err, _) in self.both(program):
             self.assertEqual((code, out, err), (0, "true\ntrue\ntrue\n", ""))
 
-    def test_sleeping_in_cleanup_is_rejected_before_execution(self):
+    def test_sleeping_in_cleanup_resumes_before_return(self):
         program = ("import time\n"
                    "fn work() {\n"
-                   "    defer { time.sleep(1) }\n"
+                   "    defer { time.sleep(1); print(\"clean\") }\n"
                    "    print(\"body\")\n"
                    "}\n"
                    "work()\n")
-        code, out, err, _ = self.execute(program, False)
-        self.assertEqual((code, out), (1, ""))
-        self.assertIn("E0392", err)
+        for native in (False, True):
+            code, out, err, _ = self.execute(program, native)
+            self.assertEqual((code, out, err), (0, "body\nclean\n", ""))
 
     def test_clock_reads_do_not_suspend(self):
         program = ("import time\n"

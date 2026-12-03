@@ -1,5 +1,3 @@
-// Built-in Channel<T> type — implementation in src/runtime/coro/xchannel_methods.c
-
 enum Recv<T> {
     Value { value: T },
     Empty,
@@ -13,19 +11,24 @@ enum SendResult {
     Timeout,
     Closed,
 }
-class Channel<T> {
-    capacity: i64
-    isClosed: bool
+// Create an unbuffered channel by default. Both endpoints share the queue.
+fn Channel<T>(capacity: i64 = 0) -> (Sender<T>, Receiver<T>)
 
+class Sender<T> {
+    capacity: i64
+    isClosed() -> bool
     send(value: T)
+    trySend(value: T) -> SendResult
+    sendTimeout(value: T, timeout: i64) -> SendResult
+    close()
+}
+
+class Receiver<T> {
+    capacity: i64
+    isClosed() -> bool
     recv() -> Recv<T>
     recvOr(default: T) -> T
-
-    trySend(value: T) -> SendResult
     tryRecv() -> Recv<T>
-
-    sendTimeout(value: T, timeout: i64) -> SendResult
     recvTimeout(timeout: i64) -> Recv<T>
-
     close()
 }

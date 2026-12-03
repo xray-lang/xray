@@ -1,3 +1,7 @@
+add_test(NAME test_cli_channel_endpoint_types
+    COMMAND $<TARGET_FILE:xray> check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/channel_endpoints.xr)
+set_tests_properties(test_cli_channel_endpoint_types PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")
+
 add_test(NAME test_lir_cli_commands
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_commands.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -382,7 +386,7 @@ foreach(enum_profile IN ITEMS class_enum_field enum_equality)
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
 
-foreach(defer_profile IN ITEMS sync lowering source propagation panic caught)
+foreach(defer_profile IN ITEMS sync lowering source propagation panic caught task_exit)
     add_test(NAME test_lir_cli_defer_${defer_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -465,3 +469,48 @@ add_test(NAME test_lir_cli_enum_error_union
         --output ${PROJECT_BINARY_DIR}/lir-cli-enum-error-union)
 set_tests_properties(test_lir_cli_enum_error_union PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership;errors")
+
+add_test(NAME test_lir_cli_readme_tasks
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_readme_copy.py
+        --root ${PROJECT_SOURCE_DIR} --binary $<TARGET_FILE:xray>
+        --output ${PROJECT_BINARY_DIR}/readme-tasks)
+set_tests_properties(test_lir_cli_readme_tasks PROPERTIES TIMEOUT 120 LABELS "cli;lir;native;coroutine")
+
+add_test(NAME test_lir_cli_channel_local
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/channel_local --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-channel-local)
+set_tests_properties(test_lir_cli_channel_local PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
+add_test(NAME test_lir_cli_task_await
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
+if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
+    function(xray_add_task_probe target fixture observer)
+        set(probe_dir "${PROJECT_BINARY_DIR}/task-frame-probe/${fixture}/$<CONFIG>")
+        set(source "${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_await/${fixture}.xr")
+        add_custom_command(OUTPUT "${probe_dir}/task_program.inc"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${probe_dir}"
+            COMMAND $<TARGET_FILE:xray> build -c "${source}" -o "${probe_dir}/task_program.inc"
+            DEPENDS xray "${source}" VERBATIM)
+        add_executable(${target} "${PROJECT_SOURCE_DIR}/tests/cli/${observer}" "${probe_dir}/task_program.inc")
+        target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/include" "${probe_dir}")
+        target_link_libraries(${target} PRIVATE xray_native_runtime)
+    endfunction()
+    xray_add_task_probe(test_native_task_frame_counts ready task_frame_probe.c)
+    add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
+    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+
+    xray_add_task_probe(test_native_task_string_resume live_string task_string_probe.c)
+    xray_add_task_probe(test_native_task_string_unwind panic_string task_string_probe.c)
+    target_compile_definitions(test_native_task_string_unwind PRIVATE XR_TASK_EXPECT_UNWIND=1)
+    add_test(NAME test_native_task_string_ownership
+        COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/task_string_probe.py"
+            $<TARGET_FILE:test_native_task_string_resume> $<TARGET_FILE:test_native_task_string_unwind>)
+    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+endif()

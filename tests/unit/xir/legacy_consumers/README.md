@@ -271,3 +271,5 @@ Its per-file Git attribute preserves that exact input on every checkout. The
 integer bit-method fixture retains its original comments as well as its complete
 unchanged executable body. No expected output, argument, stdin, rejection oracle,
 ABI or product protocol is rewritten for integration.
+
+The seven ordinary `defer` rejection programs and their diagnostic sidecars from census commit `8bbf31427772e0a9245a5126144ce421cd6b8e86` are archived under `frozen_derivation_inputs/tests/compile_errors/concurrency/` with a final `.input` suffix. The audit resolves their original logical paths to these files and verifies their census digests in `runner_routes.json`. Their executable successors live in `tests/fixtures/lir_cli/invoke_defer/suspending/`.

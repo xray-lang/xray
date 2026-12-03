@@ -394,8 +394,8 @@ XR_FUNC AstNode *xr_ast_channel_new(XrCompilerSession *session, AstNode *buffer_
 
 // Create select case node
 XR_FUNC AstNode *xr_ast_select_case(XrCompilerSession *session, const char *var_name,
-                                    AstNode *channel, AstNode *value, AstNode *body, bool is_send,
-                                    bool is_default, bool is_timeout, int line);
+                                    AstNode *channel, AstNode *value, AstNode *body,
+                                    XrSelectArmKind kind, int line);
 
 // Create select statement node
 XR_FUNC AstNode *xr_ast_select_stmt(XrCompilerSession *session, AstNode **cases, int case_count,

@@ -1,0 +1,5 @@
+fn caller() {
+    defer { return }
+}
+
+caller()

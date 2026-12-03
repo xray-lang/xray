@@ -157,6 +157,9 @@ struct Parser {
     // XR_PARSER_MAX_DEPTH reports a clean error and stops recursion instead of
     // crashing with SIGSEGV.
     int recursion_depth;
+    // The arrow following a grouped select receiver belongs to the arm.
+    // Nested expressions can still contain ordinary arrow lambdas.
+    int select_operand_depth;
 
     // Open-bracket bitstack driven purely by xr_parser_advance(): bit i records
     // what the i-th still-open bracket was — 1 for `(` / `[` (a *group*, where

@@ -26,7 +26,7 @@ static bool source_channel_blocking_call(SourceContext *ctx,AstNode *node,Source
     bool recorded;
     if (receive) { op.args[0]=receiver.id;recorded=source_recipe_record(ctx,op,&completion); }
     else recorded=source_recipe_group(ctx,op,operands,element==XR_XIR_UNIT ? 1u : 2u,&completion);
-    if (!recorded || !source_channel_member_reference(ctx,node,member)) return false;
+    if (!recorded || !source_channel_member_reference(ctx,node,receiver.type,member)) return false;
     if (send) { *value=(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT};return true; }
     *value=completion;return true;
 }

@@ -7,13 +7,13 @@ fn delayed_value() -> i64 {
     return 7
 }
 
-fn await_and_report(id: i64, task: Task<i64>, ready: Channel<i64>, out: Channel<i64>) {
+fn await_and_report(id: i64, task: Task<i64>, ready: Sender<i64>, out: Sender<i64>) {
     ready.send(id)
     var value = await task
     out.send(id * 100 + value)
 }
 
-fn recv_int(ch: Channel<i64>) -> i64 {
+fn recv_int(ch: Receiver<i64>) -> i64 {
     return match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => -1,
@@ -22,23 +22,23 @@ fn recv_int(ch: Channel<i64>) -> i64 {
 
 @test
 fn test_multiple_task_awaiters() {
-    const ready = Channel<i64>(2)
-    const out = Channel<i64>(2)
+    const (ready_tx, ready_rx) = Channel<i64>(2)
+    const (out_tx, out_rx) = Channel<i64>(2)
     const task = go delayed_value()
-    var a = go await_and_report(1, task, ready, out)
-    var b = go await_and_report(2, task, ready, out)
+    var a = go await_and_report(1, task, ready_tx, out_tx)
+    var b = go await_and_report(2, task, ready_tx, out_tx)
 
-    recv_int(ready)
-    recv_int(ready)
+    recv_int(ready_rx)
+    recv_int(ready_rx)
 
-    var first = recv_int(out)
-    var second = recv_int(out)
+    var first = recv_int(out_rx)
+    var second = recv_int(out_rx)
     print(first + second)
 
     await a
     await b
-    ready.close()
-    out.close()
+    ready_tx.close()
+    out_tx.close()
     print("done")
 }
 

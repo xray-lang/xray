@@ -85,6 +85,14 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
+XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
+XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
+/* Task-local landing pad. It shares the current execution's values and source
+ * map; its recovery target expires when this synchronous step returns. */
+XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+/* Bind the worker's managed values for one dispatch turn. On return or panic
+ * the previous binding is restored and the worker keeps its values for resume. */
+XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *, XrtExecutionFailure *);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then leave the active execution. Duplicate-key code 434 and

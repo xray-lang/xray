@@ -8,18 +8,38 @@
  */
 #ifndef XXIR_CHANNEL_SELECT_ARM_H
 #define XXIR_CHANNEL_SELECT_ARM_H
-#include "xxir_channel.h"
+#include "xxir_types.h"
+
+/* Bare Receiver<T>, (Sender<T>, T), and (Receiver<T>,) are distinct
+ * checked operands. Their shape survives serialization without source ASTs. */
+typedef enum XirChannelSelectOperandKind {
+    XIR_SELECT_OPERAND_RECEIVE,
+    XIR_SELECT_OPERAND_SEND,
+    XIR_SELECT_OPERAND_CLOSED
+} XirChannelSelectOperandKind;
 
 static inline XrXirType xir_channel_select_operand_type(const XrXirTypes *types,
-    XrXirType type,bool *sending) {
-    *sending=false;
-    if(xr_xir_type_is_channel(types,type))return type;
-    const XrXirTypeNode *pair=xr_xir_type_node(types,type);
-    if(!pair||pair->kind!=XR_XIR_TYPE_TUPLE||pair->parameter_count!=2||!pair->parameters||
-        pair->parameters[0].mode!=XR_PARAM_READ||pair->parameters[1].mode!=XR_PARAM_READ)return XR_XIR_UNIT;
-    XrXirType channel=pair->parameters[0].type;
-    if(!xr_xir_type_is_channel(types,channel)||
-        pair->parameters[1].type!=xr_xir_channel_element(types,channel))return XR_XIR_UNIT;
-    *sending=true;return channel;
+    XrXirType type, XirChannelSelectOperandKind *kind) {
+    if (xr_xir_type_is_receiver(types, type)) {
+        *kind = XIR_SELECT_OPERAND_RECEIVE;
+        return type;
+    }
+    const XrXirTypeNode *tuple = xr_xir_type_node(types, type);
+    if (!tuple || tuple->kind != XR_XIR_TYPE_TUPLE || !tuple->parameters ||
+        (tuple->parameter_count != 1 && tuple->parameter_count != 2)) return XR_XIR_UNIT;
+    const XrXirCallableParameter *fields = tuple->parameters;
+    if (fields[0].mode != XR_PARAM_READ || fields[0].escaping) return XR_XIR_UNIT;
+    XrXirType endpoint = fields[0].type;
+    if (tuple->parameter_count == 1 && xr_xir_type_is_receiver(types, endpoint)) {
+        *kind = XIR_SELECT_OPERAND_CLOSED;
+        return endpoint;
+    }
+    if (tuple->parameter_count == 2 && xr_xir_type_is_sender(types, endpoint) &&
+        fields[1].mode == XR_PARAM_READ && !fields[1].escaping &&
+        fields[1].type == xr_xir_channel_element(types, endpoint)) {
+        *kind = XIR_SELECT_OPERAND_SEND;
+        return endpoint;
+    }
+    return XR_XIR_UNIT;
 }
 #endif // XXIR_CHANNEL_SELECT_ARM_H

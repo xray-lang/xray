@@ -976,7 +976,8 @@ static bool source_type_ref(SourceContext *ctx, XrTypeRef *ref, XrXirType *type)
             return source_native_atomic_type(ctx,ref,type);
         if (ref->name && source_text_same(ctx,NULL,ref->name,"Task"))
             return source_native_task_type(ctx,ref,type);
-        if (ref->name && source_text_same(ctx,NULL,ref->name,"Channel"))
+        if (ref->name && (source_text_same(ctx,NULL,ref->name,"Channel") ||
+            source_text_same(ctx,NULL,ref->name,"Sender") || source_text_same(ctx,NULL,ref->name,"Receiver")))
             return source_native_channel_type(ctx,ref,type);
         if (ref->name && source_text_same(ctx,NULL,ref->name,"Iterator"))
             return source_native_iterator_type(ctx,ref,type);

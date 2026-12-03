@@ -440,9 +440,7 @@ TEST(parser_select_wildcard_default_arm) {
     AstNode *case_node = stmt->as.select_stmt.cases[0];
     ASSERT_NOT_NULL(case_node);
     ASSERT_EQ_INT(case_node->type, AST_SELECT_CASE);
-    ASSERT(case_node->as.select_case.is_default);
-    ASSERT(!case_node->as.select_case.is_send);
-    ASSERT(!case_node->as.select_case.is_timeout);
+    ASSERT_EQ_INT(case_node->as.select_case.kind, XR_SELECT_DEFAULT);
     teardown();
 }
 
@@ -457,6 +455,44 @@ TEST(parser_select_channel_arrow_remains_arm_delimiter) {
     ASSERT_NOT_NULL(case_node->as.select_case.channel);
     ASSERT_EQ_INT(case_node->as.select_case.channel->type, AST_VARIABLE);
     ASSERT_STR_EQ(case_node->as.select_case.channel->as.variable.name, "ch");
+    teardown();
+}
+
+TEST(parser_select_closed_has_its_own_arm_and_contextual_name) {
+    setup();
+    AstNode *stmt = parse_first("select {\n"
+        "closed (rx) => { print(0) }\n"
+        "closed get().rx => { print(1) }\n"
+        "closed from rx => { print(closed) }\n"
+        "closed(3) to tx => { print(3) }\n"
+        "closed[0] to tx => { print(4) }\n"
+        "}");
+    ASSERT_NOT_NULL(stmt);
+    ASSERT_EQ_INT(stmt->as.select_stmt.case_count, 5);
+    AstNode **arms = stmt->as.select_stmt.cases;
+    ASSERT_EQ_INT(arms[0]->as.select_case.kind, XR_SELECT_CLOSED);
+    ASSERT_NULL(arms[0]->as.select_case.var_name);
+    ASSERT_NULL(arms[0]->as.select_case.value);
+    ASSERT_EQ_INT(arms[0]->as.select_case.channel->type, AST_GROUPING);
+    ASSERT_EQ_INT(arms[0]->as.select_case.channel->as.grouping->type, AST_VARIABLE);
+    ASSERT_STR_EQ(arms[0]->as.select_case.channel->as.grouping->as.variable.name, "rx");
+    ASSERT_EQ_INT(arms[1]->as.select_case.kind, XR_SELECT_CLOSED);
+    ASSERT_EQ_INT(arms[1]->as.select_case.channel->type, AST_MEMBER_ACCESS);
+    ASSERT_EQ_INT(arms[2]->as.select_case.kind, XR_SELECT_RECV);
+    ASSERT_STR_EQ(arms[2]->as.select_case.var_name, "closed");
+    ASSERT_EQ_INT(arms[3]->as.select_case.kind, XR_SELECT_SEND);
+    ASSERT_EQ_INT(arms[3]->as.select_case.value->type, AST_CALL_EXPR);
+    ASSERT_EQ_INT(arms[4]->as.select_case.kind, XR_SELECT_SEND);
+    ASSERT_EQ_INT(arms[4]->as.select_case.value->type, AST_INDEX_GET);
+    teardown();
+}
+
+TEST(parser_select_closed_requires_receiver_and_arrow) {
+    setup();
+    ASSERT_NULL(parse_program(X_session, "select { closed => {} }"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "select { closed rx {} }"));
     teardown();
 }
 
@@ -1771,6 +1807,8 @@ int main(void) {
     RUN_TEST(parser_for_stmt);
     RUN_TEST(parser_select_wildcard_default_arm);
     RUN_TEST(parser_select_channel_arrow_remains_arm_delimiter);
+    RUN_TEST(parser_select_closed_has_its_own_arm_and_contextual_name);
+    RUN_TEST(parser_select_closed_requires_receiver_and_arrow);
     RUN_TEST(parser_select_default_keyword_rejected);
 
     // Functions

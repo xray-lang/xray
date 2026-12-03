@@ -10,7 +10,7 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
-       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE };
+       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A held view register borrows the backing of an owner that stays in its home.
  * Only hold and growth produce it, MOV copies it between bits registers, and
@@ -245,7 +245,7 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
 static bool rbc_string_exit(const RbcStringAdmission *s) {
     if (rbc_scope_current(s)) return false;
     for (uint32_t r = 0; r < s->function->register_count; ++r)
-        if (s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
+        if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
             s->state[r] == RBC_VIEW_FRAME || s->state[r] == RBC_VIEW_CELL ||
             s->state[r] == RBC_VIEW_SLICE || s->state[r] == RBC_VIEW_RETURNED) return false;
     return true;
@@ -296,6 +296,24 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             break;
         case XR_RBC_CELL_NEW: case XR_RBC_CELL_READ: case XR_RBC_CELL_WRITE:
         if (!rbc_strings_cell(s, v)) return false;
+            break;
+        case XR_RBC_TASK_SPAWN: {
+            if (s->state[v.a] != RBC_EMPTY) return false;
+            const XrRbcFunction *worker = &s->module->functions[v.immediate];
+            for (uint32_t r = f->register_count - worker->parameter_count; r < f->register_count; ++r) {
+                if (s->state[r] != RBC_BITS) return false;
+                s->state[r] = RBC_EMPTY;
+            }
+            s->state[v.a] = RBC_TASK_OWNED;
+            break;
+        }
+        case XR_RBC_TASK_AWAIT:
+            if (s->state[v.b] != RBC_TASK_OWNED || !rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
+        case XR_RBC_TASK_RELEASE:
+            if (s->state[v.a] != RBC_TASK_OWNED) return false;
+            s->state[v.a] = RBC_EMPTY;
             break;
         case XR_RBC_CALL: case XR_RBC_CALLN:
             if (!rbc_strings_call(s, v)) return false;
@@ -788,7 +806,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
     }
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
     for (uint32_t r = 0; f->register_kinds && r < f->register_count; ++r)
-        managed |= rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
+        managed |= f->register_kinds[r] == XR_RBC_TASK_I64 || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
             f->register_kinds[r] == XR_RBC_FUNCTION || f->register_kinds[r] == XR_RBC_I64_BINDING ||
             f->register_kinds[r] == XR_RBC_CAPTURED_CELL || f->register_kinds[r] == XR_RBC_CAPTURED_CELL_BORROW ||

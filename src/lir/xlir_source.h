@@ -28,6 +28,11 @@ typedef enum XrLirSourceStatus {
     XR_LIR_SOURCE_TEST_SELECTION_FAILED
 } XrLirSourceStatus;
 
+typedef struct XrLirSuspendReport {
+    uint32_t synchronous, may_suspend, unresolved, unavailable;
+    bool collected;
+} XrLirSuspendReport;
+
 typedef struct XrLirSourceRequest {
     XrCompileResources *resources;
     const char *entry_path;
@@ -62,6 +67,11 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_source(const XrLirSourceRequest *reques
 /* Optional producer archive borrowed for this same source compilation. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRequest *,
     const XrXirBuiltinStdlibModule *, XrLirLowered *, XrLirSourceFailure *);
+
+/* Collect Checked suspend counts for Closed instances before backend reachability.
+ * The report remains available if a later backend stage rejects the program. */
+XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *,
+    const XrXirBuiltinStdlibModule *, XrLirSuspendReport *, XrLirLowered *, XrLirSourceFailure *);
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
     const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure);

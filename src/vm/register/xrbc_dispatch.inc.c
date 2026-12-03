@@ -432,6 +432,39 @@ XR_RBC_CASE(USHR) {
 #undef XR_RBC_RCASE
 #undef XR_RBC_COPY_MARK
 #define XR_RBC_COPY_MARK() do { } while (0)
+XR_RBC_CASE(TASK_SPAWN) {
+    uint32_t worker = instruction >> 16;
+    uint32_t count = module->functions[worker].parameter_count;
+    int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
+    for (uint32_t n = 0; n < count; ++n)
+        memcpy(&arguments[n], &XR_RBC_REG(function->register_count - count + n), sizeof(arguments[n]));
+    if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    XrtTaskId id = 0;
+    rbc_task_status(xrt_single_spawn_at(stack->scheduler, xr_rbc_task_start,
+        stack->task_owner, worker, arguments, count, XR_RBC_SOURCE(), &id), XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = id;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_AWAIT) {
+    XrtTaskId id = (XrtTaskId)XR_RBC_REG(XR_RBC_B());
+    XrtTaskResult value = {0};
+    bool ready = false;
+    rbc_task_status(xrt_single_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
+    if (!ready) {
+        stack->task_wait = id;
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    xrt_native_task_check_result(value, XR_RBC_SOURCE());
+    if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
+    memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_RELEASE) {
+    rbc_task_status(xrt_single_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = 0;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(CALL) {
     uint32_t target = instruction >> 16;
     const XrRbcFunction *callee = &module->functions[target];

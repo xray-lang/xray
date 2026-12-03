@@ -257,21 +257,11 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 `toArray()` 使用与 `values()` 相同的拥有式快照规则。四种集合运算和两种包含关系均以零消费的 READ receiver 和普通 `other: Set<T>` 实参执行，要求相同的精确 T，使用 §9.2 键等价关系，按 receiver 后 other 各一次的顺序求值。并集先保留左侧顺序，再追加仅右侧存在的元素；交集和差集保留左侧中符合条件元素的顺序；对称差集先放仅左侧存在的元素，再放仅右侧存在的元素，各自保持原顺序。结果是独立拥有的 Set；两个输入、旧别名和已返回结果的后续修改不相互改写。空集是任意同型集合的子集；子集/超集包含相等情形。失败保留输入且不发布部分结果，不消费或要求 REF，不添加 Equal/Compare/Sendable 约束；T 已有 Hashable 义务保持。
 
-### 14.10 `Channel<T>` 方法
+### 14.10 `Sender<T>` 与 `Receiver<T>` 方法
 
-| 成员 | 类型/说明 |
-|--|--|
-| `send(v)` | 阻塞发送；channel 已关闭时 panic（`E0702`） |
-| `recv()` | 阻塞接收，返回 `Recv<T>`；关闭且缓冲为空时为 `Recv.Closed` |
-| `recvOr(default)` | 接收 payload；没有值时返回给定默认值 |
-| `trySend(v)` | 非阻塞发送，返回 `SendResult` |
-| `tryRecv()` | 非阻塞接收，返回 `Recv<T>`；空时为 `Recv.Empty` |
-| `sendTimeout(v, ms)` | 带超时发送，返回 `SendResult`；超时为 `SendResult.Timeout` |
-| `recvTimeout(ms)` | 带超时接收，返回 `Recv<T>`；超时为 `Recv.Timeout` |
-| `close()` | 关闭 channel |
-| `capacity` / `isClosed` | 容量和关闭状态属性 |
+见 §10.5 的完整操作表、超时、断开和显式关闭规则。发送端提供 `send`、`trySend`、`sendTimeout`；接收端提供 `recv`、`recvOr`、`tryRecv`、`recvTimeout`。两端都有幂等的 `close()`、提示性的 `isClosed()` 和 `capacity` 属性。
 
-`Recv.Value { value: v }` 中的 `v` 就是 channel payload，因此 `Channel<i64?>` 可以区分真实的 `Recv.Value { value: null }` 和 `Recv.Closed`。
+`Receiver<i64?>` 可以区分实际收到的 `Recv.Value { value: null }` 和 `Recv.Closed`。
 
 ### 14.11 `JSON` 命名空间
 
@@ -669,21 +659,11 @@ The key position of a subscript is typed and checked against `K`, symmetrically 
 
 `toArray()` uses the same owned-snapshot rules as `values()`. The four algebra operations and two relations use a non-consuming READ receiver and an ordinary `other: Set<T>` argument with exactly the same T, under the key equivalence relation of §9.2. Evaluate the receiver once, followed by other once. Union preserves left order then appends right-only elements. Intersection and difference preserve the order of qualifying left elements. Symmetric difference preserves left-only order followed by right-only order. Results are independently owned Sets: later mutations of either input, an old alias or a returned result do not rewrite the others. The empty Set is a subset of every same-typed Set, and both relations include equality. Failure preserves the inputs and publishes no partial result. These operations neither consume nor require REF and add no Equal/Compare/Sendable constraints beyond T's existing Hashable obligation.
 
-### 14.10 `Channel<T>` Methods
+### 14.10 `Sender<T>` and `Receiver<T>` methods
 
-| Member | Type / Description |
-|--|--|
-| `send(v)` | blocking send; panics (`E0702`) if the channel is closed |
-| `recv()` | blocking receive, returns `Recv<T>`; closed and drained is `Recv.Closed` |
-| `recvOr(default)` | receives a payload, or returns the supplied default when none is available |
-| `trySend(v)` | non-blocking send, returns `SendResult` |
-| `tryRecv()` | non-blocking receive, returns `Recv<T>`; empty is `Recv.Empty` |
-| `sendTimeout(v, ms)` | timed send, returns `SendResult`; timeout is `SendResult.Timeout` |
-| `recvTimeout(ms)` | timed receive, returns `Recv<T>`; timeout is `Recv.Timeout` |
-| `close()` | close the channel |
-| `capacity` / `isClosed` | capacity and closed-state fields |
+See §10.5 for the complete operation table and the timeout, disconnection and explicit closure rules. Senders provide `send`, `trySend` and `sendTimeout`. Receivers provide `recv`, `recvOr`, `tryRecv` and `recvTimeout`. Both provide idempotent `close()`, advisory `isClosed()` and a `capacity` property.
 
-`Recv.Value { value: v }` carries the channel payload, so `Channel<i64?>` can distinguish a real `Recv.Value { value: null }` from `Recv.Closed`.
+A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `Recv.Closed`.
 
 ### 14.11 `JSON` Namespace
 

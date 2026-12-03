@@ -39,7 +39,7 @@
     },
     {
       "heading": "Synchronization handles",
-      "markdown": "Name `Channel`, `Atomic`, coroutine-domain `sync.*` handles, and OS-thread-domain `sys.Os*` handles with `const`. Use `sync.*` inside coroutine code; use `sys.Os*` inside `sys.Thread` or other blocking OS-thread contexts."
+      "markdown": "Name `Sender`, `Receiver`, `Atomic`, coroutine-domain `sync.*` handles, and OS-thread-domain `sys.Os*` handles with `const`. Use `sync.*` inside coroutine code; use `sys.Os*` inside `sys.Thread` or other blocking OS-thread contexts."
     },
     {
       "heading": "Publication and release",

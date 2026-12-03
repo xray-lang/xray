@@ -180,6 +180,14 @@ XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirTyp
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
+static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_TUPLE && xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK &&
+        count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_RECEIVER_I64;
+}
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,
     XrLirScalarPart *);

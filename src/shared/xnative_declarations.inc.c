@@ -402,16 +402,16 @@ static const XrNativeTypeDeclaration xr_native_atomic = {
     2, 7, xr_native_atomic_members, 10
 };
 static const XrNativeMemberDeclaration xr_native_ordering_members[] = {
-    {1, "Relaxed", "Relaxed", "Ordering", 180, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {2, "Acquire", "Acquire", "Ordering", 181, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {3, "Release", "Release", "Ordering", 182, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {4, "AcquireRelease", "AcquireRelease", "Ordering", 183, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {5, "SeqCst", "SeqCst", "Ordering", 184, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "Relaxed", "Relaxed", "Ordering", 181, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {2, "Acquire", "Acquire", "Ordering", 182, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {3, "Release", "Release", "Ordering", 183, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {4, "AcquireRelease", "AcquireRelease", "Ordering", 184, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {5, "SeqCst", "SeqCst", "Ordering", 185, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const XrNativeTypeDeclaration xr_native_ordering = {
     4, XR_NATIVE_DECLARATION_VALUE, "Ordering", NULL, 0,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    179, 18, xr_native_ordering_members, 5
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    180, 18, xr_native_ordering_members, 5
 };
 static const XrNativeParameter xr_native_task_parameters_3[] = {
     {"tasks", "Array < Task < T , E > >", XR_NATIVE_TERM_ARRAY_TASK, false, false, false},
@@ -445,81 +445,96 @@ static const XrNativeTypeDeclaration xr_native_task = {
     "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{17, 54, 87, 154, 194, 44, 163, 189, 147, 35, 238, 155, 41, 74, 54, 93, 3, 126, 89, 6, 40, 31, 90, 193, 33, 41, 219, 210, 51, 28, 220, 46}},
     9, 7, xr_native_task_members, 8
 };
-static const XrNativeParameter xr_native_channel_parameters_2[] = {
-    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
-};
-static const XrNativeParameter xr_native_channel_parameters_4[] = {
-    {"default", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
-};
-static const XrNativeParameter xr_native_channel_parameters_5[] = {
-    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
-};
-static const XrNativeParameter xr_native_channel_parameters_7[] = {
-    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
-    {"timeout", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeParameter xr_native_channel_parameters_8[] = {
-    {"timeout", "i64", XR_NATIVE_TERM_I64, false, false, false},
-};
-static const XrNativeMemberDeclaration xr_native_channel_members[] = {
-    {1, "capacity", ": i64", "i64", 17, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
-    {2, "isClosed", ": bool", "bool", 18, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
-    {3, "send", "(value: T)", "()", 20, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_channel_parameters_2, 1, XR_NATIVE_TERM_UNIT},
-    {4, "recv", "() -> Recv<T>", "Recv<T>", 21, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_RECV_ELEMENT},
-    {5, "recvOr", "(default: T) -> T", "T", 22, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_OR, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_channel_parameters_4, 1, XR_NATIVE_TERM_ELEMENT},
-    {6, "trySend", "(value: T) -> SendResult", "SendResult", 24, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_channel_parameters_5, 1, XR_NATIVE_TERM_SEND_RESULT},
-    {7, "tryRecv", "() -> Recv<T>", "Recv<T>", 25, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_RECV, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_RECV_ELEMENT},
-    {8, "sendTimeout", "(value: T, timeout: i64) -> SendResult", "SendResult", 27, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,numeric_range,host", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_channel_parameters_7, 2, XR_NATIVE_TERM_SEND_RESULT},
-    {9, "recvTimeout", "(timeout: i64) -> Recv<T>", "Recv<T>", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,numeric_range,host", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_channel_parameters_8, 1, XR_NATIVE_TERM_RECV_ELEMENT},
-    {10, "close", "()", "()", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
-};
 static const char *const xr_native_channel_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_channel = {
     6, XR_NATIVE_DECLARATION_IDENTITY, "Channel", xr_native_channel_type_parameters, 1,
-    "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{255, 43, 224, 43, 204, 40, 190, 68, 247, 146, 123, 116, 109, 49, 110, 236, 127, 239, 78, 129, 95, 38, 147, 32, 126, 240, 113, 118, 187, 191, 18, 132}},
-    16, 7, xr_native_channel_members, 10
+    "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{212, 152, 143, 152, 62, 184, 34, 175, 53, 87, 63, 35, 14, 85, 125, 135, 215, 13, 21, 99, 26, 122, 240, 175, 255, 125, 238, 91, 174, 226, 15, 164}},
+    15, 4, NULL, 0
+};
+static const XrNativeParameter xr_native_sender_parameters_2[] = {
+    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
+};
+static const XrNativeParameter xr_native_sender_parameters_3[] = {
+    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
+};
+static const XrNativeParameter xr_native_sender_parameters_4[] = {
+    {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
+    {"timeout", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_sender_members[] = {
+    {1, "capacity", ": i64", "i64", 18, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {2, "isClosed", "() -> bool", "bool", 19, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {3, "send", "(value: T)", "()", 20, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, xr_native_sender_parameters_2, 1, XR_NATIVE_TERM_UNIT},
+    {4, "trySend", "(value: T) -> SendResult", "SendResult", 21, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sender_parameters_3, 1, XR_NATIVE_TERM_SEND_RESULT},
+    {5, "sendTimeout", "(value: T, timeout: i64) -> SendResult", "SendResult", 22, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,numeric_range,host", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sender_parameters_4, 2, XR_NATIVE_TERM_SEND_RESULT},
+    {6, "close", "()", "()", 23, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
+};
+static const XrNativeTypeDeclaration xr_native_sender = {
+    25, XR_NATIVE_DECLARATION_IDENTITY, "Sender", xr_native_channel_type_parameters, 1,
+    "stdlib/types/channel.xr", "xray-native:prelude/Sender", {{212, 152, 143, 152, 62, 184, 34, 175, 53, 87, 63, 35, 14, 85, 125, 135, 215, 13, 21, 99, 26, 122, 240, 175, 255, 125, 238, 91, 174, 226, 15, 164}},
+    17, 7, xr_native_sender_members, 6
+};
+static const XrNativeParameter xr_native_receiver_parameters_3[] = {
+    {"default", "T", XR_NATIVE_TERM_ELEMENT, false, false, false},
+};
+static const XrNativeParameter xr_native_receiver_parameters_5[] = {
+    {"timeout", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_receiver_members[] = {
+    {1, "capacity", ": i64", "i64", 27, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_I64},
+    {2, "isClosed", "() -> bool", "bool", 28, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {3, "recv", "() -> Recv<T>", "Recv<T>", 29, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_RECV_ELEMENT},
+    {4, "recvOr", "(default: T) -> T", "T", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_OR, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_receiver_parameters_3, 1, XR_NATIVE_TERM_ELEMENT},
+    {5, "tryRecv", "() -> Recv<T>", "Recv<T>", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_RECV, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_RECV_ELEMENT},
+    {6, "recvTimeout", "(timeout: i64) -> Recv<T>", "Recv<T>", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit,numeric_range,host", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_receiver_parameters_5, 1, XR_NATIVE_TERM_RECV_ELEMENT},
+    {7, "close", "()", "()", 33, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, XR_NATIVE_ALLOCATION_NO_HEAP, "limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
+};
+static const XrNativeTypeDeclaration xr_native_receiver = {
+    26, XR_NATIVE_DECLARATION_IDENTITY, "Receiver", xr_native_channel_type_parameters, 1,
+    "stdlib/types/channel.xr", "xray-native:prelude/Receiver", {{212, 152, 143, 152, 62, 184, 34, 175, 53, 87, 63, 35, 14, 85, 125, 135, 215, 13, 21, 99, 26, 122, 240, 175, 255, 125, 238, 91, 174, 226, 15, 164}},
+    26, 7, xr_native_receiver_members, 7
 };
 static const XrNativeMemberDeclaration xr_native_utf8_error_members[] = {
-    {1, "InvalidUtf8", "InvalidUtf8", "Utf8Error", 192, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "InvalidUtf8", "InvalidUtf8", "Utf8Error", 193, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const XrNativeTypeDeclaration xr_native_utf8_error = {
     17, XR_NATIVE_DECLARATION_VALUE, "Utf8Error", NULL, 0,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    191, 18, xr_native_utf8_error_members, 1
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    192, 18, xr_native_utf8_error_members, 1
 };
 static const XrNativeParameter xr_native_recv_value_parameters[] = {
     {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false}
 };
 static const XrNativeMemberDeclaration xr_native_recv_members[] = {
-    {1, "Value", "Value", "Recv<T>", 218, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_recv_value_parameters, 1, XR_NATIVE_TERM_UNADMITTED},
-    {2, "Empty", "Empty", "Recv<T>", 219, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {3, "Timeout", "Timeout", "Recv<T>", 220, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {4, "Closed", "Closed", "Recv<T>", 221, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "Value", "Value", "Recv<T>", 219, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_recv_value_parameters, 1, XR_NATIVE_TERM_UNADMITTED},
+    {2, "Empty", "Empty", "Recv<T>", 220, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {3, "Timeout", "Timeout", "Recv<T>", 221, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {4, "Closed", "Closed", "Recv<T>", 222, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const char *const xr_native_recv_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_recv = {
     7, XR_NATIVE_DECLARATION_VALUE, "Recv", xr_native_recv_type_parameters, 1,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    217, 18, xr_native_recv_members, 4
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    218, 18, xr_native_recv_members, 4
 };
 static const XrNativeMemberDeclaration xr_native_send_result_members[] = {
-    {1, "Sent", "Sent", "SendResult", 224, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {2, "Full", "Full", "SendResult", 225, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {3, "Timeout", "Timeout", "SendResult", 226, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
-    {4, "Closed", "Closed", "SendResult", 227, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "Sent", "Sent", "SendResult", 225, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {2, "Full", "Full", "SendResult", 226, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {3, "Timeout", "Timeout", "SendResult", 227, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {4, "Closed", "Closed", "SendResult", 228, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const XrNativeTypeDeclaration xr_native_send_result = {
     8, XR_NATIVE_DECLARATION_VALUE, "SendResult", NULL, 0,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    223, 18, xr_native_send_result_members, 4
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    224, 18, xr_native_send_result_members, 4
 };
 static const XrNativeMemberDeclaration xr_native_cancelled_members[] = {
-    {1, "Cancelled", "Cancelled", "Cancelled", 195, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "Cancelled", "Cancelled", "Cancelled", 196, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const XrNativeTypeDeclaration xr_native_cancelled = {
     18, XR_NATIVE_DECLARATION_VALUE, "Cancelled", NULL, 0,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    194, 18, xr_native_cancelled_members, 1
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    195, 18, xr_native_cancelled_members, 1
 };
 static const XrNativeParameter xr_native_task_result_parameters_0[] = {
     {"value", "T", XR_NATIVE_TERM_ELEMENT, false, false, false}
@@ -531,16 +546,16 @@ static const XrNativeParameter xr_native_task_result_parameters_2[] = {
     {"info", "PanicInfo", XR_NATIVE_TERM_UNADMITTED, false, false, false}
 };
 static const XrNativeMemberDeclaration xr_native_task_result_members[] = {
-    {1, "Success", "Success", "TaskResult<T, E>", 230, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_0, 1, XR_NATIVE_TERM_UNADMITTED},
-    {2, "Error", "Error", "TaskResult<T, E>", 231, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_1, 1, XR_NATIVE_TERM_UNADMITTED},
-    {3, "Panic", "Panic", "TaskResult<T, E>", 232, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_2, 1, XR_NATIVE_TERM_UNADMITTED},
-    {4, "Cancelled", "Cancelled", "TaskResult<T, E>", 233, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
+    {1, "Success", "Success", "TaskResult<T, E>", 231, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_0, 1, XR_NATIVE_TERM_UNADMITTED},
+    {2, "Error", "Error", "TaskResult<T, E>", 232, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_1, 1, XR_NATIVE_TERM_UNADMITTED},
+    {3, "Panic", "Panic", "TaskResult<T, E>", 233, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, xr_native_task_result_parameters_2, 1, XR_NATIVE_TERM_UNADMITTED},
+    {4, "Cancelled", "Cancelled", "TaskResult<T, E>", 234, 42, XR_NATIVE_RECEIVER_READ, true, false, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_UNADMITTED},
 };
 static const char *const xr_native_task_result_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration xr_native_task_result = {
     19, XR_NATIVE_DECLARATION_VALUE, "TaskResult", xr_native_task_result_type_parameters, 2,
-    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{177, 47, 250, 88, 12, 159, 105, 62, 41, 87, 133, 168, 17, 125, 147, 163, 146, 242, 234, 36, 122, 90, 102, 8, 29, 64, 66, 183, 137, 160, 227, 207}},
-    229, 18, xr_native_task_result_members, 4
+    "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{128, 119, 128, 83, 113, 248, 170, 3, 3, 210, 26, 255, 16, 157, 104, 37, 77, 218, 210, 182, 21, 214, 230, 34, 173, 139, 35, 66, 60, 241, 12, 92}},
+    230, 18, xr_native_task_result_members, 4
 };
 static const XrNativeParameter xr_native_iterator_parameters_2[] = {
     {"index", "i64", XR_NATIVE_TERM_I64, false, false, false},

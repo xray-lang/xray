@@ -1,0 +1,4 @@
+fn values() -> Iterator<i64> {
+    defer { print("finished") }
+    yield 1
+}

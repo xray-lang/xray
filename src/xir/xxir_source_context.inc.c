@@ -60,6 +60,10 @@ typedef struct SourceImportedParameterNames {
 typedef struct SourceDecimalQuery {
     uint32_t declaration, member;
 } SourceDecimalQuery;
+typedef struct SourceChannelDeclaration {
+    uint32_t module, declaration, members[7];
+} SourceChannelDeclaration;
+
 typedef struct SourceContext {
     XrModuleGraph *graph;
     XrHirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
@@ -172,7 +176,7 @@ typedef struct SourceContext {
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];
-    uint32_t channel_module, channel_declaration, channel_members[10];
+    SourceChannelDeclaration channel_constructor, sender, receiver;
     uint32_t iterator_module, iterator_declaration, iterator_members[3];
     uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
     uint32_t string_module, string_declaration, string_members[5];

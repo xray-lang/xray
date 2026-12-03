@@ -15,7 +15,7 @@
     {
       "heading_level": 2,
       "heading": "Types",
-      "markdown": "`i64`, `f64`, `string`, `bool`, `()` | `Array<T>`, `Map<K,V>`, `Set<T>`\n\n`T?` for nullable values | `A | B` for unions | exact `{ field: T }` objects | `JSON.Value`, `JSON.Object`, `Array<u8>`, `BigInt`, `Channel<T>`, `Atomic<T>`"
+      "markdown": "`i64`, `f64`, `string`, `bool`, `()` | `Array<T>`, `Map<K,V>`, `Set<T>`\n\n`T?` for nullable values | `A | B` for unions | exact `{ field: T }` objects | `JSON.Value`, `JSON.Object`, `Array<u8>`, `BigInt`, `Sender<T>`, `Receiver<T>`, `Atomic<T>`"
     },
     {
       "heading_level": 2,
@@ -67,7 +67,7 @@
         "`const` fixes a binding and its value-semantic components; class and synchronized objects retain identity and are not deeply frozen",
         "Array assignment, saved READ parameters, and returns preserve logical copies without explicit copy/move or unique backing",
         "go arguments and captures must be Sendable; ordinary outer var captures are forbidden even for reads",
-        "`Channel<T>` requires copyable, storable, Sendable payloads; ref and Slice/MutSlice loans cannot cross go boundaries",
+        "Channel communication requires copyable, storable, Sendable payloads; ref and Slice/MutSlice loans cannot cross go boundaries",
         "`Atomic<T>`: lock-free atomic ops for `i64`/`f64`/`bool` (name with `const`)",
         "Consuming (`move`) parameters take ownership of copyable values and noncopyable resources; the declaration decides transfer, `move x` guarantees no copy, and a last use at a consuming position is an implicit move",
         "Type-position const T is removed; an explicit copy is the prefix expression `copy x`, never a call; current qualification follows spec §17",
@@ -95,7 +95,7 @@
       "bullets": [
         "`print()` outputs with newline; there is no `println`",
         "arrow function parameter types may be inferred only when the context is known",
-        "`const ch = Channel<T>(n)` creates a stable named channel handle; `Channel<T>` is used in type position",
+        "`const (tx, rx) = Channel<T>(n)` returns a `Sender<T>` and a `Receiver<T>`",
         "field increment such as `this.x++` is not supported; assign explicitly",
         "same-quote strings are allowed inside `${...}` interpolation"
       ]

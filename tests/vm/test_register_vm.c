@@ -65,6 +65,50 @@ static void reject_prepare(const XrRbcModule *module, uint32_t entry,
     xrt_locations_release(owner);
 }
 
+static void test_task_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+
+    emit(fixture.code, 3, XR_RBC_TASK_RELEASE, 0, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(fixture.code, 4, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(fixture.code, 3, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);  /* returning with a live owner */
+    emit(fixture.code, 4, XR_RBC_TASK_RELEASE, 0, 0, 0);
+    immediate(fixture.code, 1, XR_RBC_LOADI, 0, 1);
+    reject_prepare(&fixture.module, 0, NULL, 0);  /* scalar cannot construct a task */
+    immediate(fixture.code, 1, XR_RBC_TASK_SPAWN, 0, 9);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
+static void test_worker_wait_chain(void) {
+    /* Each worker waits for the next one, then awaits the same result again.
+     * Only the leaf is ready to return when the runnable queue first drains. */
+    enum { depth = 64 };
+    uint32_t code[depth][7] = {{0}};
+    XrRbcFunction functions[depth] = {{0}};
+    const XrRbcRegisterKind kinds[] = {XR_RBC_BITS, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW};
+    for (uint32_t n = 0; n + 1 < depth; ++n) {
+        emit(code[n], 0, XR_RBC_MOV, 3, 0, 0);
+        immediate(code[n], 1, XR_RBC_TASK_SPAWN, 1, n + 1);
+        emit(code[n], 2, XR_RBC_TASK_AWAIT, 2, 1, 0);
+        emit(code[n], 3, XR_RBC_TASK_AWAIT, 2, 1, 0);
+        emit(code[n], 4, XR_RBC_TASK_RELEASE, 1, 0, 0);
+        emit(code[n], 5, XR_RBC_ADD, 0, 0, 2);
+        emit(code[n], 6, XR_RBC_RET, 0, 0, 0);
+        functions[n] = (XrRbcFunction){.code=code[n], .code_count=7, .parameter_count=1, .register_count=4,
+            .register_kinds=kinds, .register_kind_count=4};
+    }
+    emit(code[depth - 1], 0, XR_RBC_RET, 0, 0, 0);
+    functions[depth - 1] = (XrRbcFunction){.code=code[depth - 1], .code_count=1, .parameter_count=1, .register_count=1};
+    XrRbcModule module = {.functions=functions, .function_count=depth};
+    uint64_t argument = 1, result = 0;
+    CHECK(execute(&module, 0, &argument, 1, &result) == XR_RBC_OK && result == depth);
+}
+
 static void test_encoding(void) {
     uint32_t word = 0;
     CHECK(sizeof(word) == 4 && sizeof(uint64_t) == 8);
@@ -1641,6 +1685,8 @@ int main(int argc, char **argv) {
     test_literal_validation();
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
+    test_task_words();
+    test_worker_wait_chain();
     test_arithmetic();
     test_branches();
     test_call_windows();

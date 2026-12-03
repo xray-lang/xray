@@ -1,0 +1,15 @@
+{
+  "ready": {"exit": 0, "stdout": "7\n41\n42\n42\n", "stderr": ""},
+  "fifo": {"exit": 0, "stdout": "0\n1\n2\n12\n11\n12\n", "stderr": ""},
+  "panic": {"exit": 1, "stdout": "7\n0\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "live_string": {"exit": 0, "stdout": "already printed\n11\n温州猫\n12\n温州猫\n12\n", "stderr": ""},
+  "panic_string": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "string_alias": {"exit": 0, "stdout": "2\nweek\nweek\nseven\n", "stderr": ""},
+  "array_copy": {"exit": 0, "stdout": "6\n15\n", "stderr": ""},
+  "module_handle_escape": {"lowering_error": ":3:21: observable module task storage is not supported by LIR lowering yet"},
+  "module_handle_write": {"lowering_error": ":3:1: escaping or writable module task cell is not supported by LIR lowering yet"},
+  "direct_call_panic": {"exit": 1, "stdout": "waiting\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "direct_calls": {"exit": 0, "stdout": "saved caller\n150\n150\n", "stderr": ""},
+  "nested": {"exit": 0, "stdout": "1\n2\n3\n40\n4\n42\n42\n", "stderr": ""},
+  "nested_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+}

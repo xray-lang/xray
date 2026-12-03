@@ -57,7 +57,16 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     XrCompileResources *resources = NULL;
     XrLirLowered lowered = {0};
     XrLirCOutput output = {0};
-    int result = xr_cli_lir_compile(input, &resources, &lowered);
+    XrLirSuspendReport report = {0};
+    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered,
+        xr_cli_opt_bool(&inv->options, "verbose") ? &report : NULL);
+    if (report.collected) {
+        uint32_t potential = report.may_suspend + report.unresolved + report.unavailable;
+        fprintf(stderr, "Closed function suspension (source facts): potentially_suspending=%u/%u "
+            "synchronous=%u may_suspend=%u unresolved=%u unavailable=%u\n", potential,
+            potential + report.synchronous, report.synchronous, report.may_suspend,
+            report.unresolved, report.unavailable);
+    }
     if (result == XR_CLI_EXIT_OK) {
         XrLirCRequest request = {lowered.module, lowered.entry, resources, input, NULL};
         XrLirCDiagnostic diagnostic = {0};

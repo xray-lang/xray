@@ -1,0 +1,519 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ */
+#include "xnative_task.h"
+#include "base/xmax_align.h"
+#include "xnative_execution.h"
+#include "xray_native_values.h"
+#include <inttypes.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PROMISE, TASK_DONE } TaskState;
+typedef struct TaskStart {
+    XrtSingleWorker worker;
+    XrtNativeTaskWorker leaf;
+    XrtNativeTaskStart native;
+    XrtNativeTaskOwnedStart owned;
+    XrtTaskFrameDrop drop_context;
+    void *context;
+    uint32_t worker_id, source_id;
+} TaskStart;
+struct XrtSingleTask {
+    XrtSingleTask *hash_next, *next, *waiting_first, *waiting_last, *dependency;
+    XrtTaskId id;
+    uint32_t owners, pins, argument_count;
+    TaskState state;
+    bool observed;
+    TaskStart start;
+    XrtTaskStep step;
+    XrtExecutionFailure failure;
+};
+_Static_assert(_Alignof(XrtSingleTask) >= _Alignof(int64_t),
+    "Copied task arguments follow the aligned task header");
+typedef union XrtTaskFrame {
+    struct {
+        union XrtTaskFrame *previous, *next;
+        XrtSingleScheduler *owner;
+        size_t size;
+    } info;
+    XrMaxAlignment alignment;
+} XrtTaskFrame;
+_Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
+    "Continuation payload must preserve fundamental alignment");
+
+static XrtManagedStatus prepare(XrtSingleScheduler *s) {
+    if (!s || !s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
+    if (s->fault != XRT_MANAGED_OK) return s->fault;
+    return s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+}
+static XrtSingleTask *lookup(XrtSingleScheduler *s, XrtTaskId id) {
+    if (!s || !s->capacity || !id || s->disposing) return NULL;
+    XrtSingleTask *t = s->buckets[id % s->capacity];
+    while (t && t->id != id) t = t->hash_next;
+    return t;
+}
+static XrtManagedStatus grow(XrtSingleScheduler *s) {
+    if (s->live < s->capacity) return XRT_MANAGED_OK;
+    if (s->capacity > SIZE_MAX/sizeof(*s->buckets)/2) return XRT_MANAGED_OVERFLOW;
+    size_t capacity = s->capacity ? s->capacity*2 : 16;
+    size_t bytes = capacity*sizeof(*s->buckets);
+    void *block = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,bytes,&block);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtSingleTask **buckets = block;
+    memset(buckets,0,bytes);
+    for (size_t b=0; b<s->capacity; ++b) {
+        XrtSingleTask *t=s->buckets[b];
+        while (t) {
+            XrtSingleTask *next=t->hash_next;
+            size_t slot=t->id % capacity;
+            t->hash_next=buckets[slot];
+            buckets[slot]=t;
+            t=next;
+        }
+    }
+    if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*buckets));
+    s->buckets=buckets;
+    s->capacity=capacity;
+    return XRT_MANAGED_OK;
+}
+static void enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
+    t->state=TASK_QUEUED;
+    t->next=NULL;
+    if (s->last) s->last->next=t;
+    else s->first=t;
+    s->last=t;
+}
+static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
+    uint32_t count, XrtTaskId *empty) {
+    if (!s || !empty || *empty || (count && !arguments))
+        return XRT_MANAGED_ARGUMENT;
+    if (s->last_id==UINT32_MAX || (count && sizeof(int64_t)>(SIZE_MAX-sizeof(XrtSingleTask))/count))
+        return XRT_MANAGED_OVERFLOW;
+    XrtManagedStatus status=prepare(s);
+    if (status==XRT_MANAGED_OK) status=grow(s);
+    if (status!=XRT_MANAGED_OK) return status;
+    size_t bytes=sizeof(XrtSingleTask)+(size_t)count*sizeof(int64_t);
+    void *block=NULL;
+    status=xrt_managed_metadata_allocate(s->billing,bytes,&block);
+    if (status!=XRT_MANAGED_OK) return status;
+    XrtSingleTask *t=block;
+    *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count};
+    if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
+    size_t slot=t->id % s->capacity;
+    t->hash_next=s->buckets[slot];
+    s->buckets[slot]=t;
+    ++s->live;
+    if (start.worker || start.leaf || start.native || start.owned) enqueue(s,t);
+    else t->state=TASK_PROMISE;
+    *empty=t->id;
+    return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_spawn(XrtSingleScheduler *s, XrtSingleWorker worker, void *context,
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty) {
+    return xrt_single_spawn_at(s,worker,context,worker_id,arguments,count,0,empty);
+}
+XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *s, XrtSingleWorker worker, void *context,
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *empty) {
+    if (!worker) return XRT_MANAGED_ARGUMENT;
+    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},arguments,count,empty);
+}
+
+XR_FUNC XrtManagedStatus xrt_single_spawn_owned(XrtSingleScheduler *s, XrtNativeTaskOwnedStart worker,
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskId *empty) {
+    TaskStart start={.owned=worker,.context=context,.drop_context=drop,.worker_id=worker_id,.source_id=source};
+    XrtManagedStatus status=worker && drop ? submit(s,start,NULL,0,empty) : XRT_MANAGED_ARGUMENT;
+    if (status!=XRT_MANAGED_OK && drop) drop(context);
+    return status;
+}
+static void drop_start_context(TaskStart *start) {
+    if (!start->drop_context) return;
+    XrtTaskFrameDrop drop=start->drop_context;
+    void *context=start->context;
+    start->drop_context=NULL;
+    start->context=NULL;
+    drop(context);
+}
+static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
+    drop_start_context(&t->start);
+    if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
+    xrt_execution_failure_drop(&t->failure);
+    size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
+    xrt_managed_metadata_free(s->billing,t,bytes);
+}
+/* An unobserved panic belongs to the root execution. Hold its original
+ * failure until a safe scheduler boundary, outside any worker landing pad. */
+static void report_unobserved(XrtSingleScheduler *s,XrtSingleTask *t) {
+    if (t->state!=TASK_DONE || t->observed) return;
+    XrtTaskResult r=t->step.result;
+    if (r.kind!=XRT_TASK_PANIC && r.kind!=XRT_TASK_ERROR) return;
+    t->observed=true;
+    char message[144];
+    const char *kind=r.kind==XRT_TASK_PANIC ? "Panic" : "Error";
+    int length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32
+        ", worker %" PRIu32 ", result %" PRId64,kind,t->id,t->start.worker_id,r.value);
+    if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
+    uint32_t source=t->start.source_id;
+    if (s->sources && source && source<=s->sources->count) {
+        const XrtSourceLocation *loc=&s->sources->locations[source-1];
+        (void)xrt_io_write(2," at ",4);
+        (void)xrt_io_write(2,loc->path,loc->path_length);
+        length=snprintf(message,sizeof(message),":%" PRIu32 ":%" PRIu32,loc->line,loc->column);
+        if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
+    }
+    (void)xrt_io_write(2,"\n",1);
+    if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
+        ++t->pins;
+        s->unobserved=t;
+    }
+}
+static void raise_unobserved(XrtSingleScheduler *s) {
+    if (s->unobserved && !s->driving && xrt_execution_tasks()==s) {
+        XrtSingleTask *failure=s->unobserved;
+        s->unobserved=NULL;
+        xrt_native_task_check_result(failure->step.result,failure->start.source_id);
+    }
+}
+XR_FUNC void xrt_single_report_shutdown(XrtSingleScheduler *s) {
+    for (size_t b=0; b<s->capacity; ++b)
+        for (XrtSingleTask *t=s->buckets[b];t;t=t->hash_next) report_unobserved(s,t);
+    raise_unobserved(s);
+}
+static void retire(XrtSingleScheduler *s,XrtSingleTask *t) {
+    if (t->owners || t->pins) return;
+    report_unobserved(s,t);
+    if (t->pins) return;
+    XrtSingleTask **link=&s->buckets[t->id % s->capacity];
+    while (*link!=t) link=&(*link)->hash_next;
+    *link=t->hash_next;
+    --s->live;
+    destroy(s,t);
+}
+XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *s, XrtTaskId id) {
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
+    if (t->owners==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
+    ++t->owners;
+    return XRT_MANAGED_OK;
+}
+static void finish(XrtSingleScheduler *, XrtSingleTask *);
+XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
+    if (s && s->disposing) return XRT_MANAGED_OK;
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
+    --t->owners;
+    if (!t->owners && t->state==TASK_PROMISE) {
+        t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
+        finish(s,t);
+    } else retire(s,t);
+    raise_unobserved(s);
+    return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_poll(XrtSingleScheduler *s, XrtTaskId id, bool *ready, XrtTaskResult *out) {
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners || !ready || !out) return XRT_MANAGED_ARGUMENT;
+    *ready=t->state==TASK_DONE;
+    if (*ready) {
+        t->observed=true;
+        *out=t->step.result;
+    }
+    return XRT_MANAGED_OK;
+}
+
+typedef struct Invocation {
+    XrtSingleTask *task;
+    XrtTaskStep next;
+} Invocation;
+static void invoke(void *context) {
+    Invocation *call=context;
+    XrtSingleTask *t=call->task;
+    const int64_t *arguments=(const int64_t *)(t+1);
+    if (t->step.resume) {
+        t->dependency->observed=true;
+        call->next=t->step.resume(t->step.frame,t->dependency->step.result);
+    } else if (t->start.worker) {
+        call->next=t->start.worker(t->start.context,t->start.worker_id,arguments,t->argument_count);
+    } else if (t->start.owned) {
+        call->next=t->start.owned(t->start.context);
+    } else if (t->start.native) {
+        call->next=t->start.native(arguments,t->argument_count);
+    } else {
+        call->next.result=t->start.leaf(arguments,t->argument_count);
+    }
+}
+static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
+    XrtSingleTask *dep=lookup(s,t->step.wait_for);
+    if (!dep || !t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
+    if (dep->pins==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
+    /* Each waiting task has a single outgoing edge. Reject dependency cycles
+     * before linking or charging the dependency with another reference. */
+    for (XrtSingleTask *at=dep; at; at=at->state==TASK_WAITING ? at->dependency : NULL)
+        if (at==t) return XRT_MANAGED_ARGUMENT;
+    ++dep->pins;
+    t->dependency=dep;
+    if (dep->state==TASK_DONE) {
+        enqueue(s,t);
+    } else {
+        t->state=TASK_WAITING;
+        ++s->suspensions;
+        if (dep->waiting_last) dep->waiting_last->next=t;
+        else dep->waiting_first=t;
+        dep->waiting_last=t;
+    }
+    return XRT_MANAGED_OK;
+}
+static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
+    t->state=TASK_DONE;
+    XrtSingleTask *waiter=t->waiting_first;
+    while (waiter) {
+        XrtSingleTask *next=waiter->next;
+        enqueue(s,waiter);
+        waiter=next;
+    }
+    t->waiting_first=t->waiting_last=NULL;
+    --t->pins;
+    retire(s,t);
+}
+XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *s, XrtTaskId *empty) {
+    return submit(s,(TaskStart){0},NULL,0,empty);
+}
+XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners || t->state!=TASK_PROMISE || (unsigned)result.kind>XRT_TASK_CANCELLED)
+        return XRT_MANAGED_ARGUMENT;
+    if (result.failure) {
+        if (!xrt_execution_failure_copy(result.failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
+        result.failure=&t->failure;
+    }
+    t->step.result=result;
+    finish(s,t);
+    return XRT_MANAGED_OK;
+}
+static XrtTaskResult task_failure_result(const XrtExecutionFailure *failure) {
+    bool cancelled = failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED;
+    XrtTaskResult result = {.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC, .failure=failure};
+    if (failure->kind == XRT_FAILURE_TYPED_PANIC || failure->kind == XRT_FAILURE_NULL_UNWRAP) {
+        result.value = failure->detail.panic.code;
+        result.source_id = failure->detail.panic.source_id;
+    } else if (failure->kind == XRT_FAILURE_MESSAGE_PANIC) {
+        result.value = failure->detail.message.code;
+        result.source_id = failure->detail.message.source_id;
+    } else if (failure->kind == XRT_FAILURE_VALUE) {
+        result.source_id = failure->detail.value.source_id;
+    }
+    return result;
+}
+
+static XrtManagedStatus run_one(XrtSingleScheduler *s) {
+    XrtSingleTask *t=s->first;
+    s->first=t->next;
+    if (!s->first) s->last=NULL;
+    t->state=TASK_RUNNING;
+    t->next=NULL;
+    XrtSingleTask *previous_dependency=t->dependency;
+    XrtTaskStep previous=t->step;
+    Invocation invocation={.task=t};
+    bool completed=xrt_execution_task_guard(invoke,&invocation,&t->failure);
+    XrtTaskStep next=invocation.next;
+    if (!completed) {
+        /* A failed host rollback has a single receiver on the execution
+         * binding; it must leave this execution with that receiver intact. */
+        if (t->failure.kind==XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&t->failure);
+        next = (XrtTaskStep){.result=task_failure_result(&t->failure)};
+    } else if (next.result.failure) {
+        /* A continuation can propagate the dependency's borrowed failure. */
+        if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
+        next.result.failure=&t->failure;
+    }
+    t->dependency=NULL;
+    t->step=next;
+    drop_start_context(&t->start);
+    if (next.wait_for) s->fault=register_wait(s,t);
+    else if (next.resume || next.frame || next.drop_frame || (unsigned)next.result.kind>XRT_TASK_CANCELLED)
+        s->fault=XRT_MANAGED_ARGUMENT;
+    if (previous.drop_frame && (previous.frame!=next.frame || previous.drop_frame!=next.drop_frame))
+        previous.drop_frame(previous.frame);
+    if (previous_dependency) {
+        --previous_dependency->pins;
+        retire(s,previous_dependency);
+    }
+    if (!next.wait_for && s->fault==XRT_MANAGED_OK) finish(s,t);
+    return s->fault;
+}
+static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until) {
+    if (!s || s->driving || s->disposing) return XRT_MANAGED_ARGUMENT;
+    s->driving=true;
+    while (s->fault==XRT_MANAGED_OK && (!until || until->state!=TASK_DONE)) {
+        if (xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
+        if (until && until->state==TASK_DONE) break;
+        if (!s->first) {
+            if (xrt_single_timer_pending(s)) continue;
+            break;
+        }
+        run_one(s);
+        if (s->unobserved && xrt_execution_tasks()==s) break;
+    }
+    s->driving=false;
+    raise_unobserved(s);
+    if (until && until->state!=TASK_DONE && s->fault==XRT_MANAGED_OK) return XRT_MANAGED_ARGUMENT;
+    return s->fault;
+}
+XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *s,XrtTaskId id,XrtTaskResult *out) {
+    XrtSingleTask *t=lookup(s,id);
+    if (!t || !t->owners || !out) return XRT_MANAGED_ARGUMENT;
+    if (t->pins==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
+    ++t->pins;
+    XrtManagedStatus status=drive(s,t);
+    if (status==XRT_MANAGED_OK) {
+        t->observed=true;
+        *out=t->step.result;
+    }
+    --t->pins;
+    retire(s,t);
+    return status;
+}
+XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *s) {
+    return drive(s,NULL);
+}
+XRAY_API void xrt_native_task_frame_free(void *frame) {
+    if (!frame) return;
+    XrtTaskFrame *record=(XrtTaskFrame *)frame-1;
+    if (record->info.previous) record->info.previous->info.next=record->info.next;
+    else record->info.owner->frames=record->info.next;
+    if (record->info.next) record->info.next->info.previous=record->info.previous;
+    xrt_managed_metadata_free(record->info.owner->billing,record,record->info.size);
+}
+XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtManagedStatus status=prepare(s);
+    if (status==XRT_MANAGED_OK && (!size || size>SIZE_MAX-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
+    void *block=NULL;
+    if (status==XRT_MANAGED_OK) status=xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskFrame)+size,&block);
+    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    XrtTaskFrame *frame=block;
+    *frame=(XrtTaskFrame){.info={.owner=s,.next=s->frames,.size=sizeof(XrtTaskFrame)+size}};
+    if (s->frames) s->frames->info.previous=frame;
+    s->frames=frame;
+    memset(frame+1,0,size);
+    return frame+1;
+}
+XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
+    if (!s || s->disposing) return;
+    s->disposing=true;
+    xrt_single_timer_dispose(s);
+    for (size_t b=0;b<s->capacity;++b) {
+        XrtSingleTask *t=s->buckets[b];
+        while (t) {
+            XrtSingleTask *next=t->hash_next;
+            destroy(s,t);
+            t=next;
+        }
+    }
+    while (s->frames) xrt_native_task_frame_free(s->frames+1);
+    if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
+    *s=(XrtSingleScheduler){0};
+}
+static void check_status(XrtManagedStatus status,uint32_t source) {
+    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+}
+static XrtTaskId native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source) {
+    XrtTaskId id=0;
+    if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    check_status(submit(xrt_execution_tasks(),start,args,count,&id),source);
+    return id;
+}
+XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
+    return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source);
+}
+XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
+    return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source);
+}
+XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, void *context,
+    XrtTaskFrameDrop drop, uint32_t source) {
+    XrtTaskId id=0;
+    check_status(xrt_single_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,&id),source);
+    return id;
+}
+XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
+    check_status(xrt_single_retain(xrt_execution_tasks(),id),source);
+}
+XRAY_API void xrt_native_task_release(XrtTaskId id,uint32_t source) {
+    check_status(xrt_single_release(xrt_execution_tasks(),id),source);
+}
+XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
+    if (result.failure) {
+        XrtExecutionFailure owned={0};
+        if (!xrt_execution_failure_copy(result.failure,&owned)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,source);
+        xrt_execution_rethrow_take(&owned);
+    }
+    if (result.kind==XRT_TASK_PANIC) xrt_typed_panic((uint32_t)result.value,result.source_id);
+    if (result.kind==XRT_TASK_CANCELLED) xrt_value_failure(XR_XIR_VALUE_CANCELLED,result.source_id);
+}
+XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
+    bool ready=false;
+    check_status(xrt_single_poll(xrt_execution_tasks(),id,&ready,out),source);
+    if (ready) xrt_native_task_check_result(*out,source);
+    return ready;
+}
+XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
+    XrtTaskResult result={0};
+    check_status(xrt_single_await(xrt_execution_tasks(),id,&result),source);
+    xrt_native_task_check_result(result,source);
+    return result;
+}
+typedef struct RootResume {
+    XrtSingleScheduler *scheduler;
+    XrtTaskStep current, next;
+    XrtTaskResult dependency;
+    XrtManagedStatus status;
+    bool retained;
+} RootResume;
+static void resume_root(void *context) {
+    RootResume *root=context;
+    XrtTaskStep step=root->current;
+    XrtSingleScheduler *s=root->scheduler;
+    if (!step.resume || (!!step.frame!=!!step.drop_frame)) {
+        root->status=XRT_MANAGED_ARGUMENT;
+        return;
+    }
+    root->status=xrt_single_retain(s,step.wait_for);
+    if (root->status!=XRT_MANAGED_OK) return;
+    root->retained=true;
+    if (lookup(s,step.wait_for)->state!=TASK_DONE) ++s->suspensions;
+    root->status=xrt_single_await(s,step.wait_for,&root->dependency);
+    if (root->status!=XRT_MANAGED_OK) return;
+    s->driving=true;
+    root->next=step.resume(step.frame,root->dependency);
+}
+XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    if (!s || s->driving) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    while (step.wait_for) {
+        XrtExecutionFailure failure={0};
+        RootResume root={.scheduler=s,.current=step};
+        bool resumed=xrt_execution_task_guard(resume_root,&root,&failure);
+        /* Destructors may release task handles. Preserve the first failure
+         * and defer any unobserved panic until ownership has been retired. */
+        s->driving=true;
+        if (resumed && root.next.result.failure) {
+            if (!xrt_execution_failure_copy(root.next.result.failure,&failure)) root.status=XRT_MANAGED_REFCOUNT;
+            else resumed=false;
+        }
+        if (step.drop_frame && (step.frame!=root.next.frame || step.drop_frame!=root.next.drop_frame))
+            step.drop_frame(step.frame);
+        if (root.retained) (void)xrt_single_release(s,step.wait_for);
+        s->driving=false;
+        check_status(root.status,source);
+        if (!resumed) xrt_execution_rethrow_take(&failure);
+        raise_unobserved(s);
+        step=root.next;
+    }
+    xrt_native_task_check_result(step.result,source);
+    return step.result;
+}
+
+#include "xnative_task_call.inc.c"
