@@ -29,6 +29,17 @@
 #include "shared/xr_range_core.h"
 #include <setjmp.h>
 
+/* Every task step enters a recovery target. POSIX setjmp may save the signal
+ * mask, which costs two system calls per step on macOS. Recovery never jumps
+ * out of a signal handler, so the mask-free forms keep the same semantics. */
+#if XR_OS_POSIX
+#define XRT_SETJMP(target) _setjmp(target)
+#define XRT_LONGJMP(target) _longjmp(target, 1)
+#else
+#define XRT_SETJMP(target) setjmp(target)
+#define XRT_LONGJMP(target) longjmp(target, 1)
+#endif
+
 typedef struct XrtExecutionBinding {
     XrtSourceMap map;
     const struct XrtExecutionBinding *previous;
@@ -66,7 +77,7 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
     current_execution = &step;
     bool completed = false;
-    if (setjmp(target) == 0) { run(context); completed = true; }
+    if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
     current_execution = step.previous;
     if (step.tasks) step.tasks->native_cancel_mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
@@ -83,7 +94,7 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
         "Rethrow transfers an owned failure into the active execution");
     *binding->failure = *owned;
     *owned = (XrtExecutionFailure){0};
-    longjmp(*binding->target,1);
+    XRT_LONGJMP(*binding->target);
 }
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
@@ -356,7 +367,7 @@ XRAY_API_NORET void xrt_try_assert_panic(const XrtValueImage *image,const uint8_
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
     binding->failure->kind=XRT_FAILURE_TRY_ASSERT;
     binding->failure->detail.assertion=failure;
-    longjmp(*binding->target,1);
+    XRT_LONGJMP(*binding->target);
 }
 
 XRAY_API_NORET void xrt_uncaught_error(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
@@ -368,7 +379,7 @@ XRAY_API_NORET void xrt_uncaught_error(const XrtValueImage *image,const uint8_t 
         error,error_size,&failure);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
     *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure};
-    longjmp(*binding->target,1);
+    XRT_LONGJMP(*binding->target);
 }
 
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
@@ -377,7 +388,7 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
         failure.source_id <= binding->map.count && failure.directory_close_source_id <= binding->map.count,
         "Value failure retains the actual root status and source ids");
     *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure};
-    longjmp(*binding->target, 1);
+    XRT_LONGJMP(*binding->target);
 }
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source_id) {
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
@@ -449,7 +460,7 @@ XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned) {
     *binding->temp = *owned;
     owned->owner = NULL;
     *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id};
-    longjmp(*binding->target, 1);
+    XRT_LONGJMP(*binding->target);
 }
 XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t code, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
@@ -460,7 +471,7 @@ XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t 
     binding->failure->detail.message.code = code;
     binding->failure->detail.message.source_id = source_id;
     binding->failure->detail.message.message = message;
-    longjmp(*binding->target, 1);
+    XRT_LONGJMP(*binding->target);
 }
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id) {
     XR_CHECK(condition <= 1 && message, "assertion operands are an evaluated Bool and genuine String borrow");
@@ -490,7 +501,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     current_execution = &binding;
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
     XrtExecutionStatus result;
-    if (setjmp(target) == 0) {
+    if (XRT_SETJMP(target) == 0) {
         root(context);
         if (tasks->first) {
             XrtManagedStatus drained=xrt_single_drain(tasks);
@@ -844,7 +855,7 @@ XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
     if (binding->target) {
         binding->failure->kind = XRT_FAILURE_OUTPUT;
         binding->failure->detail.output = (XrtOutputFailure) {failure, operation, source_id};
-        longjmp(*binding->target, 1);
+        XRT_LONGJMP(*binding->target);
     }
     xrt_output_exit(&binding->map, failure, operation, source_id);
 }
@@ -1013,7 +1024,7 @@ XRAY_API_NORET void xrt_null_unwrap(uint32_t source_id) {
         "Null unwrap uses the active execution and its actual source point");
     binding->failure->kind = XRT_FAILURE_NULL_UNWRAP;
     binding->failure->detail.panic = (XrtArithmeticPanic){413, source_id};
-    longjmp(*binding->target, 1);
+    XRT_LONGJMP(*binding->target);
 }
 
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
@@ -1028,7 +1039,7 @@ XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
     if (binding->target) {
         binding->failure->kind = XRT_FAILURE_TYPED_PANIC;
         binding->failure->detail.panic = (XrtArithmeticPanic) {code, source_id};
-        longjmp(*binding->target, 1);
+        XRT_LONGJMP(*binding->target);
     }
     XrValueFormatSink sink = {NULL, panic_write};
     if (!xr_value_format_panic(sink, code, 0, 0, 0, 0, NULL, 0, 0)) {
@@ -1048,7 +1059,7 @@ static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClo
     if (binding->target) {
         binding->failure->kind = XRT_FAILURE_HOST_CLOCK;
         binding->failure->detail.clock = failure;
-        longjmp(*binding->target, 1);
+        XRT_LONGJMP(*binding->target);
     }
     xrt_clock_exit(&binding->map, failure);
 }
