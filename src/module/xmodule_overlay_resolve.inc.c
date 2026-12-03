@@ -23,7 +23,7 @@ XR_FUNC XrModuleStatus xr_compile_module_resolver_set_overlay(XrModuleResolver *
 /* Fold only the import's logical components. Drive/UNC/physical-root syntax is
  * handled by the existing identity owner before reaching this helper. Suffix
  * concatenation precedes folding, matching the existing disk candidate order. */
-static char *overlay_relative_logical(ModuleWork *work, const char *importer,
+static char *module_relative_logical(ModuleWork *work, const char *importer,
     const char *relative, const char *suffix) {
     size_t importer_length = module_length(work, importer), directory = 0;
     for (size_t i = 0; i < importer_length && ((work)->status == XR_MODULE_OK); ++i)
@@ -63,7 +63,7 @@ static char *overlay_relative_logical(ModuleWork *work, const char *importer,
 static bool overlay_relative_select(ModuleWork *work, XrModuleResolver *resolver,
     const XrModuleIdentityAuthority *authority, const char *importer_logical,
     const char *relative, const char *suffix, const XrModuleOverlayEntry **output) {
-    char *logical = overlay_relative_logical(work, importer_logical, relative, suffix);
+    char *logical = module_relative_logical(work, importer_logical, relative, suffix);
     char *path=NULL;
     if(work->status==XR_MODULE_OK)path=module_format(work,"%s/%s",authority->physical_root,logical);
     if(work->status==XR_MODULE_OK)module_status(work,xr_compile_module_overlay_bind(resolver->overlay,authority,path,output));

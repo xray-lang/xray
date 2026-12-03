@@ -1,0 +1,4 @@
+import "./module/control" as JSON
+print(JSON.isValid("broken"))
+const check: fn(string) -> bool = JSON.isValid
+print(check("42"))

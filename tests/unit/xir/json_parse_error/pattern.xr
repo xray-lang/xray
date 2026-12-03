@@ -1,0 +1,11 @@
+import {produce} from "./module/provider"
+
+fn classify(useError: bool) -> string {
+    const value = produce(useError)
+    return match (value) {
+        is JSON.ParseError => "error",
+        is i64 => "integer"
+    }
+}
+print(classify(true))
+print(classify(false))

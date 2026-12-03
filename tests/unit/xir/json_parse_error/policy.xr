@@ -1,0 +1,11 @@
+fn policyName(policy: JSON.UnknownFields) -> string {
+    return match (policy) {
+        JSON.UnknownFields.Reject => "reject",
+        JSON.UnknownFields.Ignore => "ignore",
+    }
+}
+
+const read: fn(JSON.UnknownFields) -> string = policyName
+print(read(JSON.UnknownFields.Reject))
+print(policyName(JSON.UnknownFields.Ignore))
+print(JSON.UnknownFields.Reject == JSON.UnknownFields.Ignore)

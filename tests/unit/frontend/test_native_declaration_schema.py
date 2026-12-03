@@ -417,7 +417,7 @@ class StringBuilder {
                              'stdlib/types/coroutine.xr', 'stdlib/types/channel.xr', 'stdlib/types/iterator.xr',
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
-                             'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
+                             'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/builtin_symbols.def',
                              'stdlib/defs/core.def', 'stdlib/mem/mem.xr', 'stdlib/net/net.xr',
                              'src/shared/xr_target_query_registry_gen.h',
@@ -558,8 +558,12 @@ class StringBuilder {
                 ('TaskResult', 'TASK_RESULT', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'),
                                             ('Panic', 'PANIC_INFO'), ('Cancelled', 'NONE')], 19, 2),
                 ('CompressionError', 'COMPRESSION_ERROR', [('InvalidData', 'NONE'),
-                                                            ('OutputLimitExceeded', 'NONE')], 0, 0)])
-            for before, after in [('"Recv", 1, RECV', '"Recv", 0, RECV'),
+                                                            ('OutputLimitExceeded', 'NONE')], 0, 0),
+                ('NumberParseError', 'NUMBER_PARSE_ERROR', [('InvalidSyntax', 'NONE'),
+                                                             ('OutOfRange', 'NONE')], 0, 0)])
+            for before, after in [('XR_BUILTIN_ENUM_VARIANT("OutOfRange", NONE)',
+                                   'XR_BUILTIN_ENUM_VARIANT("OutOfRange", TYPE_PARAM_0)'),
+                                  ('"Recv", 1, RECV', '"Recv", 0, RECV'),
                                   ('"Recv", 1, RECV', '"Recv", 1, SEND_RESULT'),
                                   ('"Value", TYPE_PARAM_0', '"Value", NONE'),
                                   ('"Value", TYPE_PARAM_0', '"Other", TYPE_PARAM_0'),
@@ -1155,10 +1159,11 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
 
     def test_owned_path_query_has_no_legacy_provider(self):
         from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
-        lines, rows = schema.render_path_getcwd(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_PATH_GETCWD', rows[0])
-        self.assertIn('XR_NATIVE_TERM_STRING', '\n'.join(lines))
+        lines, rows = schema.render_path_host_facts(self.declarations)
+        getcwd, = [row for row in rows if 'XR_NATIVE_CALLABLE_PATH_GETCWD,' in row]
+        self.assertIn('&xr_native_path_getcwd,', getcwd)
+        declaration = '\n'.join(lines).split('xr_native_path_getcwd = {', 1)[1].split('};', 1)[0]
+        self.assertIn('XR_NATIVE_TERM_STRING', declaration)
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
         self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
         entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
@@ -1172,7 +1177,7 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         row = next(r for r in self.declarations if r.module == 'path' and r.name == '__getcwd')
         for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
             with self.assertRaises(ValueError):
-                schema.render_path_getcwd(changed)
+                schema.render_path_host_facts(changed)
         changes = [('module', 'os'), ('name', '__other'), ('signature', '(): string?'), ('argc', '1'),
             ('arg_spec', 's'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
             ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'os_getcwd'), ('aot', 'xrt_os_getcwd'),
@@ -1182,7 +1187,7 @@ class PathCurrentDirectoryDeclarations(unittest.TestCase):
         for key, value in changes:
             self.assertNotEqual(getattr(row, key), value)
             with self.subTest(field=key), self.assertRaises(ValueError):
-                schema.render_path_getcwd([replace(r, **{key: value}) if r is row else r for r in self.declarations])
+                schema.render_path_host_facts([replace(r, **{key: value}) if r is row else r for r in self.declarations])
 
 
 if __name__ == '__main__':

@@ -88,6 +88,15 @@ typedef struct XrModuleSpec {
     int scc_id;     /* SCC id (size>1 means cycle) */
 } XrModuleSpec;
 
+/* An embedded module's display path is diagnostic provenance. Relative imports
+ * use its governed logical path when there is no physical root. */
+static inline XrModuleStatus xr_module_resolve_import(XrModuleResolver *resolver,
+    const XrModuleSpec *importer, const char *specifier, XrModuleId *output, char **error) {
+    const char *locator = importer->authority.kind == XR_MODULE_IDENTITY_STDLIB &&
+        !importer->authority.physical_root ? importer->logical_path : importer->source_path;
+    return xr_compile_module_resolver_resolve(resolver, specifier, locator, &importer->authority, output, error);
+}
+
 /* ========== Module Graph ========== */
 
 typedef enum XrModuleSourceDiagnosticOrigin {
@@ -212,6 +221,10 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_build_ast(XrModuleGraph *graph,
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_logical_source(XrModuleGraph *g,
     const XrModuleIdentityAuthority *authority, const char *logical_path,
     const char *source_path, const char *source, char **out_err);
+
+/* Include governed Source selected from the configured stdlib or its embedded copy. */
+XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGraph *g,
+    const char *owner, const char *logical, char **out_err);
 
 /* Select the exact canonical logical view from the actual owned Catalog.
  * A matching malformed/foreign binding fails without Source fallback. No match

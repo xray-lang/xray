@@ -40,7 +40,7 @@ static bool declare_import(SourceContext *ctx, AstNode *node) {
     ImportStmtNode *decl = &node->as.import_stmt;
     XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
     XrModuleId id = {0}; char *error = NULL;
-    XrModuleStatus resolved = xr_compile_module_resolver_resolve(ctx->graph->resolver, decl->module_name, spec->source_path, &spec->authority, &id, &error);
+    XrModuleStatus resolved = xr_module_resolve_import(ctx->graph->resolver, spec, decl->module_name, &id, &error);
     int target = -1;
     if (resolved == XR_MODULE_OK && id.canonical && id.logical_path)
         resolved = xr_compile_module_graph_find(ctx->graph, id.canonical, &target);
@@ -71,6 +71,11 @@ static bool declare_import(SourceContext *ctx, AstNode *node) {
 static bool source_import_selectors(SourceContext *ctx,SourceName *binding) {
     SourceName *target=imported_declaration(ctx,binding,binding->imported);
     if(!target)return false;
+    /* History imports retain the binding and its target. Their parser ranges
+     * belong to the original generation, which already recorded the selector. */
+    if (ctx->graph->specs[ctx->module].representation == XR_MODULE_CHECKED_HISTORY) return true;
+    if (!binding->node || binding->node->type != AST_IMPORT_STMT)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "source import has no parser declaration");
     const ImportStmtNode *decl=&binding->node->as.import_stmt;
     for(int i=0;i<decl->member_count;++i) {
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;

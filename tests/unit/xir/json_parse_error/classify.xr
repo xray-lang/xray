@@ -1,0 +1,25 @@
+fn selectError(i: i64) throws(JSON.ParseError) -> f64 {
+    if (i == 0) { throw JSON.ParseError.InvalidSyntax }
+    if (i == 1) { throw JSON.ParseError.TypeMismatch }
+    if (i == 2) { throw JSON.ParseError.OutOfRange }
+    if (i == 3) { throw JSON.ParseError.MissingField }
+    if (i == 4) { throw JSON.ParseError.UnknownField }
+    if (i == 5) { throw JSON.ParseError.DuplicateField }
+    return 1.25
+}
+fn classify(e: JSON.ParseError) -> string {
+    match (e) {
+        JSON.ParseError.InvalidSyntax => { return "syntax" },
+        JSON.ParseError.TypeMismatch => { return "type" },
+        JSON.ParseError.OutOfRange => { return "range" },
+        JSON.ParseError.MissingField => { return "missing" },
+        JSON.ParseError.UnknownField => { return "unknown" },
+        JSON.ParseError.DuplicateField => { return "duplicate" },
+    }
+}
+
+fn check(i: i64) -> string {
+    try { return string(selectError(i)) }
+    catch (e: JSON.ParseError) { return classify(e) }
+}
+for (var i=0; i<7; i++) { print(check(i)) }

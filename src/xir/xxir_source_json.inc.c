@@ -2,6 +2,7 @@
  * JSON is a compiler prelude namespace, never a Class or a value binding.
  */
 #include "../hir/xhir_conversion.h"
+#include "xxir_prelude_source_internal.h"
 static bool source_json_namespace_available(SourceContext *ctx) {
     if(source_native_type_shadowed(ctx,"JSON"))return false;
     /* Alias declarations occupy the ordinary type namespace as well. */
@@ -13,12 +14,35 @@ static bool source_json_namespace_available(SourceContext *ctx) {
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }
-static bool source_json_value_receiver(SourceContext *ctx, AstNode *member) {
+static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, const char *name) {
+    if (!module) return NULL;
+    uint32_t owner = module - 1;
+    const XrModuleSpec *consumer = &ctx->graph->specs[ctx->module];
+    for (int i = 0; i < consumer->dep_count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return NULL;
+        if (consumer->dep_indices[i] == (int)owner)
+            return find_name(ctx, ctx->names[owner], name);
+    }
+    return NULL;
+}
+static bool source_json_enum_name(SourceContext *ctx, const char *name) {
+    for (size_t i = 0; i < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++i) {
+        if (source_text_same(ctx, NULL, name, xir_json_enums[i].name)) return true;
+    }
+    return false;
+}
+static SourceName *source_json_nominal(SourceContext *ctx, const char *space, const char *name) {
+    if (!ctx->json_types_module || !source_text_same(ctx, NULL, space, "JSON") ||
+        !source_json_enum_name(ctx, name) || !source_json_namespace_available(ctx))
+        return NULL;
+    return source_json_declaration(ctx, ctx->json_types_module, name);
+}
+static bool source_json_member(SourceContext *ctx, AstNode *member, const char *name) {
     if (!member || member->type != AST_MEMBER_ACCESS) return false;
     AstNode *object = member->as.member_access.object;
     return object && object->type == AST_VARIABLE &&
         source_text_same(ctx, object, object->as.variable.name, "JSON") &&
-        source_text_same(ctx, member, member->as.member_access.name, "value") &&
+        source_text_same(ctx, member, member->as.member_access.name, name) &&
         source_json_namespace_available(ctx);
 }
 static bool source_json_value_arguments(SourceContext *ctx, AstNode *node) {

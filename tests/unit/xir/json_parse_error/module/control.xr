@@ -1,0 +1,12 @@
+export enum ParseError {
+    InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField
+}
+export fn selectError(i: i64) throws(ParseError) -> f64 {
+    if (i == 0) { throw ParseError.InvalidSyntax }
+    if (i == 1) { throw ParseError.TypeMismatch }
+    if (i == 2) { throw ParseError.OutOfRange }
+    if (i == 3) { throw ParseError.MissingField }
+    if (i == 4) { throw ParseError.UnknownField }
+    if (i == 5) { throw ParseError.DuplicateField }
+    return 1.25
+}

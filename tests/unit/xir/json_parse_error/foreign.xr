@@ -1,0 +1,2 @@
+enum ParseError { OutOfRange }
+fn wrong() throws(JSON.ParseError) { throw ParseError.OutOfRange }

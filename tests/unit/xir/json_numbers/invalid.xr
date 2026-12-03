@@ -1,0 +1,20 @@
+import {jsonFloat, jsonParseFloatToken} from "./json/float-decoding"
+
+fn classify(text: string) -> string {
+    try {
+        return string(jsonParseFloatToken(text))
+    } catch (e: NumberParseError) {
+        match (e) {
+            NumberParseError.InvalidSyntax => { return "syntax" },
+            NumberParseError.OutOfRange => { return "range" },
+        }
+    }
+}
+
+print(classify("1e309"))
+print(classify("-1e309"))
+print(classify("1e+"))
+print(classify("01"))
+print(classify("Infinity"))
+print(jsonFloat("1e309"))
+print(jsonFloat("01"))

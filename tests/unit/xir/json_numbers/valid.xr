@@ -1,0 +1,9 @@
+import {jsonFloat, jsonParseFloatToken} from "./json/float-decoding"
+
+print(try! jsonParseFloatToken("1.25"))
+print(try! jsonParseFloatToken("-1.25e2"))
+print(try! jsonParseFloatToken("1.7976931348623157e308"))
+print(try! jsonParseFloatToken("5e-324"))
+print(try! jsonParseFloatToken("1e-400"))
+print(try! jsonParseFloatToken("-1e-400"))
+print(jsonFloat("-1e-400"))

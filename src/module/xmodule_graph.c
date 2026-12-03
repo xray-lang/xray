@@ -160,7 +160,7 @@ static const char *graph_embedded_source(XrModuleKind kind, const char *name, co
 static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int from, const char *specifier) {
     if (!specifier) { module_status(work,XR_MODULE_INVALID); return; }
     XrModuleSpec *source = &graph->specs[from]; XrModuleId id = {0};
-    module_status(work,xr_compile_module_resolver_resolve(graph->resolver,specifier,source->source_path,&source->authority,&id,NULL));
+    module_status(work,xr_module_resolve_import(graph->resolver, source, specifier, &id, NULL));
     if (work->status != XR_MODULE_OK) return;
     bool embedded = false;
     if (!id.source_path && (id.kind == XR_MOD_STDLIB || id.kind == XR_MOD_PACKAGE)) {
@@ -542,6 +542,21 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_logical_source(XrModuleGr
     const XrModuleIdentityAuthority *authority, const char *logical, const char *path, const char *source, char **error) {
     if (!graph || !graph->resources || graph->entry_index < 0) return XR_MODULE_INVALID;
     return graph_include_logical_input(graph,authority,logical,path,(GraphLogicalInput){source,NULL},error);
+}
+XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGraph *graph,
+    const char *owner, const char *logical, char **error) {
+    if (!graph || !graph->resources || !graph->resolver || graph->entry_index < 0) return XR_MODULE_INVALID;
+    ModuleWork work = {graph->resources, graph->resolution_status};
+    XrModuleId id = {0};
+    if (work.status == XR_MODULE_OK)
+        module_status(&work, xr_compile_module_resolver_stdlib_source(graph->resolver, owner, logical, &id));
+    if (work.status == XR_MODULE_OK) {
+        const char *text = id.source_path ? NULL : graph_embedded_source(id.kind, owner, logical);
+        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, text, NULL};
+        graph_expand(&work, graph, &root);
+    }
+    xr_compile_module_id_cleanup(&id);
+    return graph_result(&work, graph, error);
 }
 XR_FUNC XrModuleStatus xr_compile_module_graph_include_catalog_logical(XrModuleGraph *graph,
     const XrModuleIdentityAuthority *authority, const char *logical, int *output) {

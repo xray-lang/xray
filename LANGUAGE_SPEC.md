@@ -776,7 +776,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
-| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -786,6 +785,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Decodable` | resolver built-in |
 | `JSON.Encodable` | resolver built-in |
 | `JSON.Object` | resolver built-in |
+| `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
 | `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
@@ -802,6 +802,8 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
 | `Range` | prelude |
+| `Receiver<T>` | resolver built-in |
+| `Sender<T>` | resolver built-in |
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
@@ -7085,7 +7087,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
 | `JSON.stringify<T>(value, indent?)` | serializes an encodable value; `indent` must be a non-null `i64` |
-| `JSON.isValid(text, strict?)` | validates JSON text |
+| `JSON.isValid(text)` | checks the strict syntax of a complete JSON document |
 | `JSON.kindOf(value)` / `JSON.isNull/isBool/isInt/isFloat/isString/isArray/isObject(value)` | inspects the active JSON arm |
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | reads and decodes at a `JSON.Path`; the former returns `null` on failure, the latter throws `JSON.PathError` |

@@ -117,17 +117,28 @@ static inline bool xr_decimal_read(XrDecimalWork *work, const char *text, size_t
     if ((work && !xr_decimal_work(work, 1))) return false;
     *out = text[at]; return true;
 }
+/* Split the position into tens and units so that even a full-width mantissa
+ * offset can cancel an exponent just beyond UINT64_MAX. The encoder only
+ * distinguishes decimal positions near the binary64 range. */
+static inline int64_t xr_decimal_point(size_t before, size_t leading,
+    int64_t exponent_tens, int units, bool negative) {
+    int64_t tens = (int64_t)(before / 10) - (int64_t)(leading / 10);
+    tens += negative ? -exponent_tens : exponent_tens;
+    if (tens > 40) return 400;
+    if (tens < -40) return -400;
+    return tens * 10 + (int)(before % 10) - (int)(leading % 10) + (negative ? -units : units);
+}
 /* Every binary64 rounding boundary has fewer than 770 significant decimal
  * digits: its denominator divides 2^1075 and its significand has at most 54
  * bits. Keeping 1152 digits therefore loses only a tie-breaking sticky tail.
  * All remaining characters are still scanned and validated. */
 static inline bool xr_decimal_scan(XrDecimalWork *work, const char *text, size_t length,
     bool separators, XrDecimalInput *out) {
-    if (!text || !length || length > UINT32_MAX || (work && !xr_decimal_work(work, 1))) return false;
+    if (!text || !length || (work && !xr_decimal_work(work, 1))) return false;
     if ((work && !xr_decimal_work(work, sizeof(*out)))) return false;
     memset(out, 0, sizeof(*out));
     size_t at = 0; bool point = false, seen = false, nonzero = false;
-    int64_t before = 0, leading = 0; char c;
+    size_t before = 0, leading = 0; char c;
     if (!xr_decimal_read(work, text, at, &c)) return false;
     if (c == '+' || c == '-') { out->negative = c == '-'; ++at; }
     for (; at < length; ++at) {
@@ -151,7 +162,7 @@ static inline bool xr_decimal_scan(XrDecimalWork *work, const char *text, size_t
         } else if (c != '0') out->sticky = true;
     }
     if (!seen) return false;
-    int64_t exponent = 0; bool negative = false;
+    int64_t exponent_tens = 0; int units = 0; bool negative = false;
     if (at < length) {
         ++at;
         if (at < length) {
@@ -169,10 +180,14 @@ static inline bool xr_decimal_scan(XrDecimalWork *work, const char *text, size_t
                 continue;
             }
             if (!xr_decimal_digit(c)) return false;
-            if (exponent < INT64_C(1099511627776)) exponent = exponent * 10 + (c - '0');
+            /* This cap exceeds UINT64_MAX / 10 and leaves room for any
+             * mantissa offset in xr_decimal_point. Keep validating the tail. */
+            const int64_t cap = INT64_MAX / 4;
+            exponent_tens = exponent_tens > (cap - units) / 10 ? cap : exponent_tens * 10 + units;
+            units = c - '0';
         }
     }
-    out->point = before - leading + (negative ? -exponent : exponent);
+    out->point = xr_decimal_point(before, leading, exponent_tens, units, negative);
     return true;
 }
 static inline bool xr_decimal_quotient(XrDecimalWork *work, XrDecimalInteger *numerator,
@@ -235,7 +250,7 @@ static inline bool xr_decimal_encode(XrDecimalWork *work, XrDecimalInput *input,
  * Borrowed work is sticky and the caller's output changes only on success. */
 static inline XrDecimalStatus xr_decimal_float_receive(XrDecimalWork *work,
     const char *text, size_t length, uint32_t width, bool separators, uint64_t *output) {
-    if ((work && !work->charge) || !text || !length || length > UINT32_MAX || !output ||
+    if ((work && !work->charge) || !text || !length || !output ||
         (width != 32 && width != 64)) return XR_DECIMAL_INVALID;
     if ((work && !xr_decimal_work(work, 1))) return XR_DECIMAL_WORK_LIMIT;
     XrDecimalInput input; uint64_t result = 0;
@@ -262,7 +277,7 @@ static inline bool xr_decimal_float_parse(const char *text, size_t length, uint3
  * Preserve that grammar while using the same metered numeric owner. */
 static inline XrDecimalStatus xr_decimal_float_text_work(XrDecimalWork *work,
     const char *text,size_t length,uint32_t width,uint64_t *output) {
-    if((work && !work->charge) || !text || !length || length>UINT32_MAX || !output ||
+    if((work && !work->charge) || !text || !length || !output ||
         (width!=32 && width!=64))return XR_DECIMAL_INVALID;
     size_t first=0,last=length;char c;
     while(first<last) {

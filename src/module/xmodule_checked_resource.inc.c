@@ -74,6 +74,10 @@ static void resolve_checked_resource(ModuleWork *work, XrModuleResolver *resolve
     *matched = false;
     if (!resolver->config.catalog) return;
     if (!module_authority(work,authority)) return;
+    if (authority->kind == XR_MODULE_IDENTITY_STDLIB && relative_specifier(work, specifier)) {
+        *matched = resolve_stdlib_relative(work, resolver, specifier, importer, authority, true, output);
+        return;
+    }
     if (module_prefix(work,specifier,"std/")) { resolve_checked_stdlib(work,resolver,specifier,output,matched); return; }
     if (!module_find_char(work,specifier,'/') && !module_find_char(work,specifier,'\\')) {
         resolve_checked_stdlib_main(work,resolver,specifier,output,matched);

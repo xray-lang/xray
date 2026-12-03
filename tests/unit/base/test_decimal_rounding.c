@@ -49,6 +49,11 @@ static void decimal_work_prefixes(void) {
     XrDecimalWork literal={&empty,decimal_charge,false};
     CHECK(xr_decimal_float_parse_work(&literal,"0",(size_t)INT32_MAX+1u,64,&bits)==XR_DECIMAL_INVALID &&
         !literal.failed && !empty.spent && bits==42);
+#if SIZE_MAX > UINT32_MAX
+    XrDecimalWork large={&empty,decimal_charge,false};
+    CHECK(xr_decimal_float_text_work(&large,"0",(size_t)UINT32_MAX+1u,64,&bits)==XR_DECIMAL_WORK_LIMIT &&
+        large.failed && !empty.spent && bits==42);
+#endif
     printf("Runtime text exact/minus-one and all %" PRIu64 " borrowed work prefixes preserve atomic output and sticky failure\n",complete.spent);
 }
 static void decimal_syntax(void) {
@@ -67,6 +72,10 @@ static void decimal_syntax(void) {
     CHECK(xr_string_parse_int64("9223372036854775808",19).failure==XR_NUMBER_PARSE_OUT_OF_RANGE);
 }
 int main(void) {
+    /* An exponent one larger than the maximum mantissa offset still cancels
+     * to a single decimal position in either direction. */
+    CHECK(xr_decimal_point(SIZE_MAX,0,(int64_t)(SIZE_MAX/10),(int)(SIZE_MAX%10)+1,true)==-1);
+    CHECK(xr_decimal_point(0,SIZE_MAX,(int64_t)(SIZE_MAX/10),(int)(SIZE_MAX%10)+1,false)==1);
     decimal_syntax();decimal_work_prefixes();size_t count=sizeof(vectors)/sizeof(vectors[0]);CHECK(count>8000);
     for(size_t i=0;i<count;++i) {
         XrStringParseFloatResult parsed=xr_string_parse_float64(vectors[i].text,strlen(vectors[i].text));uint64_t bits=0;

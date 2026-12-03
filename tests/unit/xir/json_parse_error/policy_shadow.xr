@@ -1,0 +1,7 @@
+import "./policy_provider" as JSON
+fn name(value: JSON.UnknownFields) -> string {
+    return match (value) {
+        JSON.UnknownFields.Local => "local",
+    }
+}
+print(name(JSON.UnknownFields.Local))

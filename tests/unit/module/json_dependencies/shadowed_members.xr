@@ -1,0 +1,39 @@
+
+struct Probe {
+    isValid: bool
+    read(JSON: Probe) -> bool { return JSON.isValid }
+}
+fn parameter(JSON: Probe) -> bool { return JSON.isValid }
+fn loop(items: Array<Probe>) -> bool {
+    for (JSON in items) { return JSON.isValid }
+    return false
+}
+fn arm(value: Probe | i64) -> bool {
+    return match(value) { is Probe JSON => JSON.isValid, is i64 => false }
+}
+fn product(pair: (Probe, bool)) -> bool {
+    const (JSON, other) = pair
+    return JSON.isValid && other
+}
+
+fn closure(probe: Probe) -> bool {
+    const read = fn(JSON: Probe) -> bool { return JSON.isValid }
+    return read(probe)
+}
+export fn checkBindings() -> bool {
+    const probe = Probe{ isValid: true }
+    return parameter(probe) && probe.read(probe) && loop([probe]) && arm(probe) &&
+        product((probe, true)) && closure(probe)
+}
+enum ProbeError { Failed { value: Probe } }
+fn caught(probe: Probe) -> bool {
+    try { throw ProbeError.Failed { value: probe } }
+    catch (ProbeError.Failed { value: JSON }) { return JSON.isValid }
+}
+fn receive(rx: Receiver<Probe>) -> bool {
+    select {
+        JSON from rx => { return JSON.isValid }
+        _ => { return false }
+    }
+    return false
+}

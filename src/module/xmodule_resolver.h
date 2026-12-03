@@ -141,4 +141,9 @@ XR_FUNC XrModuleStatus xr_compile_module_resolver_resolve(XrModuleResolver *r, c
                                        const XrModuleIdentityAuthority *importer_authority,
                                        XrModuleId *out_id, char **err_buf);
 
+/* Select governed Source by its logical coordinate, including editor overlays.
+ * Language import spellings are validated by the ordinary resolver entry point. */
+XR_FUNC XrModuleStatus xr_compile_module_resolver_stdlib_source(XrModuleResolver *r,
+    const char *owner, const char *logical, XrModuleId *output);
+
 #endif  // XMODULE_RESOLVER_H

@@ -1,0 +1,17 @@
+import "./module/control" as JSON
+fn classify(e: JSON.ParseError) -> string {
+    match (e) {
+        JSON.ParseError.InvalidSyntax => { return "syntax" },
+        JSON.ParseError.TypeMismatch => { return "type" },
+        JSON.ParseError.OutOfRange => { return "range" },
+        JSON.ParseError.MissingField => { return "missing" },
+        JSON.ParseError.UnknownField => { return "unknown" },
+        JSON.ParseError.DuplicateField => { return "duplicate" },
+    }
+}
+
+fn check(i: i64) -> string {
+    try { return string(JSON.selectError(i)) }
+    catch (e: JSON.ParseError) { return classify(e) }
+}
+for (var i=0; i<7; i++) { print(check(i)) }

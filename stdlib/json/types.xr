@@ -1,0 +1,15 @@
+// Business errors raised while decoding a complete document into its requested type.
+export enum ParseError {
+    InvalidSyntax,
+    TypeMismatch,
+    OutOfRange,
+    MissingField,
+    UnknownField,
+    DuplicateField
+}
+
+// Policy for object keys outside the target type during typed decoding.
+export enum UnknownFields {
+    Reject,
+    Ignore
+}
