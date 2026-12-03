@@ -363,6 +363,12 @@ static void timeout_start_fails(void *context) {
     (void)xrt_native_task_timeout_start(frame->input,100,1,frame,timeout_start_drop);
 }
 
+static XrtTaskStep timeout_start_business_error(void *context, uint32_t worker,
+    const int64_t *arguments, uint32_t count) {
+    (void)context; (void)worker; (void)arguments; (void)count;
+    return (XrtTaskStep){.result={.kind=XRT_TASK_ERROR,.value=0}};
+}
+
 static void timeout_contract(void *context) {
     Clock *clock = context;
     XrtSingleScheduler *s = xrt_execution_tasks();
@@ -383,6 +389,18 @@ static void timeout_contract(void *context) {
     OK(xrt_single_drain(s));
     CHECK(!s->live);
 
+    task = 0; observation = 0;
+    uint32_t ordinal = UINT32_MAX;
+    OK(xrt_single_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
+    OK(xrt_single_task_timeout(s,task,0,1,&observation));
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_await(s,observation,&result));
+    CHECK(result.kind == XRT_TASK_ERROR && result.value == 0);
+    CHECK(xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1) == XRT_TASK_TIMEOUT_ERROR);
+    CHECK(ordinal == 0);
+    OK(xrt_single_drain(s));
+    CHECK(!s->live && !xrt_single_timer_pending(s));
+
     const int64_t delays[] = {0, 3, 5};
     for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
         task = 0; observation = 0;
@@ -394,7 +412,8 @@ static void timeout_contract(void *context) {
         OK(xrt_single_await(s,observation,&result));
         CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_ERROR));
         CHECK(clock->now == start + (uint64_t)(20 + (i == 2 ? 4 : delays[i])) * MS);
-        OK(xrt_single_release(s,observation));
+        unsigned outcome = xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1);
+        CHECK(outcome == (i == 2 ? XRT_TASK_TIMEOUT_VALUE : XRT_TASK_TIMEOUT_EXPIRED));
         OK(xrt_single_drain(s));
         CHECK(input.cancelled == (i != 2));
         CHECK(!s->live && !xrt_single_timer_pending(s));

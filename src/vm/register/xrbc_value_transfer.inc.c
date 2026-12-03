@@ -179,10 +179,16 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_TASK_TIMEOUT_I64:
-        if (state->state[code->locations[access.source].index] != RBC_TASK_OWNED ||
-            !rbc_value_flow_bits(state,code,access.other)) return false;
+    case XR_RBC_VALUE_TASK_TIMEOUT_I64: case XR_RBC_VALUE_TASK_TIMEOUT_ERROR: {
+        uint32_t slot=code->locations[access.source].index;
+        if (state->state[slot]!=RBC_TASK_OWNED || !rbc_value_flow_bits(state,code,access.other)) return false;
+        if (access.operation==XR_RBC_VALUE_TASK_TIMEOUT_ERROR) {
+            uint32_t type=rbc_typed_timeout_shape(xr_rbc_module_value_image(state->module),
+                rbc_value_home(code,access.result)->type,access.index,NULL,NULL);
+            if (!type || type!=state->origin[slot]) return false;
+        }
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
     case XR_RBC_VALUE_TASK_POLL:
         if (state->state[code->locations[access.source].index] != RBC_TASK_OWNED) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -215,7 +221,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
+        const XrRbcValueCode *worker=xr_rbc_module_value_code(state->module,access.index);
         state->state[slot]=RBC_TASK_OWNED;
+        state->origin[slot]=worker->error_type;
         return true;
     }
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {

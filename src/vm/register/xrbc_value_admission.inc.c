@@ -243,11 +243,18 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     uint32_t logical = rbc_worker_arguments(worker);
     uint32_t hidden = worker->parameter_count - logical;
     if ((hidden && !module->state_spec) || !callee || (callee->parameter_count && !callee->parameters) ||
-        callee->parameter_count != (uint64_t)a.count + hidden || callee->error_type ||
+        callee->parameter_count != (uint64_t)a.count + hidden ||
         worker->capture_count || worker->state_capture || worker->cleanup_only ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
         logical > a.count || worker->spill_parameter_count != a.count - logical ||
         (worker->result_kind != XR_RBC_BITS && worker->result_kind != XR_RBC_STRING && worker->result_kind != XR_RBC_ARRAY_I64)) return false;
+    if (callee->error_type) {
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
+        return !a.count && !a.window && callee->error_unit && worker->unit_result && !worker->callable &&
+            image && image->types && callee->error_type<=image->type_count &&
+            rbc_callable_payloadless_sum_signature(&image->types[callee->error_type-1]) &&
+            rbc_value_scalar(caller,function,a.result,XR_RBC_TASK_UNIT_ERROR);
+    }
     const uint32_t *args = rbc_value_arguments(caller, a);
     bool managed = false;
     for (uint32_t p = 0; p < a.count; ++p) {
@@ -685,6 +692,33 @@ static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
         operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR;
 }
 
+/* The operation's arm was selected from the canonical LIR union. Reprove
+ * its physical image here and return the member type required from the owner. */
+static uint32_t rbc_typed_timeout_shape(const XrtValueImage *image, uint32_t type, uint32_t arm,
+    size_t *failed_at, XrtValueImageSlot *business) {
+    if (!image || !image->types || !image->slots || !type || type>image->type_count || arm>1) return 0;
+    const XrtValueImageType *tuple=&image->types[type-1];
+    if (tuple->kind!=XRT_VALUE_TUPLE || tuple->field_count!=2 || !xrt_value_image_type_owner_free(tuple) ||
+        tuple->first_field>image->slot_count || image->slot_count-tuple->first_field<2) return 0;
+    const XrtValueImageSlot *fields=image->slots+tuple->first_field;
+    if (!fields[0].type || fields[0].type>=type || fields[0].offset || fields[1].offset>=tuple->size ||
+        rbc_image_value_kind(image,fields[1].type)!=XRT_VALUE_BOOL) return 0;
+    const XrtValueImageType *bound=&image->types[fields[0].type-1];
+    XrtValueImageSlot member, deadline;
+    if (bound->kind!=XRT_VALUE_SUM || !xrt_value_image_type_owner_free(bound) || bound->variant_count!=2 ||
+        bound->sum_tag || bound->sum_tag_size!=1 || bound->size>fields[1].offset ||
+        !rbc_value_member_slot(image,bound,arm,&member) || !rbc_value_member_slot(image,bound,1-arm,&deadline) ||
+        !member.type || member.type>=fields[0].type || !deadline.type || deadline.type>=fields[0].type ||
+        member.type==deadline.type) return 0;
+    const XrtValueImageType *error=&image->types[member.type-1], *timeout=&image->types[deadline.type-1];
+    if (!rbc_callable_payloadless_sum_signature(error) || !rbc_callable_payloadless_sum_signature(timeout) ||
+        timeout->variant_count!=1 || member.offset>bound->size || error->size>bound->size-member.offset ||
+        deadline.offset>bound->size || timeout->size>bound->size-deadline.offset) return 0;
+    if (failed_at) *failed_at=fields[1].offset;
+    if (business) *business=member;
+    return member.type;
+}
+
 static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,
     uint32_t type,bool output) {
     const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -985,6 +1019,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
                 success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
     }
+    case XR_RBC_VALUE_TASK_TIMEOUT_ERROR:
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !a.first && !a.count && !a.window &&
+            rbc_value_scalar(code,function,a.source,XR_RBC_TASK_UNIT_ERROR) &&
+            rbc_value_scalar(code,function,a.other,XR_RBC_BITS) && rbc_value_inline(module,code,a.result,true) &&
+            rbc_typed_timeout_shape(xr_rbc_module_value_image(module),rbc_value_home(code,a.result)->type,a.index,NULL,NULL);
     case XR_RBC_VALUE_TASK_TIMEOUT_I64: {
         if (!xr_rbc_module_code_owner(module) || function->cleanup_only || a.index ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_TASK_I64) ||

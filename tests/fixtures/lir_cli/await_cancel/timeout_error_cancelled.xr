@@ -1,0 +1,8 @@
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+
+var task = go fail()
+task.cancel()
+try { Task.timeout(task, 100) }
+catch(e: Failure) { print("unexpected-error") }
+catch(e: Timeout) { print("unexpected-timeout") }

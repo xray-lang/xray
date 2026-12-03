@@ -17,6 +17,7 @@
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
 #include "xlir_cell.h"
+#include "../xir/xxir_prelude_identity.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "../base/xmalloc.h"
@@ -24,10 +25,62 @@
 #include <stdlib.h>
 #include <string.h>
 
+XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *m, XrLirType type, uint32_t *variants) {
+    XrLirRecordIdentity identity={0};
+    const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
+    if (!row || !xr_lir_error_sum_identity(m,type,&identity) || identity.flags || identity.argument_count ||
+        !row->variant_count) return false;
+    for (uint32_t n=0;n<row->variant_count;++n)
+        if (row->variants[n].field_count) return false;
+    if (variants) *variants = row->variant_count;
+    return true;
+}
+
+XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
+    if (!row || row->shape.kind!=XR_LIR_TYPE_SUM || row->variant_count!=1 ||
+        row->variants[0].field_count) return false;
+    const XrLirRecordIdentity *identity=&row->record;
+    const XrLirSumVariant *variant=&row->variants[0];
+    return identity->exported && !identity->argument_count && identity->module_length==sizeof(XIR_PRELUDE_CANONICAL)-1 &&
+        !memcmp(identity->module,XIR_PRELUDE_CANONICAL,identity->module_length) &&
+        identity->name_length==sizeof("Timeout")-1 && !memcmp(identity->name,"Timeout",identity->name_length) &&
+        variant->name_length==sizeof("Timeout")-1 && !memcmp(variant->name,"Timeout",variant->name_length);
+}
+
+XR_FUNC bool xr_lir_timeout_union(const XrLirModule *m,XrLirType type,uint32_t *business_arm) {
+    if (!xr_lir_error_union(m,type)) return false;
+    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,type);
+    if (bound->variant_count!=2) return false;
+    bool first=xr_lir_prelude_timeout(m,bound->fields[0].type);
+    bool second=xr_lir_prelude_timeout(m,bound->fields[1].type);
+    if (first==second || !xr_lir_fieldless_error(m,bound->fields[first].type,NULL)) return false;
+    if (business_arm) *business_arm=first;
+    return true;
+}
+
+XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t *business_arm) {
+    const XrLirInstructionView *spawn=xr_lir_internal_value_definition(f,v->operands[0]);
+    XrLirTypeView shape={0};
+    const XrLirRecordField *fields=NULL;
+    uint32_t count=0;
+    if (!spawn || spawn->op!=XR_LIR_GO || spawn->type!=XR_LIR_TASK_UNIT_ERROR || !spawn->callee ||
+        spawn->callee>m->function_count || xr_lir_type_view(m,v->type,&shape)!=XR_LIR_OK ||
+        shape.kind!=XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m,v->type,&fields,&count)!=XR_LIR_OK ||
+        count!=2 || fields[1].type!=XR_LIR_I1 || !xr_lir_error_union(m,fields[0].type)) return false;
+    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,fields[0].type);
+    XrLirType error=m->functions[spawn->callee-1].error;
+    uint32_t arm=0;
+    if (!xr_lir_timeout_union(m,fields[0].type,&arm) || bound->fields[arm].type!=error) return false;
+    if (business_arm) *business_arm=arm;
+    return true;
+}
+
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "task_unit_error"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -247,6 +300,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ATOMIC_STORE:
             return xr_atomic_write_order(v->bits) && xr_lir_atomic_handle(a) && b == xr_lir_atomic_payload(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_TASK_TIMEOUT_UNIT: return a == XR_LIR_TASK_UNIT && b == XR_LIR_I64 && v->type == XR_LIR_I1;
+        case XR_LIR_TASK_TIMEOUT_ERROR:
+            return a == XR_LIR_TASK_UNIT_ERROR && b == XR_LIR_I64 && !v->bits &&
+                xr_lir_typed_timeout_shape(m,f,v,NULL);
         case XR_LIR_TASK_TIMEOUT_I64: {
             XrLirTypeView shape = {0};
             const XrLirRecordField *fields = NULL;
@@ -869,7 +925,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op <= XR_LIR_OP_INVALID || v->op >= XR_LIR_OP_COUNT ||
         v->op == XR_LIR_VIEW_FRAME_ENTER || v->op == XR_LIR_VIEW_FRAME_LEAVE ||
         !xr_lir_internal_type_valid(m, v->type, true) || v->type == XR_LIR_I64_REF ||
-        (v->type == XR_LIR_TASK_GROUP && v->op != XR_LIR_SCOPE_BEGIN))
+        (v->type == XR_LIR_TASK_GROUP && v->op != XR_LIR_SCOPE_BEGIN) ||
+        (v->type == XR_LIR_TASK_UNIT_ERROR && v->op != XR_LIR_GO))
         goto invalid;
     if ((v->operand_count && !v->operands) ||
         (lir_arities[v->op] >= 0 && v->operand_count != (uint32_t) lir_arities[v->op]))
@@ -1017,13 +1074,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_type(task) || v->type != xr_lir_task_payload(task)) goto invalid;
+        if (!xr_lir_task_type(task) || task==XR_LIR_TASK_UNIT_ERROR || v->type != xr_lir_task_payload(task)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
-        if (!xr_lir_task_type(task) || v->type != result || v->bits || v->edge_count) goto invalid;
+        if (!xr_lir_task_type(task) || task==XR_LIR_TASK_UNIT_ERROR || v->type != result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
@@ -1082,8 +1139,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN))) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
+        bool typed = v->type == XR_LIR_TASK_UNIT_ERROR;
+        if (typed && (prefix || v->bits || arguments || !xr_lir_fieldless_error(m,worker->error,NULL))) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
-            worker->test_error_boundary || worker->error || worker->result != xr_lir_task_payload(v->type) ||
+            worker->test_error_boundary || (!typed && worker->error) || worker->result != xr_lir_task_payload(v->type) ||
             (v->type == XR_LIR_TASK_ARRAY_I64 && worker->array_result != XR_LIR_I64) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {

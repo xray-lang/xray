@@ -1,0 +1,12 @@
+enum Failure { First, Second }
+fn fail() throws(Failure) { throw Failure.Second }
+
+var task = go fail()
+try { Task.timeout(task, 100) }
+catch(e: Failure) {
+    match (e) {
+        Failure.First => { print("first") },
+        Failure.Second => { print("second") }
+    }
+}
+catch(e: Timeout) { print("unexpected-timeout") }

@@ -72,7 +72,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
-    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64, XR_LIR_TASK_UNIT_ERROR,
     XR_LIR_TYPE_COUNT
 };
 
@@ -89,12 +89,12 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
 }
 
 static inline bool xr_lir_task_type(XrLirType type) {
-    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64;
+    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_UNIT_ERROR;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
     case XR_LIR_TASK_I64: return XR_LIR_I64;
-    case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
+    case XR_LIR_TASK_UNIT: case XR_LIR_TASK_UNIT_ERROR: return XR_LIR_UNIT;
     case XR_LIR_TASK_STRING: return XR_LIR_STRING;
     case XR_LIR_TASK_ARRAY_I64: return XR_LIR_ARRAY;
     default: return XR_LIR_TYPE_INVALID;
@@ -293,7 +293,7 @@ typedef struct XrLirInstructionView {
 } XrLirInstructionView;
 
 static inline bool xr_lir_task_timeout(XrLirOp op) {
-    return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64;
+    return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
 }
 
 static inline bool xr_lir_checked_channel(XrLirOp op) {

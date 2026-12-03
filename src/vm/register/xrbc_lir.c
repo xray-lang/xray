@@ -969,6 +969,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
     if (type == XR_LIR_TASK_I64) return XR_RBC_TASK_I64;
     if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
+    if (type == XR_LIR_TASK_UNIT_ERROR) return XR_RBC_TASK_UNIT_ERROR;
     if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
     if (type == XR_LIR_TASK_ARRAY_I64) return XR_RBC_TASK_ARRAY_I64;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
@@ -1052,7 +1053,7 @@ static uint32_t rbc_lir_window_arguments(uint32_t physical) {
  * argument list needs no contiguous register window or spill temporaries. */
 static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
-    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64) return true;
+    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || i->type == XR_LIR_TASK_UNIT_ERROR) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
         if (xr_lir_task_key_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ||

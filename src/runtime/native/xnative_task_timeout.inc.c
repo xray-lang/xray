@@ -52,7 +52,7 @@ static void timeout_abandon(void *context) {
     timeout_drop(wait);
 }
 
-static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result) {
+static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expired) {
     if (!wait->observation) return;
     XrtSingleScheduler *s = wait->scheduler;
     XrtTaskId observer = wait->observation;
@@ -60,7 +60,7 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result) {
     promise->registration.promise.revoke = NULL;
     promise->registration.promise.context = NULL;
     timeout_detach(wait,true);
-    XrtManagedStatus status = xrt_single_resolve(s,observer,result);
+    XrtManagedStatus status = resolve_promise(s,observer,result,expired);
     if (status != XRT_MANAGED_OK) {
         XrtExecutionFailure failure = {.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status),.source_id=wait->source}};
@@ -71,7 +71,7 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result) {
 }
 
 static XrtTaskStep timeout_forward_resume(void *frame, XrtTaskResult result) {
-    timeout_finish(frame,result);
+    timeout_finish(frame,result,false);
     return (XrtTaskStep){0};
 }
 
@@ -109,14 +109,14 @@ static void timeout_clock_wake(void *context, XrtTimerEvent event) {
 
 static XrtTaskStep timeout_clock_resume(void *frame, XrtTaskResult dependency) {
     XrtTaskTimeout *wait = frame;
-    if (dependency.kind == XRT_TASK_CANCELLED) timeout_finish(wait,dependency);
+    if (dependency.kind == XRT_TASK_CANCELLED) timeout_finish(wait,dependency,false);
     else {
         XrtExecutionFailure failure = {.kind=XRT_FAILURE_HOST_CLOCK,
             .detail.clock={.kind=3,.source_id=wait->source,.reason=XRT_CLOCK_READ_FAILED}};
         XrtTaskResult result = {.kind=XRT_TASK_ERROR,.source_id=wait->source};
         if (wait->event == XRT_TIMER_CLOCK_FAILED) result = xrt_task_failure_result(&failure);
         if (wait->event == XRT_TIMER_SHUTDOWN) result.kind = XRT_TASK_CANCELLED;
-        timeout_finish(wait,result);
+        timeout_finish(wait,result,wait->event == XRT_TIMER_DUE);
     }
     return (XrtTaskStep){0};
 }
@@ -139,7 +139,7 @@ static XrtTaskStep timeout_clock(void *context) {
     if (status == XRT_MANAGED_OK) return timeout_clock_resume(wait,(XrtTaskResult){0});
     XrtExecutionFailure failure = {.kind=XRT_FAILURE_VALUE,
         .detail.value={.status=xrt_managed_value_status(status),.source_id=wait->source}};
-    timeout_finish(wait,xrt_task_failure_result(&failure));
+    timeout_finish(wait,xrt_task_failure_result(&failure),false);
     return (XrtTaskStep){0};
 }
 
