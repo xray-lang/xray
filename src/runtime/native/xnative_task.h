@@ -11,6 +11,7 @@
 #include "xnative_managed.h"
 
 typedef struct XrtSingleTask XrtSingleTask;
+typedef struct XrtTaskBinding XrtTaskBinding;
 /* One owner per execution. Zero-init with .values pointing at its live root,
  * dispose before the root drains. No allocation is needed in scheduler NONE. */
 struct XrtSingleScheduler {
@@ -22,6 +23,7 @@ struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved, *current;
     XrtTaskScope *scopes;
+    XrtTaskBinding *root_bindings;
     struct XrtTaskArrayDomain *task_arrays[3];
     XrtManagedOps *failure_snapshot_ops;
     struct XrtTaskRace *races;
@@ -41,6 +43,10 @@ struct XrtSingleScheduler {
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *, size_t size, void **empty);
+/* Lookup borrows the matching box, or the default key until the next chain edit. */
+XR_FUNC XrtManagedHeader *xrt_single_binding_lookup(XrtSingleScheduler *,XrtManagedHeader *key);
+XR_FUNC XrtManagedStatus xrt_single_binding_push(XrtSingleScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
+XR_FUNC XrtManagedStatus xrt_single_binding_pop(XrtSingleScheduler *);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 static inline XrtSingleScheduler *xrt_execution_tasks(void) {

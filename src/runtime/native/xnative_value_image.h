@@ -14,6 +14,21 @@
 #define XNATIVE_VALUE_IMAGE_H
 #include "xnative_value_plan.h"
 
+#include <string.h>
+
+/* Standalone bytecode retains the exact physical class row, with an immutable
+ * scalar or string field. Language-level key identity is checked before emission. */
+static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
+    const XrtValueImageType *key=&image->types[type-1];
+    if (key->kind!=XRT_VALUE_CLASS || key->flags!=XRT_VALUE_TASK_LOCAL_KEY || key->class_storage || key->class_parent || !key->element || key->element>=type) return false;
+    const XrtValueImageType *row=&image->types[key->element-1];
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1 || row->first_field>=image->slot_count) return false;
+    const XrtValueImageSlot *field=&image->slots[row->first_field];
+    return !field->flags && field->type && field->type<key->element && field->name_length==sizeof("_default")-1 &&
+        field->name_offset<=image->name_bytes && field->name_length<=image->name_bytes-field->name_offset &&
+        !memcmp(image->names+field->name_offset,"_default",field->name_length) && xrt_value_task_key_leaf(image->types[field->type-1].kind);
+}
 static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {
     return type->kind == XRT_VALUE_SUM && type->flags == XRT_VALUE_INLINE_DISPLAY;
 }

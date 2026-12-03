@@ -1,0 +1,10 @@
+const trace = TaskLocal<i64>(7)
+fn worker() { print(trace.get()) }
+fn launch() {
+    provide trace = 10 {
+        go worker()
+        provide trace = 20 { go worker() }
+    }
+    print(trace.get())
+}
+launch()

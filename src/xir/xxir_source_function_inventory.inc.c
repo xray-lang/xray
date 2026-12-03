@@ -74,6 +74,12 @@ static bool count_closures(AstNode *node, void *pointer) {
     if (scan->depth == 128 || (closure && scan->count == scan->ctx->compile.limits.functions))
         return source_fail(scan->ctx,node,XR_XIR_BUDGET,"closure declaration budget exhausted");
     if (closure) ++scan->count;
+    if(node->type==AST_PROVIDE_BLOCK) {
+        int count=node->as.provide_block.count;
+        if(count<1 || (uint32_t)count>scan->ctx->compile.limits.functions-scan->count)
+            return source_fail(scan->ctx,node,XR_XIR_BUDGET,"task binding cleanup declaration budget exhausted");
+        scan->count+=(uint32_t)count;
+    }
     bool function=node->type==AST_FUNCTION_EXPR || node->type==AST_FUNCTION_DECL || node->type==AST_METHOD_DECL;
     bool outer_yield=scan->yielded;if(function) scan->yielded=false;
     if(node->type==AST_YIELD_STMT) scan->yielded=true;

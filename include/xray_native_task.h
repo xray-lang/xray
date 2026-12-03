@@ -141,7 +141,8 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
     const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
-    XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING
+    XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
+    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
@@ -161,6 +162,10 @@ XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
  * static C bytes or immutable bytecode metadata live for the execution. */
 XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
 XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
+/* The lookup result is borrowed until the next task-local edit; a stored result must retain it. */
+XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);
+XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader *box,uint32_t source);
+XRAY_API void xrt_native_task_local_pop(uint32_t source);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Direct-call completion transfers an owner. A result observed through an

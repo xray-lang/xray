@@ -1620,6 +1620,14 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &input) &&
                     source_type_name(ctx, node, input, value);
             }
+            if (ctx->prelude_module==ctx->module+1 && source_text_same(ctx,node,name,"__taskLocalCurrent")) {
+                if(call->arg_count!=1 || call->type_arg_count || call->arguments[0]->type!=AST_THIS_EXPR)
+                    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"task-local lookup requires its canonical receiver");
+                SourceValue key;
+                if(!expression(ctx,call->arguments[0],&key)) return false;
+                return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_LOCAL_LOOKUP,.type=key.type,
+                    .args={key.id,0}},value);
+            }
             if (source_text_same(ctx,NULL,name,"Channel"))
                 return source_channel_inferred_construct(ctx,node,result_context,value);
             if (source_text_same(ctx,NULL,name,"Atomic"))
@@ -2121,6 +2129,7 @@ static bool source_explicit_reference(SourceContext *ctx, AstNode *node, SourceE
 static bool source_comptime_expression(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value);
 static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value);
 static bool source_defer(SourceContext *ctx, AstNode *node);
+static bool source_register_cleanup(SourceContext *,AstNode *,AstNode *,bool);
 static bool source_task_scope(SourceContext *ctx,AstNode *node,bool marked);
 static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t frontier);
 static bool source_select(SourceContext *ctx,AstNode *node);

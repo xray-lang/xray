@@ -282,6 +282,7 @@ static bool task_managed_argument_matches(XrtTaskArgument value) {
     case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
     case XRT_TASK_ARGUMENT_SENDER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_STRING);
     case XRT_TASK_ARGUMENT_RECEIVER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_STRING);
+    case XRT_TASK_ARGUMENT_TASK_LOCAL_KEY: return xrt_class_task_key_backing(value.as.managed);
     case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);
     default: return false;
     }
@@ -495,6 +496,16 @@ XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, Xrt
 XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtChannelSendFailure *failure, uint32_t source) {
     ScopeChannelCall call = {.string=true, .wait=wait, .dependency=dependency, .source=source};
+    return channel_send_guard(scope_channel_resume, &call, failure);
+}
+XRAY_API bool xrt_native_channel_i64_send_guard(XrtManagedHeader *sender, int64_t value,
+    XrtChannelI64Wait *wait, XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.endpoint=sender, .value=value, .wait=wait, .source=source};
+    return channel_send_guard(scope_channel_send, &call, failure);
+}
+XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.wait=wait, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
 }
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {

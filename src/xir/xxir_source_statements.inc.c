@@ -11,6 +11,9 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
     const ProvideBlockNode *block = &node->as.provide_block;
     if (!block->bindings || block->count < 1 || !block->body)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide block");
+    typedef struct Binding { SourceValue key,box; } Binding;
+    Binding *bindings=source_alloc(ctx,(size_t)block->count,sizeof(*bindings));
+    if (!bindings) return false;
     for (int i = 0; i < block->count; ++i) {
         AstNode *key = block->bindings[i].key;
         if (!key || key->type != AST_VARIABLE || !block->bindings[i].value)
@@ -21,6 +24,8 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (symbol && symbol->mutable)
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+        bool is_const = symbol && ((symbol->kind == SOURCE_SLOT && !ctx->slots[symbol->index].mutable) ||
+            (symbol->kind == SOURCE_LOCAL && symbol->declared_const));
         SourceValue value;
         if (!expression(ctx, key, &value)) return false;
         const SourceName *canonical = source_prelude_name(ctx, "TaskLocal");
@@ -28,23 +33,32 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
         if (!canonical || canonical->kind != SOURCE_NOMINAL || !type || type->kind != XR_XIR_TYPE_NOMINAL ||
             type->nominal.declaration != canonical->index || type->nominal.argument_count != 1)
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide requires a TaskLocal key");
-        bool is_const = symbol && ((symbol->kind == SOURCE_SLOT && !ctx->slots[symbol->index].mutable) ||
-            (symbol->kind == SOURCE_LOCAL && symbol->declared_const));
         if (!is_const)
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
         XrXirType element = type->nominal.arguments[0];
+        uint32_t constructor=source_hir_nominal_defaults(ctx,type->nominal.declaration).constructor;
+        if(!constructor || ctx->identities[constructor].method_kind!=XR_XIR_CONSTRUCTOR)
+            return source_fail(ctx,key,XR_XIR_BAD_STRUCTURE,"canonical task-local initializer is missing");
         SourceValue provided;
         if (!source_copy_type(ctx, block->bindings[i].value, element) ||
             !source_plan_expression(ctx, block->bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))
             return false;
+        XrXirInstruction init={.op=XR_XIR_CALL,.type=value.type,.immediate=constructor};
+        bindings[i].key=value;
+        if(!source_type_arguments(ctx,key,&element,1,&init) ||
+            !source_recipe_group(ctx,init,&provided,1,&bindings[i].box)) return false;
     }
-    return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "TaskLocal binding");
+    for(int i=0;i<block->count;++i) {
+        XrXirInstruction push={.op=XR_XIR_TASK_LOCAL_PUSH,.type=XR_XIR_UNIT,
+            .args={bindings[i].key.id,bindings[i].box.id}};
+        if(!source_recipe_record(ctx,push,NULL) || !source_register_cleanup(ctx,node,block->body,true)) return false;
+    }
+    return true;
 }
 static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (ctx->returned) return source_unreachable_statement(ctx, node);
     switch (node->type) {
-    case AST_PROVIDE_BLOCK: return source_provide_keys(ctx, node);
     case AST_SCOPE_BLOCK: return source_task_scope(ctx,node,false);
     case AST_SELECT_STMT: {
         ++ctx->flow_alternatives;
@@ -132,13 +146,15 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
         ctx->returned = true;
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {value.type == XR_XIR_UNIT ? 0 : value.id, 0}, {0, 0}, 0, {0}}, NULL);
     }
-    case AST_BLOCK: {
+    case AST_PROVIDE_BLOCK: case AST_BLOCK: {
+        AstNode *provide=node->type==AST_PROVIDE_BLOCK?node:NULL;
+        if(provide) node=provide->as.provide_block.body;
         if (ctx->depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "source block depth exhausted");
         SourceName *saved = ctx->locals, *scope = ctx->scope;
         SourceFunction *body = &ctx->bodies[ctx->function]; uint32_t entry = body->frontier;
         XrHirBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,node,&typed_scope))return false;
         ctx->scope = saved; ++ctx->depth; ++body->lexical_depth;
-        bool ok = source_block_functions(ctx, node);
+        bool ok = (!provide || source_provide_keys(ctx,provide)) && source_block_functions(ctx, node);
         for (int i = 0; ok && i < node->as.block.count; ++i)
             ok = statement(ctx, node->as.block.statements[i], false);
         --ctx->depth; --body->lexical_depth; ctx->locals=saved;ctx->scope=scope;

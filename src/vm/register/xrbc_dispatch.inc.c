@@ -462,6 +462,7 @@ XR_RBC_CASE(TASK_SPAWN) {
         memcpy(&arguments[n], &XR_RBC_REG(function->register_count - count + n), sizeof(arguments[n]));
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtTaskId id = 0;
+    rbc_task_status(rbc_value_publish_worker_plans(module,stack),XR_RBC_SOURCE());
     rbc_task_status(xrt_single_spawn_at(stack->scheduler, xr_rbc_task_start,
         stack->task_owner, worker, arguments, count, XR_RBC_SOURCE(), &id), XR_RBC_SOURCE());
     if (module->functions[worker].task_name_length)

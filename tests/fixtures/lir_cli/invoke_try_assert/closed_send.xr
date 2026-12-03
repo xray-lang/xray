@@ -1,0 +1,10 @@
+fn send(tx: Sender<string>) {
+    defer { print("send-cleanup") }
+    tx.send("owned payload")
+}
+fn main() {
+    const (tx, rx) = Channel<string>(1)
+    tx.close()
+    send(tx)
+}
+main()

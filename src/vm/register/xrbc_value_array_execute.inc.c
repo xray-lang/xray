@@ -173,7 +173,7 @@ static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, X
     XrtManagedStatus status = rbc_value_plan_set(module, stack);
     if (status == XRT_MANAGED_OK)
         status = stack->layout ? xrt_module_layout_inline_array(stack->layout, receiver->type, &array) :
-            xrt_value_image_inline_array(stack->values->plans, receiver->type, &array);
+            xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, receiver->type, &array);
     if (status != XRT_MANAGED_OK) return status;
 
     RbcValueOrigin origin = rbc_value_origin(activation, args[1]);
@@ -211,7 +211,7 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
     XrtManagedStatus status=rbc_value_plan_set(module,stack);
     if (status==XRT_MANAGED_OK)
         status=stack->layout ? xrt_module_layout_inline_array(stack->layout,home->type,&binding) :
-            xrt_value_image_inline_array(stack->values->plans,home->type,&binding);
+            xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,home->type,&binding);
     if (status!=XRT_MANAGED_OK) return status;
     if (create) {
         size_t stride=activation->image->types[element-1].size;

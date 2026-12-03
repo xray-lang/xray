@@ -1,0 +1,12 @@
+const key = TaskLocal<i64>(7)
+fn run() {
+    for (i in 0..3) {
+        provide key = i {
+            print(key.get())
+            if (i == 1) { break }
+            continue
+        }
+    }
+    print(key.get())
+}
+run()

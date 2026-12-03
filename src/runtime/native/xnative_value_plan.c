@@ -361,6 +361,14 @@ static bool fixed_int_valid(const XrtValuePlanSpec *spec) {
         element.size && element.size <= 8 &&
         spec->size == spec->count * element.size && spec->alignment == element.alignment;
 }
+static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
+    if (spec->kind!=XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || !spec->element) return false;
+    const XrtValuePlanSpec *row=&spec->element->view;
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1) return false;
+    const XrtValueSlotSpec *field=row->fields;
+    return !field->flags && field->name_length==sizeof("_default")-1 &&
+        !memcmp(field->name,"_default",field->name_length) && xrt_value_task_key_leaf(field->type->view.kind);
+}
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
     if (sum->variant_count != XR_XIR_JSON_F64_ARM + 1u || sum->tag_size != 1 ||
@@ -380,6 +388,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         spec->size % spec->alignment || !lease_valid(spec->code) ||
         (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
+        (spec->task_local_key && !task_key_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -764,6 +773,10 @@ static const XrtValuePlan *class_backing_view(const XrtManagedHeader *owner, con
     for (const XrtValuePlan *ancestor = actual; ancestor; ancestor = ancestor->view.class_parent)
         if (ancestor == expected) return actual;
     return NULL;
+}
+XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
+    const XrtValuePlan *actual=class_backing_plan(owner);
+    return actual && actual->view.task_local_key;
 }
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;

@@ -731,13 +731,30 @@ class StringBaselineTests(unittest.TestCase):
         self.assertEqual(BASELINE.string_placed_reference(reference, 4, False, 4).replace(
             '    __asm__ volatile(".rept 1\\n\\tnop\\n\\t.endr");\n', ""), reference)
 
+    def test_string_timing_refuses_each_instrumented_runtime(self):
+        kinds = ("ASAN", "UBSAN", "TSAN", "MSAN")
+        with tempfile.TemporaryDirectory() as directory:
+            build = pathlib.Path(directory)
+            generated = build / "generated"
+            generated.mkdir()
+            for active in kinds:
+                with self.subTest(active=active):
+                    (build / "CMakeCache.txt").write_text(
+                        "".join(f"ENABLE_{kind}:BOOL={int(kind == active)}\n" for kind in ("TSAN", "MSAN")),
+                        encoding="utf-8")
+                    (generated / "xray_native_link_paths.h").write_text(
+                        "".join(f"#define XRT_NATIVE_{kind} {int(kind == active)}\n" for kind in ("ASAN", "UBSAN")),
+                        encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "uninstrumented runtime"):
+                        BASELINE.string_native_toolchain(ROOT, build, "cc")
+
     def test_offset_builds_use_the_cli_compile_and_link_commands(self):
         cli = (ROOT / "src/app/cli/xcli_lir_native.c").read_text(encoding="utf-8")
 
         def literals(name, following):
             body = cli[cli.index(f"static bool {name}("):cli.index(following)]
             # The gate refuses instrumented runtimes, so their flags never apply.
-            body = re.sub(r"#if (XRT_NATIVE_ASAN|XRT_NATIVE_UBSAN|defined\(XR_BUILD_MSAN\)[^\n]*)\n.*?#endif\n",
+            body = re.sub(r"#if (?:XRT_NATIVE_(?:ASAN|UBSAN)|defined\(XR_BUILD_(?:TSAN|MSAN)\)[^\n]*)\n.*?#endif\n",
                           "", body, flags=re.DOTALL)
             return body, re.findall(r'"([/-][^"]*)"', body)
 

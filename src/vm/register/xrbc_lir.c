@@ -619,6 +619,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CHANNEL_SEND_GUARD || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
         i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE ||
+        i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE ||
         i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
@@ -997,7 +998,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
+        if (xr_lir_task_key_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
     }
     return false;
 }
@@ -1025,7 +1026,7 @@ static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     if (c->aggregate_parameter_count || target.capture_count || c->view.error)
         return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
             "only a plain function receives parameters beyond the register window");
-    bool mixed = xr_lir_task_mixed_parameters(xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types), c->view.parameter_types);
+    bool mixed = xr_lir_task_mixed_parameters(c->input, xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types), c->view.parameter_types);
     for (uint32_t p = 0; !mixed && p < c->view.parameter_count; ++p)
         if (!rbc_lir_scalar(c->view.parameter_types[p]))
             return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,

@@ -883,6 +883,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
+        case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
@@ -1707,19 +1708,25 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
 
-static bool lower_cleanup_string_send(const Lower *c, const XrXirFunction *f, uint32_t b,
+static bool lower_cleanup_channel_send(const Lower *c, const XrXirFunction *f, uint32_t b,
     const XrXirInstruction *op) {
     uint32_t frontier = f->blocks[b].frontier;
     if (op->op != XR_XIR_CHANNEL_SEND || !frontier || op->args[1] != 2 ||
         f->operand_count < 2 || op->args[0] > f->operand_count - 2 ||
         f->instructions[frontier - 1].op != XR_XIR_CLEANUP_REGISTER ||
         (frontier < f->instruction_count && f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN)) return false;
-    return lower_type(c, xr_xir_operand_type(f, f->operands[op->args[0]])) == XR_LIR_SENDER_STRING;
+    XrLirType sender = lower_type(c, xr_xir_operand_type(f, f->operands[op->args[0]]));
+    return sender == XR_LIR_SENDER_STRING || sender == XR_LIR_SENDER_I64;
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
+    if (op->op==XR_XIR_CALL && op->immediate>=0 && (uint64_t)op->immediate<c->source->function_count) {
+        uint32_t work=4096;
+        if (lower_cleanup_direct_call(c,(uint32_t)op->immediate,cleanup_body,0,&work)) return true;
+    }
+    if (!cleanup_body && op->op==XR_XIR_GO) return true;
     if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
     uint32_t frontier = f->blocks[block].frontier;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
@@ -1728,12 +1735,10 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
-    if (!cleanup_body && lower_cleanup_string_send(c,f,block,op)) return true;
+    if (!cleanup_body && lower_cleanup_channel_send(c,f,block,op)) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
         if (op->op == XR_XIR_GO || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
-        if (op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count)
-            return lower_cleanup_masked_leaf(c, (uint32_t)op->immediate);
         if (op->op == XR_XIR_INVOKE_RESULT)
             return lower_invoke_origin(c, f, block, op, false) != NULL;
         return false;
@@ -1867,7 +1872,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING) &&
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
+                (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
@@ -2273,7 +2279,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         const XrXirInstruction *directory_tail = directory_frame ? lower_directory_tail(c, f, b) : NULL;
         const XrXirInstruction *array_return = directory_loop.call ?
             lower_directory_array_return(c, f, block) : NULL;
-        if (block->panic) {
+        if (block->panic && !lower_unreachable_panic_handler(c, f, block)) {
             good = lower_unsupported(c, "panic or cleanup frontier");
             break;
         }
@@ -4058,7 +4064,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
             continue;
         }
-        if (lower_cleanup_string_send(c,f->source,b,op)) {
+        if (lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;
             XrLirInstruction unit = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unit, &f->values[result]))) return false;
@@ -4146,6 +4152,16 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }
+        } else if (!handled && op->op >= XR_XIR_TASK_LOCAL_LOOKUP && op->op <= XR_XIR_TASK_LOCAL_POP) {
+            bool lookup = op->op == XR_XIR_TASK_LOCAL_LOOKUP;
+            uint32_t count = lookup ? 1u : op->op == XR_XIR_TASK_LOCAL_PUSH ? 2u : 0u;
+            XrLirValue inputs[2];
+            for(uint32_t a=0;a<count;++a) if(!lower_value(f,op->args[a],&inputs[a])) return false;
+            XrLirInstruction access = {.op=lookup ? XR_LIR_TASK_LOCAL_LOOKUP :
+                count ? XR_LIR_TASK_LOCAL_PUSH : XR_LIR_TASK_LOCAL_POP,.type=lower_type(c,op->type),
+                .operands=count?inputs:NULL,.operand_count=count,.source=lower_source(c)};
+            if (!lower_build(c,lookup ? xr_lir_emit_value(c->module,f->blocks[b],&access,&f->values[result]) :
+                xr_lir_emit_effect(c->module,f->blocks[b],&access))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_CHECK_CANCELLED) {
             XrLirInstruction check = {.op=XR_LIR_TASK_CHECK_CANCELLED, .type=XR_LIR_UNIT, .source=lower_source(c)};
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {

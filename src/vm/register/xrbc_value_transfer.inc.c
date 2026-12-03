@@ -552,6 +552,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_COPY: case XR_RBC_VALUE_MOVE:
         return !rbc_value_function(state->module,code,access.result,false) ||
             (rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_write(state,code,access.result,incoming));
+    case XR_RBC_VALUE_TASK_LOCAL_POP: return true;
+    case XR_RBC_VALUE_TASK_LOCAL_PUSH:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_read(state, code, access.other, &incoming);
+    case XR_RBC_VALUE_TASK_LOCAL_LOOKUP:
     case XR_RBC_VALUE_CLASS_ADOPT:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_write(state,code,access.result,incoming);

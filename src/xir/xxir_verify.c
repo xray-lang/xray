@@ -321,6 +321,15 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     return XR_XIR_OK;
 }
 
+/* A binding push and its lexical cleanup registration are adjacent. Without
+ * this pair an external Checked body could lose a restore on early transfer. */
+static bool task_binding_cleanup(const XrXirModule *module,const XrXirInstruction *registration) {
+    if(registration->op!=XR_XIR_CLEANUP_REGISTER || registration->immediate<0 ||
+        (uint64_t)registration->immediate>=module->function_count) return false;
+    const XrXirFunction *body=&module->functions[registration->immediate];
+    return body->instruction_count==2 && body->instructions && body->instructions[0].op==XR_XIR_TASK_LOCAL_POP &&
+        body->instructions[1].op==XR_XIR_RETURN && !body->parameter_count && body->result==XR_XIR_UNIT;
+}
 static XrXirStatus instruction_shape(const XrXirFunction *function,
                                     const XrXirInstruction *op,XrXirStage stage,VerifyContext *context) {
     const XrXirModule *module=context->module;
@@ -328,6 +337,16 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirConstruction *construction=context->construction;
     if (op->op <= XR_XIR_INVALID || op->op >= XR_XIR_OP_COUNT)
         return XR_XIR_BAD_STRUCTURE;
+    const uint32_t instruction_index=context->location.instruction;
+    const XrXirBlock *block=&function->blocks[context->location.block];
+    if(op->op==XR_XIR_TASK_LOCAL_PUSH && (instruction_index+1>=block->first+block->count ||
+        !task_binding_cleanup(context->module,&function->instructions[instruction_index+1]))) return XR_XIR_BAD_STRUCTURE;
+    if(task_binding_cleanup(context->module,op) && (instruction_index==block->first || function->instructions[instruction_index-1].op!=XR_XIR_TASK_LOCAL_PUSH))
+        return XR_XIR_BAD_STRUCTURE;
+    if(op->op==XR_XIR_TASK_LOCAL_POP && (!context->module->declarations ||
+        !context->module->declarations->functions[context->location.function].cleanup_owner ||
+        instruction_index || function->instruction_count!=2 || function->instructions[1].op!=XR_XIR_RETURN ||
+        function->parameter_count || function->result!=XR_XIR_UNIT)) return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||op->op==XR_XIR_CELL_WRITE_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
@@ -1177,10 +1196,17 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     *handled=false;return XR_XIR_OK;
 }
 
+#include "xxir_task_local_type.h"
 static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyContext *context,
     uint32_t i,XrXirType *output) {
     const XrXirInstruction *op=&function->instructions[i];
     XrXirType expected = op->type;
+    if(op->op==XR_XIR_TASK_LOCAL_LOOKUP || op->op==XR_XIR_TASK_LOCAL_PUSH) {
+        expected=xr_xir_operand_type(function,op->args[0]);
+        if(!xir_task_local_key_type(context->module->types,expected) ||
+            (op->op==XR_XIR_TASK_LOCAL_LOOKUP && op->type!=expected) ||
+            (op->op==XR_XIR_TASK_LOCAL_PUSH && xr_xir_operand_type(function,op->args[1])!=expected)) return XR_XIR_BAD_TYPE;
+    }
     if(op->op==XR_XIR_SCOPE_JOIN)expected=xr_xir_operand_type(function,op->args[0]);
     if (op->op == XR_XIR_TASK_AWAIT || op->op==XR_XIR_ITERATOR_HAS_NEXT || op->op==XR_XIR_ITERATOR_NEXT || op->op==XR_XIR_ITERATOR_NTH || op->op==XR_XIR_ITERATOR_CLOSE) {
         expected = xr_xir_operand_type(function, op->args[0]);

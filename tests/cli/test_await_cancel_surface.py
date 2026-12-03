@@ -12,9 +12,9 @@ import tempfile
 PRELUDE = '''import time
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn waiting(ready: Channel<i64>) -> i64 {
+fn waiting(readyTx: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
-    ready.send(1)
+    readyTx.send(1)
     time.sleep(10000)
     return 7
 }
@@ -22,9 +22,9 @@ fn waiting(ready: Channel<i64>) -> i64 {
 
 CANCELLABLE_ERROR = '''import time
 enum Failure { Bad }
-fn waiting(ready: Channel<i64>) throws(Failure) -> i64 {
+fn waiting(readyTx: Sender<i64>) throws(Failure) -> i64 {
     defer { print("child-cleanup") }
-    ready.send(1)
+    readyTx.send(1)
     time.sleep(10000)
     return 7
 }
@@ -50,9 +50,9 @@ CASES = {
 }
 fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     var waiter = go middle(task)
     task.cancel()
     try { print(await waiter); fail() }
@@ -62,16 +62,16 @@ fn main() {
 }
 main()
 ''', "child-cleanup\nmiddle-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
-    "observe": (PRELUDE + '''const ready = Channel<i64>(1)
-var task = go waiting(ready)
-ready.recv()
+    "observe": (PRELUDE + '''const (readyTx, readyRx) = Channel<i64>(1)
+var task = go waiting(readyTx)
+readyRx.recv()
 task.cancel()
 print(task.awaitResult().ordinal)
 print(task.poll()!.ordinal)
 print("alive")
 ''', "child-cleanup\n3\n3\nalive\n", 0, ""),
-    "scope_failure": (PRELUDE + '''fn failing(gate: Channel<i64>) throws(Failure) {
-    gate.recv()
+    "scope_failure": (PRELUDE + '''fn failing(gateRx: Receiver<i64>) throws(Failure) {
+    gateRx.recv()
     throw Failure.Bad
 }
 fn receive(task: Task<i64>) -> i64 {
@@ -79,15 +79,15 @@ fn receive(task: Task<i64>) -> i64 {
     return await task
 }
 fn main() {
-    const ready = Channel<i64>(1)
-    const gate = Channel<i64>(1)
+    const (readyTx, readyRx) = Channel<i64>(1)
+    const (gateTx, gateRx) = Channel<i64>(1)
     try {
         scope {
             defer { print("body-cleanup") }
-            var task = go waiting(ready)
-            ready.recv()
-            go failing(gate)
-            gate.send(1)
+            var task = go waiting(readyTx)
+            readyRx.recv()
+            go failing(gateRx)
+            gateTx.send(1)
             try { print(receive(task)); fail() }
             catch(e) { print("caught-inner-error") }
             catch panic(p) { print("caught-inner-panic") }
@@ -100,12 +100,12 @@ main()
 ''', "child-cleanup\nhelper-cleanup\nbody-cleanup\nscope-error\nalive\n", 0, ""),
     "scope_independent": (PRELUDE + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
+    const (readyTx, readyRx) = Channel<i64>(1)
     try {
         scope {
             defer { print("body-cleanup") }
-            var task = go waiting(ready)
-            ready.recv()
+            var task = go waiting(readyTx)
+            readyRx.recv()
             task.cancel()
             await task
             fail()
@@ -118,9 +118,9 @@ main()
 ''', "child-cleanup\nbody-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
     "all_cancel": (PRELUDE + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     Task.all([task])
     print("unreachable")
@@ -129,39 +129,29 @@ main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
     "first_cancel": (PRELUDE + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     Task.first([task])
     print("unreachable")
 }
 main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
-    "closed_send": ('''fn send(tx: Sender<string>) {
-    defer { print("send-cleanup") }
-    tx.send("owned payload")
-}
-fn main() {
-    const (tx, rx) = Channel<string>(1)
-    tx.close()
-    send(tx)
-}
-main()
-''', "send-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
-    "closed_results": ('''const ch = Channel<string>(1)
-ch.close()
-print(ch.trySend("owned payload").ordinal)
-print(ch.sendTimeout("owned payload", 1).ordinal)
-assertPanics(fn() { ch.send("owned payload") })
+    "closed_send": invoke_case("closed_send"),
+    "closed_results": ('''const (tx, rx) = Channel<string>(1)
+tx.close()
+print(tx.trySend("owned payload").ordinal)
+print(tx.sendTimeout("owned payload", 1).ordinal)
+assertPanics(fn() { tx.send("owned payload") })
 print("alive")
 ''', "3\n3\nalive\n", 0, ""),
     "select_send": invoke_case("select_send"),
     "select_closed": ('''fn main() {
     defer { print("select-cleanup") }
-    const ch = Channel<string>()
-    ch.close()
-    select { "payload" to ch => { print("unreachable") } }
+    const (tx, rx) = Channel<string>()
+    tx.close()
+    select { "payload" to tx => { print("unreachable") } }
 }
 main()
 ''', "select-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
@@ -182,9 +172,9 @@ catch(e: Timeout) { print("unexpected-timeout") }
 ''', "business-error\n", 0, ""),
     "timeout_cancel": (PRELUDE + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     try { Task.timeout(task, 10000) } catch(e: Timeout) { print("caught-timeout") }
     catch panic(p) { print("caught-panic") }
@@ -193,9 +183,9 @@ catch(e: Timeout) { print("unexpected-timeout") }
 main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
     "timeout_expired": (PRELUDE + '''fn main() {
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     var timedOut = false
     try { Task.timeout(task, 0) } catch(e: Timeout) { timedOut = true }
     const terminal = task.awaitResult()
@@ -206,35 +196,33 @@ main()
 }
 main()
 ''', "child-cleanup\ntimeout\n3\nalive\n", 0, ""),
-    "parent_scope_cancel": (PRELUDE + '''fn parent(ready: Channel<i64>) {
+    "parent_scope_cancel": (PRELUDE + '''fn parent(readyTx: Sender<i64>) {
     defer { print("parent-cleanup") }
     scope {
-        go waiting(ready)
+        go waiting(readyTx)
         time.sleep(10000)
     }
 }
 fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go parent(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go parent(readyTx)
+    readyRx.recv()
     task.cancel()
     await task
     print("unreachable")
 }
 main()
 ''', "child-cleanup\nparent-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
-    "a03_panic_only_pure": ('''try { print(42) }
-catch panic { print("unexpected") }
-''', "42\n", 0, ""),
+    "a03_panic_only_pure": invoke_case("a03_panic_only_pure"),
     "a03_a07_a08_spec": ('''enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn relay() throws(Failure) {
     try { fail() } catch panic { print("unexpected panic") }
 }
-const ch = Channel<i64>(1)
-ch.close()
-try { ch.send(1) } catch panic (p) { print(p.code) }
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+try { tx.send(1) } catch panic (p) { print(p.code) }
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
 ''', "702\nbusiness error\ndirect throw\n", 0, ""),
@@ -244,11 +232,7 @@ try { print(try fail()) } catch (e: Failure) { print("propagated") }
 print((try? fail()) == null)
 try { print(try! fail()) } catch panic (p) { print(p.code) }
 ''', "propagated\ntrue\n446\n", 0, ""),
-    "a08_direct_throw_mixed": ('''enum Failure { Bad }
-try { throw Failure.Bad }
-catch (e: Failure) { print("business") }
-catch panic { print("unexpected") }
-''', "business\n", 0, ""),
+    "a08_direct_throw_mixed": invoke_case("a08_direct_throw_mixed"),
     "a10_consumed_sources": invoke_case("a10_consumed_sources"),
     "a11_generic_business": ('''enum Failure { Bad }
 fn maybe() throws(Failure) -> i64 { return 42 }
@@ -286,9 +270,9 @@ try {
 ''', "1\nouter panic\n", 0, ""),
     "a17_independent_panic": ('''enum Failure { Bad }
 fn crash() throws(Failure) -> i64 {
-    const ch = Channel<i64>(1)
-    ch.close()
-    ch.send(1)
+    const (tx, rx) = Channel<i64>(1)
+    tx.close()
+    tx.send(1)
     return 42
 }
 try { const value = try? crash(); print("unexpected") }
@@ -298,9 +282,9 @@ catch panic (p) { print(p.code) }
 ''', "702\n702\n", 0, ""),
     "a17_optional_cancellation": (CANCELLABLE_ERROR + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     try { const value = try? await task; print("unreachable") }
     catch (e: Failure) { print("caught-error") }
@@ -310,9 +294,9 @@ main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
     "a17_assert_cancellation": (CANCELLABLE_ERROR + '''fn main() {
     defer { print("root-cleanup") }
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     try { const value = try! await task; print("unreachable") }
     catch (e: Failure) { print("caught-error") }
@@ -321,19 +305,19 @@ main()
 main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
     "a21_cancel_cleanup_fatal": ('''import time
-fn waiting(ready: Channel<i64>) -> i64 {
+fn waiting(readyTx: Sender<i64>) -> i64 {
     defer {
         print("child-cleanup")
         assert(false, "cleanup-cancel")
     }
-    ready.send(1)
+    readyTx.send(1)
     time.sleep(10000)
     return 7
 }
 fn main() {
-    const ready = Channel<i64>(1)
-    var task = go waiting(ready)
-    ready.recv()
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
     task.cancel()
     try {
         const value = await task
@@ -400,7 +384,7 @@ def main() -> int:
             if args.engine == "native":
                 executable = Path(directory) / (name + (".exe" if os.name == "nt" else ""))
                 built = subprocess.run([str(binary), "build", str(source), "-o", str(executable)],
-                                       cwd=args.root, env=env, capture_output=True, timeout=90)
+                                       cwd=args.root, env=env, capture_output=True, timeout=30)
                 if built.returncode:
                     failures.append(f"{name}: build failed\n{built.stdout!r}\n{built.stderr!r}")
                     continue

@@ -595,7 +595,13 @@ def string_native_toolchain(root, build, compiler):
     directories explicitly.
     """
     header = (build / "generated/xray_native_link_paths.h").read_text(encoding="utf-8")
-    if "#define XRT_NATIVE_ASAN 0" not in header or "#define XRT_NATIVE_UBSAN 0" not in header:
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    # Thread and memory sanitizers are configured by the build, including in
+    # older native runtime headers that only record address and UB sanitizers.
+    extra_modes = re.findall(r"^ENABLE_(?:TSAN|MSAN):[^=\n]+=(.*)$", cache, re.MULTILINE)
+    off = {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND"}
+    instrumented = any(value.upper() not in off and not value.upper().endswith("-NOTFOUND") for value in extra_modes)
+    if instrumented or not {"#define XRT_NATIVE_ASAN 0", "#define XRT_NATIVE_UBSAN 0"}.issubset(header.splitlines()):
         raise ValueError("String performance products must use the uninstrumented runtime")
     listed = header.split("xrt_native_development_libraries[] = {", 1)[1].split("};", 1)[0]
     toolchain = {"compiler": str(compiler), "include": str(root / "include"),
