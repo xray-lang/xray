@@ -48,7 +48,8 @@ def product_sample(args, cwd, case, count, *, layout=False, observe=False):
 def product_kernel(case, source):
     # Function numbers depend on the generated image. Identify the measured
     # kernel by its actual call, then verify its layout in each executable.
-    definitions = re.finditer(r"^static XrtTaskStep (\w+)\([^;\n]+\) \{\n(.*?)^\}", source, re.M | re.S)
+    return_type = r"(?:XrtTaskStep|int64_t)" if case == "fib" else "XrtTaskStep"
+    definitions = re.finditer(rf"^static {return_type} (\w+)\([^;\n]+\) \{{\n(.*?)^\}}", source, re.M | re.S)
     if case == "fib":
         names = [m[1] for m in definitions if re.search(r"\b" + re.escape(m[1]) + r"\(", m[2])]
     else:
