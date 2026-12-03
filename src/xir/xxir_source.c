@@ -2719,8 +2719,10 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     if (package->unit_count != 1 || !package->units || package->units[0].kind != XR_NATIVE_UNIT_C ||
         package->units[0].source_count != 1 || package->symbol_count)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign declarations currently require a single C source with same-name symbols");
+    if (decl->extern_flags & XR_EXTERN_REENTERS)
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl->extern_abi, "C") || decl->body || decl->type_param_count ||
-        (decl->extern_flags & XR_EXTERN_REENTERS) || decl->nosuspend.span.line || decl->attr_count ||
+        decl->nosuspend.span.line || decl->attr_count ||
         decl->param_count != 1 || !decl->params || !decl->params[0] ||
         decl->params[0]->passing_mode != XR_PARAM_READ || decl->params[0]->is_rest || decl->params[0]->default_value)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");

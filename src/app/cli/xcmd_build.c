@@ -8,6 +8,7 @@
  */
 #include "xcli.h"
 #include "xcli_lir.h"
+#include "api/xsource_authority.h"
 #include "lir/xlir_c.h"
 #include <stdio.h>
 #include <string.h>
@@ -58,8 +59,9 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     XrLirLowered lowered = {0};
     XrLirCOutput output = {0};
     XrLirSuspendReport report = {0};
+    XrSourceAuthority *authority = NULL;
     int result = xr_cli_lir_compile_with_report(input, &resources, &lowered,
-        xr_cli_opt_bool(&inv->options, "verbose") ? &report : NULL);
+        xr_cli_opt_bool(&inv->options, "verbose") ? &report : NULL, &authority);
     if (report.collected) {
         uint32_t potential = report.may_suspend + report.unresolved + report.unavailable;
         fprintf(stderr, "Closed function suspension (source facts): potentially_suspending=%u/%u "
@@ -76,17 +78,20 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
             result = XR_CLI_EXIT_FAIL;
         }
     }
-    xr_lir_lowered_free(&lowered);
     if (result == XR_CLI_EXIT_OK) {
         if (c_only) {
             result = xr_cli_lir_publish(resources, destination, output.bytes, output.length, false);
         } else {
             const char *compiler = xr_cli_opt_string(&inv->options, "cc", NULL);
             bool verbose = xr_cli_opt_bool(&inv->options, "verbose") || (inv->ctx && inv->ctx->verbose);
-            XrCliNativeOptions options = {compiler, NULL, verbose};
+            const XrProject *project = xr_source_authority_project(authority);
+            XrCliNativeOptions options = {.compiler = compiler, .verbose = verbose, .module = lowered.module,
+                .package = project ? project->native_plan : NULL};
             result = xr_cli_lir_native(resources, &options, output.bytes, output.length, destination);
         }
     }
+    xr_source_authority_close(authority);
+    xr_lir_lowered_free(&lowered);
     xr_lir_c_output_free(&output);
     xr_compile_resources_release(resources);
     if (result == XR_CLI_EXIT_OK) {

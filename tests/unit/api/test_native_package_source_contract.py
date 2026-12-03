@@ -25,7 +25,7 @@ kind = "c"
 sources = ["fixture.c"]
 source_hashes = ["{digest}"]
 c_standard = "c11"
-optimization = "none"
+optimization = "release"
 visibility = "default"
 warnings = "strict"
 output = "fixture.obj"
@@ -49,15 +49,19 @@ def check(xray, root, source, diagnostic=''):
     assert diagnostic in result.stderr, result.stderr
 
 
+def write_package(root, source):
+    (root / 'fixture.c').write_bytes(source)
+    (root / 'xray.toml').write_text(MANIFEST.format(digest=hashlib.sha256(source).hexdigest()),
+                                   encoding='utf-8')
+
+
 def main():
     xray = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix='xray-native-source-') as directory:
         root = Path(directory)
         check(xray, root, declaration('safe ') + CALL,
               "foreign declaration requires its owning project's native package")
-        (root / 'fixture.c').write_bytes(NATIVE_C)
-        (root / 'xray.toml').write_text(MANIFEST.format(digest=hashlib.sha256(NATIVE_C).hexdigest()),
-                                       encoding='utf-8')
+        write_package(root, NATIVE_C)
         check(xray, root, declaration('safe ') + CALL)
         check(xray, root, declaration() + f'unsafe {{ {CALL}}}\n')
         check(xray, root, declaration('main safe ') + CALL)
@@ -66,6 +70,9 @@ def main():
               'foreign declaration requires a direct call')
         check(xray, root, declaration('main safe ') + f'fn work() {{ {CALL}}}\ngo work()\n',
               'GO target requires the current instance root execution')
+        check(xray, root, declaration('safe ', FUNCTION + ' blocks') + CALL)
+        check(xray, root, declaration('safe ', FUNCTION + ' reenters') + CALL,
+              'foreign reentry requires a verified callback bridge')
         check(xray, root, declaration('safe ', 'fn fixture_double(value: Ptr<u8>) -> i64'),
               'foreign declaration requires the C signature')
         check(xray, root, f'extern "C" {{ {FUNCTION} }}\n', 'foreign declarations require unsafe extern')
