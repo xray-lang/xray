@@ -171,8 +171,11 @@ class FrontendReceipts(unittest.TestCase):
         for language, expected in (("cn", 73), ("en", 67)):
             preserved = [origin for case in manifest["cases"] if case["language"] == language for origin in case["receipts"] if origin["kind"] == "FIXED_343_PROTECTED_FRONTEND"]
             self.assertEqual(len(preserved), expected)
-        config = next(case for case in manifest["cases"] if case["role"] == "KNOWN_LIMITATION" and "nullable/default" in case["normative_oracle"])
-        self.assertIn("legal", config["normative_oracle"])
+        config = next(case for case in manifest["cases"]
+                      if case["id"] == "cn:006-5-declarations:77b178e7773b4bef")
+        self.assertEqual((config["role"], config["expected"]), ("CHECK", {"exit": 0}))
+        historical, = (row for row in config["receipts"] if row["kind"] == "FIXED_343_PROTECTED_FRONTEND")
+        self.assertEqual(historical["observed_mode"], "reject")
 
 
 if __name__ == "__main__":

@@ -1087,7 +1087,7 @@
     {
       "id": "cn:006-5-declarations:77b178e7773b4bef",
       "language": "cn",
-      "role": "KNOWN_LIMITATION",
+      "role": "CHECK",
       "mode": "check",
       "required_for_task342": true,
       "source": {
@@ -1096,17 +1096,10 @@
         "occurrence": 0
       },
       "body_sha256": "77b178e7773b4befb407c8270039c6a9a6599b4ec0897a89bae3ac7bd016e68d",
-      "responsibility": "Keep legal positive input and exact historical failure visible; no language-reject claim",
-      "normative_oracle": "CHECK_PASS required for this legal nullable/default struct program; current fixed compiler does not implement omission",
+      "responsibility": "Check the legal struct literal with omitted nullable and defaulted fields",
+      "normative_oracle": "CHECK_PASS for the original struct declaration and literal",
       "expected": {
-        "exit": 1,
-        "first_diagnostic": {
-          "path": "@fixture",
-          "line": 7,
-          "column": 9,
-          "message": "error: omitted field requires an accessible declaration default",
-          "code": null
-        }
+        "exit": 0
       },
       "receipts": [
         {
