@@ -540,6 +540,11 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
     set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 
+    xray_add_task_probe(test_native_task_frame_memory suspended_task_memory task_frame_memory_probe.c)
+    target_include_directories(test_native_task_frame_memory PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    add_test(NAME test_native_task_frame_memory COMMAND test_native_task_frame_memory)
+    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+
     xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
     xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)
     target_compile_definitions(test_native_channel_pending_frames PRIVATE XR_CHANNEL_EXPECT_PENDING=1)
