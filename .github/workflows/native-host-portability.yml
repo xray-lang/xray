@@ -842,8 +842,8 @@ jobs:
       - name: Verify exact CLI and current gates
         id: current
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence
-      - name: Check native callback frame retirement
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_single_tasks|native_execution_scope)$'
+      - name: Check native callback and worker retirement
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_single_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
@@ -893,7 +893,7 @@ jobs:
         run: cmake --build build-tsan --parallel 4 --target xray lir_c_run lir_vm_run test_os_thread_token test_xir_values test_xir_value_allocations test_xir_signed_object_rc test_native_managed_kernel test_native_managed_root test_native_backing test_native_string_backing_ops test_native_place test_native_value_plan test_native_managed_status test_native_capture_backing test_rbc_code_owner test_native_single_tasks test_lir_bytecode_source
       - name: Run thread kernels
         run: |
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^(test_lir_cli_channel_blocking|test_lir_cli_main_affinity|test_lir_host_loop)$'
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^(test_lir_cli_(channel_blocking|host_blocking|main_affinity|time_sleep)|test_lir_host_loop)$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_single_tasks$|^lir_vm_scalar_task_lifetime$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_values$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_signed_object_rc$'
