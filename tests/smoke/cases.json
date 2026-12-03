@@ -177,14 +177,10 @@
       "id": "demos/05-concurrency/channels.xr",
       "path": "demos/05-concurrency/channels.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/channels.txt",
-      "stdout_channels": "tests/smoke/expected/channels-catalog.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:66:5: task scope with non-linear body control flow is not supported by LIR lowering yet"
-      }
+      "stdout_channels": "tests/smoke/expected/channels-catalog.json"
     },
     {
       "id": "demos/05-concurrency/goroutines.xr",
@@ -833,14 +829,10 @@
       "id": "native:demos/05-concurrency/channels.xr",
       "path": "demos/05-concurrency/channels.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/channels.txt",
-      "stdout_channels": "tests/smoke/expected/channels-catalog.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:66:5: task scope with non-linear body control flow is not supported by LIR lowering yet"
-      }
+      "stdout_channels": "tests/smoke/expected/channels-catalog.json"
     },
     {
       "id": "native:demos/05-concurrency/goroutines.xr",
