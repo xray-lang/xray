@@ -804,6 +804,27 @@ static void c_task_source_name(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", %" PRIu32 ");\n", worker->task_name_length);
 }
 
+/* This closed subset has no panic, suspension, managed values or shared
+ * state. Its generated entry needs only its own C stack and copied scalars. */
+static bool c_isolated_scalar_worker(const XrLirFunctionData *f) {
+    if (f->kind==XR_LIR_FUNCTION_EXTERNAL || f->result!=XR_LIR_I64 || f->has_cleanups || f->error) return false;
+    for (uint32_t p=0;p<f->parameter_count;++p) if (f->parameter_types[p]!=XR_LIR_I64) return false;
+    for (uint32_t i=0;i<f->value_count;++i) {
+        if (f->values[i].type<XR_LIR_I1 || f->values[i].type>XR_LIR_U64) return false;
+    }
+    for (uint32_t b=0;b<f->block_count;++b) {
+        const XrLirBlockData *block=&f->blocks[b];
+        for (uint32_t i=0;i<block->instruction_count;++i) {
+            switch (block->instructions[i].view.op) {
+            case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+            case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
+            case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
+            default: return false;
+            }
+        }
+    }
+    return true;
+}
 static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         /* Establish the activation before the group can own any children. A
@@ -849,9 +870,14 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c,", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",worker.operand_count,site,v->result,group);
             return;
         }
-        c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit(v%" PRIu32 ", ", v->result, group);
-        if (v->bits == XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
-        else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
+        if (v->bits == XR_LIR_GO_SYNC && c_isolated_scalar_worker(target)) {
+            c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
+                v->result, group, v->callee);
+        } else {
+            c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit(v%" PRIu32 ", ", v->result, group);
+            if (v->bits == XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
+            else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
+        }
         c_task_arguments(c, &worker);
         c_format(c, ", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n", worker.operand_count, site,v->result,group);
         return;
@@ -937,27 +963,6 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         "xrl_send_done%u: v%u = 0; }\n",text ? "string_" : "",group,site,group,c->task_pc,v->result);
 }
 
-/* This closed subset has no panic, suspension, managed values or shared
- * state. Its generated entry needs only its own C stack and copied scalars. */
-static bool c_isolated_scalar_worker(const XrLirFunctionData *f) {
-    if (f->kind==XR_LIR_FUNCTION_EXTERNAL || f->result!=XR_LIR_I64 || f->has_cleanups || f->error) return false;
-    for (uint32_t p=0;p<f->parameter_count;++p) if (f->parameter_types[p]!=XR_LIR_I64) return false;
-    for (uint32_t i=0;i<f->value_count;++i) {
-        if (f->values[i].type<XR_LIR_I1 || f->values[i].type>XR_LIR_U64) return false;
-    }
-    for (uint32_t b=0;b<f->block_count;++b) {
-        const XrLirBlockData *block=&f->blocks[b];
-        for (uint32_t i=0;i<block->instruction_count;++i) {
-            switch (block->instructions[i].view.op) {
-            case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
-            case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
-            case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
-            default: return false;
-            }
-        }
-    }
-    return true;
-}
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {

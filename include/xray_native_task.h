@@ -114,6 +114,9 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
+/* Only verified closed scalar workers may execute on another worker. */
+XRAY_API XrtTaskId xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
+    const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
