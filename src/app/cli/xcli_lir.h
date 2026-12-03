@@ -42,6 +42,16 @@ typedef struct XrCliNativeOptions {
     const XrLirModule *module;
     const struct XrNativePackagePlan *package;
 } XrCliNativeOptions;
+#if defined(XR_OS_MACOS) && defined(XR_ARCH_ARM64) && !defined(__arm64e__)
+#define XR_CLI_NATIVE_VM_MACHO 1
+typedef struct XrCliVmImageText {
+    size_t mapping_size, offset, length, entry;
+} XrCliVmImageText;
+/* Own the manifest-hashed image after the typed build and structural checks.
+ * The caller establishes the lifetime of its verified text before binding. */
+XR_FUNC bool xr_cli_lir_vm_image(XrCompileResources *, const XrCliNativeOptions *,
+    uint8_t **, XrCliVmImageText *);
+#endif
 /* Returns false on a cleaned workspace with a hard error and reports the first
  * diagnosis. Exits internally if the bounded close still owns the workspace. */
 XR_FUNC bool xr_cli_lir_workspace_close(XtcXirWorkspace **workspace, const char *subject);

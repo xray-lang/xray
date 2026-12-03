@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef enum XrNativeAuditMode {
     XR_NATIVE_AUDIT_NONE = 0,
@@ -270,6 +271,52 @@ typedef struct XrNativePackagePlan {
     bool valid;
     char *error;
 } XrNativePackagePlan;
+
+/* The scalar C bridge is checked against a definition in one declared C unit.
+ * A matching VM image is optional at source checking and mandatory when a
+ * product VM binds those declarations. The manifest owns both descriptors. */
+static inline const XrNativeUnit *xr_native_package_scalar_source(const XrNativePackagePlan *package,
+    const XrNativeUnit **image) {
+    if (image) *image = NULL;
+    if (!package || !package->valid || !package->units || !package->unit_count ||
+        package->unit_count > 2) return NULL;
+    const XrNativeUnit *source = NULL, *binary = NULL;
+    for (uint32_t i = 0; i < package->unit_count; ++i) {
+        const XrNativeUnit *unit = &package->units[i];
+        if (unit->source_count != 1) return NULL;
+        if (unit->kind == XR_NATIVE_UNIT_C && !source) source = unit;
+        else if (unit->kind == XR_NATIVE_UNIT_DYNAMIC_LIBRARY && !binary) binary = unit;
+        else return NULL;
+    }
+    if (!binary && package->symbol_count) return NULL;
+    if (source && image) *image = binary;
+    return source;
+}
+
+/* The scalar executable bridge accepts only an audited C symbol with an
+ * exact function identity and a complete by-value, non-retaining contract. */
+static inline bool xr_native_package_scalar_contract(const XrNativePackagePlan *package,
+    const XrNativeUnit *source, const char *name, size_t length) {
+    if (package->audit_mode != XR_NATIVE_AUDIT_SHIPPING || package->symbol_count != 1) return false;
+    const XrNativeSymbol *symbol = &package->symbols[0];
+    if (symbol->unit != source || symbol->kind != XR_NATIVE_SYMBOL_FUNCTION ||
+        strcmp(symbol->calling_convention, "c") || strlen(symbol->xray_name) != length ||
+        memcmp(symbol->xray_name, name, length) || strcmp(symbol->native_name, symbol->xray_name)) return false;
+    const XrNativeSymbolContract *contract = &symbol->contract;
+    if (!contract->complete || contract->param_count != 1 || contract->callback_count ||
+        contract->effect_count != 1 || strcmp(contract->effects[0], "foreign")) return false;
+    const XrNativeParamContract *input = &contract->params[0];
+    const XrNativeReturnContract *result = &contract->result;
+    return input->access == XR_NATIVE_ACCESS_READ && input->ownership == XR_NATIVE_OWNERSHIP_VALUE &&
+        input->escape == XR_NATIVE_ESCAPE_NOESCAPE && input->output == XR_NATIVE_OUTPUT_NONE &&
+        !input->nullable && input->length_from == -1 && !input->descriptor_rebind &&
+        !input->may_relocate && !input->may_shorten && !input->invalidates_views &&
+        result->ownership == XR_NATIVE_OWNERSHIP_VALUE && !result->nullable && !result->drop_function &&
+        !strcmp(result->validity, "i64") && !strcmp(contract->failure, "none") &&
+        !strcmp(contract->allocation, "none") && !strcmp(contract->blocking, "never") &&
+        !strcmp(contract->suspend, "never") && !strcmp(contract->io, "none") && !strcmp(contract->sync, "none") &&
+        !strcmp(contract->panic, "never") && !strcmp(contract->error, "none");
+}
 
 /* Owners retain the exact allocation policy in private aligned storage. */
 typedef enum XrManifestStatus {
