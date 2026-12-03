@@ -473,6 +473,11 @@ static void scope_channel_send(void *context) {
     (void)xrt_native_channel_i64_send_begin(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
         call->source);
 }
+static void scope_channel_recv_discard(void *context) {
+    ScopeChannelCall *call = context;
+    xrt_native_task_checkpoint(call->source);
+    (void)xrt_native_channel_i64_recv_begin(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
+}
 static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_task_check_result(call->dependency, call->source);
@@ -516,6 +521,11 @@ XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, 
     XrtChannelSendFailure *failure, uint32_t source) {
     ScopeChannelCall call = {.wait=wait, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
+}
+XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
+    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.endpoint=receiver, .wait=empty, .source=source};
+    return channel_send_guard(scope_channel_recv_discard, &call, failure);
 }
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
     if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);

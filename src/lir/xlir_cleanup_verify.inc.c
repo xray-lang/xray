@@ -34,7 +34,7 @@ static bool lir_cleanup_retirement(XrLirOp op) {
     case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
     case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
-    case XR_LIR_VALUE_DROP: case XR_LIR_FUNCTION_SCOPE_LEAVE:
+    case XR_LIR_VALUE_DROP: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_TASK_RELEASE:
         return true;
     default:
         return false;
@@ -88,6 +88,10 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_IS_MAIN: return true;
+    case XR_LIR_TASK_CANCEL: {
+        const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
+        return owner && owner->op == XR_LIR_GO;
+    }
     case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */
@@ -203,7 +207,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 xr_lir_channel_endpoint(f->values[call->operands[0] - 1].type)) || (call->op == XR_LIR_TASK_RELEASE && i &&
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
                 continue;
-            } else if ((call->op == XR_LIR_CHANNEL_SEND_GUARD || call->op == XR_LIR_SLEEP_GUARD) && *frontier && !f->cleanup_owner) {
+            } else if ((xr_lir_channel_wait_guard(call->op) || call->op == XR_LIR_SLEEP_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
@@ -782,11 +786,11 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (from && !lir_cleanup_registration(m, owner, from)) return false;
         for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
             const XrLirInstructionView *probe = &block->instructions[i].view;
-            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && probe->op != XR_LIR_CHANNEL_SEND_GUARD && probe->op != XR_LIR_SLEEP_GUARD) continue;
+            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && !xr_lir_channel_wait_guard(probe->op) && probe->op != XR_LIR_SLEEP_GUARD) continue;
             if (i + 2 != block->instruction_count || term->op != XR_LIR_CONDBR ||
                 term->operands[0] != probe->result || term->edges[0].target == term->edges[1].target ||
                 lir_terminator(f,term->edges[0].target - 1)->op !=
-                    (probe->op == XR_LIR_SLEEP_GUARD ? XR_LIR_SLEEP_RAISE : probe->op == XR_LIR_CHANNEL_SEND_GUARD ? XR_LIR_CHANNEL_SEND_RAISE : XR_LIR_TASK_RAISE_CANCEL)) return false;
+                    (probe->op == XR_LIR_SLEEP_GUARD ? XR_LIR_SLEEP_RAISE : xr_lir_channel_wait_guard(probe->op) ? XR_LIR_CHANNEL_SEND_RAISE : XR_LIR_TASK_RAISE_CANCEL)) return false;
         }
         if (term->op == XR_LIR_SLEEP_RAISE || term->op == XR_LIR_TASK_RAISE_CANCEL || term->op == XR_LIR_CHANNEL_SEND_RAISE) {
             if (!lir_cleanup_one_predecessor(g,b)) return false;
@@ -794,7 +798,10 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (check->instruction_count < 2) return false;
             const XrLirInstructionView *probe = &check->instructions[check->instruction_count - 2].view;
             const XrLirInstructionView *branch = &check->instructions[check->instruction_count - 1].view;
-            if (probe->op != (term->op == XR_LIR_SLEEP_RAISE ? XR_LIR_SLEEP_GUARD : term->op == XR_LIR_CHANNEL_SEND_RAISE ? XR_LIR_CHANNEL_SEND_GUARD : XR_LIR_TASK_BEGIN_CANCEL_UNWIND) || branch->op != XR_LIR_CONDBR ||
+            bool paired = term->op == XR_LIR_SLEEP_RAISE ? probe->op == XR_LIR_SLEEP_GUARD :
+                term->op == XR_LIR_CHANNEL_SEND_RAISE ? xr_lir_channel_wait_guard(probe->op) :
+                probe->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND;
+            if (!paired || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
             if (term->op == XR_LIR_CHANNEL_SEND_RAISE || term->op == XR_LIR_SLEEP_RAISE) {

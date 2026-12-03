@@ -255,6 +255,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_SEND_GUARD: return v->type == XR_LIR_I1 &&
             ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
+        case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: return v->type == XR_LIR_I1 && a == XR_LIR_RECEIVER_I64;
         case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
             ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
@@ -1240,10 +1241,10 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
             if ((v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL ||
-                 v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_GUARD || v->op == XR_LIR_CHANNEL_SEND_RAISE) &&
+                 v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE || xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE) &&
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, (v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE)
-                    ? "sleep landing requires an active cleanup frontier" : (v->op == XR_LIR_CHANNEL_SEND_GUARD || v->op == XR_LIR_CHANNEL_SEND_RAISE)
+                    ? "sleep landing requires an active cleanup frontier" : (xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE)
                     ? "channel send landing requires an active cleanup frontier" : "cancellation landing requires an active cleanup frontier",
                     index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_ARITHMETIC_PANIC &&
@@ -1730,9 +1731,14 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 if (!target[0]) { target[0] = 1; memcpy(target + 1, live, bytes); }
             }
             if (group && !v->edge_count && xr_lir_internal_terminal(v->op)) error = "exit leaves a task group live";
-            if (v->op == XR_LIR_RET)
+            if (v->op == XR_LIR_RET || v->op == XR_LIR_TASK_RAISE_CANCEL ||
+                v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_RAISE)
                 for (size_t k = 0; k < bytes; ++k)
-                    if (live[k]) { error = "return leaves a task owner live"; break; }
+                    if (live[k]) {
+                        error = v->op == XR_LIR_RET ? "return leaves a task owner live" :
+                            "cleanup failure leaves a task owner live";
+                        break;
+                    }
             if (error) { status = xr_lir_internal_error(d, error, function, b + 1, i + 1, &v->source); break; }
         }
     }

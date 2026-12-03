@@ -293,6 +293,9 @@ typedef struct XrLirInstructionView {
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
+static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
+}
 
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. */

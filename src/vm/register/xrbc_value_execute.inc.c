@@ -2123,7 +2123,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             (uint64_t)value : rbc_value_register(stack,activation,access.other)->bits;
         return XRT_MANAGED_OK;
     }
-    case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
+    case XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD: case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
         bool failed;
         bool text = kind == XRT_VALUE_SENDER_STRING;
         if (stack->guarded_wait) {
@@ -2133,7 +2133,10 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             stack->guarded_wait = stack->resuming_wait = false;
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
-            if (text) {
+            if (access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD) {
+                failed = xrt_native_channel_i64_recv_discard_guard(endpoint, &stack->channel_wait,
+                    &activation->send_failure, source);
+            } else if (text) {
                 const XrtStringBacking *value = NULL;
                 status = rbc_value_string_borrow(activation, access.other, &value);
                 if (status != XRT_MANAGED_OK) return status;
@@ -2391,7 +2394,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if ((access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) ||
-        (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
+        (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD ||
+            access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
             access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)

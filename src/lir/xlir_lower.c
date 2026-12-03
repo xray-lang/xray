@@ -1735,6 +1735,12 @@ static bool lower_cleanup_channel_field(const Lower *c, const XrXirFunction *f,
             lower_type(c, pair->parameters[1].type)) != XR_LIR_TYPE_INVALID;
 }
 
+static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    return op->op == XR_XIR_CHANNEL_RECV && lower_lexical_defer_frontier(f, frontier) &&
+        lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_RECEIVER_I64;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
@@ -1744,21 +1750,34 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     }
     bool direct_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
     if (!cleanup_body && direct_spawn) return true;
-    if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
     uint32_t frontier = f->blocks[block].frontier;
+    bool lexical_defer = !cleanup_body && lower_lexical_defer_frontier(f, frontier);
+    if (lexical_defer && (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ)) {
+        XrXirType cell = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, op->args[0]);
+        if (lower_task_type(c, xr_xir_cell_element(c->source->types, cell))) return true;
+    }
+    if (lexical_defer && op->op == XR_XIR_TASK_CANCEL) {
+        const XrXirInstruction *owner = lower_place_definition(f, op->args[0]);
+        if (owner && owner->op == XR_XIR_CELL_READ) {
+            const XrXirInstruction *cell = lower_place_definition(f, owner->args[0]);
+            owner = cell && cell->op == XR_XIR_CELL_NEW ? lower_place_definition(f, cell->args[0]) : NULL;
+        }
+        if (owner && xr_xir_op_is_spawn(owner->op) && !xr_xir_op_is_scoped_spawn(owner->op)) return true;
+    }
+    if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
-    if (!cleanup_body && lower_lexical_defer_frontier(f, frontier)) {
+    if (lexical_defer) {
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&
             xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f, op->args[0])))) return true;
     }
     if (!cleanup_body && lower_cleanup_channel_send(c,f,block,op)) return true;
-    if (!cleanup_body && lower_lexical_defer_frontier(f,frontier) &&
+    if (lexical_defer &&
         (op->op==XR_XIR_TIMER_AFTER_MS || lower_sleep_wrapper(c,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
@@ -2360,9 +2379,15 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             bool guarded_arithmetic = !cleanup_body && block->frontier && lower_cleanup_arithmetic(instruction);
             bool directory_operation = instruction == directory_loop.unwrap || instruction == directory_loop.length ||
                 instruction == directory_loop.push || (array_return && instruction >= array_return);
+            bool discarded_receive = false;
+            if (!cleanup_body && lower_cleanup_receive_candidate(c, f, block->frontier, instruction)) {
+                if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
+                discarded_receive = !scope_reference_uses[i];
+            }
             if (guarded_arithmetic && arithmetic == ARITHMETIC_UNKNOWN)
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
-            if ((block->frontier || cleanup_body) && !directory_operation && !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
+            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive &&
+                !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &literal_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
@@ -4158,6 +4183,14 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             xr_free(owners.forward);
             if (!ok || (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i]))) return false;
             continue;
+        }
+        if (lower_cleanup_receive_candidate(c, f->source, block->frontier, op)) {
+            if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
+            if (!f->scope_reference_uses[i]) {
+                if (!lower_cleanup_guard_edge(f,b,op)) return false;
+                if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
+                continue;
+            }
         }
         if (lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;

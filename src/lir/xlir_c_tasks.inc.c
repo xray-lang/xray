@@ -18,7 +18,7 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
 #include "xlir_c_task_leaf.inc.c"
 
 static bool c_channel_wait(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
+    return xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
 }
 /* An untimed begin is its own cancellation checkpoint and records the mask. */
@@ -1088,11 +1088,14 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
         return;
     }
-    if (v->op == XR_LIR_CHANNEL_SEND_GUARD) {
+    if (xr_lir_channel_wait_guard(v->op)) {
         ++c->task_pc;
-        const char *payload = c_value_type(c, v->operands[0]) == XR_LIR_SENDER_I64 ? "i64" : "string";
-        c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_%s_send_guard(", v->result, payload);
-        c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
+        bool receive = v->op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
+        const char *payload = c_value_type(c, v->operands[0]) == XR_LIR_SENDER_STRING ? "string" : "i64";
+        c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_%s_%s_guard(",
+            v->result, payload, receive ? "recv_discard" : "send");
+        c_value(c, v->operands[0]);
+        if (!receive) { c_text(c, ", "); c_value(c, v->operands[1]); }
         c_format(c, ", &pending, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
         c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
         c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
