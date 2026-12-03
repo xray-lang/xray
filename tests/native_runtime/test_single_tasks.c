@@ -422,6 +422,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations,&failure,scalar_handoff,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, scalar_scope_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,scalar_cancel_inflight,NULL)==XRT_EXECUTION_COMPLETED && atomic_load(&scalar_returned));
     CHECK(xrt_run_embedded(locations,&failure,scalar_cancel_inflight,&failure)==XRT_EXECUTION_COMPLETED && atomic_load(&scalar_returned));
     CHECK(xrt_run_embedded(locations,&failure,scalar_allocation_failure,NULL)==XRT_EXECUTION_FAILURE);
