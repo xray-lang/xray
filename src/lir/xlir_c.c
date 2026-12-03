@@ -62,12 +62,12 @@ typedef struct LirC {
     uint16_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
-    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled, parked_record; } *task_live;
+    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled, parked_aggregate; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame, task_parks_records;
+    bool task_parks_frame, task_parks_aggregates;
     bool tasks, channels, explicit_checkpoint;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the

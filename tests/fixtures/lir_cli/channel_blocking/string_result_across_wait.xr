@@ -1,0 +1,26 @@
+import time
+
+fn delay() { time.sleep(1) }
+
+fn show(value: Recv<string>) {
+    print(match (value) { Recv.Value { value: text } => text, _ => "lost" })
+}
+
+fn example() {
+    const (tx, rx) = Channel<string>(1)
+    const n = 4
+    tx.send("across await ${n}")
+    const first = rx.recv()
+    const job = go delay()
+    await job
+    show(first)
+    tx.send("across call ${n}")
+    const second = rx.tryRecv()
+    delay()
+    show(second)
+    tx.send("across select ${n}")
+    const third = rx.recv()
+    select { item from rx => { print(item) } after 1 => {} }
+    show(third)
+}
+example()
