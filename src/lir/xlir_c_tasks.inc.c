@@ -22,7 +22,7 @@ static bool c_channel_checked(XrLirOp op) {
 
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
+        c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
         op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
 
@@ -935,6 +935,13 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t arg = v->operands[0];
+    if (v->op == XR_LIR_TASK_POLL) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, site);
+        c_format(c, "    xrt_native_task_poll_into(v%" PRIu32 ", &xrl_value_image, UINT32_C(%" PRIu32 "), (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n",
+            arg, home->type, home->offset, site);
+        return;
+    }
     if (v->op == XR_LIR_TASK_CANCEL) {
         c_format(c, "    xrt_native_task_cancel(v%" PRIu32 ", %" PRIu32 ");\n", arg, site);
         return;

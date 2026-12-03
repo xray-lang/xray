@@ -10,6 +10,7 @@
  *   Publish each context owner before the next fallible operation. The enclosing
  *   execution drains the same storage on normal return and longjmp recovery.
  */
+#include "xnative_task.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
@@ -674,6 +675,14 @@ static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t t
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+XRAY_API void xrt_native_task_poll_into(XrtTaskId task, const XrtValueImage *image,
+    uint32_t optional, void *destination, uint32_t source_id) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(image, optional, &plan);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_single_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 enum { NATIVE_VALUE_HOMES_INLINE = 16 };
 static XrtManagedStatus native_value_homes(const XrtManagedFrameSpec *spec, const XrtValueImage *image,

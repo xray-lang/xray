@@ -230,10 +230,10 @@ static void c_format(LirC *c, const char *format, ...) {
     c_bytes(c, buffer, (size_t) length);
 }
 static bool c_managed_leaf(XrLirType type) {
-    return xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
+    return xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(type)) return "XrtManagedHeader *";
+    if (xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type)) return "XrtManagedHeader *";
     if (xr_lir_task_type(type)) return "XrtTaskId";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
@@ -839,7 +839,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
-        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
+        case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
             if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
                 c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {

@@ -14,6 +14,9 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+struct XrtValueImage;
+XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
+    uint32_t optional_type, void *destination, uint32_t source_id);
 /* The task scheduler of the execution running on this thread. A task never
  * moves to another scheduler, so a step may keep it across suspensions and
  * pass it to the operations that park the running task. */

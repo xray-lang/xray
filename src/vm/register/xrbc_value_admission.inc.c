@@ -908,6 +908,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE:
         return rbc_channel_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_TASK_POLL: {
+        const XrLirValueHome *result = rbc_value_home(code, a.result);
+        XrtValueKind success = XRT_VALUE_UNIT;
+        return result && !a.first && !a.index && !a.count && !a.other && !a.window &&
+            rbc_value_inline(module, code, a.result, true) &&
+            xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
+            rbc_value_scalar(code, function, a.source, success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
+    }
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:

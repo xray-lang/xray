@@ -1,0 +1,22 @@
+fn worker(n: i64) -> string { return "value-${n}" }
+fn show(item: TaskResult<string,Never>?) {
+    if (item == null) { print("pending"); return }
+    match (item!) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Panic { info: _ } => print("panic"),
+        TaskResult.Error { error: _ } => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+fn source(n: i64) {
+    var saved: TaskResult<string,Never>? = null
+    {
+        var task = go worker(n)
+        show(task.poll())
+        print(await task)
+        saved = task.poll()
+        show(task.poll())
+    }
+    show(saved)
+}
+source(21)

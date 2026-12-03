@@ -274,6 +274,35 @@ static void string_observations(void *context) {
 }
 
 
+static XrtTaskResult fail_with_message(const int64_t *args, uint32_t count) {
+    XrtTaskResult text = complete_string(args, count);
+    xrt_message_panic_take(&text.string, 445, 1);
+}
+static void observe_failure(void *context) {
+    XrtManagedHeader **saved = context;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtTaskId task = xrt_native_task_spawn(fail_with_message, NULL, 0, 1);
+    XrtTaskResult outcome = {0};
+    bool ready = true;
+    CHECK(xrt_single_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && !ready);
+    CHECK(xrt_single_await(scheduler, task, &outcome) == XRT_MANAGED_OK && outcome.kind == XRT_TASK_PANIC);
+    CHECK(xrt_task_failure_snapshot(scheduler, outcome, &saved[0]) == XRT_MANAGED_OK);
+    CHECK(xrt_single_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && ready);
+    CHECK(xrt_task_failure_snapshot(scheduler, outcome, &saved[1]) == XRT_MANAGED_OK);
+    xrt_native_task_release(task, 1);
+}
+static void inspect_failure_after_shutdown(XrtManagedHeader **saved) {
+    const XrtTaskResult *first = xrt_task_failure_snapshot_borrow(saved[0]);
+    const XrtTaskResult *second = xrt_task_failure_snapshot_borrow(saved[1]);
+    CHECK(first && second && first->failure != second->failure && first->value == 445 && second->source_id == 1);
+    CHECK(first->failure->kind == XRT_FAILURE_MESSAGE_PANIC && second->failure->kind == XRT_FAILURE_MESSAGE_PANIC);
+    XrtManagedHeader *message = first->failure->detail.message.message;
+    CHECK(message == second->failure->detail.message.message && !xrt_task_failure_snapshot_borrow(message));
+    CHECK(xr_signed_rc_read(&message->references) == 2);
+    xrt_managed_drop(saved[0]);
+    CHECK(xr_signed_rc_read(&message->references) == 1);
+    xrt_managed_drop(saved[1]);
+}
 static void detached_failure(void *context) {
     const char *mode=context;
     if (strcmp(mode,"array")==0) { task_array_unobserved(); return; }
@@ -339,6 +368,9 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtManagedHeader *observations[2] = {0};
+    CHECK(xrt_run_embedded(locations,&failure,observe_failure,observations)==XRT_EXECUTION_COMPLETED);
+    inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);

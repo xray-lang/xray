@@ -1,0 +1,18 @@
+fn maybe(n: i64) -> TaskResult<i64,Never>? {
+    if (n == 0) { return null }
+    if (n == 1) { return TaskResult<i64,Never>.Cancelled }
+    return TaskResult<i64,Never>.Success { value: n }
+}
+fn show(n: i64) {
+    const opt = maybe(n)
+    if (opt == null) { print("none"); return }
+    match (opt!) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error: _ } => print("error"),
+        TaskResult.Panic { info: _ } => print("panic"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+show(0)
+show(1)
+show(42)

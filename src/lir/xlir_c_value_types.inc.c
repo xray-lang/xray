@@ -85,6 +85,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_F64: return "double";
     case XRT_VALUE_FUNCTION: return "XrtFunction";
     case XRT_VALUE_SLICE_I64: case XRT_VALUE_SLICE_U8: return "XrtReadonlyWindow";
+    case XRT_VALUE_PANIC_INFO: case XRT_VALUE_ERASED_ERROR:
     case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
     case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
     case XRT_VALUE_CELL: case XRT_VALUE_STRING: case XRT_VALUE_ARRAY_I64: case XRT_VALUE_ARRAY_STRING:

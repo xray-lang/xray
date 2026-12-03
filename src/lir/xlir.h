@@ -70,8 +70,13 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
     XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING, XR_LIR_TASK_STRING,
+    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR,
     XR_LIR_TYPE_COUNT
 };
+
+static inline bool xr_lir_failure_snapshot(XrLirType type) {
+    return type == XR_LIR_PANIC_INFO || type == XR_LIR_ERASED_ERROR;
+}
 
 static inline bool xr_lir_task_type(XrLirType type) {
     return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING;

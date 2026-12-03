@@ -45,6 +45,7 @@
 #include "../xir/xxir_os_native.h"
 #include "../xir/xxir_native_callable.h"
 #include "../xir/xxir_target.h"
+#include "../xir/xxir_task_result.h"
 #include "../shared/xnative_host_leaf.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
@@ -594,6 +595,8 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     XrLirRecordField *fields = field_count ? lower_alloc(c, field_count, sizeof(*fields)) : NULL;
     XrLirSumVariant *variants = lower_alloc(c, description.variant_count, sizeof(*variants));
     if ((field_count && !fields) || !variants) { xr_free(fields); return false; }
+    XrXirTaskResultType task_result = {0};
+    bool observation = xr_xir_task_result_type_info(c->source->types, type, &task_result);
     bool error = c->error_types && c->error_types[index]==LOWER_ERROR_PLAIN;
     bool named = error || (!field_count && !description.instance->argument_count);
     bool good = true;
@@ -609,7 +612,9 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             XrXirFieldDescription member = {0};
             if (!lower_record_member(c, &description, variant.field_begin + f, &member)) { good = false; break; }
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
-            if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
+            if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
+            else if (observation && member.type == XR_XIR_PANIC_INFO) carrier = XR_LIR_PANIC_INFO;
+            else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
@@ -858,7 +863,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
-        case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED:
+        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
@@ -3975,6 +3980,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
                 if (!lower_cleanup_cancel_edge(f,b)) return false;
             } else if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check))) return false;
+        } else if (!handled && op->op == XR_XIR_TASK_POLL) {
+            XrLirValue task;
+            if (!lower_value(f, op->args[0], &task) || !lower_receive_type(c, op->type)) return false;
+            XrLirInstruction poll = {.op=XR_LIR_TASK_POLL, .type=lower_type(c, op->type),
+                .operands=&task, .operand_count=1, .source=lower_call_point(c)};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &poll, &f->values[result]))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_CANCEL) {
             XrLirValue task;
             if (!lower_value(f, op->args[0], &task)) return false;
