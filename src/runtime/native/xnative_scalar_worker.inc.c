@@ -46,14 +46,13 @@ static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *
     return function(context).result;
 }
 static XrtTaskResult scalar_execute_job(const XrtScalarJob *job) {
-    if (job->owned) {
-        XrtTaskStep step = job->owned(job->context);
-        if (job->atomic) XR_CHECK(!step.wait_for && !step.resume && !step.frame && !step.drop_frame &&
-            ((step.result.kind == XRT_TASK_VALUE && !step.result.failure) || step.result.failure),
-            "an atomic step publishes only its synchronous scalar or failure");
-        return step.result;
-    }
-    return scalar_entry(job->function,job->arguments,job->count);
+    if (!job->owned) return scalar_entry(job->function,job->arguments,job->count);
+    if (!job->atomic) return scalar_owned_entry(job->owned,job->context);
+    XrtTaskStep step = job->owned(job->context);
+    XR_CHECK(!step.wait_for && !step.resume && !step.frame && !step.drop_frame &&
+        ((step.result.kind == XRT_TASK_VALUE && !step.result.failure) || step.result.failure),
+        "an atomic step publishes only its synchronous scalar or failure");
+    return step.result;
 }
 /* Prefer local work. After a miss, start at a different victim and visit
  * each lane at most once. The queued count avoids empty-pool scans. */
