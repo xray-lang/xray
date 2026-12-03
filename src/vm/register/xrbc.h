@@ -633,9 +633,10 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const Xr
  * The descriptor is copied before guest execution. The host and callback
  * contexts are borrowed until return. Invalid input does not consume the
  * execution. The host callback returns normally, and a parked guest failure
- * is delivered through the ordinary owned outcome after uninstall. */
+ * is delivered through the ordinary owned outcome after uninstall. A caller
+ * enabling receives_temp accepts the same rollback ownership as below. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
-    XrtSynchronousRoot run_host, void *context);
+    XrtSynchronousRoot run_host, void *context, bool receives_temp);
 /* A receiving caller accepts responsibility for a temporary-path owner and
  * must take it before discarding a failure outcome. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);

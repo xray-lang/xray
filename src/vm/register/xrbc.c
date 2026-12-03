@@ -1430,14 +1430,15 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
-    } else if (hooks.host) {
-        status = xrt_run_embedded_owned(outcome->locations, &outcome->failure, rbc_hosted_root, hooks.host,
-            &execution->values);
-    } else status = hooks.receives_temp ?
-        xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, &outcome->temp) :
-        xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, hooks.control);
+    } else {
+        XrtSynchronousRoot root = hooks.host ? rbc_hosted_root : xr_rbc_root;
+        void *context = hooks.host ? (void *)hooks.host : execution;
+        status = hooks.receives_temp ?
+            xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, root, context,
+                &execution->values, &outcome->temp) :
+            xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
+                &execution->values, hooks.control);
+    }
     if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_OUTPUT)
         outcome->status = XR_RBC_OUTPUT_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TYPED_PANIC)
@@ -1481,10 +1482,10 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *execution, const XrtHostLoop *loop,
-    XrtSynchronousRoot run_host, void *context) {
+    XrtSynchronousRoot run_host, void *context, bool receives_temp) {
     if (!loop || !loop->post || !loop->quit || !run_host) return NULL;
     XrRbcHostedRoot host = {.execution=execution,.loop=*loop,.run_host=run_host,.context=context};
-    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host});
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host,.receives_temp=receives_temp});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *execution) {
