@@ -369,7 +369,9 @@ static void *blocking_monitor(void *context) {
 
 static bool blocking_ensure_monitor(XrtBlockingPool *pool) {
     if (xr_thread_is_valid(pool->monitor)) return true;
-    if (!xr_thread_create(&pool->monitor,blocking_monitor,pool)) return false;
+    xr_thread_t monitor = {0};
+    if (!xr_thread_create(&monitor,blocking_monitor,pool)) return false;
+    pool->monitor = monitor;
     if (pool->execution.tasks->exit_on_blocking_exhaustion)
         pool->reporter_started = xr_thread_create(&pool->reporter,blocking_reporter,pool);
     return true;
