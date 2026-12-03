@@ -1719,6 +1719,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         bool cleanup = v->op == XR_LIR_CALL && c->request->module->functions[v->callee - 1].cleanup_owner != 0;
+        const XrLirBlockData *call_block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+        bool parks_sleep_failure = cleanup &&
+            call_block->instructions[call_block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE;
         const char *owner_kind = forward ? NULL : c_task_owner_kind(v->type);
         if (owner_kind) c_values_ensure(c, site);
         bool indirect = v->op == XR_LIR_CALL_INDIRECT;
@@ -1800,6 +1803,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_type(body->values[id - 1].type))
                 c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
         c_text(c, "        frame = next;\n");
+        if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
         /* A completed direct call normally carries only a value. Avoid passing
@@ -1811,6 +1815,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c->homes->values[v->result].first_owner, site);
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
+        if (parks_sleep_failure) c_text(c, "    xrl_sleep_failure = frame->sleep_failure;\n");
         if (owner_kind) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);

@@ -1,0 +1,13 @@
+import time
+
+fn child(n: i64) -> i64 { return 20 / n }
+
+fn waiting() {
+    defer {
+        const task = go child(0)
+        print(await task)
+    }
+    time.sleep(1)
+}
+
+waiting()
