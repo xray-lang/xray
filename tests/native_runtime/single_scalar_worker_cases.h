@@ -75,6 +75,37 @@ static void scalar_handoff(void *unused) {
     CHECK(xrt_single_release(s,a)==XRT_MANAGED_OK && xrt_single_release(s,b)==XRT_MANAGED_OK);
 }
 
+static void scalar_scope_handoff(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t), 1);
+    int64_t zero = 0, one = 1, cancelled_index = 0;
+    atomic_store(&scalar_arrivals, 0);
+    XrtTaskId a = xrt_native_scope_submit_scalar(scope, scalar_meet, &zero, 1, 1);
+    XrtTaskId b = xrt_native_scope_submit_scalar(scope, scalar_meet, &one, 1, 1);
+    XrtTaskId cancelled = xrt_native_scope_submit_scalar(scope, scalar_meet, &cancelled_index, 1, 1);
+    CHECK(a && b && cancelled);
+    CHECK(xrt_single_cancel(scheduler, cancelled, 1) == XRT_MANAGED_OK);
+
+    void *frame = NULL;
+    XrtTaskResult result = {0};
+    XrtTaskId join = xrt_native_scope_poll(scope, &frame, &result, 1);
+    CHECK(join && frame);
+    CHECK(xrt_single_await(scheduler, join, &result) == XRT_MANAGED_OK);
+    xrt_native_scope_finish(scope, result, 1);
+    xrt_native_task_frame_free(frame);
+
+    CHECK(xrt_single_await(scheduler, a, &result) == XRT_MANAGED_OK && result.value == 30);
+    CHECK(xrt_single_await(scheduler, b, &result) == XRT_MANAGED_OK && result.value == 31);
+    CHECK(xrt_single_await(scheduler, cancelled, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
+    CHECK(scalar_thread_markers[0] != scalar_thread_markers[1]);
+    CHECK(xrt_single_release(scheduler, a) == XRT_MANAGED_OK);
+    CHECK(xrt_single_release(scheduler, b) == XRT_MANAGED_OK);
+    CHECK(xrt_single_release(scheduler, cancelled) == XRT_MANAGED_OK);
+    CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
+}
+
 static atomic_bool scalar_started, scalar_continue, scalar_returned;
 static XrtTaskResult scalar_hold(const int64_t *args,uint32_t count) {
     CHECK(count==1);
