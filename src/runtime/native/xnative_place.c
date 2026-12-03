@@ -18,6 +18,7 @@ typedef struct PlaceLocation {
     XrtManagedSlotLocation slot;
     const XrtExternalOwner *external;
     XrtPlaceNull nulls;
+    bool entered;
 } PlaceLocation;
 static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
     if ((place.nulls != XRT_PLACE_NONNULL && place.nulls != XRT_PLACE_NULLABLE) ||
@@ -183,16 +184,10 @@ static XrtPlace edge_place(const XrtPlaceEdge *edges, size_t index) {
     size_t row = index / 3;
     return index % 3 == 0 ? edges[row].source : index % 3 == 1 ? edges[row].destination : edges[row].temporary;
 }
-static bool edge_first_domain(const PlaceLocation *locations, size_t index, XrtManagedSlotLocation domain) {
-    for (size_t previous = 0; previous < index; ++previous)
-        if (xrt_managed_domain_same(locations[previous].slot, domain)) return false;
-    return true;
-}
 static void edge_unlock(const PlaceLocation *locations, size_t nodes) {
     while (nodes) {
-        size_t index = --nodes;
-        if (edge_first_domain(locations, index, locations[index].slot))
-            xrt_managed_domain_leave(locations[index].slot);
+        const PlaceLocation *location = &locations[--nodes];
+        if (location->entered) xrt_managed_domain_leave(location->slot);
     }
 }
 static XrtManagedStatus edge_preflight(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
@@ -248,18 +243,27 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
     /* The synchronous borrow keeps these addresses and descriptors stable, so
      * each location is resolved once. Pending tokens, owner values and guard
      * state are still read under lock. */
+    bool one_domain = true;
     for (size_t i = 0; i < nodes; ++i) {
         XrtManagedStatus status = place_location(edge_place(edges, i), &locations[i]);
         if (status != XRT_MANAGED_OK) { edge_unlock(locations, i); return status; }
+        /* Generated loop edges often move every owner within one guarded
+         * frame. Aliases in that prefix already have the same domain. */
+        XrtManagedSlotLocation slot = locations[i].slot;
+        if (i && one_domain && xrt_managed_domain_same(locations[0].slot, slot)) continue;
+        if (i) one_domain = false;
+        bool needs_entry = true;
         for (size_t p = 0; p < i; ++p) {
-            if (locations[p].slot.owner == locations[i].slot.owner &&
-                !xrt_managed_domain_same(locations[p].slot, locations[i].slot)) {
+            bool aliases_owner = locations[p].slot.owner == slot.owner;
+            if ((needs_entry || aliases_owner) && xrt_managed_domain_same(locations[p].slot, slot)) needs_entry = false;
+            else if (aliases_owner) {
                 edge_unlock(locations, i); return XRT_MANAGED_ARGUMENT;
             }
         }
-        if (edge_first_domain(locations, i, locations[i].slot)) {
-            status = xrt_managed_domain_enter(locations[i].slot);
+        if (needs_entry) {
+            status = xrt_managed_domain_enter(slot);
             if (status != XRT_MANAGED_OK) { edge_unlock(locations, i); return status; }
+            locations[i].entered = true;
         }
     }
     XrtManagedStatus status = edge_preflight(edges, locations, count);
