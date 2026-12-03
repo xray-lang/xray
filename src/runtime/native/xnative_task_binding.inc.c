@@ -1,0 +1,71 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xnative_task_binding.inc.c - Immutable bindings owned by this scheduler's tasks
+ */
+struct XrtTaskBinding {
+    XrtTaskBinding *previous;
+    XrtManagedHeader *key, *box;
+    size_t owners;
+    XrtTaskId task;
+};
+static XrtTaskBinding **binding_head(XrtSingleScheduler *scheduler) {
+    return scheduler->current ? &scheduler->current->bindings : &scheduler->root_bindings;
+}
+static XrtTaskBinding *binding_retain(XrtTaskBinding *binding) {
+    /* Every owner occupies a distinct pointer slot in the scheduler or in a live node. */
+    if (binding) ++binding->owners;
+    return binding;
+}
+static void binding_release(XrtSingleScheduler *scheduler,XrtTaskBinding *binding) {
+    while (binding && --binding->owners == 0) {
+        XrtTaskBinding *previous=binding->previous;
+        xrt_managed_drop(binding->box);
+        xrt_managed_drop(binding->key);
+        xrt_managed_metadata_free(scheduler->billing,binding,sizeof(*binding));
+        binding=previous;
+    }
+}
+static void binding_clear(XrtSingleScheduler *scheduler,XrtTaskBinding **head) {
+    XrtTaskBinding *binding=*head;
+    *head=NULL;
+    binding_release(scheduler,binding);
+}
+XR_FUNC XrtManagedHeader *xrt_single_binding_lookup(XrtSingleScheduler *scheduler,XrtManagedHeader *key) {
+    for (XrtTaskBinding *p=scheduler?*binding_head(scheduler):NULL;p;p=p->previous)
+        if (p->key==key) return p->box;
+    return key;
+}
+XR_FUNC XrtManagedStatus xrt_single_binding_push(XrtSingleScheduler *scheduler,XrtManagedHeader *key,XrtManagedHeader *box) {
+    if (!key || !box || key->ops!=box->ops) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status=prepare(scheduler);
+    if (status!=XRT_MANAGED_OK) return status;
+    void *storage=NULL;
+    status=xrt_managed_metadata_allocate(scheduler->billing,sizeof(XrtTaskBinding),&storage);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!xrt_managed_retain(key)) status=XRT_MANAGED_REFCOUNT;
+    else if (!xrt_managed_retain(box)) {
+        xrt_managed_drop(key);
+        status=XRT_MANAGED_REFCOUNT;
+    }
+    if (status!=XRT_MANAGED_OK) {
+        xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
+        return status;
+    }
+    XrtTaskBinding **head=binding_head(scheduler);
+    XrtTaskBinding *binding=storage;
+    *binding=(XrtTaskBinding){*head,key,box,1,scheduler->current?scheduler->current->id:0};
+    *head=binding;
+    return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_binding_pop(XrtSingleScheduler *scheduler) {
+    if (!scheduler) return XRT_MANAGED_ARGUMENT;
+    XrtTaskBinding **head=binding_head(scheduler),*binding=*head;
+    if (!binding || binding->task!=(scheduler->current?scheduler->current->id:0)) return XRT_MANAGED_ARGUMENT;
+    *head=binding_retain(binding->previous);
+    binding_release(scheduler,binding);
+    return XRT_MANAGED_OK;
+}

@@ -7,13 +7,15 @@
  * xxir_source_cleanup.inc.c - Lexical cleanup bodies without closure objects
  */
 static bool source_defer(SourceContext *ctx, AstNode *node) {
-    AstNode *block = node->as.defer_stmt.body;
+    return source_register_cleanup(ctx,node,node->as.defer_stmt.body,false);
+}
+static bool source_register_cleanup(SourceContext *ctx,AstNode *node,AstNode *block,bool restore_binding) {
     uint32_t outer = ctx->function;
     SourceFunction *owner = &ctx->bodies[outer];
     if (!block || block->type != AST_BLOCK || !owner->lexical_depth)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "defer requires an enclosing real block and a block body");
     SourceCaptureScan scan = {ctx, NULL, NULL, 0, 0, NULL, NULL, false};
-    if (!capture_scan(block, &scan)) return false;
+    if (!restore_binding && !capture_scan(block, &scan)) return false;
     for (SourceCapture *p = scan.captures; p; p = p->next) if (p->source->construction) {
         uint32_t fields = xr_xir_type_node(&ctx->types, p->source->type)->nominal.field_count;
         if (fields > 65536 || scan.count - 1 > 65536 - fields)
@@ -57,7 +59,9 @@ static bool source_defer(SourceContext *ctx, AstNode *node) {
     SourceFact *facts = ctx->facts;SourceEpoch *epochs=ctx->epochs; uint32_t alternatives = ctx->flow_alternatives;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
     ctx->facts = NULL;ctx->epochs=NULL; ctx->flow_alternatives = 0;
-    bool ok = source_capture_parameters(ctx, node, &scan) && statement(ctx, block, false) && finish_body(ctx);
+    bool ok = source_capture_parameters(ctx, node, &scan) &&
+        (restore_binding ? source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_LOCAL_POP,.type=XR_XIR_UNIT},NULL) :
+         statement(ctx, block, false)) && finish_body(ctx);
     if (ok) {
         XrXirSourceDeclaration *query = (XrXirSourceDeclaration *)&ctx->query.declarations[body->declaration - 1];
         query->type = source_query_type(ctx, XR_XIR_UNIT); query->generic_parent = body->generic_owner;

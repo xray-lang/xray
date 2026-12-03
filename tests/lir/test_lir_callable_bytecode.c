@@ -1058,7 +1058,51 @@ static void class_owners_outlive_programs(void) {
     xrt_billing_owner_drop(billing);
 }
 
+/* Both the shadow box and the default box must survive the binding or key that supplied them. */
+static void task_local_lookup_owns_its_result(void) {
+    CArrayFixture fixture = {0};
+    OK(xr_lir_module_create(NULL, &fixture.module));
+    XrLirModule *module = fixture.module;
+    XrLirType row = 0, handle = 0;
+    XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+    XrLirRecordIdentity identity = {.module="bindings", .module_length=8, .name="Box", .name_length=3};
+    OK(xr_lir_record_type(module, &identity, &field, 1, &row));
+    OK(xr_lir_internal_class_type(module, row, 0, &handle));
+    XrLirFunction root = {0};
+    XrLirBlock block = {0};
+    OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_I64}, &root));
+    OK(xr_lir_define_function(module, root));
+    OK(xr_lir_add_block(module, root, NULL, 0, &block));
+    OK(xr_lir_set_entry(module, root, block));
+
+    XrLirValue initial = ca_constant(&fixture, block, 7), replacement = ca_constant(&fixture, block, 42);
+    XrLirValue key = ca_value(&fixture, block, XR_LIR_CLASS_NEW, handle, &initial, 1);
+    XrLirValue box = ca_value(&fixture, block, XR_LIR_CLASS_NEW, handle, &replacement, 1);
+    XrLirValue binding[] = {key, box};
+    OK(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_TASK_LOCAL_PUSH,
+        .type=XR_LIR_UNIT, .operands=binding, .operand_count=2}));
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&box, .operand_count=1};
+    OK(xr_lir_emit_effect(module, block, &drop));
+    XrLirValue bound = ca_value(&fixture, block, XR_LIR_TASK_LOCAL_LOOKUP, handle, &key, 1);
+    OK(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_TASK_LOCAL_POP, .type=XR_LIR_UNIT}));
+    XrLirValue restored = ca_value(&fixture, block, XR_LIR_TASK_LOCAL_LOOKUP, handle, &key, 1);
+    drop.operands = &key;
+    OK(xr_lir_emit_effect(module, block, &drop));
+    XrLirValue first = ca_value(&fixture, block, XR_LIR_CLASS_FIELD, XR_LIR_I64, &bound, 1);
+    XrLirValue last = ca_value(&fixture, block, XR_LIR_CLASS_FIELD, XR_LIR_I64, &restored, 1);
+    drop.operands = &bound;
+    OK(xr_lir_emit_effect(module, block, &drop));
+    drop.operands = &restored;
+    OK(xr_lir_emit_effect(module, block, &drop));
+    ca_return(&fixture, block, ca_binary(&fixture, block, XR_LIR_ADD, first, last));
+    OK(xr_lir_module_finish(module, NULL));
+    XrRbcProgram *program = compile(module, root);
+    xr_lir_module_destroy(module);
+    execute(program, 49);
+}
+
 int main(void) {
+    task_local_lookup_owns_its_result();
     pure_captures();
     class_owners_outlive_programs();
     frame_construction_proofs();

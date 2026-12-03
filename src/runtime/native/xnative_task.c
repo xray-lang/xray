@@ -31,6 +31,7 @@ static XrtManagedStatus prepare(XrtSingleScheduler *s) {
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     return s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
 }
+#include "xnative_task_binding.inc.c"
 static XrtSingleTask *lookup(XrtSingleScheduler *s, XrtTaskId id) {
     if (!s || !s->capacity || !id || s->disposing) return NULL;
     XrtSingleTask *t = s->buckets[id % s->capacity];
@@ -79,6 +80,7 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
     if (status!=XRT_MANAGED_OK) return status;
     XrtSingleTask *t=block;
     *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count,.private_event=event};
+    if (!event) t->bindings=binding_retain(*binding_head(s));
     if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
     size_t slot=t->id % s->capacity;
     t->hash_next=s->buckets[slot];
@@ -119,6 +121,7 @@ static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
     if (xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
     xrt_execution_failure_drop(&t->failure);
+    binding_clear(s,&t->bindings);
     size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
     if (t->private_event && !s->disposing) xrt_metadata_spare_return(s->billing, &s->event_record, t, bytes);
     else xrt_managed_metadata_free(s->billing,t,bytes);
@@ -286,6 +289,7 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
 }
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->state=TASK_DONE;
+    binding_clear(s,&t->bindings);
     t->completion_order=++s->completions;
     if (!t->private_event) {
         if (s->races) race_finished(s,t);
@@ -649,6 +653,7 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
             t=next;
         }
     }
+    binding_clear(s,&s->root_bindings);
     scope_dispose_all(s);
     xrt_metadata_spare_dispose(s->billing, &s->event_record);
     xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
@@ -687,6 +692,15 @@ XRAY_API void xrt_native_task_name(XrtTaskId id, const char *bytes, uint32_t len
 }
 XRAY_API void xrt_native_task_cancel(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_cancel(xrt_execution_tasks(),id,source),source);
+}
+XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key) {
+    return xrt_single_binding_lookup(xrt_execution_tasks(),key);
+}
+XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader *box,uint32_t source) {
+    check_status(xrt_single_binding_push(xrt_execution_tasks(),key,box),source);
+}
+XRAY_API void xrt_native_task_local_pop(uint32_t source) {
+    check_status(xrt_single_binding_pop(xrt_execution_tasks()),source);
 }
 XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_retain(xrt_execution_tasks(),id),source);

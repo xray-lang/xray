@@ -15,6 +15,7 @@
  *   image and construction path generated C uses, with no source compilation.
  */
 #include "runtime/native/xnative_value.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_place.h"
 #include "runtime/native/xnative_value_image.h"
@@ -416,6 +417,121 @@ static void check_inline_class_row(const XrtArrayBacking *array, const XrtValueP
     CHECK(actual == expected);
 }
 
+typedef struct TaskBindingProbe {
+    XrtSingleScheduler *scheduler;
+    XrtManagedHeader *key,*outer;
+} TaskBindingProbe;
+static XrtTaskStep observe_binding(void *context,uint32_t worker,const int64_t *arguments,uint32_t count) {
+    TaskBindingProbe *probe=context;
+    (void)worker;(void)arguments;
+    CHECK(!count && xrt_single_binding_lookup(probe->scheduler,probe->key)==probe->outer);
+    CHECK(xrt_single_binding_pop(probe->scheduler)==XRT_MANAGED_ARGUMENT);
+    OK(xrt_single_binding_push(probe->scheduler,probe->key,probe->key));
+    CHECK(xrt_single_binding_lookup(probe->scheduler,probe->key)==probe->key);
+    return (XrtTaskStep){.result={.value=7}};
+}
+typedef struct SuspendedBindingProbe {
+    TaskBindingProbe binding;
+    XrtTaskId wait;
+    unsigned started, resumed, dropped;
+} SuspendedBindingProbe;
+
+static void drop_binding_frame(void *raw) {
+    ++((SuspendedBindingProbe *)raw)->dropped;
+}
+static XrtTaskStep resume_with_binding(void *raw,XrtTaskResult result) {
+    SuspendedBindingProbe *p=raw;
+    ++p->resumed;
+    CHECK(xrt_single_binding_lookup(p->binding.scheduler,p->binding.key)==p->binding.key);
+    OK(xrt_single_binding_pop(p->binding.scheduler));
+    CHECK(xrt_single_binding_lookup(p->binding.scheduler,p->binding.key)==p->binding.outer);
+    return (XrtTaskStep){.result=result};
+}
+static XrtTaskStep wait_with_binding(void *raw,uint32_t worker,const int64_t *args,uint32_t count) {
+    (void)worker;
+    (void)args;
+    CHECK(!count);
+    SuspendedBindingProbe *p=raw;
+    ++p->started;
+    CHECK(xrt_single_binding_lookup(p->binding.scheduler,p->binding.key)==p->binding.outer);
+    OK(xrt_single_binding_push(p->binding.scheduler,p->binding.key,p->binding.key));
+    return (XrtTaskStep){.wait_for=p->wait,.resume=resume_with_binding,.frame=p,.drop_frame=drop_binding_frame};
+}
+static XrtTaskStep finish_sentinel(void *raw,uint32_t worker,const int64_t *args,uint32_t count) {
+    (void)raw;
+    (void)worker;
+    (void)args;
+    (void)count;
+    return (XrtTaskStep){.result={.value=87}};
+}
+static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader *key,XrtManagedHeader *box,
+                                       bool cancel) {
+    XrtValueRoot values={0};
+    XrtSingleScheduler scheduler={.values=&values,.billing=billing};
+    SuspendedBindingProbe probe={.binding={&scheduler,key,box}};
+    const int32_t key_owners=xr_signed_rc_read(&key->references);
+    const int32_t box_owners=xr_signed_rc_read(&box->references);
+    const XrtBillingStats before=xrt_billing_owner_stats(billing);
+    XrtTaskId child=0,sentinel=0;
+    XrtTaskResult result={0};
+    OK(xrt_single_promise(&scheduler,&probe.wait));
+    OK(xrt_single_binding_push(&scheduler,key,box));
+    OK(xrt_single_spawn(&scheduler,wait_with_binding,&probe,0,NULL,0,&child));
+    OK(xrt_single_binding_pop(&scheduler));
+    OK(xrt_single_spawn(&scheduler,finish_sentinel,NULL,0,NULL,0,&sentinel));
+    OK(xrt_single_await(&scheduler,sentinel,&result));
+    CHECK(result.value==87 && probe.started==1 && !probe.resumed && !probe.dropped);
+    if (cancel) {
+        OK(xrt_single_cancel(&scheduler,child,91));
+        OK(xrt_single_await(&scheduler,child,&result));
+        CHECK(result.kind==XRT_TASK_CANCELLED && result.source_id==91 && probe.resumed==1 && probe.dropped==1);
+        CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&box->references)==box_owners);
+    }
+    xrt_single_dispose(&scheduler);
+    CHECK(probe.dropped==1 && xr_signed_rc_read(&key->references)==key_owners &&
+          xr_signed_rc_read(&box->references)==box_owners);
+    const XrtBillingStats after=xrt_billing_owner_stats(billing);
+    CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
+}
+static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *key,XrtManagedHeader *outer,
+                                   XrtManagedHeader *foreign) {
+    XrtValueRoot values={0};
+    XrtSingleScheduler scheduler={.values=&values,.billing=billing};
+    const XrtBillingStats before=xrt_billing_owner_stats(billing);
+    const int32_t key_owners=xr_signed_rc_read(&key->references);
+    const int32_t outer_owners=xr_signed_rc_read(&outer->references);
+    CHECK(xrt_single_binding_lookup(NULL,key)==key);
+    CHECK(xrt_single_binding_pop(&scheduler)==XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_single_binding_push(&scheduler,key,foreign)==XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(billing,0);
+    CHECK(xrt_single_binding_push(&scheduler,key,outer)==XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing,SIZE_MAX);
+    atomic_store(&key->references,INT32_MAX);
+    CHECK(xrt_single_binding_push(&scheduler,key,outer)==XRT_MANAGED_REFCOUNT);
+    atomic_store(&key->references,key_owners);
+    CHECK(xr_signed_rc_read(&outer->references)==outer_owners);
+    atomic_store(&outer->references,INT32_MAX);
+    CHECK(xrt_single_binding_push(&scheduler,key,outer)==XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&key->references)==key_owners);
+    atomic_store(&outer->references,outer_owners);
+    CHECK(xrt_single_binding_lookup(&scheduler,key)==key);
+    OK(xrt_single_binding_push(&scheduler,key,outer));
+    TaskBindingProbe probe={&scheduler,key,outer};
+    XrtTaskId child=0;
+    OK(xrt_single_spawn(&scheduler,observe_binding,&probe,0,NULL,0,&child));
+    OK(xrt_single_binding_pop(&scheduler));
+    CHECK(xrt_single_binding_lookup(&scheduler,key)==key);
+    XrtTaskResult result={0};
+    OK(xrt_single_await(&scheduler,child,&result));
+    CHECK(result.value==7);
+    CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&outer->references)==outer_owners);
+    OK(xrt_single_release(&scheduler,child));
+    xrt_single_dispose(&scheduler);
+    CHECK(xr_signed_rc_read(&key->references)==key_owners && xr_signed_rc_read(&outer->references)==outer_owners);
+    const XrtBillingStats after=xrt_billing_owner_stats(billing);
+    CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
+}
+
 static void inline_class_append(void) {
     enum { FIRST, SECOND, OTHER, DERIVED, ARRAY, STAGING, ALIAS, SLOT_COUNT };
     const size_t limit = 65536;
@@ -444,6 +560,9 @@ static void inline_class_append(void) {
     XrtManagedHeader *second = slot_owner(frame, SECOND);
     XrtManagedHeader *wrong = slot_owner(frame, OTHER);
     XrtManagedHeader *subclass = slot_owner(frame, DERIVED);
+    task_binding_ownership(billing,first,second,wrong);
+    suspended_binding_lifetime(billing,first,second,false);
+    suspended_binding_lifetime(billing,first,second,true);
     CHECK(!xrt_class_backing_matches(subclass, base.plan));
     CHECK(xrt_class_backing_assignable(subclass, base.plan));
     CHECK(!xrt_class_backing_assignable(first, derived.plan));

@@ -3,4 +3,8 @@ export final class TaskLocal<T: Sendable> implements Sendable {
     private const _default: T
 
     init(value: T) { this._default = value }
+    get() -> T {
+        const bound: TaskLocal<T> = __taskLocalCurrent(this)
+        return bound._default
+    }
 }

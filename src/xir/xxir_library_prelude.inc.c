@@ -149,6 +149,12 @@ static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_task_local_init_blocks[]={{0,5,0,0}};
+static const XrXirInstruction library_task_local_get_ops[]={
+    {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
+    {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+};
+static const XrXirBlock library_task_local_get_blocks[]={{0,3,0,0}};
 static XrXirStatus library_prelude_body(const XrXirModule *module,
     const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
@@ -164,7 +170,7 @@ static XrXirStatus library_prelude_body(const XrXirModule *module,
 
         const XrXirInstruction *a=&body->instructions[i],*e=&expected[i];
         bool type=a->type==e->type;
-        if(e->op==XR_XIR_CLASS_NEW) type=a->type==owner;
+        if(e->op==XR_XIR_CLASS_NEW || e->op==XR_XIR_TASK_LOCAL_LOOKUP) type=a->type==owner;
         if(e->op==XR_XIR_CELL_NEW) type=xr_xir_type_is_cell(module->types,a->type) &&
             xr_xir_cell_element(module->types,a->type)==XR_XIR_I64;
         if(a->op!=e->op || !type || a->args[0]!=e->args[0] || a->args[1]!=e->args[1] ||
@@ -220,7 +226,7 @@ static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *reco
     XrXirStatus status=library_prelude_literal(record->fields[0].name,"_default",&named);
     return status==XR_XIR_OK && !named?XR_XIR_BAD_STRUCTURE:status;
 }
-static XrXirStatus library_task_local_init(const XrXirModule *module,uint32_t function,uint32_t declaration) {
+static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t function,uint32_t declaration,uint32_t *seen) {
     const XrXirFunctionIdentity *id=&module->declarations->functions[function];
     const XrXirFunction *body=&module->functions[function];
     if(!module->generics) return XR_XIR_BAD_STRUCTURE;
@@ -229,18 +235,24 @@ static XrXirStatus library_task_local_init(const XrXirModule *module,uint32_t fu
         xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_TYPE ||
         generic->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || generic->constraints[0].interface_count)
         return XR_XIR_BAD_STRUCTURE;
-    bool named=false;
-    XrXirStatus status=library_prelude_literal((XrXirLiteral){body->name,body->name_length},"init",&named);
+    bool init=id->method_kind==XR_XIR_CONSTRUCTOR,named=false;
+    uint32_t role=init?1u:2u;
+    XrXirStatus status=library_prelude_literal((XrXirLiteral){body->name,body->name_length},init?"init":"get",&named);
     if(status!=XR_XIR_OK) return status;
-    const XrXirTypeNode *owner=xr_xir_type_node(module->types,body->result);
-    if(!named || id->method_kind!=XR_XIR_CONSTRUCTOR || id->exported!=1 || id->member_access ||
-        id->promises!=XR_XIR_FUNCTION_NO_SUSPEND || id->cleanup_owner || id->test_role || id->test_timeout_milliseconds ||
-        id->capture_owner || id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER ||
-        body->parameter_count!=1 || body->parameters[0]!=XR_XIR_TYPE_PARAMETER_BASE || !owner ||
-        owner->kind!=XR_XIR_TYPE_NOMINAL || owner->parameter_span!=1 || owner->nominal.declaration!=declaration ||
+    if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_READ_METHOD) ||
+        id->exported!=1 || id->member_access || id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) ||
+        id->cleanup_owner || id->test_role || id->test_timeout_milliseconds || id->capture_owner ||
+        id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER || body->parameter_count!=1 ||
+        (init?body->parameters[0]:body->result)!=XR_XIR_TYPE_PARAMETER_BASE) return XR_XIR_BAD_STRUCTURE;
+    XrXirType key=init?body->result:body->parameters[0];
+    const XrXirTypeNode *owner=xr_xir_type_node(module->types,key);
+    if(!owner || owner->kind!=XR_XIR_TYPE_NOMINAL || owner->parameter_span!=1 || owner->nominal.declaration!=declaration ||
         owner->nominal.argument_count!=1 || owner->nominal.arguments[0]!=XR_XIR_TYPE_PARAMETER_BASE ||
         owner->nominal.field_count!=1 || owner->nominal.fields[0]!=XR_XIR_TYPE_PARAMETER_BASE)
         return XR_XIR_BAD_STRUCTURE;
+    *seen|=role;
+    if(!init) return library_prelude_body(module,body,key,library_task_local_get_ops,
+        sizeof(library_task_local_get_ops)/sizeof(*library_task_local_get_ops),library_task_local_get_blocks,1,0,0);
     return library_prelude_body(module,body,body->result,library_task_local_init_ops,
         sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,3,1);
 }
@@ -353,21 +365,20 @@ static XrXirStatus library_prelude_module(
 
         if (d->slots[s].module==ordinal) return XR_XIR_BAD_STRUCTURE;
     }
-    uint32_t range_methods=0;bool key_init=false;
+    uint32_t range_methods=0,key_methods=0;
     for (uint32_t f=0;f<module->function_count;++f) {
 
         if (d->functions[f].module==ordinal && f!=view->initializer) {
             if (!d->functions[f].nominal_owner) continue;
             if(d->functions[f].nominal_owner==range+1)
                 status=library_range_function(module,f,range,&range_methods);
-            else if(d->functions[f].nominal_owner==task_local+1 && !key_init) {
-                status=library_task_local_init(module,f,task_local);
-                key_init=true;
-            } else return XR_XIR_BAD_STRUCTURE;
+            else if(d->functions[f].nominal_owner==task_local+1)
+                status=library_task_local_method(module,f,task_local,&key_methods);
+            else return XR_XIR_BAD_STRUCTURE;
             if(status!=XR_XIR_OK) return status;
         }
     }
-    if(range_methods!=3 || !key_init) return XR_XIR_BAD_STRUCTURE;
+    if(range_methods!=3 || key_methods!=3) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *initializer=&module->functions[view->initializer];
     if (initializer->parameter_count || initializer->result!=XR_XIR_UNIT ||
         initializer->block_count!=1 || initializer->instruction_count!=1 || initializer->operand_count ||
