@@ -52,6 +52,28 @@ lag. The sampler reports measurements at the rate supplied.
 
 The Go allocation and mixed-load latency samples use the monotonic clock recorded in `tools.go_latency_clock`. Windows uses QueryPerformanceCounter so sub-millisecond operations can be measured individually. All mixed-workload arrival, launch and start timestamps share that clock.
 
+### Product progress during a blocking open
+
+Run the FIFO comparison on macOS or Linux after building the Release compiler.
+
+```sh
+python3 bench/native/coro/scheduler_baseline/product_blocking.py --output blocking-product.json
+```
+
+One task opens a FIFO for reading while another records progress by creating
+a file. The observer arms the unrelated task after the reader announces entry,
+then checks for progress before supplying the FIFO writer. A task scheduled
+before the reader must wait cooperatively for the observation window. The check
+compares the VM and an ordinary `xray build` executable with a Go control at
+one and eight requested workers. Every child must subsequently return the
+same result and leave the progress file. The report records each result, the
+wait duration, compiler identity and source and binary hashes.
+
+Use `--require-progress` to fail if either Xray execution path cannot run the
+second task while the FIFO reader is blocked. Without the flag, the command
+also records measurements on builds that lack blocking compensation. The
+Go control must make progress in either mode.
+
 ### Product channel round trips
 
 Build Xray in Release and sample the original million-round-trip program:
@@ -79,23 +101,3 @@ It executes `spawn_await.xr` in the VM, then measures the compiled native progra
 and single-P Go creating and joining one million tasks. Each must report
 `500000500000`. The artifact `measurements/product-spawn.json` records per-task
 wall time, process samples, hashes, and the Go and native compiler identities.
-
-## Product progress during a blocking open
-
-Run the FIFO comparison on macOS or Linux after building the Release compiler.
-
-```sh
-python3 bench/native/coro/scheduler_baseline/product_blocking.py --output blocking-product.json
-```
-
-One task opens a FIFO for reading while another records progress by creating
-a file. The harness checks for that file before supplying the FIFO writer. It
-compares the VM and an ordinary `xray build` executable with a Go control at
-one and eight requested workers. Every child must subsequently return the
-same result and leave the progress file. The report records each result, the
-wait duration, compiler identity and source and binary hashes.
-
-Use `--require-progress` to fail if either Xray execution path cannot run the
-second task while the FIFO reader is blocked. Without the flag, the command
-also records measurements on builds that lack blocking compensation. The
-Go control must make progress in either mode.

@@ -39,6 +39,9 @@ def observe(command, directory, workers, hold_ns):
             while not started.exists():
                 check_running(child, deadline, "the blocking task did not enter")
                 time.sleep(0.001)
+            if progress.exists():
+                raise RuntimeError("the unrelated task reported progress before the observation window")
+            (directory / "observe").touch(exist_ok=False)
             entry_observed = time.monotonic_ns()
             release_at = entry_observed + hold_ns
             while time.monotonic_ns() < release_at:

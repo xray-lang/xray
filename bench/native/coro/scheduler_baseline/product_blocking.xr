@@ -1,4 +1,5 @@
-import { File } from io
+import { File, exists } from io
+import time
 import path
 
 fn blocking() -> i64 {
@@ -12,6 +13,7 @@ fn blocking() -> i64 {
 }
 
 fn unrelated() -> i64 {
+    while (!exists(path.from("observe"))) { time.sleep(1) }
     const progress = File.openWrite(path.from("progress"), false)!
     progress.close()
     return 1

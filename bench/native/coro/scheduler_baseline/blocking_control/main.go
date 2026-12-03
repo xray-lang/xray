@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 func create(name string) {
@@ -17,11 +18,9 @@ func create(name string) {
 
 func main() {
 	first := make(chan int)
-	start := make(chan struct{})
 	other := make(chan int)
 	go func() {
 		create("entered")
-		close(start)
 		f, err := os.Open("data.fifo")
 		if err != nil {
 			panic(err)
@@ -32,7 +31,16 @@ func main() {
 		first <- 41
 	}()
 	go func() {
-		<-start
+		for {
+			_, err := os.Stat("observe")
+			if err == nil {
+				break
+			}
+			if !os.IsNotExist(err) {
+				panic(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
 		create("progress")
 		other <- 1
 	}()
