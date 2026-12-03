@@ -101,6 +101,17 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_payload(XrtManagedRoot *,
  * protocol. A zero-slot Frame has slots == NULL; zero payload has payload == NULL. */
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
     const XrtManagedFrameSpec *, XrtManagedFrameLocations *empty);
+/* A continuation takes the active top frame, including its payload and owners.
+ * Suspend rejects outstanding pending slots. The old address view expires.
+ * Resume consumes the detached owner and borrows a fresh view on the new root.
+ * Neither transfer allocates. Discard consumes a detached frame and retires
+ * its values exactly once. The execution keeps value-home plans alive until
+ * either the resumed frame leaves or the detached owner is discarded. */
+XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **empty);
+XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
+    XrtManagedFrameLocations *empty);
+XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);
 /* The borrowed slab lives exactly as long as the active frame. Scalar bytes may
  * be accessed by the admitted typed code. Its owner fields are the actual slot
  * storage, not a second set of references: copies, transfers and publication
