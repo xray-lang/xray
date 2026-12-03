@@ -1,5 +1,5 @@
 add_executable(test_xir_channel_select xir/test_xir_channel_select.c)
-target_link_libraries(test_xir_channel_select PRIVATE xray_xir_scalar xray_xir)
+target_link_libraries(test_xir_channel_select PRIVATE xray_xir xray_native_runtime)
 if(MSVC)
     target_compile_options(test_xir_channel_select PRIVATE /W4 /WX /utf-8)
 else()
