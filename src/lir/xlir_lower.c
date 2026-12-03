@@ -3434,6 +3434,23 @@ static bool lower_set_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &borrow, &output))) return false;
     *value = output; return true;
 }
+/* A function of no parameters whose whole body returns one String literal,
+ * which is the shape of a literal parameter default. Its result is a fresh
+ * owner of that literal, exactly what the literal itself produces. */
+static bool lower_literal_thunk(const Lower *c, uint32_t callee, uint32_t *literal) {
+    if (!c->source || callee >= c->source->function_count || !c->source->declarations) return false;
+    const XrXirFunction *body = &c->source->functions[callee];
+    if (body->parameter_count || body->result != XR_XIR_STRING || body->block_count != 1 ||
+        body->instruction_count != 2 || !body->blocks || !body->instructions ||
+        body->blocks[0].first || body->blocks[0].count != 2 || body->blocks[0].frontier ||
+        lower_hidden_state(c, callee) || lower_core_builtin(c, callee)) return false;
+    const XrXirInstruction *value = &body->instructions[0], *ret = &body->instructions[1];
+    if (value->op != XR_XIR_CONST_STRING || ret->op != XR_XIR_RETURN || ret->args[0] != 0 ||
+        value->immediate < 0 || (uint64_t)value->immediate >= c->source->declarations->literal_count) return false;
+    *literal = (uint32_t)value->immediate;
+    return true;
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -3495,6 +3512,17 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         }
     }
     const LowerClassCall *method = lower_class_call(c,c->function,i);
+    uint32_t thunk = 0;
+    if (op->op == XR_XIR_CALL && !method && !op->args[1] && op->type == XR_XIR_STRING &&
+        lower_literal_thunk(c, (uint32_t)op->immediate, &thunk)) {
+        const XrXirLiteral *input = &c->source->declarations->literals[thunk];
+        XrLirLiteral literal = {0};
+        if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
+        XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
+            .bits=literal.id, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned,
+            &f->values[f->source->parameter_count + i]));
+    }
     bool indirect = op->op == XR_XIR_CALL_INDIRECT && !method;
     bool spawn = xr_xir_op_is_spawn(op->op);
     bool scoped = op->op == XR_XIR_SCOPED_GO;
