@@ -504,6 +504,17 @@ XR_RBC_CASE(SLEEP) {
     }
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
+    XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_RAISE_CANCEL) {
+    xrt_native_task_raise_cancel(XR_RBC_SOURCE());
+}
+XR_RBC_CASE(TASK_CHECK_CANCELLED) {
+    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_CANCEL) {
     rbc_task_status(xrt_single_cancel(stack->scheduler,(XrtTaskId)XR_RBC_REG(XR_RBC_A()),XR_RBC_SOURCE()),XR_RBC_SOURCE());
     XR_RBC_NEXT();

@@ -6030,6 +6030,8 @@ Task publication and repeated observation require copyable, Sendable T and E. Th
 
 **Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. Neither `catch (e)` nor `catch panic` intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
+`Task.checkCancelled()` is an explicit cancellation checkpoint permitted in `nosuspend` functions. It never yields. It returns immediately without a pending request and otherwise starts cancellation unwinding with the original request location. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
+
 Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCancelled()` and finish cooperatively, or call `Task.yieldNow()` to allow scheduling and cancellation. Runtime heartbeat or watchdog observations do not change these language-level checkpoints; a cancellation request does not guarantee preemption of a non-suspending native/FFI call.
 
 ### 10.5 Channel

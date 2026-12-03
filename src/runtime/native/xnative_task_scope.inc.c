@@ -71,12 +71,30 @@ XRAY_API bool xrt_native_task_mask_cleanup(void) {
     return previous;
 }
 
-XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
+XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     if (s) s->native_cancel_mask = previous;
+}
+XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
+    xrt_native_task_restore_cleanup_mask(previous);
     return step;
 }
 
+XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtTaskResult reason = {0};
+    if (!s || s->native_cancel_mask || !xrt_native_task_take_cancel(source, &reason)) return false;
+    s->current->unwinding_cancel = true;
+    s->current->cancel_source = reason.source_id;
+    return true;
+}
+_Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    if (!s || !s->current || !s->current->unwinding_cancel)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    xrt_native_task_check_result((XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
+    XR_UNREACHABLE();
+}
 XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
     XrtTaskResult result;
     if (!xrt_native_task_cancel_masked() && xrt_native_task_take_cancel(source,&result))

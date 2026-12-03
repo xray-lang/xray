@@ -66,6 +66,7 @@ static bool library_catalog_local_instruction(XrXirOp op) {
     case XR_XIR_CONCAT_STRING:
     case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
     case XR_XIR_WRITE_STREAM:
+    case XR_XIR_TASK_CHECK_CANCELLED:
     case XR_XIR_CLOCK_NANOS:
     case XR_XIR_UTC_OFFSET_AT:
     case XR_XIR_TIMER_AFTER_MS:

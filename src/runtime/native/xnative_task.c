@@ -28,7 +28,7 @@ struct XrtSingleTask {
     XrtTaskId id;
     uint32_t owners, pins, argument_count;
     TaskState state;
-    bool observed, started, cancel_requested, cancel_delivered, cancel_resume, private_event;
+    bool observed, started, cancel_requested, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
     uint32_t cancel_source;
     XrtTaskId cancel_scope;
     XrtTaskScope *scope;
@@ -531,6 +531,12 @@ XRAY_API void xrt_native_task_release(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_release(xrt_execution_tasks(),id),source);
 }
 XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
+    if (result.kind == XRT_TASK_CANCELLED) {
+        XrtSingleScheduler *s = xrt_execution_tasks();
+        if (s && s->current && s->current->unwinding_cancel)
+            result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=s->current->cancel_source,
+                .cancel_scope=s->current->cancel_scope};
+    }
     if (result.failure) {
         XrtExecutionFailure owned={0};
         if (!xrt_execution_failure_copy(result.failure,&owned)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,source);

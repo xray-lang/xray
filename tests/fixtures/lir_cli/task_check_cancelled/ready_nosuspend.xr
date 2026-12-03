@@ -1,0 +1,9 @@
+nosuspend fn check() { Task.checkCancelled() }
+fn child() -> i64 { print(1); return 1 }
+fn example() {
+    const t = go child()
+    check()
+    print(2)
+    print(await t)
+}
+example()

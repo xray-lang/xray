@@ -56,7 +56,7 @@ XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bo
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||
         op == XR_LIR_TASK_AWAIT || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_INVOKE || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
-        op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC ||
+        op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
         op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE;
 }
@@ -931,6 +931,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_type(task) || v->type != (XrLirType)(task == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64)) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
+        if (v->type != XR_LIR_I1 || v->bits || v->edge_count) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_RAISE_CANCEL) {
+        if (v->type != XR_LIR_UNIT || v->result || v->bits || v->edge_count) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
         if (v->type != XR_LIR_UNIT || !xr_lir_task_type(f->values[v->operands[0] - 1].type)) goto invalid;
         return XR_LIR_OK;
@@ -1147,6 +1155,10 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (terminal != (i == block->instruction_count - 1))
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
+            if ((v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL) &&
+                (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
+                return xr_lir_internal_error(d, "cancellation landing requires an active cleanup frontier",
+                    index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_ARITHMETIC_PANIC &&
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, "arithmetic panic requires an active cleanup frontier",

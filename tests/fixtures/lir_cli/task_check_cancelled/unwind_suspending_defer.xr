@@ -1,0 +1,30 @@
+fn child(n: i64) -> i64 { return n + 2 }
+fn stop(n: i64) {
+    defer {
+        print(4)
+        Task.checkCancelled()
+        const t = go child(n)
+        print(await t)
+        Task.checkCancelled()
+        print(5)
+    }
+    Task.checkCancelled()
+    print(-1)
+}
+fn runner(rx: Receiver<i64>) {
+    print(1)
+    print(rx.recvOr(-3))
+    stop(7)
+    print(-2)
+}
+fn marker() -> i64 { return 2 }
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    var task = go runner(rx)
+    const started = go marker()
+    print(await started)
+    tx.send(3)
+    task.cancel()
+    await task
+}
+example()

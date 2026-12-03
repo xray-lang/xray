@@ -44,16 +44,17 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
     if(!declaration) {
         XrXirType element=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,error=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1);
         bool timeout=member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT;
-        XrXirType task,array,result=element;
-        if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TASK,.element=element,.result=error},&task)||
+        XrXirType task=XR_XIR_UNIT,array=XR_XIR_UNIT,result=element;
+        if(member->parameter_count && (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TASK,.element=element,.result=error},&task)||
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=task},&array)||
             (member->operation==XR_NATIVE_OPERATION_TASK_ALL&&
-                !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&result)))return false;
+                !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&result))))return false;
         SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
         const char *signature=source_owned_text(ctx,member->signature);
-        XrXirSourceType *parameter=source_alloc(ctx,timeout?2:1,sizeof(*parameter));
-        if(!symbol.name||!signature||!parameter)return false;
-        *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
+        XrXirSourceType *parameter=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameter)) : NULL;
+        if(!symbol.name||!signature||(member->parameter_count && !parameter))return false;
+        if(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED) result=XR_XIR_UNIT;
+        if (member->parameter_count) *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
         if(timeout)parameter[1]=(XrXirSourceType){XR_XIR_I64,0,true};
         if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
             (XrXirSourceRange){ctx->task_module,(int)member->line,(int)member->column,
@@ -61,7 +62,7 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
         declaration=symbol.declaration;
         XrXirSourceDeclaration *row=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
         row->native_identity=member->id;row->signature=signature;row->exported=true;
-        row->type=(XrXirSourceType){result,ctx->task_declaration,true};row->parameters=parameter;row->parameter_count=timeout?2:1;
+        row->type=(XrXirSourceType){result,ctx->task_declaration,true};row->parameters=parameter;row->parameter_count=member->parameter_count;
         row->generic_parent=ctx->task_declaration;row->generic_parent_count=2;
     }
     return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->task_declaration,XR_XIR_SOURCE_READ)&&
@@ -101,6 +102,14 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     if(!source_native_task_declaration(ctx))return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    if(member&&member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED) {
+        if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
+            member->result!=XR_NATIVE_TERM_UNIT || member->parameter_count || call->arg_count ||
+            call->type_arg_count || call->default_arg_count)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.checkCancelled takes no arguments or type arguments");
+        return source_task_aggregate_reference(ctx,call->callee,member) &&
+            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_CHECK_CANCELLED,.type=XR_XIR_UNIT},output);
+    }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);
     if(!member||!member->is_public||!member->is_static||!member->is_method||!member->lowered||

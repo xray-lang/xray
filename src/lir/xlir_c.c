@@ -65,7 +65,7 @@ typedef struct LirC {
     struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
-    bool tasks, channels;
+    bool tasks, channels, explicit_checkpoint;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -836,7 +836,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
-        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_RELEASE:
+        case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
+            if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
+                c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -1716,6 +1718,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CALL: {
             XrLirFunctionView callee;
             xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, v->callee}, &callee);
+            bool masked = callee.cleanup_owner && c->explicit_checkpoint;
+            if (masked) c_text(c, "    { bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n");
             c_consumed_arguments_begin(c, &callee, v);
             c_text(c, "    ");
             if (v->result)
@@ -1748,6 +1752,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ");\n");
             c_consumed_arguments_end(c, &callee);
+            if (masked) c_text(c, "    xrt_native_task_restore_cleanup_mask(xrl_parent_mask); }\n");
             break;
         }
         case XR_LIR_BR:

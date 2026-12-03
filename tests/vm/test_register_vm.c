@@ -933,6 +933,10 @@ static void test_prepare_unreachable(void) {
     const XrRbcNativeKind native = XR_RBC_NATIVE_PRINT_I64;
     XrRbcModule module = {functions, 2, &native, 1, NULL, 0};
     const uint32_t invalid[] = {
+        XR_RBC_TASK_CHECK_CANCELLED | (1u << 8), XR_RBC_TASK_CHECK_CANCELLED | (1u << 16),
+        XR_RBC_TASK_CHECK_CANCELLED | (1u << 24),
+        /* Only sealed compiler code can split cancellation delivery across a cleanup. */
+        XR_RBC_TASK_BEGIN_CANCEL_UNWIND, XR_RBC_TASK_RAISE_CANCEL,
         255, XR_RBC_MOV | (3u << 8), XR_RBC_MOV | (3u << 16), XR_RBC_MOV | (1u << 24),
         XR_RBC_ADD | (3u << 8), XR_RBC_ADD | (3u << 16), XR_RBC_ADD | (3u << 24),
         XR_RBC_NEG | (3u << 16), XR_RBC_LOADI | (3u << 8), XR_RBC_LOADK | (1u << 16),

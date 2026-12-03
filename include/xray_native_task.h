@@ -151,8 +151,13 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);
+XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous);
 XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
 XRAY_API void xrt_native_task_checkpoint(uint32_t source_id);
+/* Guarded explicit cancellation first latches the issuer, runs lexical
+ * cleanups under the mask, then raises the original uncaught cancellation. */
+XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
+_Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
