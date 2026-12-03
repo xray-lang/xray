@@ -15,6 +15,7 @@
 #include "xnative_value_image.h"
 XR_FUNC XrtManagedStatus xrt_module_layout_plan(const XrtModuleLayout *, uint32_t type,
     const XrtValuePlan **empty);
+XR_FUNC bool xrt_module_state_read_only(const XrtModuleState *);
 /* A synchronous metadata borrow under the caller's live State owner. The same
  * bound plan can supply cold Env setup without binding another image. This
  * grants neither a payload owner nor invocation or mutation authority.

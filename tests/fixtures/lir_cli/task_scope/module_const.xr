@@ -1,0 +1,27 @@
+import time
+
+struct Config {
+    host: string
+    port: i64
+}
+
+const CFG = Config{host: "saved-host", port: 70}
+
+fn worker(offset: i64) -> i64 {
+    time.sleep(1)
+    print(CFG.host)
+    return CFG.port + offset
+}
+
+fn nested(offset: i64) -> i64 {
+    const t = go worker(offset)
+    return await t
+}
+
+fn run() {
+    const task = go nested(2)
+    print(await task)
+    scope { go worker(3) }
+}
+
+run()

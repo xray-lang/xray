@@ -1,0 +1,16 @@
+fn change(a: move Array<i64>) -> i64 {
+    a[0] = 41
+    a.push(99)
+    print(a)
+    return a[0]
+}
+
+fn example() {
+    var a = [1, 2, 3]
+    const t = go change(copy a)
+    a[1] = 22
+    print(await t)
+    print(a)
+}
+
+example()

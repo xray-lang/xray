@@ -235,10 +235,14 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         a.first > caller->argument_count || a.count > caller->argument_count - a.first) return false;
     const XrRbcFunction *worker = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
-    if (!callee || !callee->parameters || callee->parameter_count != a.count || callee->error_type ||
+    if (worker->parameter_count > worker->register_count) return false;
+    uint32_t logical = rbc_worker_arguments(worker);
+    uint32_t hidden = worker->parameter_count - logical;
+    if ((hidden && !module->state_spec) || !callee || !callee->parameters ||
+        callee->parameter_count != (uint64_t)a.count + hidden || callee->error_type ||
         worker->capture_count || worker->state_capture || worker->cleanup_only ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
-        worker->parameter_count > a.count || worker->spill_parameter_count != a.count - worker->parameter_count ||
+        logical > a.count || worker->spill_parameter_count != a.count - logical ||
         worker->result_kind != XR_RBC_BITS) return false;
     const uint32_t *args = rbc_value_arguments(caller, a);
     bool managed = false;

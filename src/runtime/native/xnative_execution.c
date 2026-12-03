@@ -41,6 +41,7 @@
 #endif
 
 typedef struct XrtExecutionBinding {
+    XrtModuleState *worker_state;
     XrtSourceMap map;
     const struct XrtExecutionBinding *previous;
     jmp_buf *target;
@@ -53,6 +54,10 @@ typedef struct XrtExecutionBinding {
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
+
+XRAY_API XrtModuleState *xrt_native_worker_state(void) {
+    return current_execution ? current_execution->worker_state : NULL;
+}
 
 /* The scheduler of the bound execution is mirrored for direct reads. */
 static void bind_execution(const XrtExecutionBinding *binding) {
@@ -527,7 +532,7 @@ typedef struct XrtExecutionHooks {
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtSingleScheduler *tasks) {
     jmp_buf target;
-    const XrtExecutionBinding binding = {.map = *map, .previous = current_execution,
+    const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
     bind_execution(&binding);

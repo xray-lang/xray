@@ -194,6 +194,9 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *owne
     return owner && owner->managed ? owner->managed->root : NULL;
 }
 
+XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *root) {
+    return root && root->managed ? xrt_module_worker_view(root->managed->state) : NULL;
+}
 XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, const XrtModuleState *state,
     const XrtValueImage *image) {
     XR_CHECK(root && root->managed && state && image && !root->managed->state,
