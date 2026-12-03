@@ -310,11 +310,73 @@ static void worker_argument_cases(Fixture *f) {
     check_usage(owner, before);
     drop_pair(f);
 }
+typedef struct MixedSpawn {
+    XrtTaskArgument arguments[5];
+    XrtTaskId child;
+} MixedSpawn;
+static XrtTaskStep run_mixed(void *context) {
+    const XrtTaskArgument *a = context;
+    CHECK(a[0].as.endpoint == a[2].as.endpoint && a[1].as.scalar == INT64_MIN && a[4].as.scalar == INT64_MAX);
+    CHECK(xrt_native_channel_i64_try_send(a[0].as.endpoint,a[1].as.scalar,1) == 0);
+    CHECK(xrt_native_channel_i64_try_send(a[2].as.endpoint,a[4].as.scalar,1) == 0);
+    int64_t value = 0;
+    CHECK(xrt_native_channel_i64_try_recv(a[3].as.endpoint,&value,1) == 0 && value == INT64_MIN);
+    CHECK(xrt_native_channel_i64_try_recv(a[3].as.endpoint,&value,1) == 0 && value == INT64_MAX);
+    return (XrtTaskStep){.result={.value=value}};
+}
+static void spawn_mixed(void *context) {
+    MixedSpawn *attempt = context;
+    attempt->child = xrt_native_task_spawn_arguments(run_mixed,attempt->arguments,5,1);
+}
+static void mixed_worker_arguments(Fixture *f) {
+    new_pair(f,2);
+    MixedSpawn attempt = {.arguments={
+        {.kind=XRT_TASK_ARGUMENT_SENDER_I64,.as.endpoint=f->pair.sender},
+        {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=INT64_MIN},
+        {.kind=XRT_TASK_ARGUMENT_SENDER_I64,.as.endpoint=f->pair.sender},
+        {.kind=XRT_TASK_ARGUMENT_RECEIVER_I64,.as.endpoint=f->pair.receiver},
+        {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=INT64_MAX}}};
+    XrtBillingOwner *billing = f->scheduler->billing;
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    /* Three preceding slots have already been copied or retained; a wrong
+     * direction in the fourth rolls back both references to the same sender. */
+    attempt.arguments[3].kind = XRT_TASK_ARGUMENT_SENDER_I64;
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(spawn_mixed,&attempt,&failure) && !attempt.child);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);
+    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
+    check_usage(billing,before);
+    attempt.arguments[3].kind = XRT_TASK_ARGUMENT_RECEIVER_I64;
+    for (size_t n = 0; n < 8 && !attempt.child; ++n) {
+        xrt_billing_owner_fail_after(billing,n);
+        bool accepted = xrt_execution_task_guard(spawn_mixed,&attempt,&failure);
+        xrt_billing_owner_fail_after(billing,SIZE_MAX);
+        if (!accepted) {
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+            xrt_execution_failure_drop(&failure);
+            CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);
+            CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
+            check_usage(billing,before);
+        }
+    }
+    CHECK(attempt.child && xr_signed_rc_read(&f->pair.sender->references) == 3);
+    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 2);
+    for (unsigned i = 0; i < 5; ++i) attempt.arguments[i] = (XrtTaskArgument){0};
+    drop_pair(f);
+    XrtTaskResult result = {0};
+    OK(xrt_single_await(f->scheduler,attempt.child,&result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == INT64_MAX);
+    OK(xrt_single_release(f->scheduler,attempt.child));
+    check_usage(billing,before);
+}
+
 static void execution_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks();
     rendezvous(f, false); rendezvous(f, true);
-    terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f); worker_argument_cases(f);
+    terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f); worker_argument_cases(f); mixed_worker_arguments(f);
 }
 void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     Fixture fixture = {.types=types, .element=element};

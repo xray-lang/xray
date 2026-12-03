@@ -260,6 +260,52 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart wo
     return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, source);
 }
 
+typedef struct ChannelTaskArguments {
+    XrtBillingOwner *billing;
+    size_t bytes;
+    _Alignas(XrtTaskArgument) uint32_t initialized;
+} ChannelTaskArguments;
+
+static void drop_task_arguments(void *context) {
+    XrtTaskArgument *values = context;
+    ChannelTaskArguments *owner = (ChannelTaskArguments *)values - 1;
+    for (uint32_t i = 0; i < owner->initialized; ++i)
+        if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.endpoint);
+    xrt_managed_metadata_free(owner->billing,owner,owner->bytes);
+}
+
+XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worker,
+    const XrtTaskArgument *borrowed, uint32_t count, uint32_t source) {
+    if (!worker || !count || !borrowed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    if (sizeof(XrtTaskArgument) > (SIZE_MAX - sizeof(ChannelTaskArguments)) / count)
+        xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    size_t bytes = sizeof(ChannelTaskArguments) + count * sizeof(XrtTaskArgument);
+    void *memory = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing,bytes,&memory);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    ChannelTaskArguments *owner = memory;
+    *owner = (ChannelTaskArguments){.billing=s->billing,.bytes=bytes};
+    XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
+    for (uint32_t i = 0; i < count; ++i) {
+        XrtTaskArgument value = borrowed[i];
+        if (value.kind != XRT_TASK_ARGUMENT_I64) {
+            if ((value.kind != XRT_TASK_ARGUMENT_SENDER_I64 && value.kind != XRT_TASK_ARGUMENT_RECEIVER_I64) ||
+                !xrt_channel_endpoint_matches(value.as.endpoint,
+                    value.kind == XRT_TASK_ARGUMENT_SENDER_I64 ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64))
+                status = XRT_MANAGED_ARGUMENT;
+            else if (!xrt_managed_retain(value.as.endpoint)) status = XRT_MANAGED_REFCOUNT;
+            if (status != XRT_MANAGED_OK) {
+                drop_task_arguments(values);
+                xrt_native_managed_failure(status,source);
+            }
+        }
+        values[owner->initialized++] = value;
+    }
+    return xrt_native_task_spawn_owned(worker,values,drop_task_arguments,source);
+}
+
 /* Generated C and the register VM use exactly the same terminal semantics.
  * A send on a closed transmitter panics. Loss of the receiving side cancels
  * the task, including when the sender was already parked. */

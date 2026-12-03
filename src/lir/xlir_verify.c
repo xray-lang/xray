@@ -957,8 +957,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (worker->parameter_types[a] != actual->type) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count) goto invalid;
-            if (xr_lir_channel_endpoint(actual->type) && (worker->parameter_count == 1 ||
-                xr_lir_endpoint_i64_parameter(worker->parameter_count, worker->parameter_types) == (int)a)) continue;
+            if (xr_lir_channel_endpoint(actual->type)) continue;
             if (worker->parameter_count != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }

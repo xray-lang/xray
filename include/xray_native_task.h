@@ -96,6 +96,18 @@ typedef struct XrtTaskEndpointI64Args {
 } XrtTaskEndpointI64Args;
 XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
     const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
+typedef enum XrtTaskArgumentKind {
+    XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64
+} XrtTaskArgumentKind;
+typedef struct XrtTaskArgument {
+    XrtTaskArgumentKind kind;
+    union { int64_t scalar; struct XrtManagedHeader *endpoint; } as;
+} XrtTaskArgument;
+/* The worker borrows an ordered snapshot of count tagged arguments for its
+ * first turn. Every endpoint occurrence retains one reference, including
+ * repeated handles. A parked worker saves any still-live values itself. */
+XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 /* Name the just-enqueued task before any other scheduler operation. The
  * static C bytes or immutable bytecode metadata live for the execution. */
 XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
