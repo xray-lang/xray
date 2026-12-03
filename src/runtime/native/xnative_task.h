@@ -30,6 +30,8 @@ typedef struct XrtSingleScheduler {
     uint64_t suspensions;
     bool driving, disposing, native_cancel_mask, root_woken;
     XrtMetadataSpare event_record, channel_promise;
+    /* Held channel waiters, one per blocking i64 operation in flight. */
+    XrtMetadataPool channel_waits;
 } XrtSingleScheduler;
 
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
@@ -58,14 +60,15 @@ XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *, XrtTaskId, Xrt
  * names the parker: the running task, or the root when no task runs. A
  * parked task stays pinned until xrt_single_park_drop. xrt_single_unpark
  * enqueues it, or wakes the root, and ignores a stale or repeated wakeup.
- * The revocation callback wakes a parked task early when it is cancelled. */
+ * Cancelling a parked task calls revoke, which must complete the private
+ * registration so that it unparks the task; the root is never revoked. */
 #define XRT_TASK_PARKED UINT32_MAX
 typedef struct XrtSinglePark {
     XrtSingleTask *task;
     uint32_t epoch;
 } XrtSinglePark;
-XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *, XrtSinglePark *empty);
-XR_FUNC void xrt_single_on_park_cancel(XrtSingleScheduler *, XrtSinglePark, XrtTaskFrameDrop revoke, void *borrowed);
+XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *, XrtTaskFrameDrop revoke, void *borrowed,
+    XrtSinglePark *empty);
 XR_FUNC void xrt_single_unpark(XrtSingleScheduler *, XrtSinglePark);
 XR_FUNC void xrt_single_park_drop(XrtSingleScheduler *, XrtSinglePark);
 /* Cancellation is idempotent. A parked continuation is enqueued, never

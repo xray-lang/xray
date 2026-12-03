@@ -7,6 +7,8 @@
 #define XNATIVE_CHANNEL_H
 #include "xnative_value_plan.h"
 
+struct XrtSingleScheduler;
+
 typedef struct XrtChannelTypes {
     XrtBillingOwner *billing;
     XrtManagedOps *ops;
@@ -42,10 +44,6 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender,
     const XrtValuePlan *element, const void *value, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver,
     const XrtValuePlan *element, void *empty, XrtChannelResult *);
-/* The i64 form admits the endpoint, its direction and its element once, then
- * performs the same operation; the admitted element plan is returned. */
-XR_FUNC XrtManagedStatus xrt_channel_i64_try(XrtManagedHeader *endpoint, bool sending, int64_t *value,
-    const XrtValuePlan **empty, XrtChannelResult *);
 typedef struct XrtChannelWait XrtChannelWait;
 typedef struct XrtChannelWake {
     void (*ready)(void *context);
@@ -78,6 +76,13 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, 
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
+/* Blocking i64 operation of the running task, or of the root when no task
+ * runs. One locked attempt either completes it or parks the caller on a held
+ * waiter from the scheduler's pool; once the pool has grown, parking neither
+ * allocates nor bills. On park *empty receives the waiter and the result is
+ * FULL or EMPTY. After the wakeup take the outcome with take_i64, then drop. */
+XR_FUNC XrtManagedStatus xrt_channel_i64_block(struct XrtSingleScheduler *, XrtManagedHeader *endpoint,
+    bool sending, int64_t *value, XrtChannelWait **empty, XrtChannelResult *);
 
 typedef enum XrtChannelArmKind {
     XRT_CHANNEL_ARM_RECEIVE, XRT_CHANNEL_ARM_SEND, XRT_CHANNEL_ARM_CLOSED

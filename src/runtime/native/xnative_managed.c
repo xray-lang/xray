@@ -653,6 +653,43 @@ XR_FUNCDEF void xrt_metadata_spare_dispose(XrtBillingOwner *owner, XrtMetadataSp
     *spare = (XrtMetadataSpare){0};
 }
 
+/* Bounded so that a burst of simultaneous waits does not pin its peak
+ * metadata for the rest of the owner's life. */
+enum { METADATA_POOL_LIMIT = 64 };
+XR_FUNCDEF XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *owner, XrtMetadataPool *pool, size_t bytes) {
+    XR_CHECK(bytes >= sizeof(void *) && (!pool->bytes || pool->bytes == bytes), "each metadata pool has one fixed size");
+    void *block = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(owner, bytes, &block);
+    if (status != XRT_MANAGED_OK) return status;
+    pool->bytes = bytes;
+    *(void **)block = pool->head;
+    pool->head = block;
+    ++pool->count;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF void *xrt_metadata_pool_pop(XrtMetadataPool *pool) {
+    void *block = pool->head;
+    if (block) {
+        pool->head = *(void **)block;
+        --pool->count;
+    }
+    return block;
+}
+XR_FUNCDEF void xrt_metadata_pool_push(XrtBillingOwner *owner, XrtMetadataPool *pool, void *block) {
+    if (pool->count >= METADATA_POOL_LIMIT) {
+        xrt_managed_metadata_free(owner, block, pool->bytes);
+        return;
+    }
+    *(void **)block = pool->head;
+    pool->head = block;
+    ++pool->count;
+}
+XR_FUNCDEF void xrt_metadata_pool_dispose(XrtBillingOwner *owner, XrtMetadataPool *pool) {
+    void *block;
+    while ((block = xrt_metadata_pool_pop(pool))) xrt_managed_metadata_free(owner, block, pool->bytes);
+    *pool = (XrtMetadataPool){0};
+}
+
 XR_FUNCDEF void xrt_managed_park(XrtManagedHeader *value, size_t bytes) {
     XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only a sole owner parks its allocation");
     billing_refund(((XrtManagedOps *)value->ops)->billing, bytes);

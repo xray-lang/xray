@@ -332,8 +332,9 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->cancel_requested && !t->cancel_delivered && !t->step.cancel_masked) cancel_wait(s,t);
     return XRT_MANAGED_OK;
 }
-XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtSinglePark *empty) {
-    if (!empty || empty->task || empty->epoch) return XRT_MANAGED_ARGUMENT;
+XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
+    XrtSinglePark *empty) {
+    if (!revoke || !empty || empty->task || empty->epoch) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=prepare(s);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSingleTask *t=s->current;
@@ -345,17 +346,11 @@ XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtSinglePark *e
     if (t->state!=TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
     if (t->pins==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
     ++t->pins;
-    clear_park(t);
-    *empty=(XrtSinglePark){.task=t,.epoch=++t->park_epoch};
-    return XRT_MANAGED_OK;
-}
-XR_FUNC void xrt_single_on_park_cancel(XrtSingleScheduler *s, XrtSinglePark park, XrtTaskFrameDrop revoke, void *borrowed) {
-    XrtSingleTask *t=park.task;
-    XR_CHECK(s && revoke && (!t || t==s->current), "a park revocation belongs to the running step");
-    if (!t || t->park_epoch!=park.epoch || t->wake_pending) return;
-    XR_CHECK(!t->park_revoke, "a parked step has a single revocation callback");
+    t->wake_pending=false;
     t->park_revoke=revoke;
     t->park_context=borrowed;
+    *empty=(XrtSinglePark){.task=t,.epoch=++t->park_epoch};
+    return XRT_MANAGED_OK;
 }
 XR_FUNC void xrt_single_unpark(XrtSingleScheduler *s, XrtSinglePark park) {
     if (!s || s->disposing) return;
@@ -575,6 +570,7 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     scope_dispose_all(s);
     xrt_metadata_spare_dispose(s->billing, &s->event_record);
     xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
+    xrt_metadata_pool_dispose(s->billing, &s->channel_waits);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
     *s=(XrtSingleScheduler){0};
