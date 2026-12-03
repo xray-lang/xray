@@ -155,6 +155,24 @@ static bool lir_plan_payload_move(const XrLirModule *m, const XrLirFunctionData 
 static bool lir_plan_result_borrow(const XrLirModule *m, const XrLirInstructionView *v) {
     return v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(m, v->type);
 }
+
+XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirBlockData *block, uint32_t *owners) {
+    for (uint32_t p = 0; p < block->parameter_count; ++p) {
+        uint32_t id = block->parameters[p];
+        owners[id-1] = xr_lir_block_owner_type(m, f->values[id-1].type);
+    }
+    for (uint32_t i = 0; i < block->instruction_count; ++i) {
+        const XrLirInstructionView *v = &block->instructions[i].view;
+        if (lir_plan_transfer(m, f, v)) owners[v->operands[0]-1] = 0;
+        for (uint32_t a = 0; a < v->operand_count; ++a)
+            if (lir_call_consumes(m, v, a) || lir_plan_payload_move(m, f, v, a))
+                owners[v->operands[a]-1] = 0;
+        if (v->result && !lir_plan_result_borrow(m,v) && xr_lir_block_owner_type(m,v->type))
+            owners[v->result-1] = 1;
+    }
+}
+
 static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t function, uint32_t block, uint32_t instruction) {
     XrLirOwnershipFact fact = {.function=function,.block=block,.instruction=instruction};

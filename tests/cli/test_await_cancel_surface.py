@@ -138,13 +138,16 @@ main()
 }
 main()
 ''', "child-cleanup\nroot-cleanup\n", 1, "[Uncaught Cancellation]\n"),
-    "closed_send": ('''const ch = Channel<string>(1)
-ch.close()
-fn send(ch: Channel<string>) {
+    "closed_send": ('''fn send(tx: Sender<string>) {
     defer { print("send-cleanup") }
-    ch.send("owned payload")
+    tx.send("owned payload")
 }
-send(ch)
+fn main() {
+    const (tx, rx) = Channel<string>(1)
+    tx.close()
+    send(tx)
+}
+main()
 ''', "send-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
     "closed_results": ('''const ch = Channel<string>(1)
 ch.close()

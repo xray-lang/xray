@@ -930,30 +930,103 @@ static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const Xr
     f->blocks[b] = nonzero;
     return true;
 }
-/* Latch the winning request before running lexical cleanup. Suspending
- * cleanups can then resume and report that same issuer and location. */
-static bool lower_cleanup_cancel_edge(LowerFunction *f, uint32_t b) {
+/* A send can park while owning its String argument. Every live block owner
+ * crosses both successors, and the failure edge retires it after the defers. */
+typedef struct LowerGuardOwners {
+    uint32_t *forward;
+    XrLirValue *values;
+    XrLirType *types;
+    uint32_t count, original_count;
+} LowerGuardOwners;
+
+static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
+    Lower *c = f->owner;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+    owners->original_count = function->value_count;
+    owners->forward = lower_alloc(c, function->value_count, sizeof(*owners->forward));
+    if (!owners->forward) return false;
+    xr_lir_internal_block_live_owners(c->module, function, &function->blocks[entry.id - 1], owners->forward);
+    for (uint32_t v = 0; v < function->value_count; ++v) {
+        if (!owners->forward[v]) continue;
+        const XrLirValueData *value = &function->values[v];
+        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type)))
+            return lower_unsupported(c, "channel send cleanup with a live non-String, non-endpoint owner");
+        ++owners->count;
+    }
+    if (!owners->count) return true;
+    owners->values = lower_alloc(c, owners->count, sizeof(*owners->values));
+    owners->types = lower_alloc(c, owners->count, sizeof(*owners->types));
+    if (!owners->values || !owners->types) return false;
+    for (uint32_t v = 0, i = 0; v < function->value_count; ++v) {
+        if (!owners->forward[v]) continue;
+        owners->values[i] = (XrLirValue){c->module,f->function.id,v + 1};
+        owners->types[i++] = function->values[v].type;
+    }
+    return true;
+}
+
+static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *values, uint32_t count) {
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t id = values[i].id;
+        if (id && id <= owners->original_count && owners->forward[id - 1])
+            values[i].id = owners->forward[id - 1];
+    }
+}
+
+static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *probe,
+    XrLirOp failure_op, LowerGuardOwners *owners) {
     Lower *c = f->owner;
     uint32_t frontier = f->source->blocks[b].frontier, role = lower_cleanup_role(f, frontier);
-    XrLirSource source = lower_source(c);
     XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
     XrLirValue pending = {0};
     if (!f->exits) {
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
-    XrLirInstruction probe = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND, .type=XR_LIR_I1, .source=source};
-    if (!lower_build(c, xr_lir_emit_value(c->module, entry, &probe, &pending)) ||
-        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &normal)) ||
-        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &cleanup)) ||
+    if (!lower_build(c, xr_lir_emit_value(c->module, entry, probe, &pending)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &cleanup)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, cleanup, role, 0, NULL, 0))) return false;
-    XrLirInstruction branch = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operand_count=1, .operands=&pending,
-        .edge_count=2, .edges={{.target=cleanup},{.target=normal}}, .source=source};
-    XrLirInstruction raise = {.op=XR_LIR_TASK_RAISE_CANCEL, .type=XR_LIR_UNIT, .source=source};
+    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operand_count=1,.operands=&pending,
+        .edge_count=2,.edges={{.target=cleanup,.argument_count=owners->count,.arguments=owners->values},
+            {.target=normal,.argument_count=owners->count,.arguments=owners->values}},.source=probe->source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) ||
-        !lower_cleanup_unwind(f, cleanup, frontier, 0, NULL) ||
-        !lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
+        !lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
+    for (uint32_t a = 0; a < owners->count; ++a) {
+        XrLirValue failed, continued;
+        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
+            !lower_build(c, xr_lir_block_parameter(c->module, cleanup, a, &failed))) return false;
+        owners->forward[owners->values[a].id - 1] = continued.id;
+        XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,
+            .operands=&failed,.operand_count=1,.source=probe->source};
+        if (!lower_build(c, xr_lir_emit_effect(c->module,cleanup,&drop))) return false;
+    }
+    XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source};
+    if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
+    if (owners->count) {
+        lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
+        lower_guard_forward(owners, f->current, f->cell_count);
+    }
     f->blocks[b] = normal;
     return true;
+}
+
+/* Latch the winning request before running lexical cleanup. */
+static bool lower_cleanup_guard_edge(LowerFunction *f, uint32_t b, const XrXirInstruction *send) {
+    XrLirInstruction probe = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,.source=lower_source(f->owner)};
+    LowerGuardOwners owners = {0};
+    if (!send) return lower_guard_split(f,b,&probe,XR_LIR_TASK_RAISE_CANCEL,&owners);
+    const uint32_t *inputs = f->source->operands + send->args[0];
+    XrLirValue args[2];
+    if (!lower_value(f, inputs[0], &args[0]) || !lower_value(f, inputs[1], &args[1])) return false;
+    probe.op = XR_LIR_CHANNEL_SEND_GUARD;
+    probe.operands = args;
+    probe.operand_count = 2;
+    bool ok = lower_guard_owners(f, f->blocks[b], &owners) &&
+        lower_guard_split(f,b,&probe,XR_LIR_CHANNEL_SEND_RAISE,&owners);
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(owners.forward);
+    return ok;
 }

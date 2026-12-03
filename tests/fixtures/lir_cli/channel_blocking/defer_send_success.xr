@@ -1,0 +1,15 @@
+fn send(tx: Sender<string>) -> i64 {
+    defer { print("outer") }
+    defer { print("inner") }
+    print("sending")
+    tx.send("owned payload")
+    return 9
+}
+fn main() {
+    const (tx, rx) = Channel<string>(0)
+    const writer = go send(tx)
+    const message = match (rx.recv()) { Recv.Value { value: msg } => msg, _ => "closed" }
+    print(await writer)
+    print(message)
+}
+main()
