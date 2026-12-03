@@ -150,3 +150,6 @@ tests/fixtures/lir_cli/module_state_unit_enum.out text eol=lf
 # Named-call source and independent stdout witnesses use the same authored bytes.
 tests/fixtures/named_arguments/*.xr text eol=lf
 tests/fixtures/named_arguments/*.out text eol=lf
+
+# The product receipt audit checks this exact fixture's SHA-256.
+.github/product-receipts/all29.xr text eol=lf
