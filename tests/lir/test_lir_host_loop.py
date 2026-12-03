@@ -11,8 +11,8 @@ from xraytest import platform, proc
 from xraytest.toolchain import archive_link_arguments, native_c11_options
 
 
-def compile_native(args, source, output):
-    driver = Path(__file__).with_name("lir_hosted_run.c")
+def compile_native(args, source, output, driver_name="lir_hosted_run.c"):
+    driver = Path(__file__).with_name(driver_name)
     includes = [args.source_root / "include", args.source_root / "src"]
     options = native_c11_options(args.compiler, driver=args.kind)
     libraries = archive_link_arguments(args.library, driver=args.kind)
@@ -72,6 +72,21 @@ def assert_hosted_pair(args, work, name, status, stdout, stderr=""):
     print(f"{name}: hosted register VM and generated native agree")
 
 
+def assert_hosted_managed_result(args, work):
+    fixture = args.source_root / "tests/fixtures/lir_cli/main_host_loop/managed_result.xr"
+    generated = work / "managed.c"
+    product = work / platform.exe_name("managed")
+    command = [args.c_driver, fixture, generated, "--stdlib", args.source_root / "stdlib",
+               "--hosted-root", "produce"]
+    result = proc.run(command, cwd=work, timeout=30)
+    assert result.ok and generated.is_file(), (command, result.combined_text())
+    assert "xrt_standalone_guard_result(&host->result);" in generated.read_text(encoding="utf-8")
+    compile_native(args, generated, product, "lir_hosted_managed_run.c")
+    result = proc.run([product], cwd=work, timeout=30)
+    assert result.ok and not result.stdout and not result.stderr, result.combined_text()
+    print("managed result: generated native transfers ownership to the host")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--c-driver", type=Path, required=True)
@@ -99,6 +114,7 @@ def main():
                            "    panic at {path}:8:5\n"
                            "[Uncaught Panic] E0445: hosted timer panic\n"
                            "    at {raw_path}:8:5\n")
+        assert_hosted_managed_result(args, work)
 
 
 if __name__ == "__main__":

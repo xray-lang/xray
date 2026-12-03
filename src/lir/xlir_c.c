@@ -2125,7 +2125,8 @@ static void c_standalone_root(LirC *c, XrLirType result) {
 
 static void c_hosted_entry(LirC *c, XrLirType result) {
     bool has_result = result != XR_LIR_UNIT;
-    const char *type = c_managed_leaf(result) ? "XrtManagedHeader *" : c_type(c, result);
+    bool managed_result = c_managed_leaf(result);
+    const char *type = managed_result ? "XrtManagedHeader *" : c_type(c, result);
     c_text(c, "\ntypedef struct XrlHostedEntry {\n"
         "    XrtHostLoop loop;\n"
         "    XrtSynchronousRoot run_host;\n"
@@ -2135,6 +2136,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     c_text(c, c->state ? "static void xrl_hosted_invoke(void *context, XrtModuleState *state) {\n" :
         "static void xrl_hosted_invoke(void *context) {\n");
     c_text(c, "    XrlHostedEntry *host = context;\n");
+    if (managed_result) c_text(c, "    xrt_standalone_guard_result(&host->result);\n");
     c_format(c, "    xrl_invoke(%s%s);\n", has_result ? "&host->result" : "NULL", c->state ? ", state" : "");
     c_text(c, "    xrt_main_install(&host->loop);\n"
         "    host->run_host(host->context);\n"

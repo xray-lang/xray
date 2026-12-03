@@ -15,6 +15,7 @@ typedef struct MainHostProbe {
     uint64_t owner;
     XrtTaskId promise, ordinary;
     XrtSleepWait timer;
+    XrtManagedHeader *result, *witness;
     unsigned tasks, posts, quits, started, resumed;
     bool hold_post, release_post, start_uninstall, uninstalled, host_returned;
     bool hold_worker, worker_waiting, release_worker;
@@ -241,12 +242,17 @@ static void main_host_timer(void *unused) {
 
 static void main_host_panic(void *context) {
     MainHostProbe *probe = context;
+    xrt_standalone_guard_result(&probe->result);
+    probe->result = complete_string(NULL,0).string;
+    CHECK(xrt_managed_retain(probe->result));
+    probe->witness = probe->result;
     XrtTaskId task = xrt_native_task_spawn_main(fail,NULL,0,1);
     xrt_native_task_release(task,1);
     main_host_probe_install(probe);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
     probe->host_returned = true;
+    CHECK(xr_signed_rc_read(&probe->witness->references) == 2);
     xrt_main_uninstall();
     CHECK(false);
 }
@@ -258,6 +264,8 @@ static void main_host_failure_waits(const XrtLocationOwner *locations) {
     CHECK(xrt_run_embedded(locations,&failure,main_host_panic,&probe) == XRT_EXECUTION_FAILURE);
     CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_TYPED_PANIC);
     CHECK(failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
+    CHECK(!probe.result && xr_signed_rc_read(&probe.witness->references) == 1);
+    xrt_managed_drop(probe.witness);
     xrt_execution_failure_drop(&failure);
     main_host_probe_destroy(&probe);
 }
