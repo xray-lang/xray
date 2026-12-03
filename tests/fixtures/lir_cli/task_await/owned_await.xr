@@ -1,0 +1,15 @@
+import time
+fn capture(n: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { time.sleep(1); return n + x }
+}
+fn number() -> i64 { time.sleep(1); return 40 }
+fn example() {
+    const first = capture(2)
+    const child = go number()
+    const n = await child
+    const next = capture(n)
+    print(first(n))
+    print(next(3))
+    print(await child)
+}
+example()
