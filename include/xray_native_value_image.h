@@ -42,6 +42,9 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_TASK_STRING,
     XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR
 } XrtValueKind;
+static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
+    return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
+}
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
 }
@@ -73,7 +76,7 @@ static inline int xrt_value_kind_is_array(XrtValueKind kind) {
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
 /* Tuple and Nullable rows may carry a verified display closure. */
-enum { XRT_VALUE_INLINE_DISPLAY = 4u };
+enum { XRT_VALUE_INLINE_DISPLAY = 4u, XRT_VALUE_TASK_LOCAL_KEY = 8u };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 ||

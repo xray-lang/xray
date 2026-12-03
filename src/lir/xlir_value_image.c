@@ -152,6 +152,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     const XrtValueImage view = {.types = builder->types, .type_count = id,
         .slots = builder->slots, .slot_count = builder->used.slots,
         .variants = builder->variants, .variant_count = builder->used.variants};
+    if (spec->task_local_key) row->flags |= XRT_VALUE_TASK_LOCAL_KEY;
     if (spec->json_scalar) {
         row->flags |= XRT_VALUE_INLINE_DISPLAY;
         return xrt_value_image_inline_display_shape(&view, id - 1);

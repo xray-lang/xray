@@ -635,7 +635,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
     }
-    if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(v->operand_count - 1,
+    if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(c->request->module, v->operand_count - 1,
         c->request->module->functions[v->callee - 1].parameter_types)) {
         for (uint32_t a = 1; a < v->operand_count; ++a) {
             if (c_value_type(c, v->operands[a]) == XR_LIR_I64 ||
@@ -1114,7 +1114,7 @@ static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
-        bool mixed = xr_lir_task_mixed_parameters(count, c->view.parameter_types);
+        bool mixed = xr_lir_task_mixed_parameters(c->request->module, count, c->view.parameter_types);
         bool typed = c_step_typed_arguments(c, count, c->view.parameter_types);
         char typed_arguments[64];
         if (typed) {
@@ -1154,7 +1154,8 @@ static void c_signature(LirC *c, bool definition) {
                         type, p, p, type, p);
                     continue;
                 }
-                bool owner = xr_lir_channel_endpoint(c->view.parameter_types[p]) || c->view.parameter_types[p] == XR_LIR_STRING;
+                bool owner = xr_lir_channel_endpoint(c->view.parameter_types[p]) || c->view.parameter_types[p] == XR_LIR_STRING ||
+                    xr_lir_task_key_argument(c->request->module,c->view.parameter_types[p]);
                 if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,
@@ -1767,7 +1768,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                         c_value(c, v->operands[p]);
                     }
                     c_text(c, "}");
-                } else if (xr_lir_task_mixed_parameters(user.operand_count, callee->parameter_types))
+                } else if (xr_lir_task_mixed_parameters(c->request->module, user.operand_count, callee->parameter_types))
                     c_task_mixed_arguments(c, &user, callee->parameter_types);
                 else if (user.operand_count == 1 && xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))
                     c_value(c, v->operands[0]);

@@ -1,4 +1,7 @@
 {
+  "task_local_worker_key": {"exit": 0, "stdout": "replacement\ndefault\n1\n23\nsnapshot\n", "stderr": ""},
+  "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},
+  "task_local_worker_shadow": {"source_error": ":8:5: error: Task arguments and captures must satisfy Sendable"},
   "match_then_await": {"exit": 0, "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n", "stderr": ""},
   "divergent_task_binding": {"lowering_error": ":6:5: task owner cannot be copied on an edge"},
   "task_local_return": {"exit": 0, "stdout": "19\n19\n7\n", "stderr": ""},

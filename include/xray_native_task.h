@@ -141,7 +141,8 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
     const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
-    XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING
+    XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
+    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;

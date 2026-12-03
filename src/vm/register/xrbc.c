@@ -126,6 +126,7 @@ typedef struct {
     XrRbcClosureScope *closure_scopes;
     size_t closure_scope_count, closure_scope_capacity;
     XrRbcValueRuntime *values;
+    XrtValueImagePlans *plans;
     const XrtModuleLayout *layout;
     XrtManagedHeader **value_result;
     XrtFunction *function_result;
@@ -1267,7 +1268,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
                 status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
-            if (status == XRT_MANAGED_OK && !header) status = XRT_MANAGED_ARGUMENT;
+            if (status == XRT_MANAGED_OK && (!header ||
+                (rbc_value_kind(args->root->module,activation->code,values[p])==XRT_VALUE_CLASS &&
+                 !xrt_class_task_key_backing(header)))) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);
@@ -1292,6 +1295,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     while (stack->group) rbc_scope_pop(stack);
     xr_rbc_values_free(stack);
+    xrt_value_image_drop(&stack->plans);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);
     xr_free(stack->cells);

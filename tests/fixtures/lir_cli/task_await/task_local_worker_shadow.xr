@@ -1,0 +1,10 @@
+class TaskLocal {
+    private const _default: i64
+    init(value: i64) { this._default = value }
+}
+fn take(key: TaskLocal) {}
+fn run() {
+    const fake = TaskLocal(7)
+    go take(fake)
+}
+run()
