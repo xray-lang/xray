@@ -29,7 +29,9 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         init->instructions[0].op != XR_XIR_RETURN || init->instructions[0].type != XR_XIR_UNIT)
         goto invalid;
     const XrXirNominalTable *table = owned->types->nominals;
-    uint32_t parse_error = UINT32_MAX;
+    enum { enum_count = sizeof(xir_json_enums) / sizeof(*xir_json_enums) };
+    uint32_t declarations[enum_count];
+    for (size_t e = 0; e < enum_count; ++e) declarations[e] = UINT32_MAX;
     for (uint32_t i = 0; i < table->count; ++i) {
         status = xir_receive_step(control, &rows);
         if (status != XR_XIR_OK) return status;
@@ -38,21 +40,27 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         if (library_prelude_literal(record->module, xir_json_types_canonical, &local) != XR_XIR_OK)
             goto invalid;
         if (!local) continue;
-        if (parse_error != UINT32_MAX || record->kind != XR_XIR_NOMINAL_ENUM ||
+        size_t e = 0;
+        for (; e < enum_count; ++e) {
+            if (library_prelude_literal(record->name, xir_json_enums[e].name, &named) != XR_XIR_OK) goto invalid;
+            if (named) break;
+        }
+        if (e == enum_count || declarations[e] != UINT32_MAX || record->kind != XR_XIR_NOMINAL_ENUM ||
             record->exported != 1 || record->flags || record->parent || record->parameter_count ||
             record->field_count || record->native.native_id ||
-            record->variant_count != sizeof(xir_json_parse_errors) / sizeof(*xir_json_parse_errors) ||
-            library_prelude_literal(record->name, "ParseError", &named) != XR_XIR_OK || !named)
+            record->variant_count != xir_json_enums[e].variant_count)
             goto invalid;
         for (uint32_t v = 0; v < record->variant_count; ++v) {
             const XrXirNominalVariant *variant = &record->variants[v];
             if (variant->field_count ||
-                library_prelude_literal(variant->name, xir_json_parse_errors[v], &named) != XR_XIR_OK ||
+                library_prelude_literal(variant->name, xir_json_enums[e].variants[v], &named) != XR_XIR_OK ||
                 !named) goto invalid;
         }
-        parse_error = i;
+        declarations[e] = i;
     }
-    if (parse_error == UINT32_MAX) goto invalid;
+    for (size_t e = 0; e < enum_count; ++e) {
+        if (declarations[e] == UINT32_MAX) goto invalid;
+    }
     const XrXirInterfaceTable *interfaces = owned->types->interfaces;
     for (uint32_t i = 0; interfaces && i < interfaces->count; ++i) {
         status = xir_receive_step(control, &rows);
@@ -75,7 +83,9 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         for (uint32_t i = 0; i < d->implementations->count; ++i) {
             status = xir_receive_step(control, &rows);
             if (status != XR_XIR_OK) return status;
-            if (d->implementations->records[i].nominal_declaration == parse_error) goto invalid;
+            for (size_t e = 0; e < enum_count; ++e) {
+                if (d->implementations->records[i].nominal_declaration == declarations[e]) goto invalid;
+            }
         }
     }
     return XR_XIR_OK;

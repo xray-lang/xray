@@ -2,6 +2,7 @@
  * JSON is a compiler prelude namespace, never a Class or a value binding.
  */
 #include "../hir/xhir_conversion.h"
+#include "xxir_prelude_source_internal.h"
 static bool source_json_namespace_available(SourceContext *ctx) {
     if(source_native_type_shadowed(ctx,"JSON"))return false;
     /* Alias declarations occupy the ordinary type namespace as well. */
@@ -24,9 +25,15 @@ static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, 
     }
     return NULL;
 }
+static bool source_json_enum_name(SourceContext *ctx, const char *name) {
+    for (size_t i = 0; i < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++i) {
+        if (source_text_same(ctx, NULL, name, xir_json_enums[i].name)) return true;
+    }
+    return false;
+}
 static SourceName *source_json_nominal(SourceContext *ctx, const char *space, const char *name) {
     if (!ctx->json_types_module || !source_text_same(ctx, NULL, space, "JSON") ||
-        !source_text_same(ctx, NULL, name, "ParseError") || !source_json_namespace_available(ctx))
+        !source_json_enum_name(ctx, name) || !source_json_namespace_available(ctx))
         return NULL;
     return source_json_declaration(ctx, ctx->json_types_module, name);
 }

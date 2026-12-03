@@ -28,7 +28,8 @@ static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
     if (scan->kind == SOURCE_DISCOVER_JSON) {
-        if (source_text_same(scan->ctx,NULL,name,"JSON.ParseError")) scan->json_owners |= SOURCE_JSON_TYPES;
+        if (!strncmp(name, "JSON.", 5) && source_json_enum_name(scan->ctx, name + 5))
+            scan->json_owners |= SOURCE_JSON_TYPES;
         scan->needed = scan->json_owners == (SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX);
         return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
@@ -159,25 +160,33 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     --scan->depth;
     return ok || source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"unknown source discovery syntax");
 }
+static bool source_json_enum_syntax(SourceContext *ctx, const AstNode *declaration,
+    const XirPreludeEnum *expected) {
+    if (!declaration || declaration->type != AST_ENUM_DECL || !declaration->is_exported) return false;
+    const EnumDeclNode *enumeration = &declaration->as.enum_decl;
+    if (!source_text_same(ctx, NULL, enumeration->name, expected->name) ||
+        enumeration->type_param_count || enumeration->interface_count || enumeration->method_count ||
+        enumeration->attr_count || !enumeration->members ||
+        enumeration->member_count != (int)expected->variant_count)
+        return false;
+    for (int i = 0; i < enumeration->member_count; ++i) {
+        const AstNode *variant = enumeration->members[i];
+        if (!variant || variant->type != AST_ENUM_MEMBER || variant->as.enum_member.payload_count ||
+            !source_text_same(ctx, NULL, variant->as.enum_member.name, expected->variants[i])) return false;
+    }
+    return true;
+}
+
 /* Borrowed AST input owns the syntax; its supplied text is only diagnostic provenance. */
 static bool source_json_types_syntax(SourceContext *ctx, const XrModuleSpec *spec) {
     if (!spec->ast_borrowed)
         return source_text_same(ctx, NULL, spec->source_text, xir_json_types_source);
     const AstNode *program = spec->ast;
-    if (!program || program->type != AST_PROGRAM || program->as.program.count != 1 ||
+    const int count = (int)(sizeof(xir_json_enums) / sizeof(*xir_json_enums));
+    if (!program || program->type != AST_PROGRAM || program->as.program.count != count ||
         !program->as.program.statements) return false;
-    const AstNode *declaration = program->as.program.statements[0];
-    if (!declaration || declaration->type != AST_ENUM_DECL || !declaration->is_exported) return false;
-    const EnumDeclNode *enumeration = &declaration->as.enum_decl;
-    if (!source_text_same(ctx, NULL, enumeration->name, "ParseError") ||
-        enumeration->type_param_count || enumeration->interface_count || enumeration->method_count ||
-        enumeration->attr_count || !enumeration->members ||
-        enumeration->member_count != (int)(sizeof(xir_json_parse_errors) / sizeof(*xir_json_parse_errors)))
-        return false;
-    for (int i = 0; i < enumeration->member_count; ++i) {
-        const AstNode *variant = enumeration->members[i];
-        if (!variant || variant->type != AST_ENUM_MEMBER || variant->as.enum_member.payload_count ||
-            !source_text_same(ctx, NULL, variant->as.enum_member.name, xir_json_parse_errors[i])) return false;
+    for (int i = 0; i < count; ++i) {
+        if (!source_json_enum_syntax(ctx, program->as.program.statements[i], &xir_json_enums[i])) return false;
     }
     return true;
 }

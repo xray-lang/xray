@@ -65,11 +65,14 @@ int main(void) {
     XrXirSourceRequest consumer = {.context=&context, .session=session, .authority=&memory,
         .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     const char use[] = "fn error() -> JSON.ParseError { return JSON.ParseError.TypeMismatch }\n";
+    const char policy[] = "fn ignore() -> JSON.UnknownFields { return JSON.UnknownFields.Ignore }\n";
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
+    check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     const char validator[] = "fn accepts(text: string) -> bool { return JSON.isValid(text) }\n";
     check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
     consumer.libraries = catalog;
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
+    check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
     size_t length = 0;
     char *decl = xr_file_read_all(provider.entry_path, "rb", &length);
@@ -77,11 +80,15 @@ int main(void) {
     check_borrowed(&provider, decl, "json/types.xr", XR_XIR_OK);
     xr_free(decl);
     check_borrowed(&provider, "export enum ParseError { Different }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+    check_borrowed(&provider,
+        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
+        "export enum UnknownFields { Ignore, Reject }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
 
     XrXirSourceGenerationConfig config = {.context=context, .namespace_id="json-history"};
     XrXirSourceGenerations *history = NULL;
     CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    const char *const snippets[] = {use, validator, "fn unrelated() -> i64 { return 42 }\n",
+    const char *const snippets[] = {use, validator, "fn unrelated() -> i64 { return 42 }\n", policy,
+        "fn keep(policy: JSON.UnknownFields) -> JSON.UnknownFields { return policy }\n",
         "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n",
         "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n"};
     for (size_t i = 0; i < sizeof(snippets) / sizeof(*snippets); ++i) {
