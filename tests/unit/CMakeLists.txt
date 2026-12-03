@@ -1210,6 +1210,11 @@ add_test(NAME test_native_package_source_contract
             $<TARGET_FILE:xray>)
 set_tests_properties(test_native_package_source_contract PROPERTIES
     LABELS "api;syntax;native-package" TIMEOUT 30)
+add_test(NAME test_native_package_vm_authority
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_vm_authority.py
+            $<TARGET_FILE:xray> ${XRAY_HOST_TARGET_ABI})
+set_tests_properties(test_native_package_vm_authority PROPERTIES
+    LABELS "integration;cli;native-package;vm" TIMEOUT 30)
 add_test(NAME test_native_package_aot
     COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_aot.py
             $<TARGET_FILE:xray>)

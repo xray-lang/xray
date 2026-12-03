@@ -13,6 +13,7 @@
  */
 #include "xcli.h"
 #include "xcli_lir.h"
+#include "api/xsource_authority.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_process.h"
 #include "shared/xr_value_format_core.h"
@@ -84,6 +85,31 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
     return XR_CLI_EXIT_FAIL;
 }
 
+/* Package authorization comes from the same owner that admitted the source.
+ * A target policy can override the package-wide opt-in. Neither grants a code binding. */
+static bool run_native_package_allowed(const XrSourceAuthority *authority,
+    XrCompileResources *resources, const XrLirModule *module, const char *input) {
+    if (!xr_cli_lir_package_function_count(module)) return true;
+    const XrProject *project = xr_source_authority_project(authority);
+    const XrNativePackagePlan *package = project ? project->native_plan : NULL;
+    XrOsIoPolicy policy = xr_compile_io_policy(resources);
+    if (!package || !package->valid || !xr_native_package_plan_uses_policy(package, &policy)) {
+        fprintf(stderr, "%s: package C call requires its verified project authority\n", input);
+        return false;
+    }
+    XrNativeVmPolicy vm = package->vm_policy;
+    for (uint32_t i = 0; i < package->target_count; ++i) {
+        const XrNativeTargetPlan *target = &package->targets[i];
+        if (!strcmp(target->triple, XTC_BUILD_HOST_TARGET)) {
+            vm = target->vm_policy;
+            break;
+        }
+    }
+    if (vm == XR_NATIVE_VM_VERIFIED_DYNAMIC) return true;
+    fprintf(stderr, "%s: native package VM policy for %s is unsupported\n", input, XTC_BUILD_HOST_TARGET);
+    return false;
+}
+
 XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     if (!inv) return XR_CLI_EXIT_INTERNAL;
 #if XR_OS_WINDOWS
@@ -106,7 +132,10 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     }
     XrCompileResources *resources = NULL;
     XrLirLowered lowered = {0};
-    int result = xr_cli_lir_compile(input, &resources, &lowered);
+    XrSourceAuthority *authority = NULL;
+    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered, NULL, &authority);
+    if (result == XR_CLI_EXIT_OK && !run_native_package_allowed(authority, resources, lowered.module, input))
+        result = XR_CLI_EXIT_FAIL;
     XrRbcProgram *program = NULL;
     if (result == XR_CLI_EXIT_OK) {
         XrRbcCompileDiagnostic diagnostic = {0};
@@ -116,6 +145,7 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
             result = XR_CLI_EXIT_FAIL;
         }
     }
+    xr_source_authority_close(authority);
     xr_lir_lowered_free(&lowered);
     xr_compile_resources_release(resources);
     /* Preparation moves the admitted value code into its execution image. */

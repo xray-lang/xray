@@ -510,7 +510,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         fputs("cannot stage generated C\n", stderr);
         goto cleanup;
     }
-    uint32_t package_functions = native_package_function_count(options->module);
+    uint32_t package_functions = xr_cli_lir_package_function_count(options->module);
     if (package_functions &&
         (xr_path_join_owned(&policy, paths->input, "package.c", &package_path) != XR_OS_IO_OK ||
          xr_path_join_owned(&policy, paths->output, "package.obj", &package_object) != XR_OS_IO_OK ||
