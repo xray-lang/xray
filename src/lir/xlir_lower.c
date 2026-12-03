@@ -1157,6 +1157,11 @@ static bool lower_initializer_task_uses(Lower *c) {
     return true;
 }
 
+static bool lower_channel_slot_pair(const Lower *c, uint32_t first, uint32_t count) {
+    const XrXirSlot *slots = c->source->declarations->slots + first;
+    return count == 2 && !slots[0].mutable && !slots[1].mutable &&
+        lower_type(c, slots[0].type) == XR_LIR_SENDER_I64 && lower_type(c, slots[1].type) == XR_LIR_RECEIVER_I64;
+}
 static bool lower_state_constructors(Lower *c) {
     const XrXirDeclarations *d = c->source->declarations;
     if (!c->state_layout.slot_count && !c->initializer_tasks) return true;
@@ -1196,7 +1201,7 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64) {
+                if (group && payload != XR_XIR_I64 && !lower_channel_slot_pair(c, first, count)) {
                     good = lower_unsupported(c, "module group requires I64 slot payloads");
                     break;
                 }
@@ -3524,6 +3529,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
 static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInstruction *op) {
     Lower *c = f->owner;
     uint32_t first = (uint32_t)((uint64_t)op->immediate >> 32), count = (uint32_t)op->immediate;
+    bool channel_pair = lower_channel_slot_pair(c, first, count);
     XrLirValue *elements = lower_alloc(c, count, sizeof(*elements));
     if (!elements) return false;
     bool good = true;
@@ -3541,8 +3547,9 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
             }
             value = cell->args[0];
         }
-        if (xr_xir_operand_type(f->source, value) != XR_XIR_I64) {
-            good = lower_unsupported(c, "module group requires I64 scalar values");
+        XrXirType expected = channel_pair ? c->source->declarations->slots[first + n].type : XR_XIR_I64;
+        if (xr_xir_operand_type(f->source, value) != expected) {
+            good = lower_unsupported(c, "module group value disagrees with its receiving slot");
             break;
         }
         if (c->state_slots[first + n] != c->state_slots[first] + n) {
@@ -3553,7 +3560,10 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
     }
     XrLirValue args[2] = {f->state, {0}};
     XrLirType type = XR_LIR_TYPE_INVALID;
-    if (good) good = lower_build(c, xr_lir_tuple_i64_type(c->module, count, &type));
+    if (good && channel_pair) {
+        const XrLirRecordField fields[] = {{.type=XR_LIR_SENDER_I64},{.type=XR_LIR_RECEIVER_I64}};
+        good = lower_build(c, xr_lir_tuple_type(c->module, fields, 2, &type));
+    } else if (good) good = lower_build(c, xr_lir_tuple_i64_type(c->module, count, &type));
     /* Pack already evaluated fields into the existing atomic publication carrier. */
     XrLirInstruction tuple = {.op=XR_LIR_RECORD_NEW, .type=type,
         .operands=elements, .operand_count=count, .source=lower_source(c)};

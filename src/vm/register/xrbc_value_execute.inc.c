@@ -1203,6 +1203,8 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         if (status != XRT_MANAGED_OK) return status;
         const XrLirValueHome *home = rbc_value_home(activation->code,access.other);
         const XrtValueImageType *type = &activation->image->types[home->type - 1];
+        if (type->owned_count)
+            return xrt_module_initialize_channel_i64_pair(operand->state, access.index, payload.address, payload.size);
         return xrt_module_initialize_i64_group(operand->state,access.index,(uint32_t)type->field_count,
             payload.address,payload.size);
     }

@@ -312,18 +312,22 @@ static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCod
         !rbc_value_inline(module, code, access.other, false) || !state || !state->slots || !state->values ||
         !state->values->types || access.index >= state->slot_count || !image->slots) return false;
     const XrtValueImageType *type = &image->types[rbc_value_home(code, access.other)->type - 1];
-    if (type->kind != XRT_VALUE_TUPLE || !type->field_count || !xrt_value_image_type_owner_free(type) ||
+    if (type->kind != XRT_VALUE_TUPLE || !type->field_count ||
         type->field_count > state->slot_count - access.index || type->first_field > image->slot_count ||
-        type->field_count > image->slot_count - type->first_field || type->size % sizeof(int64_t) ||
-        type->size / sizeof(int64_t) != type->field_count) return false;
+        type->field_count > image->slot_count - type->first_field) return false;
+    bool pair = type->field_count == 2 && type->owned_count == 2 && !type->dynamic_owners;
+    size_t width = pair ? sizeof(XrtManagedHeader *) : sizeof(int64_t);
+    if ((!pair && !xrt_value_image_type_owner_free(type)) || type->size % width ||
+        type->size / width != type->field_count) return false;
     uint32_t owner = state->slots[access.index].module;
     for (size_t n = 0; n < type->field_count; ++n) {
         XrtModuleSlotSpec slot = state->slots[access.index + n];
         XrtValueImageSlot field = image->slots[type->first_field + n];
+        XrtValueKind kind = pair ? (n ? XRT_VALUE_RECEIVER_I64 : XRT_VALUE_SENDER_I64) : XRT_VALUE_I64;
         if (slot.module != owner || !slot.type || slot.type > state->values->type_count || field.type != slot.type ||
-            slot.type > image->type_count || field.name_length || field.offset != n * sizeof(int64_t) ||
-            image->types[field.type - 1].kind != XRT_VALUE_I64 ||
-            state->values->types[slot.type - 1].kind != XRT_VALUE_I64) return false;
+            slot.type > image->type_count || field.name_length || field.offset != n * width ||
+            (pair && (slot.flags & XRT_MODULE_SLOT_MUTABLE)) ||
+            image->types[field.type - 1].kind != kind || state->values->types[slot.type - 1].kind != kind) return false;
     }
     return true;
 }
