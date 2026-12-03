@@ -199,14 +199,10 @@
       "id": "demos/05-concurrency/select_and_scope.xr",
       "path": "demos/05-concurrency/select_and_scope.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/select_and_scope.txt",
-      "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:21:1: select requires i64 channel arms is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json"
     },
     {
       "id": "demos/05-concurrency/shared_data.xr",
@@ -847,14 +843,10 @@
       "id": "native:demos/05-concurrency/select_and_scope.xr",
       "path": "demos/05-concurrency/select_and_scope.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/select_and_scope.txt",
-      "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/select_and_scope.xr:21:1: select requires i64 channel arms is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/select_and_scope-traces.json"
     },
     {
       "id": "native:demos/05-concurrency/shared_data.xr",
