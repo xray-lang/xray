@@ -362,6 +362,56 @@ static void cleanup_requires_a_registered_exit(void) {
     }
 }
 
+static void cleanup_proves_transitive_calls(void) {
+    enum { STRAIGHT_LINE, RECURSIVE, CHECKPOINT, MASKED_CHECKPOINT };
+    for (unsigned mode = STRAIGHT_LINE; mode <= MASKED_CHECKPOINT; ++mode) {
+        XrLirModule *module = NULL;
+        OK(xr_lir_module_create(NULL, &module));
+        XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT);
+        XrLirFunction helper = test_function(module, "helper", NULL, 0, XR_LIR_UNIT);
+        XrLirFunction leaf = test_function(module, "leaf", NULL, 0, XR_LIR_UNIT);
+        XrLirFunction cleanup = {0};
+        OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="cleanup", .name_length=7,
+            .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
+        OK(xr_lir_define_function(module, cleanup));
+        XrLirBlock registration = test_block(module, owner, NULL, 0);
+        XrLirBlock active = test_block(module, owner, NULL, 0);
+        OK(xr_lir_set_entry(module, owner, registration));
+        OK(xr_lir_internal_cleanup_block(module, registration, 0, cleanup.id, NULL, 0));
+        test_branch(module, registration, active, NULL, 0);
+        OK(xr_lir_internal_cleanup_block(module, active, cleanup.id, 0, NULL, 0));
+        XrLirBlock cleanup_body = test_block(module, cleanup, NULL, 0);
+        OK(xr_lir_set_entry(module, cleanup, cleanup_body));
+        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=helper};
+        OK(xr_lir_emit_effect(module, mode == MASKED_CHECKPOINT ? cleanup_body : active, &call));
+        test_return(module, cleanup_body, (XrLirValue){0});
+        call.callee = cleanup;
+        OK(xr_lir_emit_effect(module, active, &call));
+        test_return(module, active, (XrLirValue){0});
+
+        XrLirBlock helper_body = test_block(module, helper, NULL, 0);
+        OK(xr_lir_set_entry(module, helper, helper_body));
+        call.callee = leaf;
+        OK(xr_lir_emit_effect(module, helper_body, &call));
+        test_return(module, helper_body, (XrLirValue){0});
+        XrLirBlock leaf_body = test_block(module, leaf, NULL, 0);
+        OK(xr_lir_set_entry(module, leaf, leaf_body));
+        if (mode == RECURSIVE) {
+            call.callee = helper;
+            OK(xr_lir_emit_effect(module, leaf_body, &call));
+        } else if (mode == CHECKPOINT || mode == MASKED_CHECKPOINT) {
+            OK(xr_lir_emit_effect(module, leaf_body, &(XrLirInstruction){.op=XR_LIR_TASK_CHECK_CANCELLED,
+                .type=XR_LIR_UNIT, .source={"test.xr", 7, 1, 1, 1, 2}}));
+        }
+        test_return(module, leaf_body, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
+        if (mode == STRAIGHT_LINE || mode == MASKED_CHECKPOINT) CHECK(status == XR_LIR_OK);
+        else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "panic-free body"));
+        xr_lir_module_destroy(module);
+    }
+}
+
 static void cleanup_suffix_precedes_retirement(void) {
     for (unsigned crossed = 0; crossed < 2; ++crossed) {
         XrLirModule *module = NULL;
@@ -2411,6 +2461,7 @@ int main(void) {
     discarded_managed_error_is_released_once();
     error_union_widening();
     cleanup_requires_a_registered_exit();
+    cleanup_proves_transitive_calls();
     cleanup_suffix_precedes_retirement();
     cleanup_invoke_checks_the_complete_callee();
     cleanup_invoke_accepts_a_guarded_divisor();

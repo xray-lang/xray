@@ -2469,27 +2469,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status==XRT_MANAGED_OK) status=xrt_place_move_replace(to,from,NULL);
         break;
     }
-    case XR_RBC_VALUE_TASK_LOCAL_POP:
-        status = xrt_single_binding_pop(xrt_execution_tasks());
+    case XR_RBC_VALUE_TASK_LOCAL_LOOKUP: case XR_RBC_VALUE_TASK_LOCAL_PUSH: case XR_RBC_VALUE_TASK_LOCAL_POP:
+        status = rbc_value_task_binding(module, stack, activation, access);
         break;
-    case XR_RBC_VALUE_TASK_LOCAL_LOOKUP: case XR_RBC_VALUE_TASK_LOCAL_PUSH: {
-        const XrtManagedHeader *key = NULL;
-        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source),
-            rbc_value_home(activation->code, access.source), &key);
-        if (status != XRT_MANAGED_OK) break;
-        if (!key) { status = XRT_MANAGED_ARGUMENT; break; }
-        if (access.operation == XR_RBC_VALUE_TASK_LOCAL_LOOKUP) {
-            XrtManagedHeader *box = xrt_single_binding_lookup(xrt_execution_tasks(), (XrtManagedHeader *)key);
-            status = rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access.result}, &box);
-        } else {
-            const XrtManagedHeader *box = NULL;
-            status = rbc_value_borrow_header(rbc_value_origin(activation, access.other),
-                rbc_value_home(activation->code, access.other), &box);
-            if (status == XRT_MANAGED_OK)
-                status = xrt_single_binding_push(xrt_execution_tasks(), (XrtManagedHeader *)key, (XrtManagedHeader *)box);
-        }
-        break;
-    }
     case XR_RBC_VALUE_CLASS_ADOPT: {
         /* Retaining retag: the destination acquires a new reference to the same
          * nominal handle, so later DROP on either side stays balanced. */
