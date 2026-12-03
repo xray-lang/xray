@@ -1,0 +1,9 @@
+fn send(tx: Sender<i64>) { tx.send(9) }
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const t = go send(tx)
+    rx.close()
+    await t
+    print(7)
+}
+example()

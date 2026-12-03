@@ -270,9 +270,9 @@ static bool xr_rbc_function_valid(const XrRbcFunction *function) {
             xr_rbc_array_ref_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT) return false;
     }
     for (uint32_t i = 0; function->register_kinds && i < function->register_count; ++i)
-        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_I64 ||
+        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_UNIT ||
             (i < function->parameter_count &&
-                (function->register_kinds[i] == XR_RBC_TASK_I64 || function->register_kinds[i] == XR_RBC_CALL_WINDOW ||
+                (xr_rbc_task_kind(function->register_kinds[i]) || function->register_kinds[i] == XR_RBC_CALL_WINDOW ||
                  function->register_kinds[i] == XR_RBC_STATE_REF || function->register_kinds[i] == XR_RBC_VIEW_FRAME ||
                  (function->register_kinds[i] == XR_RBC_STATE && i + 1 != function->parameter_count)))) return false;
     for (uint32_t i = 0; function->cell_kinds && i < function->cell_count; ++i)
@@ -433,9 +433,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_TASK_SPAWN: {
         if (index >= module->function_count || a >= registers || !function->register_kinds ||
-            function->register_kinds[a] != XR_RBC_TASK_I64) return false;
+            !xr_rbc_task_kind(function->register_kinds[a])) return false;
         const XrRbcFunction *worker = &module->functions[index];
-        if (worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
+        if (worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
+            worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             worker->parameter_count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
             worker->capture_count || worker->state_capture || worker->cleanup_only ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
@@ -443,7 +444,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcCallableType *signature = worker->callable ?
             &module->callable_types[worker->callable - 1] : NULL;
         if (signature && (signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
-            signature->result.type != XR_POD_I64 || signature->parameter_count != worker->parameter_count))
+            signature->result.type != (worker->unit_result ? XR_POD_UNIT : XR_POD_I64) ||
+            signature->parameter_count != worker->parameter_count))
             return false;
         for (uint32_t p = 0; p < worker->parameter_count; ++p) {
             if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
@@ -455,13 +457,15 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     }
     case XR_RBC_TASK_AWAIT:
-        if (a >= registers || b >= registers || c || !function->register_kinds ||
-            (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW) ||
-            function->register_kinds[b] != XR_RBC_TASK_I64) return false;
+        if (a >= registers || b >= registers || !function->register_kinds) return false;
+        if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
+            if (a || c != 1) return false;
+        } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
+            (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
     case XR_RBC_TASK_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
-            function->register_kinds[a] != XR_RBC_TASK_I64) return false;
+            !xr_rbc_task_kind(function->register_kinds[a])) return false;
         break;
     case XR_RBC_CALL:
         if (a >= registers || index >= module->function_count ||
@@ -491,7 +495,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if ((value_code && value_code->error_type) || function->callable || function->aggregate_result_type ||
             rbc_requires_typed_value(image, type)) return false;
         if (op==XR_RBC_RET0) return xr_rbc_word_base(word)==XR_RBC_RET0;
-        return a < registers && !(word >> 16) &&
+        return !function->unit_result && a < registers && !(word >> 16) &&
             (function->result_kind == XR_RBC_BITS || function->result_kind == XR_RBC_SLICE_I64 ||
                 function->result_kind == XR_RBC_BOXED || function->result_kind == XR_RBC_STRING);
     }

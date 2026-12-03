@@ -459,7 +459,7 @@ XR_RBC_CASE(TASK_AWAIT) {
     }
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
-    memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_RELEASE) {

@@ -208,8 +208,8 @@ XR_LIR_OP(STRING_UNHOLD, "string_unhold", 1)
 XR_LIR_OP(STRING_HELD_APPEND, "string_held_append", 2)
 XR_LIR_OP(STRING_HELD_LEN, "string_held_len", 1)
 
-/* GO schedules a closed worker. TASK_AWAIT delivers its i64 to the first
- * parameter of the continuation, immediately or after resumption. */
+/* GO schedules a closed worker. A successful await of Task<i64> produces
+ * the first continuation parameter. Task<void> resumes without a value. */
 XR_LIR_OP(GO, "go", -1)
 XR_LIR_OP(TASK_AWAIT, "task_await", 1)
 XR_LIR_OP(TASK_RELEASE, "task_release", 1)

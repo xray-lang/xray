@@ -257,8 +257,10 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
 }
 static XrLirType lower_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
-    if (task && task->kind == XR_XIR_TYPE_TASK && task->element == XR_XIR_I64 && task->result == XR_XIR_NEVER)
-        return XR_LIR_TASK_I64;
+    if (task && task->kind == XR_XIR_TYPE_TASK && task->result == XR_XIR_NEVER) {
+        if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
+        if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
+    }
     if (xr_xir_type_is_sender(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
         return XR_LIR_SENDER_I64;
     if (xr_xir_type_is_receiver(c->source->types, type) && xr_xir_channel_element(c->source->types, type) == XR_XIR_I64)
@@ -1061,7 +1063,7 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
-        if (physical.payload == XR_LIR_TASK_I64 && slot->module == d->root_module && slot->mutable) {
+        if (xr_lir_task_type(physical.payload) && slot->module == d->root_module && slot->mutable) {
             if (!c->initializer_tasks)
                 c->initializer_tasks = lower_alloc(c, d->slot_count, sizeof(*c->initializer_tasks));
             if (!c->initializer_tasks) return false;
@@ -1717,12 +1719,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_GO) {
         if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-            lower_type(c, op->type) != XR_LIR_TASK_I64) return lower_unsupported(c, "go Task result or error type");
+            !xr_lir_task_type(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
-        if (!worker->block_count || lower_hidden_state(c, target) || worker->result != XR_XIR_I64 ||
+        if (!worker->block_count || lower_hidden_state(c, target) ||
+            worker->result != xr_xir_task_element(c->source->types, op->type) ||
             worker->parameter_count != op->args[1] || !lower_empty_error(worker->error_type))
-            return lower_unsupported(c, "go requires an i64 worker without module state");
+            return lower_unsupported(c, "go requires a supported worker without module state");
         if (!c->worker_modes) c->worker_modes = lower_alloc(c, c->source->function_count, 1);
         if (!c->worker_modes) return false;
         if (!c->worker_modes[target]) {
@@ -1747,7 +1750,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return lower_direct_call_valid(c, target, false) && lower_mark(c, target);
     }
     if (op->op == XR_XIR_TASK_AWAIT)
-        return lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_TASK_I64 ||
+        return xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, op->args[0]))) ||
             lower_unsupported(c, "await Task result or error type");
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
@@ -2036,10 +2039,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
-    if (lower_type(c, f->result) == XR_LIR_TASK_I64)
+    if (xr_lir_task_type(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (lower_type(c, f->parameters[p]) == XR_LIR_TASK_I64)
+        if (xr_lir_task_type(lower_type(c, f->parameters[p])))
             return lower_unsupported(c, "task handle passed across a function boundary");
     if (!lower_class_calls_plan(c,function) || !lower_receive_type(c, f->result)) return false;
     if (lower_function_error(c,function)) {
@@ -2623,7 +2626,7 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
  * its successor. A read of a scalar local or task binding can retain that SSA
  * identity across await; the continuation spills it only when it is live. */
 static bool lower_task_local(const LowerFunction *f, uint32_t block, uint32_t cell) {
-    return f->next[block] && f->next[block] < f->task_prefix && (f->cell_types[cell] == XR_LIR_TASK_I64 ||
+    return f->next[block] && f->next[block] < f->task_prefix && (xr_lir_task_type(f->cell_types[cell]) ||
         lir_pod_scalar(f->cell_types[cell]) < XR_POD_SCALAR_COUNT);
 }
 
@@ -4269,7 +4272,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (!directory_exit && !lower_cleanup_exit(f, b, term, &directory_closed)) return false;
     if (term->op == XR_XIR_TASK_AWAIT) {
         XrLirValue task = {0};
-        XrLirInstruction await = {.op = XR_LIR_TASK_AWAIT, .type = XR_LIR_I64, .source = lower_source(c),
+        XrXirType handle = xr_xir_operand_type(f->source, term->args[0]);
+        XrLirInstruction await = {.op = XR_LIR_TASK_AWAIT,
+            .type = lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
             .operands = &task, .operand_count = 1, .edge_count = 1};
         bool good = lower_value(f, term->args[0], &task) &&
             lower_edge(f, b, term->targets[0], &await.edges[0]) && lower_selected_edges(f, b, &await) &&
