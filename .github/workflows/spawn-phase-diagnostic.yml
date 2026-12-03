@@ -1,0 +1,37 @@
+name: Windows spawn phase diagnostic
+on:
+  push:
+    branches: [codex/m3-windows-spawn-diagnosis]
+    paths:
+      - '.github/workflows/spawn-phase-diagnostic.yml'
+      - 'scripts/diagnostics/spawn_windows/**'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cmake --preset default
+      - run: cmake --build build --parallel 4 --target xray
+      - run: python scripts/diagnostics/spawn_windows/measure.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-spawn-phases-${{ github.sha }}
+          path: |
+            measurements/phases.json
+            measurements/spawn/*.c
+            measurements/spawn/*.xr
+            measurements/spawn/*.go
