@@ -13,14 +13,14 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "xray_native_runtime.h"
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 typedef struct LirHostLoopFixture {
-    atomic_bool pending;
+    xr_mutex_t lock;
+    xr_cond_t posted;
     uint64_t thread;
-    bool quit;
+    bool pending, quit;
 } LirHostLoopFixture;
 
 static void host_loop_require(bool condition, const char *message) {
@@ -31,7 +31,10 @@ static void host_loop_require(bool condition, const char *message) {
 
 static void host_loop_post(void *context) {
     LirHostLoopFixture *host = context;
-    atomic_store_explicit(&host->pending, true, memory_order_release);
+    xr_mutex_lock(&host->lock);
+    host->pending = true;
+    xr_cond_signal(&host->posted);
+    xr_mutex_unlock(&host->lock);
 }
 
 static void host_loop_quit(void *context) {
@@ -46,7 +49,27 @@ static void host_loop_quit(void *context) {
 static XrtHostLoop host_loop_fixture(LirHostLoopFixture *host) {
     host->thread = xr_thread_current_id();
     host_loop_require(host->thread != 0, "cannot identify the owning thread");
+    xr_mutex_init(&host->lock);
+    xr_cond_init(&host->posted);
     return (XrtHostLoop){host_loop_post, host_loop_quit, host};
+}
+
+static void host_loop_destroy(LirHostLoopFixture *host) {
+    xr_cond_destroy(&host->posted);
+    xr_mutex_destroy(&host->lock);
+}
+
+static void host_loop_wait_for_post(LirHostLoopFixture *host, uint64_t start) {
+    const uint64_t limit = UINT64_C(5000000000);
+    xr_mutex_lock(&host->lock);
+    while (!host->pending) {
+        uint64_t now = xr_time_monotonic_ns();
+        host_loop_require(start && now >= start && now - start < limit,
+            "timed out waiting for a guest completion or quit");
+        (void)xr_cond_wait_for_ns(&host->posted, &host->lock, limit - (now - start));
+    }
+    host->pending = false;
+    xr_mutex_unlock(&host->lock);
 }
 
 static bool host_loop_finished(void) {
@@ -69,12 +92,9 @@ static void host_loop_run(void *context) {
     const uint64_t start = xr_time_monotonic_ns();
     unsigned turns = 0;
     while (!host->quit && !host_loop_finished()) {
-        if (atomic_exchange_explicit(&host->pending, false, memory_order_acquire)) {
-            (void)xrt_main_drain(0);
-            ++turns;
-        } else {
-            xr_time_sleep_ms(1);
-        }
+        host_loop_wait_for_post(host, start);
+        (void)xrt_main_drain(0);
+        ++turns;
         const uint64_t now = xr_time_monotonic_ns();
         host_loop_require(start && now >= start && now - start < UINT64_C(5000000000),
             "timed out waiting for a guest completion or quit");

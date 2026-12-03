@@ -17,5 +17,7 @@ extern int64_t xray_lir_entry_hosted(const XrtHostLoop *, XrtSynchronousRoot, vo
 int main(void) {
     LirHostLoopFixture host = {0};
     const XrtHostLoop loop = host_loop_fixture(&host);
-    return xray_lir_entry_hosted(&loop, host_loop_run, &host) == 0 ? 0 : 2;
+    int64_t result = xray_lir_entry_hosted(&loop, host_loop_run, &host);
+    host_loop_destroy(&host);
+    return result == 0 ? 0 : 2;
 }
