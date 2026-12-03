@@ -16,7 +16,7 @@
   "main_only_timer": {
     "source": "main_only_timer.xr",
     "exit": 0,
-    "stdout_utf8": "true\ntrue\n",
+    "stdout_utf8": "true\ntrue\ntimer-19\n",
     "stderr_utf8": ""
   },
   "worker_wakeup_single": {

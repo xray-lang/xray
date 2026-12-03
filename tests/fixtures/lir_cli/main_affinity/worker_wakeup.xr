@@ -1,8 +1,9 @@
-fn worker(start: Receiver<i64>, data: Sender<i64>) -> bool {
+fn worker(start: Receiver<i64>, data: Sender<i64>) -> i64 {
     const wasMain = Task.isMain()
     const value = match (start.recv()) { Recv.Value {value: n} => n, _ => -1 }
     data.send(value + 41)
-    return wasMain || Task.isMain()
+    if (wasMain || Task.isMain()) { return 1 }
+    return 0
 }
 
 fn openGate(start: Sender<i64>) {
@@ -26,7 +27,7 @@ fn run() {
     const consumer = go(main) waiter(startSend, dataRecv)
     const producer = go worker(startRecv, dataSend)
     print(await consumer)
-    print(await producer)
+    print((await producer) == 1)
 }
 
 run()
