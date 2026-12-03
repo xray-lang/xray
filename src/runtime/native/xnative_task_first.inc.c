@@ -47,6 +47,25 @@ static void race_cancel_rest(XrtSingleScheduler *s, const XrtArrayBacking *array
     }
 }
 
+static void race_publish(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingleTask *winner,
+    const XrtArrayBacking *array, uint32_t source) {
+    promise->state = TASK_RESOLVING;
+    promise->registration.promise.revoke = NULL;
+    promise->registration.promise.context = NULL;
+    XrtTaskResult result = winner->step.result;
+    XrtManagedStatus status = promise_copy_result(promise,&result);
+    if (status == XRT_MANAGED_OK) {
+        winner->observed = true;
+        race_cancel_rest(s,array,winner->id,source);
+    } else {
+        promise->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+            .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
+        result = xrt_task_failure_result(&promise->failure);
+    }
+    promise->step.result = result;
+    finish(s,promise);
+}
+
 static void race_finished(XrtSingleScheduler *s, XrtSingleTask *winner) {
     XrtTaskRace **link = &s->races;
     while (*link) {
@@ -60,22 +79,7 @@ static void race_finished(XrtSingleScheduler *s, XrtSingleTask *winner) {
         }
         /* Cancelling a worker can synchronously revoke its own nested race. */
         *link = race->next;
-        XrtSingleTask *promise = lookup(s,race->promise);
-        promise->state = TASK_RESOLVING;
-        promise->registration.promise.revoke = NULL;
-        promise->registration.promise.context = NULL;
-        XrtTaskResult result = winner->step.result;
-        XrtManagedStatus status = promise_copy_result(promise,&result);
-        if (status == XRT_MANAGED_OK) {
-            winner->observed = true;
-            race_cancel_rest(s,array,winner->id,race->source);
-        } else {
-            promise->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-                .detail.value={.status=xrt_managed_value_status(status),.source_id=race->source}};
-            result = xrt_task_failure_result(&promise->failure);
-        }
-        promise->step.result = result;
-        finish(s,promise);
+        race_publish(s,lookup(s,race->promise),winner,array,race->source);
         xrt_managed_drop(race->array);
         xrt_managed_metadata_free(s->billing,race,sizeof(*race));
         link = &s->races;
@@ -95,11 +99,8 @@ XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
             winner = task;
     }
     if (winner) {
-        XrtManagedStatus status = xrt_single_retain(s,winner->id);
-        if (status == XRT_MANAGED_OK) {
-            race_cancel_rest(s,array,winner->id,source);
-            *empty = winner->id;
-        }
+        XrtManagedStatus status = xrt_single_promise(s,empty);
+        if (status == XRT_MANAGED_OK) race_publish(s,lookup(s,*empty),winner,array,source);
         return status;
     }
     void *storage = NULL;
