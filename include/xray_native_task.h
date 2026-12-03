@@ -31,12 +31,14 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING
 } XrtTaskResultKind;
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
-    int64_t value;
+    /* A completing worker transfers one String owner to its task. Observing
+     * the result borrows that owner while the task handle remains live. */
+    union { int64_t value; XrtManagedHeader *string; };
     uint32_t source_id;
     /* Identity of the scope that issued a delivered cancellation, or zero. */
     XrtTaskId cancel_scope;
