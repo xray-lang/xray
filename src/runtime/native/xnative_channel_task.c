@@ -95,7 +95,8 @@ static void promise_drop(void *context) {
         XrtManagedStatus status = xrt_single_release(promise->scheduler, promise->id);
         XR_CHECK(status == XRT_MANAGED_OK, "channel registration owns its promise");
     }
-    xrt_managed_metadata_free(promise->billing, promise, sizeof(*promise));
+    if (promise->scheduler->disposing) xrt_managed_metadata_free(promise->billing, promise, sizeof(*promise));
+    else xrt_metadata_spare_return(promise->billing, &promise->scheduler->channel_promise, promise, sizeof(*promise));
 }
 static void promise_ready(void *context) {
     ChannelPromise *promise = context;
@@ -113,7 +114,7 @@ static XrtManagedStatus promise_new(XrtSingleScheduler *scheduler, ChannelPromis
     XrtManagedStatus status = xrt_single_promise(scheduler, &ready);
     if (status != XRT_MANAGED_OK) return status;
     void *storage = NULL;
-    status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(ChannelPromise), &storage);
+    status = xrt_metadata_spare_acquire(scheduler->billing, &scheduler->channel_promise, sizeof(ChannelPromise), &storage);
     if (status != XRT_MANAGED_OK) {
         (void)xrt_single_release(scheduler, ready);
         return status;

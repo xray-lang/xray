@@ -8,6 +8,7 @@
 #include "xray_native_task.h"
 #include "xnative_values.h"
 #include "xnative_timer.h"
+#include "xnative_managed.h"
 
 typedef struct XrtSingleTask XrtSingleTask;
 /* One owner per execution. Zero-init with .values pointing at its live root,
@@ -27,6 +28,7 @@ typedef struct XrtSingleScheduler {
     uint32_t last_id;
     uint64_t suspensions;
     bool driving, disposing, native_cancel_mask;
+    XrtMetadataSpare event_record, channel_promise;
 } XrtSingleScheduler;
 
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,

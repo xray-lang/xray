@@ -28,7 +28,7 @@ struct XrtSingleTask {
     XrtTaskId id;
     uint32_t owners, pins, argument_count;
     TaskState state;
-    bool observed, started, cancel_requested, cancel_delivered, cancel_resume;
+    bool observed, started, cancel_requested, cancel_delivered, cancel_resume, private_event;
     uint32_t cancel_source;
     XrtTaskId cancel_scope;
     XrtTaskScope *scope;
@@ -110,17 +110,19 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
     if (status!=XRT_MANAGED_OK) return status;
     size_t bytes=sizeof(XrtSingleTask)+(size_t)count*sizeof(int64_t);
     void *block=NULL;
-    status=xrt_managed_metadata_allocate(s->billing,bytes,&block);
+    bool event = !start.worker && !start.leaf && !start.native && !start.owned;
+    status = event ? xrt_metadata_spare_acquire(s->billing, &s->event_record, bytes, &block) :
+        xrt_managed_metadata_allocate(s->billing, bytes, &block);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSingleTask *t=block;
-    *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count};
+    *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count,.private_event=event};
     if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
     size_t slot=t->id % s->capacity;
     t->hash_next=s->buckets[slot];
     s->buckets[slot]=t;
     ++s->live;
-    if (start.worker || start.leaf || start.native || start.owned) enqueue(s,t);
-    else t->state=TASK_PROMISE;
+    if (event) t->state=TASK_PROMISE;
+    else enqueue(s,t);
     *empty=t->id;
     return XRT_MANAGED_OK;
 }
@@ -154,7 +156,8 @@ static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
     xrt_execution_failure_drop(&t->failure);
     size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
-    xrt_managed_metadata_free(s->billing,t,bytes);
+    if (t->private_event && !s->disposing) xrt_metadata_spare_return(s->billing, &s->event_record, t, bytes);
+    else xrt_managed_metadata_free(s->billing,t,bytes);
 }
 static void report_task_source(const XrtSingleScheduler *s, uint32_t source, const char *prefix) {
     if (!s->sources || !source || source > s->sources->count) return;
@@ -477,6 +480,8 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
         }
     }
     scope_dispose_all(s);
+    xrt_metadata_spare_dispose(s->billing, &s->event_record);
+    xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
     *s=(XrtSingleScheduler){0};

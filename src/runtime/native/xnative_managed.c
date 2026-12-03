@@ -595,6 +595,31 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
     *pending = (XrtManagedPending){value, bytes};
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *owner, XrtMetadataSpare *spare,
+    size_t bytes, void **empty) {
+    if (!spare->block) return xrt_managed_metadata_allocate(owner, bytes, empty);
+    XR_CHECK(spare->bytes == bytes && empty && !*empty, "each SINGLE metadata spare has one fixed size");
+    XrtManagedStatus status = billing_reserve(owner, bytes);
+    if (status == XRT_MANAGED_OK) {
+        *empty = spare->block;
+        spare->block = NULL;
+    }
+    return status;
+}
+XR_FUNCDEF void xrt_metadata_spare_return(XrtBillingOwner *owner, XrtMetadataSpare *spare,
+    void *block, size_t bytes) {
+    if (spare->block) {
+        xrt_managed_metadata_free(owner, block, bytes);
+        return;
+    }
+    billing_refund(owner, bytes);
+    *spare = (XrtMetadataSpare){.block=block, .bytes=bytes};
+}
+XR_FUNCDEF void xrt_metadata_spare_dispose(XrtBillingOwner *owner, XrtMetadataSpare *spare) {
+    if (spare->block) owner->allocator.deallocate(owner->allocator.context, spare->block, spare->bytes);
+    *spare = (XrtMetadataSpare){0};
+}
+
 XR_FUNCDEF void xrt_managed_park(XrtManagedHeader *value, size_t bytes) {
     XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only a sole owner parks its allocation");
     billing_refund(((XrtManagedOps *)value->ops)->billing, bytes);
