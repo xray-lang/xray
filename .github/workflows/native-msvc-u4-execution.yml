@@ -1,0 +1,47 @@
+name: Windows scalar PE execution proof
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/native-msvc-u4-execution.yml
+      - tests/vm/native_package_msvc_execution/**
+      - tests/vm/probe_native_package_msvc_execution.py
+
+permissions:
+  contents: read
+
+jobs:
+  msvc-pe-execution:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Reproduce and inspect the authenticated MSVC fixture
+        run: python tests/vm/probe_native_package_msvc.py --output-dir "${{ runner.temp }}/msvc-pe-artifacts"
+      - name: Configure the private execution driver
+        run: >-
+          cmake -S tests/vm/native_package_msvc_execution
+          -B "${{ runner.temp }}/msvc-pe-driver" -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Compile the Windows x64 execution driver
+        run: cmake --build "${{ runner.temp }}/msvc-pe-driver" --parallel 2
+      - name: Prove RX admission, execution and retirement
+        run: >-
+          python tests/vm/probe_native_package_msvc_execution.py
+          --driver "${{ runner.temp }}/msvc-pe-driver/native_package_msvc_execution.exe"
+          --artifact-dir "${{ runner.temp }}/msvc-pe-artifacts"
+          --output-dir "${{ runner.temp }}/msvc-pe-execution"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-pe-execution-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/msvc-pe-artifacts/
+            ${{ runner.temp }}/msvc-pe-execution/
+          if-no-files-found: error
