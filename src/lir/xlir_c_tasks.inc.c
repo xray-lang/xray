@@ -353,11 +353,12 @@ static void c_task_frame(LirC *c) {
         uint32_t owners = c_task_channel_owners(c, type);
         bool channel_record = owners && c->homes && c->homes->values[id].owner_count == owners &&
             !c->homes->values[id].parameter;
-        /* Keep the aggregate tag, payload bytes and registered owners in the
-         * same managed frame until the suspended activation is reattached. */
+        /* The local home holds both the payload and its registered owners.
+         * Reattach that same home after suspension, including for class handles. */
         bool aggregate = type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
-             shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_CALLABLE);
+             shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD ||
+             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS);
         if (aggregate && c->task_live[id].spilled && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX) {
