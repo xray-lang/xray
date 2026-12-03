@@ -1172,9 +1172,102 @@ static void repeated_calls_reuse_activations(void) {
     CHECK(few==many);
 }
 
+XrRbcProgram *rbc_task_argument_fixture(void);
+
+static void mixed_task_arguments(void) {
+    XrRbcProgram *program = rbc_task_argument_fixture();
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const XrRbcValueCode *caller = NULL;
+    XrRbcValueAccess *first = NULL, *second = NULL;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        for (size_t i = 0; code && i < code->access_count; ++i) {
+            if (code->accesses[i].operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) continue;
+            CHECK(!caller || caller == code);
+            caller = code;
+            XrRbcValueAccess *site = (XrRbcValueAccess *)&code->accesses[i];
+            if (!first) first = site;
+            else { CHECK(!second); second = site; }
+        }
+    }
+    CHECK(first && second && first->count == 4 && second->count == 4);
+    XrRbcValueAccess saved = *first;
+    first->first = UINT32_MAX;
+    CHECK(xr_rbc_module_admit(module, locations) == XR_RBC_INVALID);
+    *first = saved;
+    first->count = 3;
+    CHECK(xr_rbc_module_admit(module, locations) == XR_RBC_INVALID);
+    *first = saved;
+    uint32_t *args = (uint32_t *)&caller->arguments[first->first];
+    uint32_t last = args[3];
+    args[3] = args[2];  /* sender formal supplied a receiver */
+    CHECK(xr_rbc_module_admit(module, locations) == XR_RBC_INVALID);
+    args[3] = args[1];  /* sender formal supplied a scalar */
+    CHECK(xr_rbc_module_admit(module, locations) == XR_RBC_INVALID);
+    args[3] = 0;
+    CHECK(xr_rbc_module_admit(module, locations) == XR_RBC_INVALID);
+    args[3] = last;
+
+    XrtBillingOwner *control = NULL;
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &control) == XRT_MANAGED_OK);
+    XrtBillingStats baseline = xrt_billing_owner_stats(control);
+    for (size_t allowance = 0;; ++allowance) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+        XrtBillingOwner *billing = NULL;
+        CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+        xrt_billing_owner_fail_after(billing, allowance);
+        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+        XrRbcStatus status = xr_rbc_outcome_status(outcome);
+        if (status != XR_RBC_OK) {
+            XrXirValueStatus failure; uint32_t source;
+            const XrtLocationOwner *owner = NULL;
+            CHECK(status == XR_RBC_VALUE_FAILURE && xr_rbc_outcome_value_failure(outcome, &failure, &source, &owner));
+            CHECK(failure == XR_XIR_VALUE_OOM);
+        }
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        xr_rbc_execution_free(&execution);
+        xr_rbc_outcome_free(&outcome);
+        XrtBillingStats retired = xrt_billing_owner_stats(billing);
+        CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
+        xrt_billing_owner_drop(billing);
+        if (status == XR_RBC_OK) {
+            CHECK(allowance > 0);
+            printf("Mixed task arguments refunded %zu allocation failures\n", allowance);
+            break;
+        }
+        CHECK(allowance < 256);
+    }
+    xrt_billing_owner_drop(control);
+
+    /* A well-typed sender whose producing expression has not run cannot be
+     * captured. The earlier three positions and their duplicate owners unwind. */
+    args[3] = caller->arguments[second->first];
+    XrRbcStatus admitted = xr_rbc_module_admit(module, locations);
+    CHECK(admitted == XR_RBC_OK); /* The sealed description has the right type. */
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    XrXirValueStatus failure;
+    uint32_t source;
+    const XrtLocationOwner *owner = NULL;
+    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &owner) && failure == XR_XIR_VALUE_BAD_ARGUMENT);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    XrtBillingStats retired = xrt_billing_owner_stats(billing);
+    CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
+    xrt_billing_owner_drop(billing);
+    args[3] = last;
+    xr_rbc_program_destroy(program);
+}
+
 int main(void) {
     // Keep the last completed allocation fixture visible even after a fatal abort.
     CHECK(!setvbuf(stdout,NULL,_IONBF,0));
+    mixed_task_arguments();
     compacted_frame_scalar_cells();
     repeated_calls_reuse_activations();
     set_new_admission();

@@ -44,6 +44,21 @@ def main():
             else:
                 assert result.stderr == b'', (name, result.stderr)
 
+        # Cross the 64-slot register parameter window with both endpoint
+        # directions and two independently retained copies of the same sender.
+        formals = [f"v{i}: i64" for i in range(67)]
+        actuals = [str(i) for i in range(67)]
+        for ordinal, direction, actual in [(1, "Receiver", "rx"), (63, "Sender", "tx"),
+                                           (64, "Sender", "tx"), (66, "Receiver", "rx")]:
+            formals[ordinal] = f"v{ordinal}: {direction}<i64>"
+            actuals[ordinal] = actual
+        run("wide-channel-worker", f"fn worker({', '.join(formals)}) -> i64 {{\n"
+            "    v64.send(v65)\n    v63.send(v0)\n"
+            "    return v66.recvOr(-1) + v1.recvOr(-1)\n}\n"
+            "fn example() {\n    const (tx, rx) = Channel<i64>(2)\n"
+            f"    const job = go worker({', '.join(actuals)})\n"
+            "    print(await job)\n}\nexample()\n", stdout=b"65\n")
+
         scalar_types = ('i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64')
         generic_growth = ''.join(f'fn genericFn{i}<T>()->i64{{return {i}}}\n' for i in range(16))
         generic_growth += ''.join(f'print(genericFn{i}<{kind}>())\n'

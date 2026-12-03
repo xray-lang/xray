@@ -1,0 +1,14 @@
+import time
+fn child() { time.sleep(1); print(1) }
+fn owner() -> i64 {
+    scope {
+        go child()
+        go child()
+    }
+    return 3
+}
+fn example() {
+    const task = go owner()
+    print(await task)
+}
+example()

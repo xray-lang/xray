@@ -1,0 +1,6 @@
+fn example() {
+    const (tx, rx) = Channel<i64>(1)
+    tx.trySend(41)
+    rx.recvTimeout(86400001)
+}
+example()

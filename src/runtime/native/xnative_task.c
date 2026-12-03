@@ -24,11 +24,19 @@ typedef struct TaskStart {
     uint32_t worker_id, source_id;
 } TaskStart;
 struct XrtSingleTask {
-    XrtSingleTask *hash_next, *next, *waiting_first, *waiting_last, *dependency;
+    XrtSingleTask *hash_next, *next, *waiting_first, *waiting_last, *dependency, *wait_previous;
     XrtTaskId id;
     uint32_t owners, pins, argument_count;
     TaskState state;
-    bool observed;
+    bool observed, started, cancel_requested, cancel_delivered, cancel_resume;
+    uint32_t cancel_source;
+    XrtTaskId cancel_scope;
+    XrtTaskScope *scope;
+    /* A private event promise cannot also be a lexical GO member. */
+    union {
+        struct { XrtSingleTask *next, **link; } member;
+        struct { XrtTaskFrameDrop revoke; void *context; } promise;
+    } registration;
     uint32_t name_length;
     const char *name;
     TaskStart start;
@@ -213,6 +221,10 @@ XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *s, XrtTaskId id) 
     return XRT_MANAGED_OK;
 }
 static void finish(XrtSingleScheduler *, XrtSingleTask *);
+static void scope_member_finished(XrtSingleScheduler *, XrtSingleTask *);
+static void scope_dispose_all(XrtSingleScheduler *);
+static void cancel_wait(XrtSingleScheduler *, XrtSingleTask *);
+
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
     if (s && s->disposing) return XRT_MANAGED_OK;
     XrtSingleTask *t=lookup(s,id);
@@ -243,8 +255,15 @@ typedef struct Invocation {
 static void invoke(void *context) {
     Invocation *call=context;
     XrtSingleTask *t=call->task;
+    XrtSingleScheduler *scheduler=xrt_execution_tasks();
+    if (scheduler) scheduler->native_cancel_mask=t->step.cancel_masked;
     const int64_t *arguments=(const int64_t *)(t+1);
-    if (t->step.resume) {
+    if (t->cancel_requested && !t->cancel_delivered && (!t->step.resume || t->cancel_resume)) {
+        t->cancel_delivered = true;
+        XrtTaskResult cancellation = {.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source, .cancel_scope=t->cancel_scope};
+        if (t->step.resume) call->next=t->step.resume(t->step.frame,cancellation);
+        else call->next.result=cancellation;
+    } else if (t->step.resume) {
         t->dependency->observed=true;
         call->next=t->step.resume(t->step.frame,t->dependency->step.result);
     } else if (t->start.worker) {
@@ -272,17 +291,21 @@ static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
     } else {
         t->state=TASK_WAITING;
         ++s->suspensions;
+        t->wait_previous=dep->waiting_last;
         if (dep->waiting_last) dep->waiting_last->next=t;
         else dep->waiting_first=t;
         dep->waiting_last=t;
+        if (t->cancel_requested && !t->cancel_delivered && !t->step.cancel_masked) cancel_wait(s,t);
     }
     return XRT_MANAGED_OK;
 }
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->state=TASK_DONE;
+    if (t->scope) scope_member_finished(s,t);
     XrtSingleTask *waiter=t->waiting_first;
     while (waiter) {
         XrtSingleTask *next=waiter->next;
+        waiter->wait_previous=NULL;
         enqueue(s,waiter);
         waiter=next;
     }
@@ -293,6 +316,20 @@ static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
 XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *s, XrtTaskId *empty) {
     return submit(s,(TaskStart){0},NULL,0,empty);
 }
+XR_FUNC void xrt_single_on_wait_cancel(XrtSingleScheduler *s, XrtTaskId id, XrtTaskFrameDrop revoke, void *borrowed) {
+    XrtSingleTask *promise=lookup(s,id);
+    XR_CHECK(promise && (promise->state==TASK_PROMISE || promise->state==TASK_DONE),
+        "private wakeup registration requires its promise");
+    if (promise->state==TASK_DONE) return;
+    XR_CHECK(!promise->registration.promise.revoke && revoke, "private wakeup has a single revocation callback");
+    promise->registration.promise.revoke=revoke;
+    promise->registration.promise.context=borrowed;
+}
+XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *s,XrtTaskId id) {
+    XrtSingleTask *promise=lookup(s,id);
+    if (promise && promise->state==TASK_PROMISE)
+        (void)xrt_single_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
+}
 XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners || t->state!=TASK_PROMISE || (unsigned)result.kind>XRT_TASK_CANCELLED)
@@ -301,11 +338,13 @@ XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id,
         if (!xrt_execution_failure_copy(result.failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
         result.failure=&t->failure;
     }
+    t->registration.promise.revoke=NULL;
+    t->registration.promise.context=NULL;
     t->step.result=result;
     finish(s,t);
     return XRT_MANAGED_OK;
 }
-static XrtTaskResult task_failure_result(const XrtExecutionFailure *failure) {
+XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure) {
     bool cancelled = failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED;
     XrtTaskResult result = {.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC, .failure=failure};
     if (failure->kind == XRT_FAILURE_TYPED_PANIC || failure->kind == XRT_FAILURE_NULL_UNWRAP) {
@@ -316,6 +355,7 @@ static XrtTaskResult task_failure_result(const XrtExecutionFailure *failure) {
         result.source_id = failure->detail.message.source_id;
     } else if (failure->kind == XRT_FAILURE_VALUE) {
         result.source_id = failure->detail.value.source_id;
+        result.cancel_scope = failure->detail.value.cancel_scope;
     }
     return result;
 }
@@ -325,23 +365,27 @@ static XrtManagedStatus run_one(XrtSingleScheduler *s) {
     s->first=t->next;
     if (!s->first) s->last=NULL;
     t->state=TASK_RUNNING;
+    t->started=true;
     t->next=NULL;
     XrtSingleTask *previous_dependency=t->dependency;
     XrtTaskStep previous=t->step;
     Invocation invocation={.task=t};
+    s->current=t;
     bool completed=xrt_execution_task_guard(invoke,&invocation,&t->failure);
+    s->current=NULL;
     XrtTaskStep next=invocation.next;
     if (!completed) {
         /* A failed host rollback has a single receiver on the execution
          * binding; it must leave this execution with that receiver intact. */
         if (t->failure.kind==XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&t->failure);
-        next = (XrtTaskStep){.result=task_failure_result(&t->failure)};
+        next = (XrtTaskStep){.result=xrt_task_failure_result(&t->failure)};
     } else if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
         next.result.failure=&t->failure;
     }
     t->dependency=NULL;
+    t->cancel_resume=false;
     t->step=next;
     drop_start_context(&t->start);
     if (next.wait_for) s->fault=register_wait(s,t);
@@ -432,6 +476,7 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
             t=next;
         }
     }
+    scope_dispose_all(s);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
     *s=(XrtSingleScheduler){0};
@@ -464,6 +509,9 @@ XRAY_API void xrt_native_task_name(XrtTaskId id, const char *bytes, uint32_t len
     task->name = bytes;
     task->name_length = length;
 }
+XRAY_API void xrt_native_task_cancel(XrtTaskId id,uint32_t source) {
+    check_status(xrt_single_cancel(xrt_execution_tasks(),id,source),source);
+}
 XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_retain(xrt_execution_tasks(),id),source);
 }
@@ -477,7 +525,9 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
         xrt_execution_rethrow_take(&owned);
     }
     if (result.kind==XRT_TASK_PANIC) xrt_typed_panic((uint32_t)result.value,result.source_id);
-    if (result.kind==XRT_TASK_CANCELLED) xrt_value_failure(XR_XIR_VALUE_CANCELLED,result.source_id);
+    if (result.kind==XRT_TASK_CANCELLED)
+        xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+            .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
 }
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
@@ -513,6 +563,7 @@ static void resume_root(void *context) {
     root->status=xrt_single_await(s,step.wait_for,&root->dependency);
     if (root->status!=XRT_MANAGED_OK) return;
     s->driving=true;
+    s->native_cancel_mask=step.cancel_masked;
     root->next=step.resume(step.frame,root->dependency);
 }
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
@@ -543,3 +594,4 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
 }
 
 #include "xnative_task_call.inc.c"
+#include "xnative_task_scope.inc.c"

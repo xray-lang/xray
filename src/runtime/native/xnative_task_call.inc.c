@@ -31,6 +31,8 @@ typedef struct TaskReturn {
 
 static void task_call_return(void *context) {
     TaskReturn *call = context;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    if (scheduler) scheduler->native_cancel_mask = call->current.cancel_masked;
     call->next = call->current.resume(call->current.frame, call->input);
 }
 
@@ -38,7 +40,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input);
 
 static XrtTaskStep task_call_park(TaskCallChain *chain) {
     return (XrtTaskStep){.wait_for=chain->inner.wait_for, .resume=task_call_resume,
-        .frame=chain, .drop_frame=task_call_drop};
+        .frame=chain, .drop_frame=task_call_drop, .cancel_masked=chain->inner.cancel_masked};
 }
 
 /* A resumed activation may enter another call which itself parks. Splice that
@@ -68,7 +70,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
         if (!returned && failure.kind == XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&failure);
-        if (!returned) call.next = (XrtTaskStep){.result=task_failure_result(&failure)};
+        if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
         else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
             xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, call.next.result.source_id);
         xrt_execution_failure_drop(&chain->failure);
@@ -84,7 +86,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         chain->first = caller->next;
         if (!chain->first) chain->last = NULL;
         caller->next = NULL;
-        chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop};
+        chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop, .cancel_masked=caller->cancel_masked};
         input = call.next.result;
     }
 }
@@ -119,7 +121,7 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t siz
     }
     TaskCallChain *chain = allocation.chain;
     if (!nested) chain->inner = callee;
-    *allocation.caller = (XrtTaskCaller){.resume=resume, .drop=drop};
+    *allocation.caller = (XrtTaskCaller){.resume=resume, .drop=drop, .cancel_masked=xrt_native_task_cancel_masked()};
     if (chain->last) chain->last->next = allocation.caller;
     else chain->first = allocation.caller;
     chain->last = allocation.caller;

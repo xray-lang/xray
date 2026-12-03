@@ -1,0 +1,11 @@
+import time
+fn waiting() { time.sleep(90000); print(99) }
+fn divide(n: i64) -> i64 { return 10 / n }
+fn example() {
+    scope {
+        go waiting()
+        go divide(0)
+    }
+    print(-9)
+}
+example()

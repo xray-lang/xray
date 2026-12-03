@@ -63,10 +63,12 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         step.strings = values;
         previous_values = xrt_value_root_bind((XrtValueBinding){values, step.map.count});
     }
+    bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
     current_execution = &step;
     bool completed = false;
     if (setjmp(target) == 0) { run(context); completed = true; }
     current_execution = step.previous;
+    if (step.tasks) step.tasks->native_cancel_mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
     return completed;
 }
