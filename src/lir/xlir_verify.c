@@ -274,6 +274,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_PANIC_INFO_MESSAGE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_STRING;
         case XR_LIR_VALUE_RETAIN:
             return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+        case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
+        case XR_LIR_TASK_LOCAL_PUSH: return a==b && v->type==XR_LIR_UNIT && xr_lir_class_payload(m,a,NULL);
+        case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
         case XR_LIR_CLASS_ADOPT: {
             XrLirTypeView target;
             return v->operand_count == 1 && xr_lir_type_view(m, v->type, &target) == XR_LIR_OK &&
@@ -1799,6 +1802,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             !lir_cleanup_registration(m, f->cleanup_owner, function)) return false;
         for (uint32_t p = 0; p < f->parameter_count; ++p) {
             XrLirType type = f->parameter_types[p];
+            if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
             if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_I64_REF) return false;
         }
     } else if (f->cleanup_registration) return false;

@@ -1,6 +1,11 @@
 {
   "match_then_await": {"exit": 0, "stdout": "worker-27\n0:worker-27\n1:worker-27\nworker-27\n", "stderr": ""},
   "divergent_task_binding": {"lowering_error": ":6:5: task owner cannot be copied on an edge"},
+  "task_local_return": {"exit": 0, "stdout": "19\n19\n7\n", "stderr": ""},
+  "task_local_inherit": {"exit": 0, "stdout": "7\n10\n20\n", "stderr": ""},
+  "task_local_loop": {"exit": 0, "stdout": "0\n1\n7\n", "stderr": ""},
+  "task_local_throw": {"exit": 0, "stdout": "19\n7\n", "stderr": ""},
+  "task_local_scope": {"exit": 0, "stdout": "default\ndefault\nouter\nother\ninner\nother\nouter\nother\ndefault\ndefault\n", "stderr": ""},
   "task_local_key": {"exit": 0, "stdout": "27\n27\n42\n42\n", "stderr": ""},
   "task_local_wrong_default": {"source_error": ":1:28: error: expression cannot satisfy its declared type"},
   "task_local_nonsendable": {"source_error": ":5:13: error: type argument does not prove the declared constraint"},

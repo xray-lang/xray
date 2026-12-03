@@ -7,6 +7,7 @@
  * xlir_cleanup_lower.inc.c - Lower checked synchronous cleanup frontiers
  */
 
+#include "../xir/xxir_task_local_type.h"
 static bool lower_cleanup_scalar(XrXirType type) {
     return type == XR_XIR_I64 || type == XR_XIR_BOOL;
 }
@@ -57,6 +58,15 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     uint8_t **literal_uses) {
     uint32_t function = (uint32_t)(f - c->source->functions);
     switch (op->op) {
+    case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
+        return true;
+    case XR_XIR_SLOT_LOAD: case XR_XIR_CLASS_NEW:
+        return xir_task_local_key_type(c->source->types,op->type);
+    case XR_XIR_CLASS_GET:
+        return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0]));
+    case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
+        /* Verified slot initialization and reads never invoke guest code. */
+        return true;
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_PHI:
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return lower_cleanup_scalar(op->type);
@@ -116,16 +126,20 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
 
 /* A direct scalar helper can also be called from a masked cleanup when every
  * operation is already safe there. Its explicit checks see the caller's mask. */
-static bool lower_cleanup_masked_leaf(Lower *c, uint32_t target) {
-    if (target >= c->source->function_count) return false;
-    const XrXirFunction *f = &c->source->functions[target];
-    if (f->block_count != 1 || !f->instruction_count ||
-        f->instructions[f->instruction_count - 1].op != XR_XIR_RETURN) return false;
-    uint8_t *uses = NULL;
-    bool safe = true;
-    for (uint32_t i=0; i+1<f->instruction_count && safe; ++i)
-        safe = f->instructions[i].op == XR_XIR_TASK_CHECK_CANCELLED ||
-            lower_cleanup_safe(c, f, &f->instructions[i], &uses);
+static bool lower_cleanup_direct_call(Lower *c,uint32_t target,bool masked,uint32_t depth,uint32_t *work) {
+    if(depth==64 || target>=c->source->function_count || !*work) return false;
+    const XrXirFunction *f=&c->source->functions[target];
+    if(f->block_count!=1 || !f->instruction_count || f->instruction_count>*work ||
+        f->instructions[f->instruction_count-1].op!=XR_XIR_RETURN) return false;
+    *work-=f->instruction_count;
+    uint8_t *uses=NULL;
+    bool safe=true;
+    for(uint32_t i=0;i+1<f->instruction_count && safe;++i) {
+        const XrXirInstruction *inner=&f->instructions[i];
+        if(inner->op==XR_XIR_CALL && inner->immediate>=0 && (uint64_t)inner->immediate<c->source->function_count)
+            safe=lower_cleanup_direct_call(c,(uint32_t)inner->immediate,masked,depth+1,work);
+        else safe=(masked && inner->op==XR_XIR_TASK_CHECK_CANCELLED) || lower_cleanup_safe(c,f,inner,&uses);
+    }
     xr_free(uses);
     return safe;
 }
@@ -234,15 +248,20 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
 }
 
 static bool lower_cleanup_arguments(LowerFunction *f, const XrXirInstruction *registration,
-    XrLirValue **output) {
+    XrLirValue **output,uint32_t *physical_count) {
     uint32_t count = registration->args[1];
-    if (!count) return true;
-    XrLirValue *arguments = lower_alloc(f->owner, count, sizeof(*arguments));
+    uint32_t hidden=lower_hidden_state(f->owner,(uint32_t)registration->immediate);
+    if (count>UINT32_MAX-hidden || (hidden && !f->state.id))
+        return lower_unsupported(f->owner,"cleanup module-state operand is missing");
+    *physical_count=count+hidden;
+    if (!*physical_count) return true;
+    XrLirValue *arguments = lower_alloc(f->owner, *physical_count, sizeof(*arguments));
     if (!arguments) return false;
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t value = f->source->operands[registration->args[0] + a];
         if (!lower_value(f, value, &arguments[a])) { xr_free(arguments); return false; }
     }
+    if(hidden) arguments[count]=f->state;
     *output = arguments;
     return true;
 }
@@ -264,10 +283,11 @@ static bool lower_cleanup_block(LowerFunction *f, uint32_t block, const XrXirIns
         return !frontier || lower_build(c,
             xr_lir_internal_cleanup_block(c->module, f->blocks[block], role, 0, NULL, 0));
     XrLirValue *arguments = NULL;
-    if (!lower_cleanup_arguments(f, term, &arguments)) return false;
+    uint32_t count=0;
+    if (!lower_cleanup_arguments(f, term, &arguments,&count)) return false;
     XrLirFunction target = lower_cleanup_target(f, term);
     bool good = lower_build(c, xr_lir_internal_cleanup_block(c->module, f->blocks[block],
-        role, target.id, arguments, term->args[1]));
+        role, target.id, arguments, count));
     xr_free(arguments);
     return good;
 }
@@ -276,12 +296,13 @@ static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t fron
     Lower *c = f->owner;
     const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
     XrLirValue *arguments = NULL;
-    if (!lower_cleanup_arguments(f, registration, &arguments)) return false;
+    uint32_t count=0;
+    if (!lower_cleanup_arguments(f, registration, &arguments,&count)) return false;
     uint32_t at = c->instruction;
     c->instruction = frontier - 1;
     XrLirInstruction invoke = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
         .callee = lower_cleanup_target(f, registration), .operands = arguments,
-        .operand_count = registration->args[1], .source = lower_source(c)};
+        .operand_count = count, .source = lower_source(c)};
     bool good = lower_build(c, xr_lir_emit_effect(c->module, block, &invoke));
     c->instruction = at;
     xr_free(arguments);

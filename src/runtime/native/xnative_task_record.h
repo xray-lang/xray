@@ -41,6 +41,7 @@ struct XrtSingleTask {
     void *park_context;
     XrtTaskId cancel_scope;
     XrtTaskScope *scope;
+    XrtTaskBinding *bindings;
     /* A private event promise cannot also be a lexical GO member. */
     union {
         struct { XrtSingleTask *next, **link; } member;

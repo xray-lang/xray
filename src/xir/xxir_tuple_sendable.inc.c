@@ -10,6 +10,12 @@
  *   Nominal identity is insufficient: every value field contributes, after
  *   the actual field projection has matched its owning declaration.
  */
+#include "xxir_task_local_type.h"
+static bool sendable_key_projection(const XrXirConstraintEnvironment *env,const XrXirTypeNode *node) {
+    if(node->nominal.field_count || !env->types->nominals || !env->types->nominals->declarations) return false;
+    XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+(node-env->types->nodes));
+    return xir_task_local_key_type(env->types,type);
+}
 typedef struct SendableFrame { uint32_t index, next, identities; } SendableFrame;
 static bool sendable_task_result(const XrXirConstraintEnvironment *environment,
     const XrXirTypeNode *node,XrXirTaskResultType *info) {
@@ -39,7 +45,7 @@ static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *envi
         (!!node->nominal.fields != !!node->nominal.field_count)) return XR_XIR_BAD_TYPE;
     /* Identity-only pools have no declaration from which missing fields can
      * be reconstructed. Generic declarations require a real projection. */
-    if (node->nominal.field_count != count &&
+    if (node->nominal.field_count != count && !sendable_key_projection(environment,node) &&
         (!d || arity || node->nominal.field_count || (count && !d->fields))) return XR_XIR_BAD_TYPE;
     uint32_t end = 0;
     for (uint32_t v = 0; v < variant_count; ++v) {
@@ -83,6 +89,7 @@ static XrXirType sendable_child(const XrXirConstraintEnvironment *environment,
     if (node->kind != XR_XIR_TYPE_NOMINAL) return node->element;
     XrXirTaskResultType info={0};
     if (sendable_task_result(environment,node,&info)) return at ? info.error : info.element;
+    if (sendable_key_projection(environment,node)) return node->nominal.arguments[0];
     return node->nominal.field_count ? node->nominal.fields[at] :
         environment->types->nominals->declarations[node->nominal.declaration].fields[at].type;
 }
