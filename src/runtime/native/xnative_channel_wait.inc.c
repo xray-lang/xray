@@ -338,8 +338,12 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtSingleScheduler
 /* The admission the inline part declined: fails on an invalid operation.
  * The caller then delivers a pending cancellation where it checkpoints, and
  * decides the operation under the lock by the general operations. */
+static inline bool channel_i64_wait_empty(const XrtChannelI64Wait *wait) {
+    return wait && !wait->operation && !wait->ready;
+}
 static ChannelEndpoint *channel_i64_admitted(XrtSingleScheduler *s, XrtManagedHeader *endpoint, bool sending,
-    uint32_t source) {
+    const XrtChannelI64Wait *wait, uint32_t source) {
+    if (!channel_i64_wait_empty(wait)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     ChannelEndpoint *end = channel_endpoint(endpoint);
     if (!s || !end || end->sender != sending || !end->queue || !end->queue->i64)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -366,10 +370,9 @@ typedef struct ChannelI64Begun {
 static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtSingleScheduler *s, XrtManagedHeader *endpoint,
     bool sending, int64_t value, XrtChannelI64Wait *empty, bool checkpoint) {
     ChannelEndpoint *end = (ChannelEndpoint *)endpoint;
-    if (XR_UNLIKELY(!s || !xrt_managed_layout_known(endpoint, &channel_end_spec) || end->sender != sending ||
+    if (XR_UNLIKELY(!s || !channel_i64_wait_empty(empty) || !xrt_managed_layout_known(endpoint, &channel_end_spec) || end->sender != sending ||
         !end->queue || !end->queue->i64 || (checkpoint && xrt_single_cancel_due(s))))
         return (ChannelI64Begun){.step=CHANNEL_I64_ADMIT};
-    XR_DCHECK(empty && !empty->operation && !empty->ready, "a channel operation fills a zeroed wait");
     ChannelQueue *q = end->queue;
     XrtChannelWait *peer = NULL;
     channel_lock(q);
@@ -398,14 +401,14 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bo
     if (XR_LIKELY(begun.step == CHANNEL_I64_BEGUN)) return (XrtChannelI64Result){.value=begun.value};
     ChannelEndpoint *end = (ChannelEndpoint *)endpoint;
     if (begun.step == CHANNEL_I64_ADMIT) {
-        end = channel_i64_admitted(s, endpoint, sending, source);
+        end = channel_i64_admitted(s, endpoint, sending, empty, source);
         channel_lock(end->queue);
     }
     return channel_i64_begin_rest(s, end, sending, value, empty, source);
 }
 static XR_NOINLINE XrtChannelI64Result channel_i64_send_admit(XrtSingleScheduler *s, XrtManagedHeader *sender,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
-    ChannelEndpoint *end = channel_i64_admitted(s, sender, true, source);
+    ChannelEndpoint *end = channel_i64_admitted(s, sender, true, empty, source);
     xrt_single_checkpoint(s, source);
     channel_lock(end->queue);
     return channel_i64_begin_rest(s, end, true, value, empty, source);
@@ -424,7 +427,7 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtSingleSchedule
 }
 static XR_NOINLINE XrtChannelI64Result channel_i64_recv_admit(XrtSingleScheduler *s, XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, uint32_t source) {
-    ChannelEndpoint *end = channel_i64_admitted(s, receiver, false, source);
+    ChannelEndpoint *end = channel_i64_admitted(s, receiver, false, empty, source);
     xrt_single_checkpoint(s, source);
     channel_lock(end->queue);
     return channel_i64_begin_rest(s, end, false, 0, empty, source);

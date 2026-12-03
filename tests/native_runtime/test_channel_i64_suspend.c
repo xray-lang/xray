@@ -138,6 +138,23 @@ static void terminal_cases(Fixture *f) {
     r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
     expect_failure(start_send, &a, true, XR_XIR_VALUE_OK);
     drop_pair(f);
+    /* Beginning another send may not consume or replace a live registration. */
+    new_pair(f, 0);
+    start_send(&a);
+    XrtChannelI64Wait original = a.wait;
+    CHECK(original.operation && original.ready);
+    XrtExecutionFailure misuse = {0};
+    CHECK(!xrt_execution_task_guard(start_send, &a, &misuse));
+    CHECK(misuse.kind == XRT_FAILURE_VALUE &&
+        misuse.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT &&
+        misuse.detail.value.source_id == 1);
+    CHECK(a.wait.operation == original.operation && a.wait.ready == original.ready);
+    xrt_execution_failure_drop(&misuse);
+    XrtChannelI64Wait receive = {0};
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &receive, 1);
+    CHECK(!r.tag && r.value == 17 && !receive.ready);
+    finish_wait(&a);
+    drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
     expect_failure(finish_wait, &a, true, XR_XIR_VALUE_OK);
