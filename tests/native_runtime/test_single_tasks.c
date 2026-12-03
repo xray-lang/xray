@@ -245,6 +245,7 @@ static void discard_queue(void *context) {
 }
 
 #include "single_task_call_cases.h"
+#include "single_task_scope_cases.h"
 
 static void deny_alloc(void *context) {
     (void)context;
@@ -264,6 +265,7 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,promise_fanout,NULL)==XRT_EXECUTION_COMPLETED);

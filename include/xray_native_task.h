@@ -33,9 +33,23 @@ typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
     int64_t value;
     uint32_t source_id;
+    /* Identity of the scope that issued a delivered cancellation, or zero. */
+    XrtTaskId cancel_scope;
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+typedef struct XrtTaskScope XrtTaskScope;
+typedef enum XrtScopeExit {
+    XRT_SCOPE_NORMAL, XRT_SCOPE_TRANSFER, XRT_SCOPE_PARENT_CANCEL, XRT_SCOPE_MEMBER_CANCEL
+} XrtScopeExit;
+/* A lexical ordinary scope owns direct members independently of their language
+ * handles. Register each immediately after spawn, before dispatching any work.
+ * Leave after body cleanups and local drops. Its borrowed join handle remains
+ * valid until drop, and may itself park the caller. Drop on all exit paths. */
+XRAY_API XrtTaskScope *xrt_native_scope_open(uint32_t source_id);
+XRAY_API void xrt_native_scope_member(XrtTaskScope *, XrtTaskId member, uint32_t source_id);
+XRAY_API XrtTaskId xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
+XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
@@ -48,6 +62,8 @@ struct XrtTaskStep {
     XrtTaskResume resume;
     void *frame;
     XrtTaskFrameDrop drop_frame;
+    /* The pending operation is a cleanup or implicit join cancellation barrier. */
+    bool cancel_masked;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame
@@ -95,6 +111,8 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
+/* Consume a pending request at a language cancellation checkpoint. */
+XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId, uint32_t source_id);

@@ -38,7 +38,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input);
 
 static XrtTaskStep task_call_park(TaskCallChain *chain) {
     return (XrtTaskStep){.wait_for=chain->inner.wait_for, .resume=task_call_resume,
-        .frame=chain, .drop_frame=task_call_drop};
+        .frame=chain, .drop_frame=task_call_drop, .cancel_masked=chain->inner.cancel_masked};
 }
 
 /* A resumed activation may enter another call which itself parks. Splice that
