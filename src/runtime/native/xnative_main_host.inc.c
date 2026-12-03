@@ -16,7 +16,7 @@ static void main_host_offer(XrtBlockingPool *pool) {
     XrtSingleScheduler *s = pool->execution.tasks;
     if (blocking_demand(s) && !blocking_ensure_monitor(pool)) s->fault = XRT_MANAGED_OOM;
     blocking_offer(pool,0);
-    xr_cond_broadcast(&pool->change);
+    blocking_notify_all(pool);
     blocking_host_post(pool);
 }
 
@@ -99,7 +99,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     if (!blocking_host_ready(pool)) {
         if (host->waiting) {
             host->waiting = false;
-            xr_cond_broadcast(&pool->change);
+            blocking_notify_all(pool);
         }
         xr_mutex_unlock(&pool->lock);
         return false;
@@ -128,7 +128,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     if (completed) main_host_offer(pool);
     else {
         pool->offered = false;
-        xr_cond_broadcast(&pool->change);
+        blocking_notify_all(pool);
     }
     xr_mutex_unlock(&pool->lock);
     if (!completed) {
