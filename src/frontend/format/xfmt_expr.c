@@ -898,6 +898,7 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
         case AST_GO_EXPR: {
             xfmt_write_indent(ctx);
             GoExprNode *go = &node->as.go_expr;
+            if (go->explicit_discard) xfmt_write_str(ctx, "_ = ");
             if (go->spawn_kind == XR_SPAWN_THREAD) {
                 xfmt_write_str(ctx, "sys.Thread.spawn(");
                 xfmt_emit_expression(ctx, go->expr);

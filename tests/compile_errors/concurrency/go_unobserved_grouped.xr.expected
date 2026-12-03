@@ -1,0 +1,2 @@
+--> 4:5
+go task may return an error. Bind and await it, use scope, or explicitly discard with '_ = go'
