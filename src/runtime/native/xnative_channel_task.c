@@ -333,11 +333,9 @@ static XrtChannelI64Result channel_i64_result(bool sending, XrtChannelResult out
 static XrtChannelI64Result channel_i64_begin(XrtManagedHeader *endpoint, bool sending,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
     if (!empty || empty->operation || empty->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(endpoint,
-        sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
+    const XrtValuePlan *plan = NULL;
     XrtChannelResult outcome;
-    XrtManagedStatus status = sending ? xrt_channel_try_send(endpoint, plan, &value, &outcome) :
-        xrt_channel_try_recv(endpoint, plan, &value, &outcome);
+    XrtManagedStatus status = xrt_channel_i64_try(endpoint, sending, &value, &plan, &outcome);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (outcome != XRT_CHANNEL_FULL && outcome != XRT_CHANNEL_EMPTY)
         return channel_i64_result(sending, outcome, value, source);

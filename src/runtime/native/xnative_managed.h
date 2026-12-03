@@ -47,6 +47,9 @@ typedef struct XrtMetadataSpare {
 } XrtMetadataSpare;
 XR_FUNC XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *, XrtMetadataSpare *, size_t, void **);
 XR_FUNC void xrt_metadata_spare_return(XrtBillingOwner *, XrtMetadataSpare *, void *, size_t);
+XR_FUNC void xrt_metadata_park(XrtBillingOwner *, size_t bytes);
+XR_FUNC XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *, size_t bytes);
+XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t bytes, size_t alignment);
 XR_FUNC void xrt_metadata_spare_dispose(XrtBillingOwner *, XrtMetadataSpare *);
 
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
