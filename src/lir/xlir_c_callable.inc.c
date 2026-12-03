@@ -196,6 +196,11 @@ static void c_callable_parameters(LirC *c, XrLirCallableType signature, bool nam
 #include "xlir_c_callable_values.inc.c"
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
+    if (c->step_callables)
+        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
+            "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
+            "#elif defined(__GNUC__)\n#define XRL_STEP_BODY static inline __attribute__((always_inline))\n"
+            "#else\n#define XRL_STEP_BODY static inline\n#endif\n");
     bool opened = false;
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
         if (c->constructed_types[t].shape.kind != XR_LIR_TYPE_CALLABLE || !c->constructed_types[t].layout.size) continue;
@@ -217,8 +222,8 @@ static void c_callable_types(LirC *c) {
             steps = true;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            c_format(c, "    XrtTaskStep (*k%" PRIu32 ")(uintptr_t", XR_LIR_TYPE_COUNT + t);
-            c_callable_parameters(c, signature, false); c_text(c, ");\n");
+            c_format(c, "    int64_t (*k%" PRIu32 ")(uintptr_t", XR_LIR_TYPE_COUNT + t);
+            c_callable_parameters(c, signature, false); c_text(c, ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
@@ -265,11 +270,11 @@ static void c_callable_entries(LirC *c) {
             }
         }
         if (c_task_step(c, function.id)) {
-            c_format(c, "static XrtTaskStep xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
-            c_callable_parameters(c, signature, true); c_text(c, ") {\n    (void)context;\n");
+            c_format(c, "static int64_t xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
+            c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)context;\n");
             if (closure.capture_count)
                 c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
-            c_format(c, "    return xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", function.id);
+            c_format(c, "    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}", function.id);
             if (target.parameter_count) {
                 if (c_step_typed_arguments(c, target.parameter_count, target.parameter_types))
                     c_format(c, ", &(XrlStepArgs%" PRIu32 "){", function.id);
@@ -281,7 +286,9 @@ static void c_callable_entries(LirC *c) {
                 }
                 c_text(c, "}");
             }
-            c_format(c, ");\n}\nstatic const XrlFnEntry xrl_entry_%" PRIu32 " = {.k%" PRIu32 "=xrl_step_thunk_%" PRIu32 "};\n",
+            c_text(c, ");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
+                "        cold->step = step; cold->slow = true; return 0;\n    }\n    return step.result.value;\n}\n");
+            c_format(c, "static const XrlFnEntry xrl_entry_%" PRIu32 " = {.k%" PRIu32 "=xrl_step_thunk_%" PRIu32 "};\n",
                 function.id, step_type, function.id);
             continue;
         }
@@ -311,15 +318,15 @@ static void c_callable_entries(LirC *c) {
         }
         c_text(c, signature.result == XR_LIR_UNIT || owned ? ");\n    return;\n}\n" : ");\n}\n");
         if (step_type) {
-            c_format(c, "static XrtTaskStep xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
-            c_callable_parameters(c, signature, true); c_text(c, ") {\n    ");
-            if (signature.result != XR_LIR_UNIT) c_format(c, "%s value = ", c_type(c, signature.result));
+            c_format(c, "static int64_t xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
+            c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
+            if (signature.result == XR_LIR_U64) c_text(c, "return xrt_task_scalar_from_u64(");
+            else if (signature.result != XR_LIR_UNIT) c_text(c, "return ");
             c_format(c, "xrl_thunk_%" PRIu32 "(context", function.id);
             for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
-            c_text(c, ");\n    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
-            if (signature.result == XR_LIR_U64) c_text(c, ",.value=xrt_task_scalar_from_u64(value)");
-            else if (signature.result != XR_LIR_UNIT) c_text(c, ",.value=value");
-            c_text(c,"}};\n}\n");
+            c_text(c, signature.result == XR_LIR_U64 ? "));\n" : ");\n");
+            if (signature.result == XR_LIR_UNIT) c_text(c, "    return 0;\n");
+            c_text(c, "}\n");
         }
         c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32,
             function.id,closure.callable,function.id);
@@ -360,6 +367,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (c_callable_type(c, c_value_type(c, v->operands[0]), &signature) &&
         xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
+    if (step) c_text(c, ", &cold");
 }
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_i64_ref_point(c,v)) {
