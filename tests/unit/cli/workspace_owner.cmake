@@ -31,3 +31,9 @@ foreach(mode injected production)
     set_tests_properties(workspace_${mode} PROPERTIES
         TIMEOUT 240 RUN_SERIAL TRUE LABELS "unit;xir;ownership;budget")
 endforeach()
+
+add_test(NAME workspace_restricted_compiler COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_LIST_DIR}/workspace_owner/test_xir_workspace.py"
+    $<TARGET_FILE:test_xir_workspace_production> "${XIR_WORKSPACE_MSVC}" --restricted-compiler)
+set_tests_properties(workspace_restricted_compiler PROPERTIES
+    TIMEOUT 90 RUN_SERIAL TRUE LABELS "unit;xir;ownership;native")

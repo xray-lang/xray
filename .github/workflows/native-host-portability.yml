@@ -357,7 +357,13 @@ jobs:
         shell: cmd
         run: |
           chcp 65001 >nul
-          python scripts/ci_build_log.py --log current-evidence/workspace-cleanup.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_(injected|production|restricted_compiler)$"
+          python scripts/ci_build_log.py --log current-evidence/workspace-cleanup.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_(injected|production)$"
+      - name: Verify Windows restricted compiler workspace
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          python scripts/ci_build_log.py --log current-evidence/workspace-restricted-compiler.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_restricted_compiler$"
       - name: Verify Windows compiler transitive header invalidation
         if: runner.os == 'Windows'
         shell: cmd
