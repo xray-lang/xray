@@ -449,6 +449,7 @@ XR_RBC_CASE(TASK_SPAWN) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_AWAIT) {
+    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
     XrtTaskId id = (XrtTaskId)XR_RBC_REG(XR_RBC_B());
     XrtTaskResult value = {0};
     bool ready = false;
@@ -466,6 +467,7 @@ XR_RBC_CASE(TASK_AWAIT) {
 }
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
+    rbc_cancel_point(module, stack, source);
     if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
     else {
         int64_t milliseconds;
