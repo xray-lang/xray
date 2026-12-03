@@ -1,0 +1,2 @@
+import {jsonQuote} from "./json/string-encoding"
+print(jsonQuote(17))
