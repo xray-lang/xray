@@ -1,0 +1,5 @@
+{
+  "module_ref": {"source_error": ":9:5: error: borrow of shared storage may not cross a call or await that can suspend"},
+  "class_field_ref": {"source_error": ":13:5: error: borrow of shared storage may not cross a call or await that can suspend"},
+  "module_view": {"source_error": ":6:9: error: borrow of shared storage may not cross a call or await that can suspend"}
+}

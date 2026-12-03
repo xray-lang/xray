@@ -1,0 +1,9 @@
+fn work() -> i64 { return 1 }
+fn main() {
+    var data: Array<u8> = [1, 2, 3]
+    var v: Slice<u8> = data[:]
+    var t = go work()
+    var r = await t
+    print((v[0] as i64) + r)
+}
+main()

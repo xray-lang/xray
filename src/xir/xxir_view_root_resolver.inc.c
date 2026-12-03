@@ -120,7 +120,7 @@ static XrXirStatus view_root_resolve(XirViewRootResolver *r,const XirViewRootReq
     status=view_root_drain(&q,status);c->visitor=NULL;c->user=NULL;
     return status==XR_XIR_OK && !forward.count?XR_XIR_BAD_VALUE:status;
 }
-static XrXirStatus view_root_resolver_query_controlled(XirViewRootResolver *r,
+XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *r,
     const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,XrCompileRequestControl *control) {
     if (!r)
         return XR_XIR_BAD_STRUCTURE;
@@ -132,10 +132,6 @@ static XrXirStatus view_root_resolver_query_controlled(XirViewRootResolver *r,
     r->busy=false;
     if (status!=XR_XIR_OK && diagnostic) {*diagnostic=r->check.location;diagnostic->status=status;}
     return status;
-}
-XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *r,
-    const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
-    return view_root_resolver_query_controlled(r,request,visitor,user,diagnostic,NULL);
 }
 
 #include "xxir_view_root_relation.inc.c"
