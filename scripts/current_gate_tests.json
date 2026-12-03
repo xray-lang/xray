@@ -138,6 +138,9 @@
     "test_lir_cli_host_links",
     "test_lir_cli_nosuspend_packages",
     "test_native_package_aot",
+    "test_lir_cli_atomic_task_workers",
+    "test_lir_cli_task_await",
+    "test_lir_cli_channel_blocking",
     "stdlib_embedded_private_source"
   ],
   "windows": [
