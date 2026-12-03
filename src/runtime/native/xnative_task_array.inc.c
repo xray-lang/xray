@@ -150,6 +150,29 @@ static XrtManagedStatus task_array_try_append(XrtManagedHeader *owner, void *con
     edit->applied=status==XRT_MANAGED_OK;
     return status;
 }
+/* A reserved binding holds the unique source throughout publication. The new
+ * item is independently owned before any of the existing rows move. Until
+ * publish succeeds their bytes also remain intact in the original backing. */
+static XrtManagedStatus task_array_move_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit,
+    XrtArrayBacking *source, XrtArrayBacking *destination) {
+    XrtManagedStatus status=task_array_append_row(edit->scheduler,destination,edit->item);
+    if (status!=XRT_MANAGED_OK) return status;
+    status=xrt_managed_slot_reserved_commit(replacement);
+    if (status!=XRT_MANAGED_OK) return status;
+
+    size_t count=source->length;
+    memcpy(destination->elements+count*sizeof(XrtTaskId),&edit->item,sizeof(XrtTaskId));
+    memcpy(destination->elements,source->elements,count*sizeof(XrtTaskId));
+    destination->length=count+1;
+    source->length=0;
+    status=xrt_place_replacement_publish(replacement);
+    if (status!=XRT_MANAGED_OK) {
+        source->length=count;
+        memcpy(destination->elements,&edit->item,sizeof(XrtTaskId));
+        destination->length=1;
+    }
+    return status;
+}
 static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit) {
     const XrtArrayBacking *source=edit->source;
     size_t capacity;
@@ -161,6 +184,9 @@ static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement,
         sizeof(*source)+capacity*sizeof(XrtTaskId),&pending);
     if (status!=XRT_MANAGED_OK) return status;
     XrtArrayBacking *destination=(XrtArrayBacking *)pending;
+    XrtArrayBacking *old=(XrtArrayBacking *)source;
+    if (source->length && xr_signed_rc_unique(&old->managed.references))
+        return task_array_move_append(replacement,edit,old,destination);
     for (size_t i=0; i<source->length && status==XRT_MANAGED_OK; ++i)
         status=task_array_append_row(edit->scheduler,destination,task_array_row(source,i));
     if (status==XRT_MANAGED_OK) status=task_array_append_row(edit->scheduler,destination,edit->item);
