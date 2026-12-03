@@ -1599,7 +1599,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "        frame = next;\n");
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
-        c_format(c, "    xrt_native_task_check_result(dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
+        /* A completed direct call normally carries only a value. Avoid passing
+         * the full result to the runtime unless it may propagate a failure. */
+        c_format(c, "    if (dependency.kind != XRT_TASK_VALUE || dependency.failure)\n"
+            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n"
+            "    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
         c_task_restore(c, site);
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
