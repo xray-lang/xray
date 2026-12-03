@@ -277,7 +277,7 @@ jobs:
         run: >-
           python scripts/ci_build_log.py --log current-evidence/coroutine-tests.log --
           ctest --test-dir build --output-on-failure --no-tests=error
-          -R "^(register_vm|register_vm_alloc|test_lir_cli_task_await|test_lir_cli_readme_tasks|test_native_task_frame_counts|test_native_task_string_ownership|native_channel_endpoints|native_single_tasks|native_single_task_exit|test_cli_channel_endpoint_types|test_xir_channel_endpoints|test_xir_select_arm_types)$"
+          -R "^(register_vm|register_vm_alloc|test_lir_cli_task_await|test_lir_cli_defer_task_exit|test_lir_cli_channel_local|test_lir_cli_readme_tasks|test_native_task_frame_counts|test_native_task_string_ownership|native_channel_endpoints|native_single_tasks|native_single_task_exit|test_cli_channel_endpoint_types|test_xir_channel_endpoints|test_xir_select_arm_types)$"
       - name: Build Windows all without exclusions
         if: runner.os == 'Windows'
         shell: cmd
