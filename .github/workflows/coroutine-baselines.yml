@@ -1,74 +1,44 @@
-name: Coroutine reference measurements
-
+name: Fractional CPU quota evidence
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'bench/native/coro/**'
-      - '.github/workflows/coroutine-baselines.yml'
-
+    branches: [codex/evidence-product-cpu-quota]
 permissions:
   contents: read
-
 jobs:
-  measure:
-    name: ${{ matrix.compiler }} reference measurements
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2022
-            compiler: cl
-            cxx: cl
-          - os: ubuntu-24.04
-            compiler: gcc
-            cxx: g++
-          - os: macos-15
-            compiler: clang
-            cxx: clang++
+  quota:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          ref: 5cc37c9066825eeae45fc49333b562ff9176cc18
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.2'
           cache: false
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-      - name: Build Xray and the ordinary C computation reference
-        run: cmake --preset default
-      - run: cmake --build build --parallel 4 --target xray native_bench_reference
-      - name: Measure real recursive Xray calls with cold and hot paths
-        run: >-
-          python bench/native/coro/call_abi/product_fib.py --cc ${{ matrix.compiler }}
-          --output measurements/product-fib.json
-      - name: Measure a stored Xray closure against ordinary C and Go
-        run: >-
-          python bench/native/coro/call_abi/product_stored.py --cc ${{ matrix.compiler }}
-          --output measurements/product-stored.json
-      - name: Measure rare stored Xray calls in an unsigned array scan
-        run: >-
-          python bench/native/coro/call_abi/product_rare.py --cc ${{ matrix.compiler }}
-          --output measurements/product-rare.json
-      - name: Measure synchronous call conventions against C and Go
-        run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
-      - name: Measure timer wheels against Go
-        run: python bench/native/coro/timer_wheel/run.py --cxx ${{ matrix.cxx }} --output measurements/timer-wheel.json
-      - name: Measure independent CPU tasks in the real VM and native runtime
-        run: >-
-          python bench/native/coro/scheduler_baseline/product_compute.py
-          --output measurements/product-compute.json
-      - name: Measure Go scheduling and the single-worker C model
-        env:
-          CGO_ENABLED: '1'
-        run: python bench/native/coro/scheduler_baseline/run.py --cc ${{ matrix.compiler }} --output measurements/scheduler.json
+      - run: cmake --preset default
+      - run: cmake --build build --parallel 4 --target xray
+      - name: Run under a two-CPU mask and a 1.5-CPU CFS limit
+        run: |
+          mkdir -p measurements
+          sudo systemd-run --wait --pipe --collect --quiet \
+            -p "WorkingDirectory=$PWD" -p CPUQuota=150% \
+            --uid="$(id -u)" --gid="$(id -g)" \
+            --setenv="HOME=$HOME" --setenv="PATH=$PATH" \
+            python3 bench/native/coro/scheduler_baseline/product_compute.py \
+            --affinity-cpus 2 --output measurements/product-compute-150-percent.json
+      - name: Verify the kernel-enforced fixture
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path("measurements/product-compute-150-percent.json").read_text())
+          assert p["capacity"]["visible_cpu_ceiling"] == 1.5
+          assert len(p["capacity"]["applied_affinity"]) == 2
+          assert p["checkout_revision"] == "5cc37c9066825eeae45fc49333b562ff9176cc18"
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coroutine-baselines-${{ matrix.os }}-${{ github.sha }}
-          path: measurements/*.json
-          if-no-files-found: warn
+          name: fractional-cpu
+          path: measurements/
