@@ -96,12 +96,15 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
         xr_mutex_unlock(&pool->lock);
         return true;
     }
-    host->waiting = false;
     if (!blocking_host_ready(pool)) {
-        xr_cond_broadcast(&pool->change);
+        if (host->waiting) {
+            host->waiting = false;
+            xr_cond_broadcast(&pool->change);
+        }
         xr_mutex_unlock(&pool->lock);
         return false;
     }
+    host->waiting = false;
     host->draining = true;
     XrtBlockingCall turn = {.pool=pool};
     blocking_acquire(&turn);
