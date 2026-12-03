@@ -31,6 +31,7 @@ struct XrtManagedFrame {
     size_t slot_count, payload_offset, payload_size, payload_alignment, tail_bytes;
     size_t value_home_count;
     void (*value_drop)(const void *plan, void *home);
+    const size_t *owned_offsets;
 };
 _Static_assert(sizeof(XrtManagedFrame) % alignof(XrtManagedSlot) == 0 &&
     alignof(XrtManagedFrame) >= alignof(XrtManagedSlot), "frame tail has slot alignment");
@@ -283,6 +284,7 @@ static void frame_initialize(XrtManagedRoot *root, XrtManagedFrame *frame, const
     frame->root = root;
     frame->previous = root->top;
     frame->slot_count = spec->slot_count;
+    frame->owned_offsets = spec->owned_offsets;
     frame->payload_offset = payload_offset;
     frame->payload_size = spec->payload_size;
     frame->payload_alignment = spec->payload_alignment;
@@ -345,6 +347,8 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
         if (status == XRT_MANAGED_OK) {
             /* A fresh frame's payload starts zeroed; keep the reused one identical. */
             if (frame->payload_size) memset((unsigned char *)frame + frame->payload_offset, 0, frame->payload_size);
+            /* The rows are equal, so the new spec's table names them too. */
+            frame->owned_offsets = spec->owned_offsets;
             frame->root = root;
             frame->previous = root->top;
             root->top = *output = frame;
@@ -425,13 +429,14 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_payload(XrtManagedRoot *root,
     return XRT_MANAGED_OK;
 }
 static bool frame_locations_empty(const XrtManagedFrameLocations *out) {
-    return out && !out->frame && !out->payload && !out->slots && !out->busy && !out->slot_count;
+    return out && !out->frame && !out->payload && !out->slots && !out->busy && !out->slot_count &&
+        !out->owned_offsets;
 }
 static XrtManagedFrameLocations frame_locations(XrtManagedFrame *frame) {
     return (XrtManagedFrameLocations){.frame=frame,
         .payload=frame->payload_size ? (unsigned char *)frame + frame->payload_offset : NULL,
         .slots=frame->slot_count ? frame_slots(frame) : NULL,
-        .busy=&frame->root->busy,.slot_count=frame->slot_count};
+        .busy=&frame->root->busy,.slot_count=frame->slot_count,.owned_offsets=frame->owned_offsets};
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *root,
     const XrtManagedFrameSpec *spec, XrtManagedFrameLocations *output) {

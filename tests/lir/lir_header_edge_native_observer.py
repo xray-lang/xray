@@ -17,16 +17,23 @@ def header_edge_observer_source(generated):
     if not signature:
         raise ValueError("generated C has no closed Header edge with canonical locations")
     helper, function, body = signature.groups()
-    positions = re.findall(r"locations->slots\[(\d+)\]\.owner_offset\s*==\s*(\d+)", body)
+    # The helper proves every slot's owner offset by the frame's static owner
+    # table; its rows name the three slots through their pending checks.
+    slots = [int(slot) for slot in re.findall(r"locations->slots\[(\d+)\]\.pending\.value", body)]
+    table = re.search(rf"locations->owned_offsets\s*==\s*xrl_owners_{function}\b", body)
     count = re.search(r"locations->slot_count\s*==\s*(\d+)", body)
     spec = re.search(
         rf"static\s+const\s+XrtManagedFrameSpec\s+xrl_frame_{function}\s*=\s*"
         r"\{\s*\.slot_count=(\d+)\s*,\s*\.payload_size=(\d+)\s*,\s*\.payload_alignment=(\d+)\s*,"
-        r"\s*\.owned_offsets=xrl_owners_\d+\s*\}", emitted,
+        rf"\s*\.owned_offsets=xrl_owners_{function}\s*\}}", emitted,
     )
-    if len(positions) != 3 or not count or not spec or count.group(1) != spec.group(1):
+    owners = re.search(rf"static\s+const\s+size_t\s+xrl_owners_{function}\[\]\s*=\s*\{{(.*?)\}};", emitted, re.DOTALL)
+    rows = [None if row.strip() == "SIZE_MAX" else int(re.fullmatch(r"\s*UINT64_C\((\d+)\)\s*", row).group(1))
+        for row in owners.group(1).split(",") if row.strip()] if owners else []
+    if (len(slots) != 3 or not table or not count or not spec or count.group(1) != spec.group(1) or
+            len(rows) != int(count.group(1)) or any(slot >= len(rows) or rows[slot] is None for slot in slots)):
         raise ValueError("Header helper lost its exact three owner locations or real Frame spec")
-    slots, offsets = zip(*[(int(slot), int(offset)) for slot, offset in positions])
+    offsets = [rows[slot] for slot in slots]
     if len(set(slots)) != 3 or len(set(offsets)) != 3 or max(slots) >= int(count.group(1)):
         raise ValueError("Header helper locations are not three distinct in-range owners")
 
