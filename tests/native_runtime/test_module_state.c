@@ -248,6 +248,36 @@ static void atomic_i64_group_span(void) {
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
     puts("I64 State group staging allocation failure left no publication and allowed retry");
 }
+static void mixed_scalar_group(void) {
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){3,2,3},3,false);
+    XrtModuleState *state = NULL;
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_module_begin(state,0));
+    struct { uint8_t flag; int64_t number; uint8_t last; } tuple = {1,INT64_MIN,2};
+    BAD(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)));
+    tuple.last = 0;
+    BAD(xrt_module_initialize_i64_group(state,0,3,&tuple,sizeof(tuple)));
+    BAD(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)-1));
+    audit.fail_at = audit.calls + 1;
+    CHECK(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)) == XRT_MANAGED_OOM);
+    XrtModuleRef *ref = NULL;
+    for (uint32_t n = 0; n < 3; ++n) BAD(xrt_module_reference(state,n,&ref));
+    OK(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)));
+    OK(xrt_module_ready(state,0));
+    uint8_t bit = 0;
+    int64_t number = 0;
+    OK(xrt_module_reference(state,0,&ref)); OK(xrt_module_copy(ref,&bit)); CHECK(bit == 1);
+    ref = NULL;
+    OK(xrt_module_reference(state,1,&ref)); OK(xrt_module_copy(ref,&number)); CHECK(number == INT64_MIN);
+    ref = NULL;
+    OK(xrt_module_reference(state,2,&ref)); OK(xrt_module_copy(ref,&bit)); CHECK(bit == 0);
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.bytes && !audit.blocks && !audit.leases);
+}
 static void atomic_record(void) {
     Audit meta = {0}, values = {0};
     XrtBillingOwner *mb = billing_new(&meta,SIZE_MAX), *vb = billing_new(&values,SIZE_MAX);
@@ -814,7 +844,7 @@ static void payloadless_sum_state(void) {
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
 int main(void) {
-    payloadless_sum_state();
+    payloadless_sum_state(); mixed_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();

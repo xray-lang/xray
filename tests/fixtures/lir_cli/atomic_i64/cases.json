@@ -1,6 +1,8 @@
 {
   "identity": {"exit": 0, "stdout": "-11\n10\n27\n42\n42\n", "stderr": ""},
   "borrowed_return": {"exit": 0, "stdout": "84\n7\n", "stderr": ""},
+  "bool_cas": {"exit": 0, "stdout": "40 bool CAS cases\n", "stderr": ""},
+  "module_cas": {"exit": 0, "stdout": "CAS ok=true was=42 now=99\nCAS ok=false was=99 now=99\nflag before: false\ntoggle old=false now=true\nflag ok=false was=true now=true\nflag ok=true was=true now=true\nsigned ok=true was=-9223372036854775808 now=9223372036854775807\n", "stderr": ""},
   "rmw": {"exit": 0, "stdout": "15\n12\n12\n112\n0\n7\n9223372036854775807\n-9223372036854775808\n-9223372036854775808\n9223372036854775807\n", "stderr": ""},
   "loop": {"exit": 0, "stdout": "500500\n", "stderr": ""},
   "load_release": {"source_error": ":1:4: error: constructed XIR failed checking at function 2 block 0 instruction 4 (status 3)"},

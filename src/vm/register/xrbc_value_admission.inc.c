@@ -216,7 +216,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
-        type->kind==XRT_VALUE_ATOMIC_I64 || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
@@ -412,22 +412,27 @@ static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCod
         type->field_count > image->slot_count - type->first_field) return false;
     bool pair = type->field_count == 2 && type->owned_count == 2 && !type->dynamic_owners;
     bool text = pair && rbc_image_value_kind(image, image->slots[type->first_field].type) == XRT_VALUE_SENDER_STRING;
-    size_t width = pair ? sizeof(XrtManagedHeader *) : sizeof(int64_t);
-    if ((!pair && !xrt_value_image_type_owner_free(type)) || type->size % width ||
-        type->size / width != type->field_count) return false;
+    if (!pair && !xrt_value_image_type_owner_free(type)) return false;
+    size_t offset = 0, alignment = 1;
     uint32_t owner = state->slots[access.index].module;
     for (size_t n = 0; n < type->field_count; ++n) {
         XrtModuleSlotSpec slot = state->slots[access.index + n];
         XrtValueImageSlot field = image->slots[type->first_field + n];
-        XrtValueKind kind = XRT_VALUE_I64;
+        XrtValueKind kind = rbc_image_value_kind(image,field.type);
+        if (!pair && kind != XRT_VALUE_I64 && kind != XRT_VALUE_BOOL) return false;
+        size_t width = pair ? sizeof(XrtManagedHeader *) : kind == XRT_VALUE_I64 ? sizeof(int64_t) : 1;
+        if (offset > SIZE_MAX - (width - 1)) return false;
+        offset = (offset + width - 1) & ~(width - 1);
+        if (alignment < width) alignment = width;
         if (pair) kind = text ? (n ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_SENDER_STRING) :
             (n ? XRT_VALUE_RECEIVER_I64 : XRT_VALUE_SENDER_I64);
         if (slot.module != owner || !slot.type || slot.type > state->values->type_count || field.type != slot.type ||
-            slot.type > image->type_count || field.name_length || field.offset != n * width ||
+            slot.type > image->type_count || field.name_length || field.offset != offset || offset > type->size || width > type->size - offset ||
             (pair && (slot.flags & XRT_MODULE_SLOT_MUTABLE)) ||
             image->types[field.type - 1].kind != kind || state->values->types[slot.type - 1].kind != kind) return false;
+        offset += width;
     }
-    return true;
+    return offset <= SIZE_MAX - (alignment - 1) && ((offset + alignment - 1) & ~(alignment - 1)) == type->size;
 }
 static bool rbc_value_pod(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,uint32_t result) {
@@ -882,7 +887,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
-        a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN &&
+        a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
         (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
@@ -902,16 +907,39 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             ((prior >> 8) & 255u) != a.window) return false;
     }
     switch (a.operation) {
-    case XR_RBC_VALUE_ATOMIC_I64_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_I64_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_I64_SWAP:
+    case XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE: {
+        XrtValueKind kind = rbc_value_kind(module,code,a.source);
+        if (!xr_atomic_i64_lock_free() || !xrt_value_kind_is_atomic(kind) || a.index > XR_ORDER_SEQ_CST ||
+            a.window || a.count != 1 || !code->arguments || a.first >= code->argument_count ||
+            !rbc_value_inline(module,code,a.source,false) || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS) ||
+            !rbc_value_scalar(code,function,code->arguments[a.first],XR_RBC_BITS) ||
+            !rbc_value_inline(module,code,a.result,true)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *tuple = &image->types[rbc_value_home(code,a.result)->type - 1];
+        if (tuple->kind != XRT_VALUE_TUPLE || !xrt_value_image_type_owner_free(tuple) || tuple->field_count != 2 ||
+            !image->slots || tuple->first_field > image->slot_count || image->slot_count - tuple->first_field < 2) return false;
+        const XrtValueImageSlot *fields = image->slots + tuple->first_field;
+        size_t payload = kind == XRT_VALUE_ATOMIC_BOOL ? 1 : sizeof(int64_t);
+        return rbc_image_value_kind(image,fields[0].type) == (kind == XRT_VALUE_ATOMIC_BOOL ? XRT_VALUE_BOOL : XRT_VALUE_I64) &&
+            rbc_image_value_kind(image,fields[1].type) == XRT_VALUE_BOOL && fields[0].offset == 0 &&
+            fields[1].offset == payload && fields[1].offset < tuple->size;
+    }
+    case XR_RBC_VALUE_ATOMIC_TOGGLE:
+        return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window && !a.other &&
+            rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_BOOL && rbc_value_inline(module,code,a.source,false) &&
+            rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
+    case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_SWAP:
         return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window &&
-            rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_I64 && rbc_value_inline(module,code,a.source,false) &&
+            (rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_I64 ||
+                (a.operation == XR_RBC_VALUE_ATOMIC_SWAP && rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_BOOL)) &&
+            rbc_value_inline(module,code,a.source,false) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
-            (a.result ? rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : a.operation != XR_RBC_VALUE_ATOMIC_I64_SWAP);
-    case XR_RBC_VALUE_ATOMIC_I64_NEW: case XR_RBC_VALUE_ATOMIC_I64_STORE: case XR_RBC_VALUE_ATOMIC_I64_LOAD: {
-        bool create = a.operation == XR_RBC_VALUE_ATOMIC_I64_NEW, store = a.operation == XR_RBC_VALUE_ATOMIC_I64_STORE;
+            (a.result ? rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : a.operation != XR_RBC_VALUE_ATOMIC_SWAP);
+    case XR_RBC_VALUE_ATOMIC_NEW: case XR_RBC_VALUE_ATOMIC_STORE: case XR_RBC_VALUE_ATOMIC_LOAD: {
+        bool create = a.operation == XR_RBC_VALUE_ATOMIC_NEW, store = a.operation == XR_RBC_VALUE_ATOMIC_STORE;
         uint32_t cell = create ? a.result : a.source;
         if (!xr_atomic_i64_lock_free() || (create ? a.index != 0 : store ? !xr_atomic_write_order(a.index) : !xr_atomic_read_order(a.index)) ||
-            a.count || a.first || a.window || rbc_value_kind(module, code, cell) != XRT_VALUE_ATOMIC_I64 ||
+            a.count || a.first || a.window || !xrt_value_kind_is_atomic(rbc_value_kind(module, code, cell)) ||
             !rbc_value_inline(module, code, cell, create)) return false;
         uint32_t scalar = create ? a.source : store ? a.other : a.result;
         return rbc_value_scalar(code, function, scalar, XR_RBC_BITS) &&

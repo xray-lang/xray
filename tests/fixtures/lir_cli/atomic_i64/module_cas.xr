@@ -1,0 +1,21 @@
+const counter = Atomic(0)
+counter.store(42)
+var (was, ok) = counter.compareExchange(42, 99)
+print("CAS ok=${ok} was=${was} now=${counter.load()}")
+
+var (was2, ok2) = counter.compareExchange(42, 0)
+print("CAS ok=${ok2} was=${was2} now=${counter.load()}")
+
+const flag = Atomic(false)
+print("flag before: ${flag.load()}")
+var wasFalse = flag.toggle()
+print("toggle old=${wasFalse} now=${flag.load()}")
+
+const (before, changed) = flag.compareExchange(false, false, Ordering.Release)
+print("flag ok=${changed} was=${before} now=${flag.load()}")
+const (same, exchanged) = flag.compareExchange(true, true, Ordering.AcquireRelease)
+print("flag ok=${exchanged} was=${same} now=${flag.load()}")
+
+counter.store(-9223372036854775807 - 1)
+const (min, swapped) = counter.compareExchange(-9223372036854775807 - 1, 9223372036854775807)
+print("signed ok=${swapped} was=${min} now=${counter.load()}")

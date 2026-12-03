@@ -170,7 +170,7 @@
       "stdout": "tests/smoke/expected/atomic.txt",
       "gap": {
         "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/atomic.xr:8:7: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/atomic.xr:54:7: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {
@@ -814,7 +814,7 @@
       "stdout": "tests/smoke/expected/atomic.txt",
       "gap": {
         "feature": "Task339 M2",
-        "first_diagnostic": "demos/05-concurrency/atomic.xr:8:7: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/atomic.xr:54:7: module slot payload type is not supported by LIR lowering yet"
       }
     },
     {

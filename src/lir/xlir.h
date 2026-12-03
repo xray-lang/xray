@@ -70,10 +70,17 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
     XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
-    XR_LIR_ATOMIC_I64,
+    XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING,
     XR_LIR_TYPE_COUNT
 };
+
+static inline bool xr_lir_atomic_handle(XrLirType type) {
+    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
+}
+static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
+    return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
+}
 
 static inline bool xr_lir_task_type(XrLirType type) {
     return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING;
@@ -142,8 +149,8 @@ typedef enum XrLirOp {
     XR_LIR_OP_COUNT
 } XrLirOp;
 
-static inline bool xr_lir_atomic_i64_op(XrLirOp op) {
-    return op >= XR_LIR_ATOMIC_I64_NEW && op <= XR_LIR_ATOMIC_I64_SWAP;
+static inline bool xr_lir_atomic_op(XrLirOp op) {
+    return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,

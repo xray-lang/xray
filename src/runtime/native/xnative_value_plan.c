@@ -88,7 +88,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    return xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -127,7 +127,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
         nullable_array_kind(kind);
 }
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (spec->kind == XRT_VALUE_ATOMIC_I64 || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+    if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
@@ -633,7 +633,7 @@ static void class_finish(void *context) {
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
     if (xrt_value_kind_is_task_array(kind)) return xrt_task_array_matches(owner,kind);
-    if (kind == XRT_VALUE_ATOMIC_I64) return xrt_native_atomic_i64_matches(owner);
+    if (xrt_value_kind_is_atomic(kind)) return xrt_native_atomic_matches(owner,kind);
     if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);

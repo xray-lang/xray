@@ -208,6 +208,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_F64: kind = XRT_VALUE_F64; size = alignment = 8; break;
     case XR_LIR_SENDER_STRING: kind = XRT_VALUE_SENDER_STRING; size = alignment = 8; break;
     case XR_LIR_RECEIVER_STRING: kind = XRT_VALUE_RECEIVER_STRING; size = alignment = 8; break;
+    case XR_LIR_ATOMIC_BOOL: kind = XRT_VALUE_ATOMIC_BOOL; size = alignment = 8; break;
     case XR_LIR_ATOMIC_I64: kind = XRT_VALUE_ATOMIC_I64; size = alignment = 8; break;
     case XR_LIR_SENDER_I64: kind = XRT_VALUE_SENDER_I64; size = alignment = 8; break;
     case XR_LIR_RECEIVER_I64: kind = XRT_VALUE_RECEIVER_I64; size = alignment = 8; break;
@@ -227,7 +228,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     }
     *spec = (XrtValuePlanSpec){.kind=kind, .size=size, .alignment=alignment};
-    if (kind == XRT_VALUE_ATOMIC_I64 || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    if (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64)
         spec->owned_count = 1;
     return XR_LIR_VALUE_LAYOUT_OK;
