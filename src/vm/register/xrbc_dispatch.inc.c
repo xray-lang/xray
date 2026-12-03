@@ -489,7 +489,7 @@ XR_RBC_CASE(TASK_AWAIT) {
             value.kind != expected || !value.managed) return XR_RBC_INVALID;
         if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
         activation->awaited_owner = value.managed;
-        activation->awaited_kind = value.kind;
+        activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
         XR_RBC_NEXT();
     }
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;

@@ -54,13 +54,12 @@ typedef struct RbcFormalOwner {
 } RbcFormalOwner;
 struct RbcValueActivation {
     RbcValueActivation *previous;
-    /* The selected edge may move owners before publishing its String result. */
+    /* The selected edge may move owners before publishing the awaited owner. */
     XrtManagedHeader *awaited_owner;
-    XrtTaskResultKind awaited_kind;
     const XrRbcValueCode *code;
     const XrtValueImage *image;
     uint32_t function;
-    bool atomic_retry;
+    bool atomic_retry, awaited_array;
     uint64_t atomic_observed;
     size_t depth, bytes;
     XrtManagedFrame *frame;
@@ -2341,8 +2340,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation == XR_RBC_VALUE_TASK_STRING_RESULT || access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT) {
-        XrtTaskResultKind expected = access.operation == XR_RBC_VALUE_TASK_STRING_RESULT ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
-        if (!activation->awaited_owner || activation->awaited_kind != expected) return XR_RBC_INVALID;
+        if (!activation->awaited_owner || activation->awaited_array != (access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT)) return XR_RBC_INVALID;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         XrtManagedStatus status = xrt_managed_slot_replace(activation->frame, home->first_owner, &activation->awaited_owner);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
