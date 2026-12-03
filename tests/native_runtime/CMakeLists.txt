@@ -417,3 +417,9 @@ target_include_directories(test_native_channel_endpoints PRIVATE "${PROJECT_SOUR
 target_link_libraries(test_native_channel_endpoints PRIVATE xray_native_runtime)
 add_test(NAME native_channel_endpoints COMMAND test_native_channel_endpoints)
 set_tests_properties(native_channel_endpoints PROPERTIES LABELS "unit;native-runtime;channel;ownership" TIMEOUT 30)
+
+add_executable(test_native_single_timers test_single_timers.c)
+target_include_directories(test_native_single_timers PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(test_native_single_timers PRIVATE xray_native_runtime)
+add_test(NAME native_single_timers COMMAND test_native_single_timers)
+set_tests_properties(native_single_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)

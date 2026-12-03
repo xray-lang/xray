@@ -342,7 +342,13 @@ static XrtManagedStatus run_one(XrtSingleScheduler *s) {
 static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until) {
     if (!s || s->driving || s->disposing) return XRT_MANAGED_ARGUMENT;
     s->driving=true;
-    while (s->first && s->fault==XRT_MANAGED_OK && (!until || until->state!=TASK_DONE)) {
+    while (s->fault==XRT_MANAGED_OK && (!until || until->state!=TASK_DONE)) {
+        if (xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
+        if (until && until->state==TASK_DONE) break;
+        if (!s->first) {
+            if (xrt_single_timer_pending(s)) continue;
+            break;
+        }
         run_one(s);
         if (s->unobserved && xrt_execution_tasks()==s) break;
     }
@@ -393,6 +399,7 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
+    xrt_single_timer_dispose(s);
     for (size_t b=0;b<s->capacity;++b) {
         XrtSingleTask *t=s->buckets[b];
         while (t) {

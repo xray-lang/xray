@@ -7,6 +7,7 @@
 #define XNATIVE_TASK_H
 #include "xray_native_task.h"
 #include "xnative_values.h"
+#include "xnative_timer.h"
 
 typedef struct XrtSingleTask XrtSingleTask;
 /* One owner per execution. Zero-init with .values pointing at its live root,
@@ -14,6 +15,8 @@ typedef struct XrtSingleTask XrtSingleTask;
 typedef struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
+    XrtTimerWheel *timers;
+    XrtTimerClock timer_clock;
     XrtSingleTask **buckets;
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved;
