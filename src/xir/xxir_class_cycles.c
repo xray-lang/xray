@@ -54,6 +54,11 @@ static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, 
     case XR_XIR_TYPE_CELL:
     case XR_XIR_TYPE_ATOMIC:
         return 1;
+    /* Endpoints share a queue that owns the buffered element values. Parked
+     * operations own their waiter and do not form a queue-to-task owner edge. */
+    case XR_XIR_TYPE_SENDER:
+    case XR_XIR_TYPE_RECEIVER:
+        return 1;
     case XR_XIR_TYPE_FIXED_ARRAY:
         return node->parameter_count != 0;
     case XR_XIR_TYPE_MAP:
