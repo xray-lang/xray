@@ -93,10 +93,17 @@ def windows_pipe():
             raise ctypes.WinError(ctypes.get_last_error())
 
 
-def run_windows_read(command, directory):
+def blocking_environment(workers):
+    env = dict(os.environ, XRAY_WORKERS=str(workers), NO_COLOR="1")
+    if workers == 2:
+        env.update(XRAY_BLOCKING_THREADS="1", XRAY_BLOCKING_THREADS_MAX="1")
+    return env
+
+
+def run_windows_read(command, directory, workers):
     directory.mkdir()
     with windows_pipe() as (pipe_name, release):
-        env = dict(os.environ, XRAY_WORKERS="1", NO_COLOR="1", XRAY_TEST_READ_PIPE=pipe_name)
+        env = dict(blocking_environment(workers), XRAY_TEST_READ_PIPE=pipe_name)
         with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
@@ -110,12 +117,12 @@ def run_windows_read(command, directory):
                     child.wait(timeout=5)
 
 
-def run_case(command, directory, operation):
+def run_case(command, directory, operation, workers):
     directory.mkdir()
     fifo = directory / "data.fifo"
     os.mkfifo(fifo)
     # Keeping both directions open makes open independent of the transfer.
-    env = dict(os.environ, XRAY_WORKERS="1", NO_COLOR="1")
+    env = blocking_environment(workers)
     with ExitStack() as descriptors:
         reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
         descriptors.callback(os.close, reader)
@@ -207,8 +214,9 @@ def main():
             built = subprocess.run([binary, "build", source, "-o", product],
                                    capture_output=True, text=True, timeout=30)
             assert built.returncode == 0, (built.stdout, built.stderr)
-            run_windows_read([binary, "run", source], work / "read-vm")
-            run_windows_read([product], work / "read-native")
+            for workers in (1, 2):
+                run_windows_read([binary, "run", source], work / f"read-vm-{workers}", workers)
+                run_windows_read([product], work / f"read-native-{workers}", workers)
             print("PASS File.read allowed VM and native peer progress before Windows pipe release")
             return
 
@@ -217,8 +225,9 @@ def main():
             product = work / operation
             built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
             assert built.returncode == 0, (built.stdout, built.stderr)
-            run_case([binary, "run", source], work / f"{operation}-vm", operation)
-            run_case([product], work / f"{operation}-native", operation)
+            for workers in (1, 2):
+                run_case([binary, "run", source], work / f"{operation}-vm-{workers}", operation, workers)
+                run_case([product], work / f"{operation}-native-{workers}", operation, workers)
             print(f"PASS File.{operation} allowed VM and native peer progress before FIFO release")
 
         source = fixtures / "capacity.xr"
