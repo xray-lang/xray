@@ -1,0 +1,128 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * single_blocking_cases.h - Nested host waits keep their original stacks
+ */
+#include "os/os_thread.h"
+#include "os/os_time.h"
+#include "runtime/native/xnative_blocking.h"
+
+enum { BLOCKING_FIRST, BLOCKING_SECOND, BLOCKING_RELEASE, BLOCKING_PARTICIPANTS };
+
+typedef struct BlockingProbe {
+    XrtSingleScheduler *scheduler;
+    xr_mutex_t lock;
+    xr_cond_t ready;
+    XrtTaskId tasks[BLOCKING_PARTICIPANTS];
+    uint64_t threads[BLOCKING_PARTICIPANTS];
+    bool release[BLOCKING_RELEASE];
+    bool cancel_first;
+} BlockingProbe;
+
+/* This stands in for a native call. Its synchronization has no guest effects
+ * and deliberately does not depend on the scheduler it is testing. */
+static void blocking_probe_wait(BlockingProbe *probe, uint32_t role, uint64_t thread) {
+    uint64_t start = xr_time_monotonic_ns();
+    const uint64_t limit = UINT64_C(5000000000);
+    CHECK(xr_thread_current_id() == thread);
+    xr_mutex_lock(&probe->lock);
+    while (!probe->release[role]) {
+        uint64_t elapsed = xr_time_monotonic_ns() - start;
+        CHECK(elapsed < limit);
+        (void)xr_cond_wait_for_ns(&probe->ready, &probe->lock, limit - elapsed);
+    }
+    xr_mutex_unlock(&probe->lock);
+}
+
+static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    BlockingProbe *probe = context;
+    CHECK(!count && role < BLOCKING_PARTICIPANTS && xrt_execution_tasks() == probe->scheduler);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    XrtManagedHeader *owned = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
+
+    uint64_t thread = xr_thread_current_id();
+    CHECK(thread);
+    xr_mutex_lock(&probe->lock);
+    CHECK(!probe->threads[role]);
+    probe->threads[role] = thread;
+    if (role == BLOCKING_RELEASE) {
+        CHECK(probe->threads[BLOCKING_FIRST] && probe->threads[BLOCKING_SECOND]);
+        if (probe->cancel_first)
+            CHECK(xrt_single_cancel(probe->scheduler,probe->tasks[BLOCKING_FIRST],1) == XRT_MANAGED_OK);
+        probe->release[BLOCKING_FIRST] = true;
+        xr_cond_broadcast(&probe->ready);
+    }
+    xr_mutex_unlock(&probe->lock);
+
+    if (role != BLOCKING_RELEASE) {
+        XrtBlockingCall call = {0};
+        xrt_blocking_enter(&call);
+        CHECK(call.pool);
+        blocking_probe_wait(probe, role, thread);
+        xrt_blocking_leave(&call);
+        xrt_blocking_rethrow();
+        CHECK(!call.pool && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
+    }
+    XrtManagedHeader *kept = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &kept) == XRT_MANAGED_OK && kept == owned);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+
+    if (role == BLOCKING_FIRST) {
+        /* The second call remains parked until the first returns on its
+         * original thread. Joining the substitute before resuming deadlocks. */
+        xr_mutex_lock(&probe->lock);
+        CHECK(!probe->release[BLOCKING_SECOND]);
+        probe->release[BLOCKING_SECOND] = true;
+        xr_cond_broadcast(&probe->ready);
+        xr_mutex_unlock(&probe->lock);
+        if (probe->cancel_first) {
+            /* The host call and its own frame retirement both complete before
+             * the normal cancellation point observes the peer's request. */
+            xrt_native_task_checkpoint(1);
+        }
+    }
+    return (XrtTaskStep){.result.value=(int64_t)role + 1};
+}
+
+static void nested_blocking_handoff(void *mode) {
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    BlockingProbe probe = {.scheduler=scheduler,.cancel_first=mode && *(const bool *)mode};
+    xr_mutex_init(&probe.lock);
+    xr_cond_init(&probe.ready);
+    uint64_t driver = xr_thread_current_id();
+    for (uint32_t role = 0; role < BLOCKING_PARTICIPANTS; ++role)
+        CHECK(xrt_single_spawn(scheduler, blocking_probe_task, &probe, role, NULL, 0,
+            &probe.tasks[role]) == XRT_MANAGED_OK);
+    for (uint32_t role = 0; role < BLOCKING_PARTICIPANTS; ++role) {
+        XrtTaskResult result = {0};
+        CHECK(xrt_single_await(scheduler,probe.tasks[role],&result) == XRT_MANAGED_OK);
+        if (role == BLOCKING_FIRST && probe.cancel_first)
+            CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
+        else CHECK(result.kind == XRT_TASK_VALUE && result.value == (int64_t)role + 1);
+        CHECK(xrt_single_release(scheduler,probe.tasks[role]) == XRT_MANAGED_OK);
+    }
+    CHECK(probe.threads[BLOCKING_FIRST] == driver && probe.threads[BLOCKING_SECOND] != driver &&
+        probe.threads[BLOCKING_RELEASE] != driver &&
+        probe.threads[BLOCKING_RELEASE] != probe.threads[BLOCKING_SECOND]);
+    CHECK(!scheduler->live && !scheduler->frames && !xrt_single_has_runnable(scheduler));
+    xr_cond_destroy(&probe.ready);
+    xr_mutex_destroy(&probe.lock);
+}
+
+static void blocking_without_work(void *unused) {
+    (void)unused;
+    XrtBlockingCall call = {0};
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    CHECK(scheduler && !scheduler->blocking_pool);
+    xrt_blocking_enter(&call);
+    xrt_blocking_leave(&call);
+    CHECK(!call.pool && !scheduler->blocking_pool);
+}

@@ -18,6 +18,7 @@ struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
     struct XrtScalarPool *scalar_pool;
+    struct XrtBlockingPool *blocking_pool;
     XrtTimerWheel *timers;
     XrtTimerClock timer_clock;
     XrtSingleTask **buckets;

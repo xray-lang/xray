@@ -8,6 +8,7 @@
  */
 #include "xnative_host_file.h"
 #include "xnative_backing_types.h"
+#include "xnative_blocking.h"
 #include "base/xchecks.h"
 #include "shared/xnative_declaration.h"
 #include <stdalign.h>
@@ -42,6 +43,10 @@ static bool host_file_storage(XrtBoundClass binding) {
         spec.kind == XRT_VALUE_CLASS && spec.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE;
 }
 
+static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
+    return (XrOsBlockingObserver){.context=call,.begin=xrt_blocking_enter,.end=xrt_blocking_leave};
+}
+
 static XrtHostFileOpen host_file_open(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
     const XrOsIoPolicy *policy, const XrtStringBacking *text, XrOsFileAction action, bool append) {
     if (!text || !host_file_storage(binding)) return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
@@ -54,15 +59,16 @@ static XrtHostFileOpen host_file_open(XrtManagedFrame *frame, size_t slot, XrtBo
     }
     XrtHostFile *file = (XrtHostFile *)pending;
     XrOsPathSpan path = {text->bytes, text->length};
-    result.host = action == XR_OS_FILE_OPEN_READ
-        ? xr_os_io_file_open_read_sync(policy, path, &file->owner, &result.opened)
-        : xr_os_io_file_open_write_sync(policy, path, append, &file->owner, &result.opened);
+    XrtBlockingCall call = {0};
+    const XrOsBlockingObserver observer = host_file_observer(&call);
+    result.host = xr_os_io_file_open_observed(policy,path,action,append,&file->owner,&result.opened,&observer);
     if (result.host == XR_OS_IO_OK && result.opened)
         result.managed = xrt_managed_slot_commit(frame, slot);
     if (result.managed != XRT_MANAGED_OK || !result.opened) {
         XrtManagedStatus aborted = xrt_managed_slot_abort(frame, slot);
         if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK) result.managed = aborted;
     }
+    xrt_blocking_rethrow();
     return result;
 }
 
@@ -98,7 +104,9 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtManagedFrame *frame, size_t slot, 
         result.managed = XRT_MANAGED_ARGUMENT;
     } else {
         size_t received = 0;
-        result.host = xr_os_io_file_read_sync(&file->owner, array->elements, capacity, &received);
+        XrtBlockingCall call = {0};
+        const XrOsBlockingObserver observer = host_file_observer(&call);
+        result.host = xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
         if (result.host == XR_OS_IO_OK) {
             XR_CHECK(received <= capacity, "read must fit the actual pending byte Array");
             array->length = received;
@@ -110,6 +118,7 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtManagedFrame *frame, size_t slot, 
     }
     if (!result.present)
         XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "file read owns the pending byte Array");
+    xrt_blocking_rethrow();
     return result;
 }
 
@@ -148,7 +157,10 @@ XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShap
 
     size_t start = (size_t)offset;
     size_t written = 0;
-    XrOsIoStatus status = xr_os_io_file_write_sync(&file->owner, bytes + start, length - start, &written);
+    XrtBlockingCall call = {0};
+    const XrOsBlockingObserver observer = host_file_observer(&call);
+    XrOsIoStatus status = xr_os_io_file_write_observed(&file->owner,bytes+start,length-start,&written,&observer);
+    xrt_blocking_rethrow();
     if (status == XR_OS_IO_IO) { *result = -1; return XR_OS_IO_OK; }
     if (status != XR_OS_IO_OK) return status;
     if (written > length - start || written > INT64_MAX) return XR_OS_IO_OVERFLOW;
