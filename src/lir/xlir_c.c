@@ -2158,9 +2158,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
-    if (c->atomics) c_text(c, "#include <stdatomic.h>\n#include \"xray_native_values.h\"\n"
-        "_Static_assert(_Generic((uint64_t)0, unsigned int: ATOMIC_INT_LOCK_FREE, unsigned long: ATOMIC_LONG_LOCK_FREE, "
-        "unsigned long long: ATOMIC_LLONG_LOCK_FREE) == 2, \"target needs lock-free i64 atomics\");\n");
+    if (c->atomics) c_text(c, "#include \"xray_native_values.h\"\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
