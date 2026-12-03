@@ -50,6 +50,7 @@
 #define XR_RBC_VALUE_EXECUTE() do { \
     XrRbcStatus status = xr_rbc_values_step(module, stack, instruction >> 16, pc, XR_RBC_SOURCE()); \
     if (status != XR_RBC_OK) return status; \
+    if (XR_UNLIKELY(stack->task_wait)) return XR_RBC_OK; \
     XR_RBC_FRAME_RELOAD(); \
 } while (0)
 #define XR_RBC_FRAME_STEP(step) do { \
@@ -452,6 +453,7 @@ XR_RBC_CASE(TASK_AWAIT) {
     rbc_task_status(xrt_single_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
+        stack->task_wait_source = XR_RBC_SOURCE();
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
