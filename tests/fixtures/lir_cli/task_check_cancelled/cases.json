@@ -12,7 +12,7 @@
   "masked_callee": {
     "exit": 1,
     "stdout": "1\n2\n3\n7\n4\n9\n",
-    "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n"
+    "stderr": "[Uncaught Cancellation] at {source}:29:5-29:5\n"
   },
   "unwind_sync_defer": {
     "exit": 1,
