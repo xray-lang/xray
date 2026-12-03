@@ -178,6 +178,7 @@ typedef struct LowerFunction {
     const XrXirFunction *source;
     XrLirFunction function;
     bool local_tasks;
+    uint8_t *detached_tasks;
     uint32_t task_prefix;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     XrLirBlock *blocks, *exits;
@@ -1618,7 +1619,13 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
     if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
-    if (!cleanup_body && (op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_SCOPE_JOIN)) return true;
+    uint32_t frontier = f->blocks[block].frontier;
+    if (!cleanup_body && frontier && frontier < f->instruction_count &&
+        f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
+        if (op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
+            op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
+                xr_lir_channel_endpoint(lower_type(c,op->type)))) return true;
+    }
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
         if (op->op == XR_XIR_GO || op->op == XR_XIR_TASK_AWAIT) return true;
@@ -2355,6 +2362,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->array_cells.use);
     xr_free(f->array_cells.define);
     xr_free(f->array_cells.live);
+    xr_free(f->detached_tasks);
     xr_free(f->literal_uses);
     xr_free(f->string_updates);
     xr_free(f->frame_cells);
@@ -3576,7 +3584,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
                                                       &f->values[f->source->parameter_count + i]));
-    if (good && scoped) {
+    if (good && (scoped || (f->detached_tasks && f->detached_tasks[i]))) {
         XrLirValue *child = &f->values[f->source->parameter_count + i];
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
             .operands = child, .operand_count = 1, .source = call.source};
@@ -4271,6 +4279,37 @@ static bool lower_directory_loop_exit(LowerFunction *f, uint32_t b, const XrLirI
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guard));
 }
 
+/* A bare go has no language-handle owner beyond its statement. Keep the
+ * scheduler pin, but retire the unused reference in the producing block. */
+static void lower_task_use(const XrXirFunction *f, uint8_t *detached, uint32_t value) {
+    if (value >= f->parameter_count && value - f->parameter_count < f->instruction_count)
+        detached[value - f->parameter_count] = 0;
+}
+
+static bool lower_detached_tasks(LowerFunction *f) {
+    const XrXirFunction *body = f->source;
+    XirLexicalFunction lexical = {0};
+    XrXirStatus lexical_status = xr_xir_compile_lexical_function(f->owner->request->closed,
+        f->owner->function,&lexical);
+    if (lexical_status != XR_XIR_OK && lexical_status != XR_XIR_UNRESOLVED) return true;
+    uint8_t *detached = lower_alloc(f->owner,body->instruction_count,1);
+    if (!detached) return false;
+    f->detached_tasks = detached;
+    for (uint32_t i = 0; i < body->instruction_count; ++i) detached[i] = body->instructions[i].op == XR_XIR_GO;
+    for (uint32_t i = 0; i < body->instruction_count; ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        uint32_t count = xir_instruction_operand_count(body,op,f->owner->source);
+        uint32_t stride = op->op == XR_XIR_PHI ? 2u : 1u;
+        for (uint32_t a = stride - 1; a < count; a += stride)
+            lower_task_use(body,detached,lower_operand_at(body,op,a));
+    }
+    for (uint32_t n = 0; n < lexical.binding_count; ++n)
+        lower_task_use(body,detached,lexical.bindings[n].value);
+    for (uint32_t n = 0; n < lexical.event_count; ++n)
+        lower_task_use(body,detached,lexical.events[n].value);
+    return true;
+}
+
 /* Owners published along the common entry prefix dominate every normal
  * return. Branches and loops after the last spawn may borrow these owners,
  * provided no edge re-enters their construction. */
@@ -4279,13 +4318,21 @@ static bool lower_local_task_owners(LowerFunction *f) {
     for (uint32_t i = 0; i < source->instruction_count; ++i)
         f->local_tasks |= source->instructions[i].op == XR_XIR_GO;
     if (!f->local_tasks) return true;
+    if (!lower_detached_tasks(f)) return false;
+    if (f->detached_tasks) {
+        f->local_tasks = false;
+        for (uint32_t i = 0; i < source->instruction_count; ++i)
+            f->local_tasks |= source->instructions[i].op == XR_XIR_GO && !f->detached_tasks[i];
+        if (!f->local_tasks) return true;
+    }
     uint32_t prefix = f->ordered;
     uint32_t required = 0;
     for (uint32_t n = 0; n < f->ordered; ++n) {
         uint32_t b = f->order[n];
         XrXirBlock block = source->blocks[b];
         for (uint32_t i = 0; i < block.count; ++i)
-            if (source->instructions[block.first + i].op == XR_XIR_GO) required = n + 1;
+            if (source->instructions[block.first + i].op == XR_XIR_GO &&
+                (!f->detached_tasks || !f->detached_tasks[block.first + i])) required = n + 1;
         const XrXirInstruction *term = lower_term(f->owner, source, b);
         if (!term) return false;
         if (term->op == XR_XIR_RETURN) continue;

@@ -594,6 +594,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
     }
+    if (v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_CLOSE ||
+        (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type))) {
+        const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+        if (f->blocks[c->block - 1].cleanup && f->blocks[c->block - 1].cleanup->frontier) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "native channel operation requires its lexical task scope failure drain");
+            return;
+        }
+    }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         const XrLirModule *m = c->request->module;
         const XrLirFunctionData *f = &m->functions[c->function.id - 1];

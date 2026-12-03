@@ -20,6 +20,14 @@ static const XrLirCleanupBlock *lir_cleanup_registration(const XrLirModule *m,
     return registration && registration->registration == target ? registration : NULL;
 }
 
+static bool lir_task_scope_frontier(const XrLirModule *m, const XrLirFunctionData *f, uint32_t owner, uint32_t role) {
+    if (!lir_cleanup_registration(m,owner,role)) return false;
+    uint32_t registration = m->functions[role - 1].cleanup_registration;
+    const XrLirInstructionView *branch = lir_terminator(f,registration - 1);
+    if (branch->op != XR_LIR_BR) return false;
+    return f->blocks[branch->edges[0].target - 1].instructions[0].view.op == XR_LIR_SCOPE_BEGIN;
+}
+
 static bool lir_cleanup_retirement(XrLirOp op) {
     switch (op) {
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:
@@ -172,7 +180,10 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
             if (phase != BODY) {
                 if (!lir_cleanup_retirement(call->op)) return false;
                 phase = RETIREMENT;
-            } else if (*frontier && !f->cleanup_owner && (call->op == XR_LIR_SCOPE_BEGIN ||
+            } else if (*frontier && !f->cleanup_owner && lir_task_scope_frontier(m,f,owner,*frontier) &&
+                (call->op == XR_LIR_SCOPE_BEGIN || call->op == XR_LIR_CHANNEL_SEND ||
+                call->op == XR_LIR_CHANNEL_CLOSE || (call->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(call->type)) ||
+                (call->op == XR_LIR_STATE_REFERENCE && xr_lir_channel_endpoint(f->values[call->result - 1].state_reference.payload)) ||
                 call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_VALUE_DROP &&
                 xr_lir_channel_endpoint(f->values[call->operands[0] - 1].type)) || (call->op == XR_LIR_TASK_RELEASE && i &&
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {

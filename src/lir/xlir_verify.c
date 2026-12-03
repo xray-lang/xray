@@ -1524,8 +1524,10 @@ static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint3
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
     uint32_t count = 0;
+    bool groups = false;
     for (uint32_t id = 0; id < f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id];
+        groups |= value->type == XR_LIR_TASK_GROUP;
         if (value->type == XR_LIR_TASK_GROUP && (!value->block || value->parameter || value->instruction ||
             !lir_scope_body(m, f, function, g, value->block - 1, id + 1)))
             return xr_lir_internal_error(d, "task group requires its registered lexical body and drain",
@@ -1540,7 +1542,10 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
     if (g->count >= SIZE_MAX / stride) return XR_LIR_OUT_OF_MEMORY;
     uint8_t *rows = xr_calloc((size_t)g->count + 1, stride);
     uint32_t *bits = xr_calloc(f->value_count, sizeof(*bits));
-    if (!rows || !bits) { xr_free(rows); xr_free(bits); return XR_LIR_OUT_OF_MEMORY; }
+    uint32_t *incoming_groups = groups ? xr_calloc(g->count, sizeof(*incoming_groups)) : NULL;
+    if (!rows || !bits || (groups && !incoming_groups)) {
+        xr_free(rows); xr_free(bits); xr_free(incoming_groups); return XR_LIR_OUT_OF_MEMORY;
+    }
     uint32_t ordinal = 0;
     for (uint32_t id = 0; id < f->value_count; ++id)
         if (xr_lir_task_type(f->values[id].type)) bits[id] = ordinal++;
@@ -1551,11 +1556,18 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         uint32_t b = g->order[n];
         const XrLirBlockData *block = &f->blocks[b];
         const uint8_t *incoming = rows + (size_t)b * stride;
+        uint32_t group = groups ? incoming_groups[b] : 0;
         XR_DCHECK(incoming[0], "each reachable block has a preceding path in reverse postorder");
         memcpy(live, incoming + 1, bytes);
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             const char *error = NULL;
+            if (v->op == XR_LIR_SCOPE_BEGIN) {
+                if (group) error = "task scope replaces a live group";
+                group = v->result;
+            }
+            if (group && v->op == XR_LIR_CALL && m->functions[v->callee - 1].cleanup_owner)
+                error = "task scope left its cleanup frontier before its drain";
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
@@ -1565,10 +1577,18 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
                 if (f->values[id].type == XR_LIR_TASK_GROUP) {
-                    uint32_t group_block = f->values[id].block - 1;
-                    if (v->op == XR_LIR_SCOPED_GO ? group_block != b :
-                        lir_terminator(f, group_block)->edges[0].target != b + 1)
+                    uint32_t origin = f->values[id].block - 1;
+                    if (group != id + 1 || (v->op == XR_LIR_SCOPED_GO && origin != b))
                         error = "task group used outside its registered scope";
+                    if (v->op == XR_LIR_SCOPE_JOIN) {
+                        const XrLirBlockData *leaving = &f->blocks[v->edges[0].target - 1];
+                        const XrLirInstructionView *cleanup = &leaving->instructions[0].view;
+                        if (!leaving->cleanup || !block->cleanup || cleanup->op != XR_LIR_CALL ||
+                            cleanup->callee != block->cleanup->frontier ||
+                            leaving->cleanup->frontier != block->cleanup->frontier)
+                            error = "task scope join lacks its cleanup continuation";
+                        group = 0;
+                    }
                     continue;
                 }
                 if (!xr_lir_task_type(f->values[id].type)) continue;
@@ -1585,9 +1605,19 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     if (xr_lir_task_type(f->values[edge->arguments[a] - 1].type))
                         error = "task owner cannot be copied on an edge";
                 uint8_t *target = rows + (size_t)(edge->target - 1) * stride;
+                if (groups) {
+                    const XrLirCleanupBlock *to = f->blocks[edge->target - 1].cleanup;
+                    if (group && (!to || !block->cleanup || to->frontier != block->cleanup->frontier ||
+                        block->cleanup->registration))
+                        error = "task scope edge escapes its registered frontier";
+                    if (target[0] && incoming_groups[edge->target - 1] != group)
+                        error = "incoming task groups disagree at join";
+                    incoming_groups[edge->target - 1] = group;
+                }
                 if (target[0] && memcmp(target + 1, live, bytes)) error = "incoming task owners disagree at join";
                 if (!target[0]) { target[0] = 1; memcpy(target + 1, live, bytes); }
             }
+            if (group && !v->edge_count && xr_lir_internal_terminal(v->op)) error = "exit leaves a task group live";
             if (v->op == XR_LIR_RET)
                 for (size_t k = 0; k < bytes; ++k)
                     if (live[k]) { error = "return leaves a task owner live"; break; }
@@ -1595,6 +1625,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         }
     }
     xr_free(bits);
+    xr_free(incoming_groups);
     xr_free(rows);
     return status;
 }
