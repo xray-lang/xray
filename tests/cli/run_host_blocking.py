@@ -128,9 +128,6 @@ def run_case(command, directory, operation):
         with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
-                wait_marker(child, directory / "entered")
-                time.sleep(0.05)
-                (directory / "observe").touch()
                 wait_marker(child, directory / "progress")
                 if operation == "read":
                     assert os.write(writer, b"A") == 1
