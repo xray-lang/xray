@@ -36,6 +36,13 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader 
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *, uint32_t source_id);
+/* A lexical scope owns an abrupt channel outcome until all its members
+ * have finished. On failure the wait is empty and the body must leave. */
+XRAY_API bool xrt_native_scope_send(XrtTaskScope *, XrtManagedHeader *, int64_t,
+    XrtChannelI64Wait *, uint32_t source_id);
+XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
+    XrtTaskResult dependency, uint32_t source_id);
+XRAY_API bool xrt_native_scope_close(XrtTaskScope *, XrtManagedHeader *, uint32_t source_id);
 /* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
  * Finish a pending timed token with timed_finish. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManagedHeader *, int64_t value,

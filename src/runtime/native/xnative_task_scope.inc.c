@@ -14,6 +14,7 @@ struct XrtTaskScope {
     XrtSingleTask *members;
     XrtTaskId join;
     void *reserved_frame;
+    XrtTaskFrameDrop reserved_drop;
     bool enclosing_mask, body_raised;
     uint32_t pending, cancel_source;
     bool cancelling, closed, abandoned;
@@ -123,7 +124,10 @@ static void scope_destroy(XrtTaskScope *scope) {
     XrtSingleScheduler *s = scope->scheduler;
     xrt_execution_failure_drop(&scope->body_failure);
     XrtTaskId join = scope->join;
-    if (scope->reserved_frame) xrt_native_task_frame_free(scope->reserved_frame);
+    if (scope->reserved_frame) {
+        if (scope->reserved_drop) scope->reserved_drop(scope->reserved_frame);
+        else xrt_native_task_frame_free(scope->reserved_frame);
+    }
     xrt_managed_metadata_free(s->billing,scope,sizeof(*scope));
     (void)xrt_single_release(s,join);
 }
@@ -267,6 +271,25 @@ XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void
     return false;
 }
 
+XRAY_API bool xrt_native_scope_status(XrtTaskScope *scope, XrtManagedStatus status, uint32_t source) {
+    if (status == XRT_MANAGED_OK) return true;
+    ScopeSubmitFailure reason = {status, source};
+    return xrt_native_scope_guard(scope, scope_publish_submit_failure, &reason);
+}
+
+XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {
+    XR_CHECK(scope->reserved_frame && !scope->reserved_drop && drop, "scope reserves one typed continuation");
+    scope->reserved_drop = drop;
+    return scope->reserved_frame;
+}
+
+XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *scope) {
+    void *frame = scope->reserved_frame;
+    XR_CHECK(frame, "a lexical task scope reserves its first continuation before submission");
+    scope->reserved_frame = NULL;
+    return frame;
+}
+
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
     XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
     if (scope->closed || scope->body_raised) return 0;
@@ -300,11 +323,7 @@ XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *scope, void **frame, XrtT
     bool ready = false;
     check_status(xrt_single_poll(scope->scheduler,scope->join,&ready,result),source);
     if (ready) return 0;
-    if (!*frame) {
-        XR_CHECK(scope->reserved_frame,"pending scope needs its preallocated continuation");
-        *frame = scope->reserved_frame;
-        scope->reserved_frame = NULL;
-    }
+    if (!*frame) *frame = xrt_native_scope_take_frame(scope);
     return scope->join;
 }
 

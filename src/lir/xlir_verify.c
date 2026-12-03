@@ -1520,6 +1520,7 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
 /* A spawn publishes one linear owner. At a join every incoming path must
  * bring the same live set, including backedges to a previously visited
  * block. Only task-typed values take a bit in these per-block states. */
+static bool lir_scope_operation(const XrLirFunctionData *, const XrLirInstructionView *);
 static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t, uint32_t);
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
@@ -1566,8 +1567,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 if (group) error = "task scope replaces a live group";
                 group = v->result;
             }
-            if (group && v->op == XR_LIR_CALL && m->functions[v->callee - 1].cleanup_owner)
-                error = "task scope left its cleanup frontier before its drain";
+            if (group && !lir_scope_operation(f,v))
+                error = "task scope body has an operation without a guarded exit";
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));

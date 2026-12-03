@@ -62,7 +62,7 @@ typedef struct LirC {
     uint16_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
-    struct LirCTaskLive { uint32_t birth, last; bool spilled; } *task_live;
+    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
     bool tasks, channels;
@@ -485,6 +485,24 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
 }
+/* A verified frontier's registering branch identifies its private capability.
+ * The normal cleanup successor shares the role, but has already consumed it. */
+static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_t b) {
+    const XrLirBlockData *block = &f->blocks[b];
+    if (!block->cleanup || !block->cleanup->frontier) return 0;
+    const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
+    if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
+    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
+    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
+    if (branch->op != XR_LIR_BR) return 0;
+    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
+    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
+}
+
+static uint32_t c_current_group(const LirC *c) {
+    return c_block_group(c, &c->request->module->functions[c->function.id - 1], c->block - 1);
+}
+
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"
 static void c_integer(LirC *c, const XrLirInstructionView *v);
@@ -594,14 +612,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
     }
-    if (v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_CLOSE ||
-        (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type))) {
-        const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-        if (f->blocks[c->block - 1].cleanup && f->blocks[c->block - 1].cleanup->frontier) {
-            c_error(c, XR_LIR_C_UNSUPPORTED, "native channel operation requires its lexical task scope failure drain");
-            return;
-        }
-    }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         const XrLirModule *m = c->request->module;
         const XrLirFunctionData *f = &m->functions[c->function.id - 1];
@@ -615,7 +625,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(v->operand_count - 1,
         c->request->module->functions[v->callee - 1].parameter_types)) {
         for (uint32_t a = 1; a < v->operand_count; ++a) {
-            if (c_value_type(c, v->operands[a]) == XR_LIR_I64) continue;
+            if (c_value_type(c, v->operands[a]) == XR_LIR_I64 ||
+                (v->operand_count == 2 && xr_lir_channel_endpoint(c_value_type(c,v->operands[a])))) continue;
             c_error(c, XR_LIR_C_UNSUPPORTED, "native scope member requires scalar arguments");
             return;
         }
@@ -1487,6 +1498,13 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t group = v->op == XR_LIR_CHANNEL_CLOSE ? c_current_group(c) : 0;
+    if (group) {
+        c_format(c,"    if (!xrt_native_scope_close(v%u, ",group);
+        c_value(c,v->operands[0]);
+        c_format(c,", %u)) goto xrl_scope_abort%u;\n",source,group);
+        return;
+    }
     if (v->op == XR_LIR_CHANNEL_NEW) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (!home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {

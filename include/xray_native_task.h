@@ -5,7 +5,7 @@
  */
 #ifndef XRAY_NATIVE_TASK_H
 #define XRAY_NATIVE_TASK_H
-#include "xray_export.h"
+#include "xray_native_managed.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -80,7 +80,7 @@ typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t arg
 typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
 
 /* Reserve the caller's first suspend frame before accepting a child. A failed
- * scalar submission starts an abrupt drain and returns 0; later submissions
+ * submission records the failure and returns 0; later submissions
  * in that block also return 0. Poll transfers the reserved frame only when
  * pending. Finish drops the scope before delivering its original failure. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
@@ -89,6 +89,11 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
+/* Borrow the reserved storage to protect worker formals before the first
+ * member can start. The group drops these owners unless a suspension takes it. */
+XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
+XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 
@@ -119,6 +124,9 @@ typedef struct XrtTaskArgument {
 /* The worker borrows an ordered snapshot of count tagged arguments for its
  * first turn. Every endpoint occurrence retains one reference, including
  * repeated handles. A parked worker saves any still-live values itself. */
+XRAY_API void xrt_native_task_drop_managed_argument(void *);
+XRAY_API XrtTaskId xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativeTaskOwnedStart,
+    struct XrtManagedHeader *, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,

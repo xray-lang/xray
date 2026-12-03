@@ -56,8 +56,16 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 additional_body |= !xr_xir_type_is_sender(m->types,op->type) &&
                     !xr_xir_type_is_receiver(m->types,op->type);
                 break;
-            case XR_XIR_CONST_INT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
-            case XR_XIR_LT_INT: case XR_XIR_ADD_INT: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
+            case XR_XIR_CONST_INT: case XR_XIR_CELL_READ: case XR_XIR_ADD_INT:
+                additional_body |= op->type != XR_XIR_I64;
+                break;
+            case XR_XIR_CELL_NEW: case XR_XIR_LT_INT:
+                additional_body |= xr_xir_operand_type(f,op->args[0]) != XR_XIR_I64;
+                break;
+            case XR_XIR_CELL_WRITE:
+                additional_body |= xr_xir_operand_type(f,op->args[1]) != XR_XIR_I64;
+                break;
+            case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
                 break;
             default: additional_body = true; break;
             }
