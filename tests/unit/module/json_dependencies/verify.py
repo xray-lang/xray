@@ -47,7 +47,8 @@ def main():
     parser.add_argument("--asan", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="xray-json-deps-") as directory:
-        work = Path(directory)
+        # The driver supplies this physical root as the stdlib I/O authority.
+        work = Path(directory).resolve(strict=True)
         disk, empty = work / "disk", work / "source-free"
         for root in (disk, empty):
             (root / "json").mkdir(parents=True)
