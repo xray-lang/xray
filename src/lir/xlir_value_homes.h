@@ -85,6 +85,10 @@ typedef struct XrLirHomeEdge {
     /* One complete nonnullable owner MOVE between disjoint local slots.
      * Execution must still respect the live guard, pending and old result. */
     bool direct_header_move;
+    /* Every row is such a MOVE of one Header owner and all rows use pairwise
+     * distinct slots, so generated C publishes them one row at a time. This
+     * holds for every direct_header_move edge and for wider ones. */
+    bool direct_header_rows;
     size_t first, count;
 } XrLirHomeEdge;
 typedef struct XrLirHomeCall {
