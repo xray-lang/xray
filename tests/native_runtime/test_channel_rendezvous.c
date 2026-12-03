@@ -261,7 +261,36 @@ static void parked_select_send(const XrtChannelTypes *types, XrtValuePlan *eleme
     xrt_managed_drop(p.receiver); xrt_managed_drop(p.sender);
 }
 
+/* Raising a record's alignment also raises the embedded waiter payload's
+ * alignment. A single reservation must carry its owner and full tail. */
+static void aligned_wait_payload(const XrtChannelTypes *types, XrtValuePlan *integer) {
+    XrtValueSlotSpec field = {.name="n", .name_length=1, .type=integer};
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_RECORD, .size=128, .alignment=128, .fields=&field, .field_count=1};
+    XrtValuePlan *record = NULL;
+    OK(xrt_value_plan_new(types->billing, &spec, &record));
+    XrtChannelPair pair = {0};
+    OK(xrt_channel_new(types, record, 0, &pair));
+    _Alignas(128) int64_t input[16] = {INT64_MIN}, output[16] = {0};
+    XrtBillingStats before = xrt_billing_owner_stats(types->billing);
+    XrtChannelWait *wait = NULL;
+    xrt_billing_owner_fail_after(types->billing, 1);
+    OK(xrt_channel_wait_send(pair.sender, record, input, (XrtChannelWake){0}, &wait));
+    xrt_billing_owner_fail_after(types->billing, SIZE_MAX);
+    XrtBillingStats pending = xrt_billing_owner_stats(types->billing);
+    CHECK(pending.blocks == before.blocks + 1 && pending.allocations == before.allocations + 1);
+    XrtChannelResult result;
+    OK(xrt_channel_try_recv(pair.receiver, record, output, &result));
+    CHECK(result == XRT_CHANNEL_VALUE && output[0] == INT64_MIN);
+    CHECK(take(wait, record, NULL) == XRT_CHANNEL_SENT);
+    XrtBillingStats after = xrt_billing_owner_stats(types->billing);
+    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
+    xrt_managed_drop(pair.sender);
+    xrt_managed_drop(pair.receiver);
+    xrt_value_plan_drop(record);
+}
+
 void channel_wait_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
+    aligned_wait_payload(types, element);
     parked_select_send(types, element, false);
     parked_select_send(types, element, true);
     select_to_select(types, element);

@@ -3,16 +3,23 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+/* A plain waiter owns the aligned message tail after its queue node. Select
+ * offers borrow their arm's payload and allocate only the node. */
+static size_t wait_alignment(const ChannelQueue *q) {
+    return q->alignment > alignof(XrtChannelWait) ? q->alignment : alignof(XrtChannelWait);
+}
 static void wait_release(XrtChannelWait *w) {
     if (atomic_fetch_sub_explicit(&w->refs, 1, memory_order_acq_rel) != 1) return;
     ChannelEndpoint *end = w->endpoint;
     ChannelQueue *q = end->queue;
+    size_t bytes = sizeof(*w), alignment = alignof(XrtChannelWait);
     if (w->value && !w->offer) {
         if (w->owns_value) xrt_value_drop(q->element, w->value);
-        xrt_managed_metadata_free_aligned(q->billing, w->value, q->stride, q->alignment);
+        bytes = (size_t)((uint8_t *)w->value - (uint8_t *)w) + q->stride;
+        alignment = wait_alignment(q);
     }
     if (w->wake.lease.drop) w->wake.lease.drop(w->wake.lease.context);
-    xrt_managed_metadata_free(q->billing, w, sizeof(*w));
+    xrt_managed_metadata_free_aligned(q->billing, w, bytes, alignment);
     xrt_managed_drop(&end->header);
 }
 
@@ -32,30 +39,36 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         (!message && end->sender && end->queue->stride) ||
         ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
     ChannelQueue *q = end->queue;
+    bool failed = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK || timer == XRT_CHANNEL_DEADLINE_CANCELLED;
+    size_t offset = 0, bytes = sizeof(XrtChannelWait), alignment = alignof(XrtChannelWait);
+    if (!failed && q->stride) {
+        alignment = wait_alignment(q);
+        /* Channel element alignment is a validated power of two. */
+        size_t padding = (0u - bytes) & (alignment - 1u);
+        if (padding > SIZE_MAX - bytes || q->stride > SIZE_MAX - bytes - padding) return XRT_MANAGED_OVERFLOW;
+        offset = bytes + padding;
+        bytes = offset + q->stride;
+    }
     void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(q->billing, sizeof(XrtChannelWait), &block);
+    XrtManagedStatus status = xrt_managed_metadata_allocate_aligned(q->billing, bytes, alignment, &block);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_managed_retain(&end->header)) {
-        xrt_managed_metadata_free(q->billing, block, sizeof(XrtChannelWait));
+        xrt_managed_metadata_free_aligned(q->billing, block, bytes, alignment);
         return XRT_MANAGED_REFCOUNT;
     }
     XrtChannelWait *w = block;
-    *w = (XrtChannelWait){.endpoint = end};
+    *w = (XrtChannelWait){.endpoint=end, .value=offset ? (uint8_t *)block + offset : NULL};
     atomic_init(&w->refs, 1);
     if (wake.lease.retain && !wake.lease.retain(wake.lease.context)) {
         wait_release(w);
         return XRT_MANAGED_REFCOUNT;
     }
     w->wake = wake;
-    bool failed = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK || timer == XRT_CHANNEL_DEADLINE_CANCELLED;
-    if (!failed && q->stride) {
-        status = xrt_managed_metadata_allocate_aligned(q->billing, q->stride, q->alignment, &w->value);
-        if (status == XRT_MANAGED_OK) {
-            memset(w->value, 0, q->stride);
-            if (end->sender) {
-                status = xrt_value_copy_empty(plan, message, w->value);
-                w->owns_value = status == XRT_MANAGED_OK;
-            }
+    if (w->value) {
+        memset(w->value, 0, q->stride);
+        if (end->sender) {
+            status = xrt_value_copy_empty(plan, message, w->value);
+            w->owns_value = status == XRT_MANAGED_OK;
         }
     }
     if (status != XRT_MANAGED_OK) { wait_release(w); return status; }
