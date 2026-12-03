@@ -612,8 +612,12 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
     return true;
 }
 
+/* An i64 channel endpoint has identity, but a MOVE chain never duplicates
+ * or replaces it: every member is the same endpoint reference, released by
+ * the same instructions as before. Sharing one slot changes only where
+ * failure drain finds it, which follows the producer like any frame slot. */
 static bool lir_home_chain_type(const XrLirValueData *value) {
-    return xr_lir_identity_free_owner(value->type, value->array_element);
+    return xr_lir_identity_free_owner(value->type, value->array_element) || xr_lir_channel_endpoint(value->type);
 }
 
 /* A String chain starts at an instruction that creates its own owner. String
@@ -635,6 +639,14 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     default:
         return false;
     }
+}
+
+/* An endpoint chain starts where an instruction stores its own retained
+ * reference in the value's home: a retain or a record field read. */
+static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t id) {
+    const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
+    return definition && xr_lir_channel_endpoint(definition->type) &&
+        (definition->op == XR_LIR_VALUE_RETAIN || definition->op == XR_LIR_RECORD_FIELD);
 }
 
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
@@ -689,7 +701,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
             chains[v].rejected = !lir_home_chain_producer(f, v) &&
-                !lir_home_container_chain_start(c->input, f, v);
+                !lir_home_container_chain_start(c->input, f, v) && !lir_home_endpoint_chain_start(f, v);
         }
     }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
