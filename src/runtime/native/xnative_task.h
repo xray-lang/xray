@@ -33,6 +33,7 @@ typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *, size_t size, void **empty);
 XR_FUNC XrtSingleScheduler *xrt_execution_tasks(void);
+XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
 XR_FUNC XrtManagedStatus xrt_single_spawn(XrtSingleScheduler *, XrtSingleWorker, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty);
 XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *, XrtSingleWorker, void *context,

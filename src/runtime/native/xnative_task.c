@@ -320,7 +320,7 @@ XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id,
     finish(s,t);
     return XRT_MANAGED_OK;
 }
-static XrtTaskResult task_failure_result(const XrtExecutionFailure *failure) {
+XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure) {
     bool cancelled = failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED;
     XrtTaskResult result = {.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC, .failure=failure};
     if (failure->kind == XRT_FAILURE_TYPED_PANIC || failure->kind == XRT_FAILURE_NULL_UNWRAP) {
@@ -354,7 +354,7 @@ static XrtManagedStatus run_one(XrtSingleScheduler *s) {
         /* A failed host rollback has a single receiver on the execution
          * binding; it must leave this execution with that receiver intact. */
         if (t->failure.kind==XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&t->failure);
-        next = (XrtTaskStep){.result=task_failure_result(&t->failure)};
+        next = (XrtTaskStep){.result=xrt_task_failure_result(&t->failure)};
     } else if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
