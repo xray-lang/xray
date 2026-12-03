@@ -1054,13 +1054,22 @@ XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t millis
     return observation;
 }
 
-XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
-    /* Only Task<null, Never> enters this lane, so a fieldless Error from
-     * the private observation is the timer contender's business outcome. */
+static uint8_t timeout_finish_scalar(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    /* The caller proves a Never input error. The observer's fieldless Error
+     * therefore means the clock contender won the race. */
     if (result.failure || (result.kind != XRT_TASK_VALUE && result.kind != XRT_TASK_ERROR))
         xrt_native_task_await_raise(observation,result,source);
     check_status(release_owner(xrt_execution_tasks(),observation),source);
+    if (value) *value = result.kind == XRT_TASK_VALUE ? result.value : 0;
     return result.kind == XRT_TASK_ERROR;
+}
+
+XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
+    return timeout_finish_scalar(observation,result,NULL,source);
+}
+
+XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    return timeout_finish_scalar(observation,result,value,source);
 }
 
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {

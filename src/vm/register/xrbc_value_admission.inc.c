@@ -985,6 +985,19 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
                 success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
     }
+    case XR_RBC_VALUE_TASK_TIMEOUT_I64: {
+        if (!xr_rbc_module_code_owner(module) || function->cleanup_only || a.index ||
+            !rbc_value_scalar(code,function,a.source,XR_RBC_TASK_I64) ||
+            !rbc_value_scalar(code,function,a.other,XR_RBC_BITS) || !rbc_value_inline(module,code,a.result,true)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *tuple = &image->types[rbc_value_home(code,a.result)->type - 1];
+        if (tuple->kind != XRT_VALUE_TUPLE || !xrt_value_image_type_owner_free(tuple) || tuple->field_count != 2 ||
+            !image->slots || tuple->first_field > image->slot_count || image->slot_count - tuple->first_field < 2) return false;
+        const XrtValueImageSlot *fields = image->slots + tuple->first_field;
+        return rbc_image_value_kind(image,fields[0].type) == XRT_VALUE_I64 &&
+            rbc_image_value_kind(image,fields[1].type) == XRT_VALUE_BOOL && fields[0].offset == 0 &&
+            fields[1].offset == sizeof(int64_t) && fields[1].offset < tuple->size;
+    }
     case XR_RBC_VALUE_TASK_ARRAY_RESULT: return !a.source && !a.other && rbc_value_container(module, code, a.result, true) &&
         rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_I64;
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);

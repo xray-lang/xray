@@ -2441,6 +2441,29 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
     }
+    if (access.operation == XR_RBC_VALUE_TASK_TIMEOUT_I64) {
+        XrRbcRegister *input = rbc_value_register(stack,activation,access.source);
+        XrRbcRegister *duration = rbc_value_register(stack,activation,access.other);
+        if (!input || !duration || input->bits > UINT32_MAX) return XR_RBC_INVALID;
+        XrtTaskResult result = {0};
+        if (!rbc_timeout_poll(module,stack,(XrtTaskId)input->bits,duration->bits,source,&result)) {
+            stack->frames[stack->depth-1].pc = pc - 1;
+            return XR_RBC_OK;
+        }
+        XrtTaskId observation = stack->timeout_wait;
+        stack->timeout_wait = 0;
+        int64_t value = 0;
+        uint8_t expired = xrt_native_task_timeout_i64_finish(observation,result,&value,source);
+        RbcValuePayload output = {0};
+        XrtManagedStatus status = rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        if (!output.address || output.size <= sizeof(value)) return XR_RBC_INVALID;
+        memset(output.address,0,output.size);
+        memcpy(output.address,&value,sizeof(value));
+        output.address[sizeof(value)] = expired;
+        stack->frames[stack->depth-1].pc = pc;
+        return XR_RBC_OK;
+    }
     if (access.operation == XR_RBC_VALUE_TASK_STRING_RESULT || access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT) {
         if (!activation->awaited_owner || activation->awaited_array != (access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT)) return XR_RBC_INVALID;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);

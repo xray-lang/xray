@@ -570,18 +570,8 @@ XR_RBC_CASE(TASK_AWAIT) {
 }
 XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
     uint32_t source = XR_RBC_SOURCE();
-    rbc_cancel_point(module,stack,source);
-    if (!stack->timeout_wait) {
-        int64_t milliseconds;
-        memcpy(&milliseconds,&XR_RBC_REG(XR_RBC_C()),sizeof(milliseconds));
-        stack->timeout_wait = xrt_native_task_timeout_start((XrtTaskId)XR_RBC_REG(XR_RBC_B()),milliseconds,source,NULL,NULL);
-    }
     XrtTaskResult result = {0};
-    bool ready = false;
-    rbc_task_status(xrt_single_poll(stack->scheduler,stack->timeout_wait,&ready,&result),source);
-    if (!ready) {
-        stack->task_wait = stack->timeout_wait;
-        stack->task_wait_source = source;
+    if (!rbc_timeout_poll(module,stack,(XrtTaskId)XR_RBC_REG(XR_RBC_B()),XR_RBC_REG(XR_RBC_C()),source,&result)) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }

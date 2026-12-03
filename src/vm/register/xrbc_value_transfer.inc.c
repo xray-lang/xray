@@ -179,6 +179,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_TASK_TIMEOUT_I64:
+        if (state->state[code->locations[access.source].index] != RBC_TASK_OWNED ||
+            !rbc_value_flow_bits(state,code,access.other)) return false;
+        return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_TASK_POLL:
         if (state->state[code->locations[access.source].index] != RBC_TASK_OWNED) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});

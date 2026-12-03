@@ -765,6 +765,24 @@ static void rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint3
     if (!rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled))
         rbc_deliver_cancel(stack, cancelled, source);
 }
+static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskId input,
+    uint64_t duration, uint32_t source, XrtTaskResult *result) {
+    rbc_cancel_point(module,stack,source);
+    if (!stack->timeout_wait) {
+        int64_t milliseconds;
+        memcpy(&milliseconds,&duration,sizeof(milliseconds));
+        stack->timeout_wait = xrt_native_task_timeout_start(input,milliseconds,source,NULL,NULL);
+    }
+    bool ready = false;
+    XrtManagedStatus status = xrt_single_poll(stack->scheduler,stack->timeout_wait,&ready,result);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (!ready) {
+        stack->task_wait = stack->timeout_wait;
+        stack->task_wait_source = source;
+    }
+    return ready;
+}
+
 /* A pending channel operation owns the endpoint and queued message until
  * this same bytecode word resumes. Keep only the token in the activation:
  * a result register or typed value home may move between VM calls. */

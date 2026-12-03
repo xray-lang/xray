@@ -262,6 +262,7 @@ XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId, int64_t milliseconds, uint32_t source_id,
     void *fresh_frame, XrtTaskFrameDrop drop);
 XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId, XrtTaskResult, uint32_t source_id);
+XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskId, XrtTaskResult, int64_t *value, uint32_t source_id);
 
 #ifdef __cplusplus
 }

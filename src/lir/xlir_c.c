@@ -875,7 +875,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
         case XR_LIR_SCOPE_OPEN_STATUS:
         case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
-        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT:
+        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
@@ -901,7 +901,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
             if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD ||
-                v->op == XR_LIR_TASK_TIMEOUT_UNIT || v->op == XR_LIR_SCOPE_JOIN ||
+                xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_JOIN ||
                 v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
@@ -1602,7 +1602,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
-    if (c_task_step(c,v->callee) && c_timeout_initializer(c,v->callee)) {
+    if (c_task_step(c,v->callee) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
         c_text(c,"    "); c_value(c,failure.parameters[0]);
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
         c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
@@ -1978,7 +1978,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
         return;
     }
-    if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c,c->function.id) && c_timeout_initializer(c,c->function.id)) {
+    if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c,c->function.id) && c_timeout_step_signature(c,c->function.id)) {
         c_values_leave(c,0);
         c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=1}};\n");
         return;
