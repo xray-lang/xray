@@ -20,32 +20,32 @@ def observe_runtime():
     array = core.with_name("xnative_task_array.inc.c")
     text = m.change(core.read_text(), "#include <string.h>", '''#include <string.h>
 #include "xray_native_runtime.h"
-static uint64_t observed_leaves, before_first_await, probes, pending, root_resumes, dropped_rows;
-static int64_t drop_ns;
+static uint64_t spawn_diag_observed_leaves, spawn_diag_before_first_await, spawn_diag_probes, spawn_diag_pending, spawn_diag_root_resumes, spawn_diag_dropped_rows;
+static int64_t spawn_diag_drop_ns;
 ''')
     text = m.change(text, "    return (XrtTaskStep){.result=t->start.leaf(arguments,t->argument_count)};",
-                    "    ++observed_leaves;\n    return (XrtTaskStep){.result=t->start.leaf(arguments,t->argument_count)};")
+                    "    ++spawn_diag_observed_leaves;\n    return (XrtTaskStep){.result=t->start.leaf(arguments,t->argument_count)};")
     text = m.change(text, "    if (ready) xrt_native_task_check_result(*out,source);",
-                    "    if (!probes++) before_first_await = observed_leaves;\n"
-                    "    if (!ready) ++pending;\n    if (ready) xrt_native_task_check_result(*out,source);")
+                    "    if (!spawn_diag_probes++) spawn_diag_before_first_await = spawn_diag_observed_leaves;\n"
+                    "    if (!ready) ++spawn_diag_pending;\n    if (ready) xrt_native_task_check_result(*out,source);")
     text = m.change(text, "        XrtTaskStep next=step.resume(step.frame,ready);",
-                    "        ++root_resumes;\n        XrtTaskStep next=step.resume(step.frame,ready);")
-    text = m.change(text, "    s->disposing=true;", '''    if (probes > 1000) {
+                    "        ++spawn_diag_root_resumes;\n        XrtTaskStep next=step.resume(step.frame,ready);")
+    text = m.change(text, "    s->disposing=true;", '''    if (spawn_diag_probes > 1000) {
         fprintf(stderr, "SPAWN %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRId64 "\\n",
-            observed_leaves,before_first_await,probes,pending,root_resumes,dropped_rows,drop_ns);
+            spawn_diag_observed_leaves,spawn_diag_before_first_await,spawn_diag_probes,spawn_diag_pending,spawn_diag_root_resumes,spawn_diag_dropped_rows,spawn_diag_drop_ns);
     }
     s->disposing=true;''')
     core.write_text(text)
     text = m.change(array.read_text(), "    while (array->length) {", '''    const uint64_t rows = array->length;
     int64_t start = rows ? xrt_clock_monotonic_nanos(0) : 0;
-    dropped_rows += rows;
+    spawn_diag_dropped_rows += rows;
     while (array->length) {''')
     text = m.change(text, '"each initialized task row owns one handle");\n    }',
-                    '"each initialized task row owns one handle");\n    }\n    if (rows) drop_ns += xrt_clock_monotonic_nanos(0) - start;')
+                    '"each initialized task row owns one handle");\n    }\n    if (rows) spawn_diag_drop_ns += xrt_clock_monotonic_nanos(0) - start;')
     array.write_text(text)
     with (m.OUT / "observer.patch").open("wb") as f:
         subprocess.run(["git","diff","--","src/runtime/native"],stdout=f,check=True)
-    m.run(["cmake","--build","build","--parallel","4","--target","xray"])
+    subprocess.run(["cmake","--build","build","--parallel","4","--target","xray"],check=True)
 
 
 def observe_go():

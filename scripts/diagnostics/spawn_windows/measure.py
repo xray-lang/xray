@@ -54,7 +54,10 @@ def go_observer():
 
 
 def run(argv):
-    return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=240)
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=240)
+    if result.returncode:
+        raise RuntimeError(f"{argv}: {result.stdout}{result.stderr}")
+    return result
 
 
 def build():
