@@ -112,6 +112,34 @@ static void raise_guarded_sleep(void *context) {
     xrt_native_sleep_raise(*(XrtSleepFailure *)context);
 }
 
+typedef struct SleepWinnerProbe {
+    Clock *clock;
+    XrtTaskId task;
+} SleepWinnerProbe;
+static XrtTaskStep late_cancel_worker(void *context,uint32_t worker,const int64_t *arguments,uint32_t count) {
+    (void)worker;
+    (void)arguments;
+    CHECK(!count);
+    SleepWinnerProbe *probe=context;
+    XrtSingleScheduler *scheduler=xrt_execution_tasks();
+    XrtSleepWait token={0};
+    XrtSleepFailure saved={0};
+    CHECK(!xrt_native_sleep_guard_begin(2,&token,&saved,false,0) && token.ready);
+    probe->clock->now+=2*MS;
+    xrt_single_timer_step(scheduler,false);
+    bool ready=false;
+    XrtTaskResult result={0};
+    OK(xrt_single_poll(scheduler,token.ready,&ready,&result));
+    CHECK(ready && result.kind==XRT_TASK_VALUE);
+    OK(xrt_single_cancel(scheduler,probe->task,1));
+    CHECK(!xrt_native_sleep_guard_resume(&token,result,&saved,0) && !token.operation);
+    /* The winning timer leaves a later request for the next unmasked check. */
+    CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,true,0));
+    CHECK(xrt_native_sleep_guard_begin(0,&token,&saved,false,0));
+    CHECK(saved.kind==XRT_FAILURE_VALUE && saved.code==XR_XIR_VALUE_CANCELLED && saved.source==1);
+    return (XrtTaskStep){.result={.value=42}};
+}
+
 static void guarded_sleep_outcomes(Clock *clock,XrtSingleScheduler *scheduler) {
     const XrtBillingStats before=xrt_billing_owner_stats(scheduler->billing);
     XrtSleepWait token={0};
@@ -151,6 +179,11 @@ static void guarded_sleep_outcomes(Clock *clock,XrtSingleScheduler *scheduler) {
     xrt_execution_failure_drop(&failure);
     clock->stopped=false;
     CHECK(!token.ready && !scheduler->live && !xrt_single_timer_pending(scheduler));
+    SleepWinnerProbe probe={.clock=clock};
+    OK(xrt_single_spawn(scheduler,late_cancel_worker,&probe,0,NULL,0,&probe.task));
+    OK(xrt_single_await(scheduler,probe.task,&result));
+    CHECK(result.kind==XRT_TASK_VALUE && result.value==42);
+    OK(xrt_single_release(scheduler,probe.task));
     const XrtBillingStats after=xrt_billing_owner_stats(scheduler->billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
