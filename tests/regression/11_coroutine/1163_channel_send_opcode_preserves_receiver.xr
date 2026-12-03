@@ -3,14 +3,14 @@
 // against is the send opcode overwriting the channel/receiver register
 // window so the second recv saw a stale value.
 
-fn recv_int(ch: Channel<i64>) -> i64 {
+fn recv_int(ch: Receiver<i64>) -> i64 {
     return match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => -1,
     }
 }
 
-fn send_twice(ch: Channel<i64>, a: i64, b: i64) -> i64 {
+fn send_twice(ch: Sender<i64>, a: i64, b: i64) -> i64 {
     ch.send(a)
     ch.send(b)
     return a + b
@@ -18,11 +18,11 @@ fn send_twice(ch: Channel<i64>, a: i64, b: i64) -> i64 {
 
 @test
 fn test_chan_send_preserves_receiver() {
-    const ch = Channel<i64>(0)
-    var task = go send_twice(ch, 21, 34)
+    const (tx, rx) = Channel<i64>(0)
+    var task = go send_twice(tx, 21, 34)
 
-    assertEqual(recv_int(ch), 21)
-    assertEqual(recv_int(ch), 34)
+    assertEqual(recv_int(rx), 21)
+    assertEqual(recv_int(rx), 34)
     assertEqual(await task, 55)
-    ch.close()
+    tx.close()
 }

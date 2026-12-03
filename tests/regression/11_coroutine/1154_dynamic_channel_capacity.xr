@@ -22,14 +22,14 @@ fn recv_ok(r: Recv<i64>) -> bool {
 @test
 fn test_dynamic_channel_capacity() {
     var n = 3
-    const ch = Channel<i64>(n)
-    assertEqual(ch.capacity, 3)
-    assertEqual(sent(ch.trySend(1)), true)
-    assertEqual(sent(ch.trySend(2)), true)
-    assertEqual(sent(ch.trySend(3)), true)
-    var r1 = ch.tryRecv()
-    var r2 = ch.tryRecv()
-    var r3 = ch.tryRecv()
+    const (tx, rx) = Channel<i64>(n)
+    assertEqual(tx.capacity, 3)
+    assertEqual(sent(tx.trySend(1)), true)
+    assertEqual(sent(tx.trySend(2)), true)
+    assertEqual(sent(tx.trySend(3)), true)
+    var r1 = rx.tryRecv()
+    var r2 = rx.tryRecv()
+    var r3 = rx.tryRecv()
     var v1 = recv_value(r1)
     var v2 = recv_value(r2)
     var v3 = recv_value(r3)
@@ -37,22 +37,23 @@ fn test_dynamic_channel_capacity() {
     assertEqual(recv_ok(r2), true)
     assertEqual(recv_ok(r3), true)
     assertEqual(v1 + v2 + v3, 6)
-    ch.close()
+    tx.close()
 }
 
 @test
 fn test_bare_dynamic_channel_capacity() {
     var n = 2
-    const ch: Channel<i64> = Channel(n)
-    assertEqual(ch.capacity, 2)
-    assertEqual(sent(ch.trySend(4)), true)
-    assertEqual(sent(ch.trySend(5)), true)
-    var r1 = ch.tryRecv()
-    var r2 = ch.tryRecv()
+    const pair: (Sender<i64>, Receiver<i64>) = Channel(n)
+    const (tx, rx) = pair
+    assertEqual(tx.capacity, 2)
+    assertEqual(sent(tx.trySend(4)), true)
+    assertEqual(sent(tx.trySend(5)), true)
+    var r1 = rx.tryRecv()
+    var r2 = rx.tryRecv()
     var v1 = recv_value(r1)
     var v2 = recv_value(r2)
     assertEqual(recv_ok(r1), true)
     assertEqual(recv_ok(r2), true)
     assertEqual(v1 + v2, 9)
-    ch.close()
+    tx.close()
 }
