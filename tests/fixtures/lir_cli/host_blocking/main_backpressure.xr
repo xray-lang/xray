@@ -1,0 +1,31 @@
+import { File } from io
+import path
+
+fn waitReader() -> i64 {
+    const file = File.open(path.from("data.fifo"))!
+    file.close()
+    return 1
+}
+
+fn marker(value: i64) { print(value) }
+fn pending() -> i64 { return 1 }
+
+fn releaseReaders() {
+    const file = File.openWrite(path.from("data.fifo"), false)!
+    file.close()
+}
+
+fn run() {
+    const first = go waitReader()
+    const second = go waitReader()
+    const ordinary = go pending()
+    // The ordinary queue stays runnable while the base worker and its sole
+    // replacement are in FIFO open. Only a ready main task opens the writer.
+    go(main) marker(1)
+    go(main) marker(2)
+    go(main) marker(3)
+    go(main) releaseReaders()
+    print(await first + await second + await ordinary)
+}
+
+run()
