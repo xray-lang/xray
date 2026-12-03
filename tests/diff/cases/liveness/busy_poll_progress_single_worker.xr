@@ -7,24 +7,24 @@
 // permanently shadowed READY peers on the owner side of the deque.
 import time
 
-fn producer(ch: Channel<i64>) {
+fn producer(tx: Sender<i64>) {
     time.sleep(20)
-    ch.send(100)
+    tx.send(100)
 }
 
-var ch = Channel<i64>(1)
-go producer(ch)
+const (tx, rx) = Channel<i64>(1)
+go producer(tx)
 var got = 0
 var running = true
 while (running) {
-    var r = ch.tryRecv()
+    var r = rx.tryRecv()
     match (r) {
         Recv.Value { value: v } => {
             got = v
             running = false
         },
         _ => {
-            got = got
+            running = true
         },
     }
 }

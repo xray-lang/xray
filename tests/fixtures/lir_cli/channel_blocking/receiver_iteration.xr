@@ -1,0 +1,37 @@
+fn once(rx: Receiver<string>) -> Receiver<string> {
+    print("receiver")
+    return rx
+}
+
+fn sender(tx: Sender<string>) -> Sender<string> { return tx }
+
+fn finish(n: i64) -> Receiver<i64> {
+    const (tx, rx) = Channel<i64>(1)
+    tx.trySend(n)
+    tx.close()
+    return rx
+}
+
+fn example(n: i64) {
+    const (tx, rx) = Channel<string>(4)
+    tx.send("skip-${n}")
+    sender(tx).send("keep-${n}")
+    tx.send("after-${n}")
+    tx.close()
+    for (value in once(rx)) {
+        if (value == "skip-17") {
+            continue
+        }
+        print(value)
+        break
+    }
+    for (value in rx) {
+        print(value)
+    }
+    for (value in finish(n)) {
+        print(value)
+    }
+    print("drained")
+}
+
+example(17)

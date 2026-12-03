@@ -1,4 +1,6 @@
 {
+  "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
+  "receiver_iteration_keyvalue": {"source_error": ":2:5: error: Receiver for-in binds its single received value"},
   "task_local_guarded_send": {"exit": 1, "stdout": "sending\npayload\nsent\n19\n7\nsending\nclosing\n19\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "string_result_across_wait": {"exit": 0, "stdout": "across await 4\nacross call 4\nacross select 4\n", "stderr": ""},
   "string_worker_capture": {"exit": 0, "stdout": "worker: literal\nworker: dynamic 17\nscoped body\nworker: scoped worker 17\n", "stderr": ""},

@@ -1,19 +1,19 @@
 // Liveness: the CORRECT blocking form makes progress on both backends —
 // this is the control case the busy-poll variants are measured against.
-fn producer(ch: Channel<i64>, n: i64) {
+fn producer(tx: Sender<i64>, n: i64) {
     var i = 0
     while (i < n) {
-        ch.send(i)
+        tx.send(i)
         i = i + 1
     }
-    ch.close()
+    tx.close()
 }
 
 fn main_sum() -> i64 {
-    var ch = Channel<i64>(4)
-    var t = go producer(ch, 200)
+    const (tx, rx) = Channel<i64>(4)
+    var t = go producer(tx, 200)
     var total = 0
-    for (v in ch) {
+    for (v in rx) {
         total = total + v
     }
     await t
