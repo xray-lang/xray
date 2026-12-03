@@ -26,9 +26,9 @@ typedef struct XrtSingleScheduler {
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
     XrtManagedStatus fault;
-    uint32_t last_id;
+    uint32_t last_id, root_epoch;
     uint64_t suspensions;
-    bool driving, disposing, native_cancel_mask;
+    bool driving, disposing, native_cancel_mask, root_woken;
     XrtMetadataSpare event_record, channel_promise;
 } XrtSingleScheduler;
 
@@ -53,6 +53,21 @@ XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *, XrtTaskId *emp
 XR_FUNC void xrt_single_on_wait_cancel(XrtSingleScheduler *, XrtTaskId promise, XrtTaskFrameDrop revoke, void *borrowed);
 XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *, XrtTaskId private_promise);
 XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *, XrtTaskId, XrtTaskResult);
+/* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
+ * instead of a promise. The id is never assigned to a task. xrt_single_park
+ * names the parker: the running task, or the root when no task runs. A
+ * parked task stays pinned until xrt_single_park_drop. xrt_single_unpark
+ * enqueues it, or wakes the root, and ignores a stale or repeated wakeup.
+ * The revocation callback wakes a parked task early when it is cancelled. */
+#define XRT_TASK_PARKED UINT32_MAX
+typedef struct XrtSinglePark {
+    XrtSingleTask *task;
+    uint32_t epoch;
+} XrtSinglePark;
+XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *, XrtSinglePark *empty);
+XR_FUNC void xrt_single_on_park_cancel(XrtSingleScheduler *, XrtSinglePark, XrtTaskFrameDrop revoke, void *borrowed);
+XR_FUNC void xrt_single_unpark(XrtSingleScheduler *, XrtSinglePark);
+XR_FUNC void xrt_single_park_drop(XrtSingleScheduler *, XrtSinglePark);
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *, XrtTaskId, uint32_t source_id);

@@ -30,6 +30,8 @@ struct ChannelPromise {
     XrtChannelWait *operation;
     XrtChannelSelectWatch *watch;
     bool timed_operation;
+    /* Without a promise id the registration parks its step directly. */
+    XrtSinglePark park;
 };
 
 static void deadline_notify(void *context, XrtTimerEvent event) {
@@ -90,7 +92,9 @@ static void promise_drop(void *context) {
         if (promise->deadline->subscriber == promise) promise->deadline->subscriber = NULL;
         xrt_channel_deadline_drop(promise->deadline);
     }
-    if (!promise->scheduler->disposing) {
+    if (!promise->scheduler->disposing && !promise->id) {
+        xrt_single_park_drop(promise->scheduler, promise->park);
+    } else if (!promise->scheduler->disposing) {
         xrt_single_close_wait(promise->scheduler,promise->id);
         XrtManagedStatus status = xrt_single_release(promise->scheduler, promise->id);
         XR_CHECK(status == XRT_MANAGED_OK, "channel registration owns its promise");
@@ -106,6 +110,10 @@ static void promise_ready(void *context) {
             xrt_single_timer_cancel(&promise->deadline->timer, promise->deadline->generation);
     }
     if (promise->scheduler->disposing) return;
+    if (!promise->id) {
+        xrt_single_unpark(promise->scheduler, promise->park);
+        return;
+    }
     XrtManagedStatus status = xrt_single_resolve(promise->scheduler, promise->id, (XrtTaskResult){0});
     XR_CHECK(status == XRT_MANAGED_OK, "a channel operation resolves its promise exactly once");
 }
@@ -121,6 +129,21 @@ static XrtManagedStatus promise_new(XrtSingleScheduler *scheduler, ChannelPromis
     }
     ChannelPromise *promise = storage;
     *promise = (ChannelPromise){.scheduler=scheduler, .billing=scheduler->billing, .id=ready, .references=1};
+    *output = promise;
+    return XRT_MANAGED_OK;
+}
+static XrtManagedStatus promise_park(XrtSingleScheduler *scheduler, ChannelPromise **output) {
+    XrtSinglePark park = {0};
+    XrtManagedStatus status = xrt_single_park(scheduler, &park);
+    if (status != XRT_MANAGED_OK) return status;
+    void *storage = NULL;
+    status = xrt_metadata_spare_acquire(scheduler->billing, &scheduler->channel_promise, sizeof(ChannelPromise), &storage);
+    if (status != XRT_MANAGED_OK) {
+        xrt_single_park_drop(scheduler, park);
+        return status;
+    }
+    ChannelPromise *promise = storage;
+    *promise = (ChannelPromise){.scheduler=scheduler, .billing=scheduler->billing, .references=1, .park=park};
     *output = promise;
     return XRT_MANAGED_OK;
 }
@@ -154,6 +177,24 @@ static XrtManagedStatus channel_task_wait(XrtSingleScheduler *scheduler, XrtMana
     if (status == XRT_MANAGED_OK) {
         xrt_single_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
         *empty = (XrtChannelTaskWait){operation, promise->id};
+    }
+    promise_drop(promise);
+    return status;
+}
+/* Untimed i64 operations park the running step, or the root, directly. The
+ * wakeup enqueues it without creating, resolving or retiring a promise task. */
+static XrtManagedStatus channel_task_park(XrtSingleScheduler *scheduler, XrtManagedHeader *endpoint,
+    const XrtValuePlan *element, const void *message, bool send, XrtChannelI64Wait *empty) {
+    ChannelPromise *promise = NULL;
+    XrtManagedStatus status = promise_park(scheduler, &promise);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtChannelWait *operation = NULL;
+    status = xrt_channel_wait_deadline(endpoint, send, element, message, promise_wake(promise),
+        XRT_CHANNEL_DEADLINE_WAITING, &operation);
+    promise->operation = operation;
+    if (status == XRT_MANAGED_OK) {
+        xrt_single_on_park_cancel(scheduler, promise->park, promise_cancel_wait, promise);
+        *empty = (XrtChannelI64Wait){operation, XRT_TASK_PARKED};
     }
     promise_drop(promise);
     return status;
@@ -341,12 +382,8 @@ static XrtChannelI64Result channel_i64_begin(XrtManagedHeader *endpoint, bool se
         return channel_i64_result(sending, outcome, value, source);
     /* The registration retries under the queue lock before parking. It owns
      * the endpoint and the copied send payload for the entire suspension. */
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    XrtChannelTaskWait wait = {0};
-    status = sending ? xrt_channel_task_send(scheduler, endpoint, plan, &value, &wait) :
-        xrt_channel_task_recv(scheduler, endpoint, plan, &wait);
+    status = channel_task_park(xrt_execution_tasks(), endpoint, plan, sending ? &value : NULL, sending, empty);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    *empty = (XrtChannelI64Wait){wait.operation, wait.ready};
     return (XrtChannelI64Result){0};
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader *sender,
