@@ -566,7 +566,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     for (uint32_t value = 1; value <= v->value_count; ++value) {
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
-            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_atomic_handle(type) && !xr_lir_task_type(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
+            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_task_type(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF && type != XR_LIR_U32 &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 && type != XR_LIR_FUNCTION_SCOPE &&
              !xr_lir_map_element(type) && type != XR_LIR_MAP_STRING_I64_CELL && type != XR_LIR_MAP_STRING_I64_REF &&
@@ -618,7 +618,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CHANNEL_SEND_TIMEOUT || i->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
         i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
-        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE ||
+        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE ||
+        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE ||
         i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
         i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
@@ -995,7 +996,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     if (i->type == XR_LIR_TASK_STRING) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
+        if (xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
     }
     return false;
 }
@@ -1510,17 +1511,20 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TASK_CANCEL, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_RELEASE:
         return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_TASK_WAIT_RESULT:
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
+            rbc_lir_edge(c, i->edges[0], 1);
     case XR_LIR_TASK_AWAIT: {
         XrLirEdgeView edge = i->edges[0];
         if (i->type == XR_LIR_UNIT)
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], 1, 0) &&
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_UNIT, 0) &&
                 rbc_lir_edge(c, edge, 1);
         XrLirBlockView target;
         xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
         uint32_t formal = target.parameters[0], home = c->slots[formal];
         if (i->type == XR_LIR_STRING) {
             bool scratch = false;
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], 2, 0) &&
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_STRING, 0) &&
                 (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
                 rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
                 rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);

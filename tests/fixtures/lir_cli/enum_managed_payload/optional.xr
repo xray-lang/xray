@@ -1,0 +1,31 @@
+enum Item { Text { value: string }, Count { value: i64 }, Empty }
+
+fn maybe(n: i64) -> Item? {
+    if (n == 0) { return null }
+    if (n == 1) { return Item.Empty }
+    if (n == 2) { return Item.Count { value: n } }
+    return Item.Text { value: "item-${n}" }
+}
+
+fn show(item: Item?) {
+    if (item == null) { print("none"); return }
+    match (item!) {
+        Item.Text { value } => print(value),
+        Item.Count { value } => print(value),
+        Item.Empty => print("empty"),
+    }
+}
+
+fn main() {
+    var item = maybe(4)
+    const saved = item
+    var i = 0
+    while (i < 5) {
+        item = maybe(i)
+        show(item)
+        i = i + 1
+    }
+    show(saved)
+}
+
+main()

@@ -477,12 +477,14 @@ XR_RBC_CASE(TASK_AWAIT) {
     rbc_task_status(xrt_single_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
+        stack->await_result = XR_RBC_C() == XR_RBC_AWAIT_COMPLETION;
         stack->task_wait_source = XR_RBC_SOURCE();
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
+    if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
-    if (XR_RBC_C() == 2) {
+    if (XR_RBC_C() == XR_RBC_AWAIT_STRING) {
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
         if (!activation || activation->depth != stack->depth || activation->awaited_string ||
             value.kind != XRT_TASK_STRING || !value.string) return XR_RBC_INVALID;

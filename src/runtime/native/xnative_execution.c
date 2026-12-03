@@ -11,6 +11,8 @@
  *   changes across recovery, so no changed automatic owner is lost to a jump.
  */
 #include "xnative_execution.h"
+#include "xnative_string_backing.h"
+#include "xir/xxir_panic.h"
 #include "xnative_task.h"
 #include "xnative_host_io.h"
 #include "xnative_module_state.h"
@@ -968,6 +970,12 @@ XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *failure,uint32_t fi
     return true;
 }
 
+XR_FUNC XrtManagedStatus xrt_try_assert_message_create(XrtManagedFrame *frame, size_t slot, const XrtBackingTypes *types,
+    const XrtTryAssertFailure *failure) {
+    XrValueFormatReader reader = {failure,error_snapshot_read,error_snapshot_child};
+    return xrt_string_backing_format_prefixed_create(frame, slot, types, reader, (XrValueFormatNode){failure,0},
+        XR_XIR_TRY_ASSERT_MESSAGE);
+}
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *failure, const XrValueFormatSink *sink) {
     XrValueFormatReader reader={failure,error_snapshot_read,error_snapshot_child};
     return failure && sink && xr_value_format_try_assert(reader,(XrValueFormatNode){failure,0},*sink);

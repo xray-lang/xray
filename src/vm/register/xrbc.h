@@ -283,6 +283,11 @@ typedef struct {
     int64_t immediate;
 } XrRbcOperands;
 
+/* The C operand of TASK_AWAIT identifies what the continuation consumes. */
+typedef enum XrRbcAwaitMode {
+    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_STRING, XR_RBC_AWAIT_COMPLETION
+} XrRbcAwaitMode;
+
 typedef enum XrRbcRegisterKind {
     XR_RBC_BITS, XR_RBC_STRING, XR_RBC_STRING_CELL, XR_RBC_CALL_WINDOW,
     XR_RBC_STATE, XR_RBC_STATE_REF,

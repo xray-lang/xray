@@ -178,7 +178,8 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
 static bool rbc_value_dynamic(const XrRbcValueCode *code,const XrLirValueHome *home,const XrtValueImageType *type,
     bool destination) {
     const XrtManagedFrameSpec *frame=&code->homes->frame;
-    if (type->kind!=XRT_VALUE_SUM || !type->dynamic_owners || home->owner_count || home->byte_count ||
+    if ((type->kind!=XRT_VALUE_SUM && type->kind!=XRT_VALUE_NULLABLE) || !type->dynamic_owners ||
+        home->owner_count || home->byte_count ||
         home->first_owner!=SIZE_MAX || home->size!=type->size || home->borrow_source) return false;
     if (!home->value_home) return !destination && !home->temporary_value_home && home->parameter &&
         home->offset==SIZE_MAX;
@@ -216,7 +217,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
-        xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_PANIC_INFO || type->kind==XRT_VALUE_ERASED_ERROR || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
@@ -953,6 +954,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE:
         return rbc_channel_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
+        return !a.other && !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_PANIC_INFO &&
+            rbc_value_inline(module,code,a.source,false) && (a.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE ?
+            rbc_value_string(module,code,a.result,true) : rbc_value_scalar(code,function,a.result,XR_RBC_BITS));
+    case XR_RBC_VALUE_TASK_POLL: {
+        const XrLirValueHome *result = rbc_value_home(code, a.result);
+        XrtValueKind success = XRT_VALUE_UNIT;
+        return result && !a.first && !a.index && !a.count && !a.other && !a.window &&
+            rbc_value_inline(module, code, a.result, true) &&
+            xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
+            rbc_value_scalar(code, function, a.source, success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
+    }
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:

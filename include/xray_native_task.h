@@ -14,6 +14,13 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+struct XrtManagedFrame;
+XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
+XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
+    uint32_t source_id);
+struct XrtValueImage;
+XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
+    uint32_t optional_type, void *destination, uint32_t source_id);
 /* The task scheduler of the execution running on this thread. A task never
  * moves to another scheduler, so a step may keep it across suspensions and
  * pass it to the operations that park the running task. */
@@ -76,6 +83,9 @@ struct XrtTaskStep {
     XrtTaskFrameDrop drop_frame;
     /* The pending operation is a cleanup or implicit join cancellation barrier. */
     bool cancel_masked;
+    /* Wake on the dependency's completion. A cancellation of the waiter still
+     * reaches the continuation as cancellation. */
+    bool completion_only;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame
@@ -150,7 +160,6 @@ XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length
 XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
-struct XrtManagedFrame;
 /* Direct-call completion transfers an owner. A result observed through an
  * await or a continuation's input is borrowed and must be copied. */
 XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
@@ -165,6 +174,7 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
  * Failure drops the supplied callee and all of its delayed frames. */
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
+XRAY_API bool xrt_native_task_is_ready(XrtTaskId, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);

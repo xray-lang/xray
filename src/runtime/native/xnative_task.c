@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+#include "xir/xxir_task_result.h"
 #include "xnative_task_record.h"
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
@@ -230,7 +231,7 @@ static XrtTaskStep invoke(XrtSingleScheduler *s,XrtSingleTask *t) {
         XrtTaskResult ready={0};
         if (t->dependency) {
             t->dependency->observed=true;
-            ready=t->dependency->step.result;
+            if (!t->step.completion_only) ready=t->dependency->step.result;
         }
         return t->step.resume(t->step.frame,ready);
     }
@@ -318,6 +319,122 @@ XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id,
     t->registration.promise.context=NULL;
     t->step.result=result;
     finish(s,t);
+    return XRT_MANAGED_OK;
+}
+typedef struct XrtTaskFailureSnapshot {
+    XrtManagedHeader header;
+    XrtTaskResult result;
+    XrtExecutionFailure failure;
+} XrtTaskFailureSnapshot;
+static void task_failure_snapshot_drop(XrtManagedHeader *owner, void *context) {
+    (void)context;
+    xrt_execution_failure_drop(&((XrtTaskFailureSnapshot *)owner)->failure);
+}
+static const XrtRuntimeTypeSpec task_failure_snapshot_type = {
+    .fixed_size=sizeof(XrtTaskFailureSnapshot), .alignment=_Alignof(XrtTaskFailureSnapshot),
+    .capacity_offset=SIZE_MAX, .drop_payload=task_failure_snapshot_drop
+};
+XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *owner) {
+    return xrt_managed_layout_matches_static(owner, &task_failure_snapshot_type) ?
+        &((const XrtTaskFailureSnapshot *)owner)->result : NULL;
+}
+XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtSingleScheduler *s, XrtTaskResult result, XrtManagedHeader **empty) {
+    if (!empty || *empty || (result.kind != XRT_TASK_ERROR && result.kind != XRT_TASK_PANIC))
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = prepare(s);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!s->failure_snapshot_ops) {
+        XrtRuntimeTypePlan *plan = NULL;
+        status = xrt_runtime_type_plan_new(s->billing, &task_failure_snapshot_type, &plan);
+        if (status != XRT_MANAGED_OK) return status;
+        status = xrt_managed_ops_bind(s->billing, plan, &s->failure_snapshot_ops);
+        xrt_runtime_type_plan_drop(plan);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    XrtManagedPending pending = {0};
+    status = xrt_managed_prepare(s->failure_snapshot_ops, sizeof(XrtTaskFailureSnapshot), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtTaskFailureSnapshot *snapshot = (XrtTaskFailureSnapshot *)pending.value;
+    if (result.failure) {
+        if (!xrt_execution_failure_copy(result.failure, &snapshot->failure)) {
+            xrt_managed_abort(&pending);
+            return XRT_MANAGED_REFCOUNT;
+        }
+        result.failure = &snapshot->failure;
+    }
+    snapshot->result = result;
+    status = xrt_managed_commit(&pending, empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
+    return status;
+}
+/* Receive the governed Success, Error, Panic and Cancelled arms. Validate the
+ * physical row before publishing a tag or writing a pointer into its payload. */
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, XrtValueKind *success_kind) {
+    if (!image || !image->types || !optional || optional > image->type_count) return false;
+    const XrtValueImageType *outer = &image->types[optional - 1];
+    if (outer->kind != XRT_VALUE_NULLABLE || !outer->dynamic_owners || !outer->nullable_element ||
+        outer->nullable_element >= optional || outer->nullable_tag >= outer->size || outer->nullable_payload > outer->size)
+        return false;
+    const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
+    if (sum->kind != XRT_VALUE_SUM || !sum->dynamic_owners || sum->size > outer->size - outer->nullable_payload ||
+        sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != 4 || sum->field_count != 3 ||
+        !image->slots || !image->variants || sum->first_variant > image->variant_count ||
+        image->variant_count - sum->first_variant < 4 || sum->first_field > image->slot_count ||
+        image->slot_count - sum->first_field < 3) return false;
+    for (unsigned i = 0; i < 4; ++i) {
+        const XrtValueImageVariant *variant = &image->variants[sum->first_variant + i];
+        if (variant->first_field != i || variant->field_count != (i < 3)) return false;
+        if (i == 3) continue;
+        const XrtValueImageSlot *field = &image->slots[sum->first_field + i];
+        if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
+        const XrtValueImageType *leaf = &image->types[field->type - 1];
+        if (leaf->size > sum->size - field->offset ||
+            (i == 0 ? (leaf->kind != XRT_VALUE_I64 && leaf->kind != XRT_VALUE_STRING) :
+                leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) ||
+            leaf->size != (leaf->kind == XRT_VALUE_I64 ? sizeof(int64_t) : sizeof(void *))) return false;
+    }
+    if (success_kind) *success_kind = image->types[image->slots[sum->first_field].type - 1].kind;
+    return true;
+}
+XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *s, XrtTaskId id, const XrtValueImage *image,
+    uint32_t optional, const XrtValuePlan *plan, void *destination) {
+    XrtValueKind success_kind = XRT_VALUE_UNIT;
+    if (!plan || !destination || !xrt_task_observation_shape(image, optional, &success_kind)) return XRT_MANAGED_ARGUMENT;
+    bool ready = false;
+    XrtTaskResult result = {0};
+    XrtManagedStatus status = xrt_single_poll(s, id, &ready, &result);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtValueImageType *outer = &image->types[optional - 1];
+    const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
+    const XrtValueImageSlot *slots = image->slots + sum->first_field;
+    XrtManagedHeader *owner = NULL;
+    uint8_t tag = 0;
+    if (ready) {
+        switch (result.kind) {
+        case XRT_TASK_VALUE:
+            if (success_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
+            break;
+        case XRT_TASK_STRING:
+            if (success_kind != XRT_VALUE_STRING || !result.string) return XRT_MANAGED_ARGUMENT;
+            if (!xrt_managed_retain(result.string)) return XRT_MANAGED_REFCOUNT;
+            owner = result.string;
+            break;
+        case XRT_TASK_ERROR: case XRT_TASK_PANIC:
+            status = xrt_task_failure_snapshot(s, result, &owner);
+            if (status != XRT_MANAGED_OK) return status;
+            tag = result.kind == XRT_TASK_ERROR ? XR_XIR_TASK_RESULT_ERROR : XR_XIR_TASK_RESULT_PANIC;
+            break;
+        case XRT_TASK_CANCELLED: tag = XR_XIR_TASK_RESULT_CANCELLED; break;
+        default: return XRT_MANAGED_ARGUMENT;
+        }
+    }
+    xrt_value_drop(plan, destination);
+    if (!ready) return XRT_MANAGED_OK;
+    unsigned char *row = destination, *payload = row + outer->nullable_payload;
+    if (owner) memcpy(payload + slots[tag].offset, &owner, sizeof(owner));
+    else if (result.kind == XRT_TASK_VALUE) memcpy(payload + slots[tag].offset, &result.value, sizeof(result.value));
+    payload[sum->sum_tag] = tag;
+    row[outer->nullable_tag] = 1;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure) {
@@ -496,6 +613,8 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
     task_array_detach(s);
+    xrt_managed_ops_drop(s->failure_snapshot_ops);
+    s->failure_snapshot_ops = NULL;
     xrt_single_timer_dispose(s);
     for (size_t b=0;b<s->capacity;++b) {
         XrtSingleTask *t=s->buckets[b];
@@ -580,6 +699,12 @@ XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame 
     if (!xrt_managed_retain(result.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
     xrt_native_task_take_string(result, frame, slot, source);
 }
+XRAY_API bool xrt_native_task_is_ready(XrtTaskId id, uint32_t source) {
+    bool ready = false;
+    XrtTaskResult result = {0};
+    check_status(xrt_single_poll(xrt_execution_tasks(), id, &ready, &result), source);
+    return ready;
+}
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
     check_status(xrt_single_poll(xrt_execution_tasks(),id,&ready,out),source);
@@ -649,7 +774,7 @@ static void root_body(void *context) {
         XrtTaskResult ready={0};
         if (dependency) {
             dependency->observed=true;
-            ready=dependency->step.result;
+            if (!step.completion_only) ready=dependency->step.result;
         }
         s->driving=true;
         s->native_cancel_mask=step.cancel_masked;

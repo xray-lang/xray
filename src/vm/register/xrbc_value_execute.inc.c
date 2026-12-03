@@ -2388,6 +2388,33 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     _Static_assert(XR_RBC_VALUE_HOST_DIRECTORY_FAIL - XR_RBC_VALUE_HOST_DIRECTORY_FRAME == 6,
         "the checked directory operations are seven consecutive members");
     switch (access.operation) {
+    case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: {
+        const XrtManagedHeader *owner = NULL;
+        status = rbc_value_borrow_header(rbc_value_origin(activation,access.source),
+            rbc_value_home(activation->code,access.source), &owner);
+        if (status != XRT_MANAGED_OK) break;
+        if (access.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE) {
+            const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+            xrt_native_panic_info_message(owner, activation->frame, home->first_owner, source);
+        } else {
+            XrRbcRegister *output = rbc_value_register(stack,activation,access.result);
+            if (!output) return XR_RBC_INVALID;
+            output->bits = (uint64_t)xrt_native_panic_info_code(owner, source);
+        }
+        break;
+    }
+    case XR_RBC_VALUE_TASK_POLL: {
+        XrRbcRegister *handle = rbc_value_register(stack, activation, access.source);
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        const XrtValuePlan *plan = NULL;
+        RbcValuePayload output;
+        status = rbc_value_payload(module, stack, (RbcValueOrigin){activation,access.result}, &output);
+        if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
+        if (status == XRT_MANAGED_OK && (!handle || handle->bits > UINT32_MAX)) status = XRT_MANAGED_ARGUMENT;
+        if (status == XRT_MANAGED_OK) status = xrt_single_poll_into(stack->scheduler, (XrtTaskId)handle->bits,
+            activation->image, home->type, plan, output.address);
+        break;
+    }
     case XR_RBC_VALUE_CELL:
         status=rbc_value_cell_step(module,stack,activation,access,source);
         break;

@@ -849,7 +849,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (term->op == XR_LIR_INVOKE) {
                 if (!from || !lir_cleanup_invoke_shape(m, f, term, from)) return false;
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
-                !(f->cleanup_owner && !from && term->op == XR_LIR_TASK_AWAIT) &&
+                !(f->cleanup_owner && !from && (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT)) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
                 term->op != XR_LIR_ARITHMETIC_PANIC && term->op != XR_LIR_TASK_RAISE_CANCEL) {
                 return false;
@@ -927,7 +927,7 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
     for (uint32_t b = 0; b < body->block_count; ++b)
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
-            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT) return true;
+            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT) return true;
         }
     return false;
 }

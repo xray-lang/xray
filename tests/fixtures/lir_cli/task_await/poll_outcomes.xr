@@ -1,0 +1,25 @@
+fn worker(n:i64) -> i64 { return n + 1 }
+fn show(item: TaskResult<i64,Never>?) {
+    if (item == null) { print("pending"); return }
+    match (item!) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Panic {info: _} => print("panic"),
+        TaskResult.Error {error: _} => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+fn fail(n:i64) -> i64 { return 1 / n }
+fn main() {
+    var bad = go fail(0)
+    var cancelled = go worker(9)
+    cancelled.cancel()
+    var task = go worker(76)
+    show(task.poll())
+    print(await task)
+    show(task.poll())
+    const outcome = bad.poll()
+    show(outcome)
+    show(bad.poll())
+    show(cancelled.poll())
+}
+main()

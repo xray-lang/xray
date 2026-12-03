@@ -72,6 +72,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
+    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR,
     XR_LIR_TYPE_COUNT
 };
 
@@ -81,6 +82,10 @@ static inline bool xr_lir_atomic_handle(XrLirType type) {
 static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
     if (type == XR_LIR_ATOMIC_F64) return XR_LIR_F64;
     return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
+}
+
+static inline bool xr_lir_failure_snapshot(XrLirType type) {
+    return type == XR_LIR_PANIC_INFO || type == XR_LIR_ERASED_ERROR;
 }
 
 static inline bool xr_lir_task_type(XrLirType type) {

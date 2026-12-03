@@ -758,7 +758,7 @@ static void dynamic_sum_admission(void) {
     XrtValuePlanSpec listed = {.kind=XRT_VALUE_SUM, .size=16, .alignment=8, .owned_offsets=&offset, .owned_count=1,
         .dynamic_owners=true, .fields=fields, .field_count=2, .sum={0,1,8,variants,3}};
     STATUS(xrt_value_plan_new(f.billing, &listed, &empty), XRT_MANAGED_ARGUMENT);
-    /* An owner-free sum cannot claim the flag, and no other kind may set it. */
+    /* An owner-free sum cannot claim the flag, and scalar types cannot set it. */
     XrtValueSumVariantSpec scalar_variants[] = {{0,1},{1,0}};
     CHECK(!sum_plan(&f, 1, 8, 16, &fields[1], 1, scalar_variants, 2, true));
     XrtValuePlan *plain = sum_plan(&f, 1, 8, 16, &fields[1], 1, scalar_variants, 2, false);
@@ -829,6 +829,36 @@ static void dynamic_sum_values(void) {
     xrt_value_drop(choice, value); CHECK(all_zero(value, 16));
     xrt_value_plan_drop(choice); xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
     puts("dynamic sum tag-selected owners, scratch variants and out-of-range tags passed");
+}
+static void optional_dynamic_sum(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *text = reference(&f, XRT_VALUE_STRING), *number = scalar(&f, XRT_VALUE_I64, 8, 8);
+    XrtValuePlan *choice = choice_plan(&f, text, number, true);
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_NULLABLE, .alignment=8, .size=24, .nullable={0,8,choice}};
+    XrtValuePlan *option = NULL;
+    STATUS(xrt_value_plan_new(f.billing, &spec, &option), XRT_MANAGED_ARGUMENT);
+    spec.dynamic_owners = true;
+    OK(xrt_value_plan_new(f.billing, &spec, &option));
+    alignas(8) unsigned char value[24] = {0}, copy[24] = {0};
+    /* An absent payload may contain scratch. Only a present payload has a sum tag. */
+    memset(value + 8, 0xff, 16);
+    OK(xrt_value_copy_empty(option, value, copy));
+    xrt_value_drop(option, copy);
+    CHECK(all_zero(copy, sizeof(copy)));
+    value[0] = 1;
+    STATUS(xrt_value_copy_empty(option, value, copy), XRT_MANAGED_ARGUMENT);
+    value[0] = 2;
+    STATUS(xrt_value_copy_empty(option, value, copy), XRT_MANAGED_ARGUMENT);
+    value[0] = 1; value[8] = 0;
+    XrtManagedHeader *string = owned_string(&f, "active");
+    put_owner(value, 16, string);
+    OK(xrt_value_copy_empty(option, value, copy));
+    CHECK(xr_signed_rc_read(&string->references) == 2);
+    xrt_value_drop(option, value);
+    CHECK(xr_signed_rc_read(&string->references) == 1 && get_owner(copy, 16) == string);
+    xrt_value_drop(option, copy);
+    xrt_value_plan_drop(option); xrt_value_plan_drop(choice);
+    xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
 }
 static void nested_dynamic_sums(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
@@ -967,7 +997,7 @@ int main(void) {
     inline_frame_replacement();
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
-    dynamic_sum_admission(); dynamic_sum_values(); nested_dynamic_sums(); dynamic_sum_image();
+    dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     json_scalar_image();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
