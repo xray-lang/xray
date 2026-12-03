@@ -578,6 +578,7 @@ static bool c_export_instruction(XrLirOp op) {
             return false;
     }
 }
+static void c_path(LirC *, const XrLirSource *);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
@@ -786,7 +787,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV:
+        case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_RELEASE:
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
@@ -801,7 +802,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= v->bits == XR_LIR_GO_MAY_SUSPEND ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_AWAIT) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SLEEP) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
                 else ++c->location_count;
@@ -1033,16 +1034,21 @@ static void c_locations(LirC *c) {
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
-        bool state = c->view.parameter_count == 1 &&
-            c->view.parameter_types[0] == XR_LIR_STATE;
+        bool state = c->view.parameter_count == 1 && c->view.parameter_types[0] == XR_LIR_STATE;
+        int endpoint = xr_lir_endpoint_i64_parameter(c->view.parameter_count, c->view.parameter_types);
         c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
-            c->function.id, state ? ", XrtModuleState *p0" :
+            c->function.id, endpoint >= 0 ? ", const XrtTaskEndpointI64Args *args" : state ? ", XrtModuleState *p0" :
                 c->view.parameter_count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
                 c->view.parameter_count ? ", const int64_t *args" : "",
             definition ? " {" : ";");
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n");
-            for (uint32_t p = 0; !state && p < c->view.parameter_count && !xr_lir_channel_endpoint(c->view.parameter_types[p]); ++p)
+            if (endpoint >= 0) {
+                c_format(c, "    XrtManagedHeader *p%d = args ? args->endpoint : NULL; (void)p%d;\n"
+                    "    int64_t p%d = args ? args->scalar : 0; (void)p%d;\n", endpoint, endpoint, 1 - endpoint, 1 - endpoint);
+            }
+            for (uint32_t p = 0; !state && endpoint < 0 && p < c->view.parameter_count &&
+                    !xr_lir_channel_endpoint(c->view.parameter_types[p]); ++p)
                 c_format(c, "    int64_t p%" PRIu32 " = args ? args[%" PRIu32 "] : 0; (void)p%" PRIu32 ";\n", p, p, p);
         }
         return;
@@ -1492,7 +1498,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
         if (v->operand_count) {
             c_text(c, ", ");
-            if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_STATE ||
+            const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
+            int endpoint = xr_lir_endpoint_i64_parameter(callee->parameter_count, callee->parameter_types);
+            if (endpoint >= 0) c_task_pair_arguments(c, v, (uint32_t)endpoint);
+            else if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_STATE ||
                 xr_lir_channel_endpoint(c_value_type(c, v->operands[0]))))
                 c_value(c, v->operands[0]);
             else c_task_arguments(c, v);

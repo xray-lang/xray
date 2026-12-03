@@ -64,6 +64,10 @@ static bool diagnostic_path(XrValueFormatSink sink, const char *path, size_t len
     return true;
 }
 
+XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length) {
+    (void)diagnostic_path(stderr_sink, bytes, length);
+}
+
 static bool diagnostic_location(XrValueFormatSink sink, const XrtSourceMap *map, uint32_t id) {
     if ((map->count == 0) != (map->locations == NULL) || map->count > UINT32_MAX)
         return xr_value_format_text(sink, "invalid source map");

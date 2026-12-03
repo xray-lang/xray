@@ -101,6 +101,8 @@ typedef struct XrLirFunctionData {
     uint8_t *block_multiplicity; /* Owned only after complete immutable admission. */
     uint32_t *block_cleanup_rank; /* Borrowed aligned tail of block_multiplicity. */
     uint32_t block_multiplicity_count;
+    /* Span of the source worker name within the owned symbol. */
+    uint32_t task_name_offset, task_name_length;
 } XrLirFunctionData;
 typedef struct XrLirLiteralData {
     uint8_t *bytes;

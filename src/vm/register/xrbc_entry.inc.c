@@ -33,7 +33,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     bool writes = false;
     switch (op) {
-    case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
+    case XR_RBC_SLEEP: case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
         xr_rbc_entry_read(state, a);
         break;
     case XR_RBC_STATE_CONSTRUCT: case XR_RBC_STATE_INITIALIZE: case XR_RBC_STATE_REFERENCE: {

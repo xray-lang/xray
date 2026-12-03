@@ -220,6 +220,7 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue 
 /* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
+XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);

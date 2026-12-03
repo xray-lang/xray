@@ -136,7 +136,8 @@
     X(MAP_MEMO_KEEP, AB) \
     X(TASK_SPAWN, ABX) \
     X(TASK_AWAIT, ABC) \
-    X(TASK_RELEASE, A)
+    X(TASK_RELEASE, A) \
+    X(SLEEP, A)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -425,6 +426,8 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    const char *task_name;
+    uint32_t task_name_length;
 } XrRbcFunction;
 
 // The native set is closed. Dispatch calls each typed function directly;

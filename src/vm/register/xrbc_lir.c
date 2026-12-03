@@ -614,8 +614,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||
-        i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV ||
-        i->op == XR_LIR_GO || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_RELEASE ||
+        i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
+        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_RELEASE ||
         i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
         i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
@@ -1450,10 +1450,13 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_GO: {
-        if (i->operand_count==1 && (rbc_lir_value_type(c,i->operands[0])==XR_LIR_ARRAY ||
-            xr_lir_channel_endpoint(rbc_lir_value_type(c,i->operands[0]))))
+        for (uint32_t p = 0; p < i->operand_count; ++p) {
+            XrLirType type = rbc_lir_value_type(c, i->operands[p]);
+            if (!xr_lir_channel_endpoint(type) && type != XR_LIR_ARRAY) continue;
             return rbc_lir_value_append(c,(XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN,
-                .source=i->operands[0],.result=i->result,.index=c->functions[i->callee-1]-1});
+                .source=i->operands[p], .other=i->operand_count == 2 ? i->operands[1-p] : 0,
+                .first=p, .result=i->result, .index=c->functions[i->callee-1]-1});
+        }
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "task arguments exceed the scalar register window");
         uint32_t first = c->register_count - i->operand_count;
@@ -1462,6 +1465,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         }
         return rbc_lir_emit(c, XR_RBC_TASK_SPAWN, result, 0, 0, c->functions[i->callee - 1] - 1);
     }
+    case XR_LIR_SLEEP:
+        return rbc_lir_emit(c, XR_RBC_SLEEP, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_RELEASE:
         return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_AWAIT: {
@@ -2043,7 +2048,13 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"cannot read owned Array result shape");
     /* Exact inline Array results live in the typed home image. They have no
      * legacy result bank, and only typed CALL and RETURN consume their homes. */
-    *out = (XrRbcFunction) {.code=c->code, .code_count=c->code_count,
+    char *task_name = NULL;
+    if (c->view.task_name_length) {
+        task_name = xr_malloc(c->view.task_name_length);
+        if (!task_name) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot copy source worker name");
+        memcpy(task_name, c->view.name + c->view.task_name_offset, c->view.task_name_length);
+    }
+    *out = (XrRbcFunction) {.task_name=task_name, .task_name_length=c->view.task_name_length, .code=c->code, .code_count=c->code_count,
         .constants=c->constants, .constant_count=c->constant_count,
         .register_count=c->register_count, .parameter_count=c->scalar_parameter_count,
         .source_ids=c->source_ids, .source_id_count=c->code_count, .cell_count=c->cell_count,
@@ -2088,6 +2099,7 @@ static void rbc_code_clear(XrRbcModule module, XrtLocationOwner *locations) {
         xr_free((void *) module.functions[f].code);
         xr_free((void *) module.functions[f].constants);
         xr_free((void *) module.functions[f].source_ids);
+        xr_free((void *) module.functions[f].task_name);
         xr_free((void *) module.functions[f].register_kinds);
         xr_free((void *) module.functions[f].register_callables);
         xr_free((void *) module.functions[f].captures);

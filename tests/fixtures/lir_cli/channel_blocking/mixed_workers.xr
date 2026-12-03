@@ -1,0 +1,16 @@
+fn writer(output: Sender<i64>, value: i64) -> i64 {
+    output.send(value)
+    return value
+}
+fn reader(bias: i64, input: Receiver<i64>) -> i64 {
+    const next = match (input.recv()) { Recv.Value { value: n } => n, _ => 0 }
+    return next + bias
+}
+fn exchange() {
+    const (tx, rx) = Channel<i64>(0)
+    const first = go reader(9000000000, rx)
+    const second = go writer(tx, -7000000000)
+    print(await first)
+    print(await second)
+}
+exchange()

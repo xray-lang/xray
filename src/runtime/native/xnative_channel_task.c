@@ -216,6 +216,38 @@ XR_FUNC void xrt_channel_task_watch_drop(XrtChannelTaskWatch *watch) {
     xrt_channel_select_watch_drop(registration);
 }
 
+typedef struct ChannelWorkerArguments {
+    XrtTaskEndpointI64Args arguments;
+    XrtBillingOwner *billing;
+} ChannelWorkerArguments;
+
+static void drop_channel_worker_arguments(void *context) {
+    ChannelWorkerArguments *box = context;
+    xrt_managed_drop(box->arguments.endpoint);
+    xrt_managed_metadata_free(box->billing, box, sizeof(*box));
+}
+
+XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart worker,
+    const XrtTaskEndpointI64Args *borrowed, uint32_t source) {
+    if (!worker || !borrowed || (!xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_RECEIVER_I64) &&
+        !xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_SENDER_I64)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
+        xrt_native_values_prepare(scheduler->values, &scheduler->billing);
+    void *storage = NULL;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(ChannelWorkerArguments), &storage);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (!xrt_managed_retain(borrowed->endpoint)) {
+        xrt_managed_metadata_free(scheduler->billing, storage, sizeof(ChannelWorkerArguments));
+        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+    }
+    ChannelWorkerArguments *box = storage;
+    *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
+    return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, source);
+}
+
 /* Generated C and the register VM use exactly the same terminal semantics.
  * A send on a closed transmitter panics. Loss of the receiving side cancels
  * the task, including when the sender was already parked. */

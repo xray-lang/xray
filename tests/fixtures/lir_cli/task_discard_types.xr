@@ -1,0 +1,26 @@
+enum WorkerError {
+    Failed
+}
+
+fn work() throws(WorkerError) {
+    throw WorkerError.Failed
+}
+
+fn infallible() {
+}
+
+fn handle() throws(WorkerError) {
+    const task = go work()
+    try await task
+}
+
+fn scoped() throws(WorkerError) {
+    try scope {
+        go work()
+    }
+}
+
+fn discard() {
+    _ = go work()
+    go infallible()
+}

@@ -183,7 +183,7 @@
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:50:1: go worker argument type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/channels.xr:66:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
       }
     },
     {
@@ -839,7 +839,7 @@
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:50:1: go worker argument type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/channels.xr:66:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
       }
     },
     {

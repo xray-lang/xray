@@ -101,7 +101,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_OWNER_SPAWN,
     XR_RBC_VALUE_CHANNEL_NEW, XR_RBC_VALUE_CHANNEL_TRY_SEND, XR_RBC_VALUE_CHANNEL_TRY_RECV,
     XR_RBC_VALUE_CHANNEL_CAPACITY, XR_RBC_VALUE_CHANNEL_IS_CLOSED, XR_RBC_VALUE_CHANNEL_CLOSE,
-    XR_RBC_VALUE_CHANNEL_SEND, XR_RBC_VALUE_CHANNEL_RECV, XR_RBC_VALUE_CHANNEL_SELECT
+    XR_RBC_VALUE_CHANNEL_SEND, XR_RBC_VALUE_CHANNEL_RECV, XR_RBC_VALUE_CHANNEL_SELECT, XR_RBC_VALUE_CHANNEL_RECV_OR
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -148,6 +148,8 @@ typedef struct XrRbcValueAccess {
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */
     /* HOST_FILE_WRITE takes the byte offset from one ordinary argument row. */
+    /* TASK_OWNER_SPAWN uses source for the retained Header, first for its
+     * zero-based formal position and other for the optional scalar argument. */
     /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
      * common checked receivers use index to name their producing access. */
     uint32_t index, first, count, window;

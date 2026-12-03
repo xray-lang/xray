@@ -837,7 +837,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CALL:
         case XR_XIR_GO:
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
-        case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
@@ -1736,13 +1737,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
-            if (worker->parameter_count != 1 || worker->consume_parameter_count)
-                return lower_unsupported(c, "go worker argument type");
+            if (worker->consume_parameter_count) return lower_unsupported(c, "go worker argument type");
             uint32_t value = f->operands[op->args[0] + a];
             if (xr_lir_channel_endpoint(lower_type(c, worker->parameters[a])) &&
-                xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
+                xr_xir_operand_type(f, value) == worker->parameters[a] &&
+                (worker->parameter_count == 1 ||
+                 (worker->parameter_count == 2 && worker->parameters[1 - a] == XR_XIR_I64))) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
-            if (c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
+            if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
                 lower_array_element(c, worker->parameters[a]) != XR_LIR_I64 ||
                 argument->type != worker->parameters[a])
                 return lower_unsupported(c, "go worker argument type");
@@ -2276,6 +2278,10 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .result = lower_type(c, f->result), .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};
+    if (c->worker_modes && c->worker_modes[index]) {
+        spec.task_name_offset = (uint32_t)prefix;
+        spec.task_name_length = f->name_length;
+    }
     if (identity->cleanup_owner) spec.cleanup_owner = c->functions[identity->cleanup_owner - 1].id;
     if (lower_function_error(c,index)) {
         spec.error=lower_type(c,lower_error_bound(c,index));
@@ -2972,6 +2978,13 @@ static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstru
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
+    if (op->op == XR_XIR_TIMER_AFTER_MS) {
+        XrLirValue ms = {0};
+        if (!lower_value(f, op->args[0], &ms)) return false;
+        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=&ms,
+            .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &sleep));
+    }
     if (op->op == XR_XIR_CHANNEL_SELECT) {
         uint32_t count = op->args[1];
         uint32_t arms = count - (op->immediate == XR_LIR_SELECT_AFTER);
@@ -2996,6 +3009,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
     case XR_XIR_CHANNEL_SEND: channel = XR_LIR_CHANNEL_SEND; break;
     case XR_XIR_CHANNEL_RECV: channel = XR_LIR_CHANNEL_RECV; break;
+    case XR_XIR_CHANNEL_RECV_OR: channel = XR_LIR_CHANNEL_RECV_OR; break;
     case XR_XIR_CHANNEL_TRY_SEND: channel = XR_LIR_CHANNEL_TRY_SEND; break;
     case XR_XIR_CHANNEL_TRY_RECV: channel = XR_LIR_CHANNEL_TRY_RECV; break;
     case XR_XIR_CHANNEL_CAPACITY: channel = XR_LIR_CHANNEL_CAPACITY; break;
@@ -3005,10 +3019,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (channel) {
         XrLirValue args[2];
-        bool send = channel == XR_LIR_CHANNEL_TRY_SEND || channel == XR_LIR_CHANNEL_SEND;
-        const uint32_t *inputs = send ? &f->source->operands[op->args[0]] : op->args;
-        uint32_t count = send ? 2 : 1;
-        if (send && op->args[1] != count) return lower_unsupported(c, "non-i64 channel message");
+        bool pair = channel == XR_LIR_CHANNEL_TRY_SEND || channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV_OR;
+        const uint32_t *inputs = pair ? &f->source->operands[op->args[0]] : op->args;
+        uint32_t count = pair ? 2 : 1;
+        if (pair && op->args[1] != count) return lower_unsupported(c, "non-i64 channel argument");
         for (uint32_t n = 0; n < count; ++n)
             if (!lower_value(f, inputs[n], &args[n])) return false;
         if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f->source, inputs[0]))))

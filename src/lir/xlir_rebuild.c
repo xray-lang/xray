@@ -90,6 +90,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
         xr_lir_function_at(c->input, i, &function);
         xr_lir_function_view(c->input, function, &view);
         XrLirFunctionSpec spec = {.name = view.name, .name_length = view.name_length,
+            .task_name_offset=view.task_name_offset, .task_name_length=view.task_name_length,
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,

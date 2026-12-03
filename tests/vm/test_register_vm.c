@@ -84,6 +84,26 @@ static void test_task_words(void) {
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
+static void test_sleep_word(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint32_t worker[2] = {0};
+    immediate(fixture.code, 0, XR_RBC_LOADI, 2, 2);
+    emit(worker, 0, XR_RBC_SLEEP, 0, 0, 0);
+    emit(worker, 1, XR_RBC_RET, 0, 0, 0);
+    fixture.functions[1].code = worker;
+    fixture.functions[1].code_count = 2;
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 2);
+    worker[0] |= UINT32_C(1) << 16;
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(worker, 0, XR_RBC_SLEEP, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(worker, 0, XR_RBC_SLEEP, 0, 0, 0);
+    emit(fixture.code, 3, XR_RBC_SLEEP, 0, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0); /* A Task handle is not a duration. */
+}
+
 static void test_unit_task_words(void) {
     TaskWordFixture fixture;
     make_task_words(&fixture, true);
@@ -1707,6 +1727,7 @@ int main(int argc, char **argv) {
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
     test_task_words();
+    test_sleep_word();
     test_unit_task_words();
     test_worker_wait_chain();
     test_arithmetic();

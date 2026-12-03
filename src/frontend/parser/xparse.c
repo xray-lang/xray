@@ -1096,6 +1096,15 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
     // First token of the statement: the E0208 caret belongs on the `!` / `-`
     // that opened the line, not on wherever the expression happened to end.
     Token stmt_start = parser->current;
+    bool discard_task = xr_parser_match(parser, TK_UNDERSCORE);
+    if (discard_task) {
+        xr_parser_consume(parser, TK_ASSIGN, "expected '=' after '_'");
+        if (!xr_parser_healthy(parser)) return NULL;
+        if (!xr_parser_check(parser, TK_GO)) {
+            xr_parser_error_at_current(parser, "explicit task discard requires a go call");
+            return NULL;
+        }
+    }
 
     // Use PREC_TERNARY to avoid parsing assignment
     AstNode *first_expr = xr_parse_precedence(parser, PREC_TERNARY);
@@ -1105,8 +1114,14 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
     // assignment-like token (for example the malformed `= >` arm delimiter)
     // as the current token. Do not dispatch an infix rule with a NULL left
     // operand; the outer recoverable loop will synchronize at the error.
-    if (!first_expr)
-        return NULL;
+    if (!first_expr) return NULL;
+    if (discard_task) {
+        if (first_expr->type != AST_GO_EXPR || first_expr->as.go_expr.spawn_kind != XR_SPAWN_COROUTINE) {
+            xr_parser_error(parser, "explicit task discard requires a go call");
+            return NULL;
+        }
+        first_expr->as.go_expr.explicit_discard = true;
+    }
 
     // Bare comma at statement position is the obsolete multi-value
     // form. Point users at the tuple destructure equivalent instead
