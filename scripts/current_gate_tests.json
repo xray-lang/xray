@@ -30,6 +30,7 @@
     "test_lir_cli_effects",
     "test_lir_cli_shared_loan_suspend",
     "test_native_package_source_contract",
+    "test_native_package_vm_authority",
     "test_xir_nosuspend_cold",
     "test_lir_cli_json_scalar",
     "test_stdlib_json_syntax",
