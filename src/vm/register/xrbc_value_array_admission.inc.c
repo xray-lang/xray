@@ -318,7 +318,7 @@ static bool rbc_value_inline_class_push_valid(const XrRbcModule *module, const X
 static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     if (a.source || a.first>code->argument_count || a.count>code->argument_count-a.first ||
-        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_TIMING_EQUAL) return false;
+        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_TASK_FIRST) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
     const uint32_t *args=rbc_value_arguments(code,a);
     bool create=a.index==XR_LIR_ARRAY_OP_NEW || a.index==XR_LIR_ARRAY_OP_REPEAT ||
@@ -338,6 +338,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             for (uint32_t p=0; p<a.count; ++p) if (!rbc_value_scalar(code,function,args[p],task)) return false;
             return true;
         }
+        if (a.index==XR_LIR_ARRAY_OP_TASK_FIRST)
+            return a.count==1 && rbc_value_scalar(code,function,a.result,task);
         if (a.index==XR_LIR_ARRAY_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
         return a.index==XR_LIR_ARRAY_OP_GET && a.count==2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,task);

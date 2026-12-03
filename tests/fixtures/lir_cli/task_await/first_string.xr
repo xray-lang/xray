@@ -1,0 +1,14 @@
+import time
+fn text(id: i64, ms: i64) -> string {
+    time.sleep(ms)
+    return "worker-${id}"
+}
+fn race() {
+    const a = go text(17, 86400000)
+    const b = go text(29, 1)
+    const result = Task.first([a, b, b])
+    print(result)
+    print(await b)
+    print(result)
+}
+race()
