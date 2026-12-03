@@ -1,4 +1,7 @@
 {
+  "single_send_sender_closed": {"exit": 1, "stdout": "select-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "single_send_receiver_closed": {"exit": 0, "stdout": "waiting\nclosing\ncleanup\n3\n", "stderr": ""},
+  "single_send_unwind": {"exit": 0, "stdout": "42\nparked\npacket-42\nsent\nsender-cleanup\n7\nparked\nsender-cleanup\n3\ntrue\n", "stderr": ""},
   "string_arms": {"exit": 0, "stdout": "empty\nsent\ndata-7\nwake\nclosed\n", "stderr": ""},
   "mixed_owned_arms": {"exit": 0, "stdout": "message 23\n41\ntimeout\n", "stderr": ""},
   "buffered": {

@@ -14,6 +14,7 @@ typedef struct SourceSelectArm {AstNode *node;uint32_t tag;} SourceSelectArm;
 typedef struct SourceSelectPlan {
     SourceSelectArm *arms;
     SourceValue *operands;
+    bool single_send;
     uint32_t count,channels,mode;
     XrXirType result;
 } SourceSelectPlan;
@@ -80,6 +81,14 @@ static bool source_select_prepare(SourceContext *ctx,AstNode *node,SourceSelectP
                 uint32_t count = arm->kind == XR_SELECT_SEND ? 2u : 1u;
                 if (arm->kind == XR_SELECT_SEND && !source_plan_expression(ctx,arm->value,
                     (SourceExpectedType){true,element,false,false},payload+1)) return false;
+                if (plan->count == 1 && arm->kind == XR_SELECT_SEND &&
+                    (element == XR_XIR_I64 || element == XR_XIR_STRING)) {
+                    if (payload[1].type != element)
+                        return source_fail(ctx, arm->value, XR_XIR_BAD_TYPE, "select send payload differs from its channel element");
+                    plan->single_send = true;
+                    plan->operands[1] = payload[1];
+                    return true;
+                }
                 XrXirType tuple;
                 if (!source_hir_tuple_type(ctx,members,count,&tuple) ||
                     !source_tuple_construct(ctx,plan->arms[a].node,tuple,payload,count,NULL,value)) return false;
@@ -116,8 +125,15 @@ static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,
 }
 static bool source_select(SourceContext *ctx,AstNode *node) {
     SourceSelectPlan plan;SourceValue result,tag;
-    if(!source_select_prepare(ctx,node,&plan)||
-        !source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_SELECT,.type=plan.result,
+    if (!source_select_prepare(ctx,node,&plan)) return false;
+    if (plan.single_send) {
+        /* One send with no fallback has no alternate winner. The send must
+         * complete before the arm runs, including when it parks or unwinds. */
+        XrXirInstruction send = {.op=XR_XIR_CHANNEL_SEND, .type=XR_XIR_I64};
+        return source_recipe_group(ctx,send,plan.operands,2,NULL) &&
+            source_select_arm(ctx,plan.arms,(SourceValue){0});
+    }
+    if(!source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_SELECT,.type=plan.result,
             .immediate=plan.mode},plan.operands,plan.channels+(plan.mode==2?1u:0u),&result)||
         !source_tuple_projection(ctx,node,result,0,&tag))return false;
     SourceFunction *body=ctx->bodies+ctx->function;
