@@ -1986,6 +1986,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT)
         return xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, op->args[0]))) ||
             lower_unsupported(c, "await Task result or error type");
+    if (op->op == XR_XIR_TASK_TIMEOUT)
+        return lower_unsupported(c, "Task.timeout suspension");
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
     if (op->op == XR_XIR_JSON_VALUE_INJECT &&

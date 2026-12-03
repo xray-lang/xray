@@ -949,7 +949,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         return false;
     }
     if (control.suspend == XR_XIR_EFFECT_MAY) effect_check_suspend_seed(build->roots, row.root, 2, i);
-    if (xr_xir_op_is_spawn(op->op)) build->roots->node[row.root].task_creation = true;
+    if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_TASK_TIMEOUT) build->roots->node[row.root].task_creation = true;
     if (!effect_default_access_local(function,op) && !effect_default_access_scalar_slot(build->module,f,op))
         build->roots->node[row.root].access_denied=true;
     if (op->op == XR_XIR_SLOT_PLACE) build->roots->node[row.root].worker_blocked = true;
