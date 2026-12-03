@@ -1,0 +1,31 @@
+fn payload(n: i64) -> string {
+    print(n)
+    return "packet-${n}"
+}
+fn send(tx: Sender<string>, n: i64) -> i64 {
+    defer { print("sender-cleanup") }
+    select { payload(n) to tx => {
+        print("sent")
+        return n
+    } }
+}
+fn deliver() {
+    const (tx, rx) = Channel<string>(0)
+    const job = go send(tx, 42)
+    const step = go mark()
+    await step
+    print(match (rx.recv()) { Recv.Value { value: text } => text, _ => "closed" })
+    await job
+}
+fn cancel() {
+    const (tx, rx) = Channel<string>(0)
+    var job = go send(tx, 7)
+    const step = go mark()
+    await step
+    job.cancel()
+    print(job.awaitResult().ordinal)
+    print(rx.isClosed())
+}
+fn mark() { print("parked") }
+deliver()
+cancel()
