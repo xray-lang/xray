@@ -1,4 +1,5 @@
 {
+  "module_panic_snapshot": {"exit": 0, "stdout": "11\n420\ndivision by zero\nnil\n", "stderr": ""},
   "module_poll_snapshot": {"exit": 0, "stdout": "pending\nworker-27\nworker-27\npending\nworker-27\n", "stderr": ""},
   "owner_after_scope_loop": {"exit": 0, "stdout": "done-0\ndone-0\ndone-3\ndone-3\n", "stderr": ""},
   "conditional_array_owner": {"lowering_error": ":2:4: conditional or repeated task owner construction is not supported by LIR lowering yet"},

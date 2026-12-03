@@ -17,6 +17,7 @@
 #include "xnative_channel.h"
 #include "xnative_capture_backing.h"
 #include "xray_native_function.h"
+#include "xray_native_task_array.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 #include "base/xsigned_rc.h"
@@ -197,16 +198,20 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
         else if (spec->kind == XRT_VALUE_RUNE) {
             int64_t rune; memcpy(&rune, top->value, sizeof(rune));
             if (rune < 0 || rune > 0x10ffff || (rune >= 0xd800 && rune <= 0xdfff)) return XRT_MANAGED_ARGUMENT;
-        } else if ((spec->kind >= XRT_VALUE_STRING && spec->kind <= XRT_VALUE_MAP_STRING_I64) ||
+        } else if (spec->kind == XRT_VALUE_STRING) {
+            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_backing_string_matches(owner)) return XRT_MANAGED_ARGUMENT;
+        } else if (xrt_value_kind_is_scalar_array(spec->kind) || spec->kind == XRT_VALUE_MAP_STRING_I64 ||
             spec->kind == XRT_VALUE_SET_I64) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!owner) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_ARRAY_F64) {
-            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64)) return XRT_MANAGED_ARGUMENT;
+            if (!xrt_backing_collection_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
+        } else if (xrt_value_kind_is_task_array(spec->kind)) {
+            XrtManagedHeader *owner;
+            memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_task_array_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
         } else if (xrt_value_kind_is_atomic(spec->kind)) {
             XrtManagedHeader *owner;
             memcpy(&owner, top->value, sizeof(owner));
@@ -618,8 +623,13 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
     state->busy = true;
     XrtManagedStatus status = module_prepare_copy(state, type, module_payload(state, reference->slot));
     if (status == XRT_MANAGED_OK) {
-        status = xrt_value_move_empty(type->plan,state->scratch,empty);
-        if (status != XRT_MANAGED_OK) xrt_value_drop(type->plan,state->scratch);
+        if (type->spec.dynamic_owners) {
+            status = xrt_value_move_empty(type->plan, state->scratch, empty);
+            if (status != XRT_MANAGED_OK) xrt_value_drop(type->plan, state->scratch);
+        } else {
+            if (type->spec.size) memcpy(empty, state->scratch, type->spec.size);
+            xrt_value_zero(type->plan, state->scratch);
+        }
     }
     state->busy = false;
     return status;

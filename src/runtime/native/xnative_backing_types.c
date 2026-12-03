@@ -42,6 +42,22 @@ XR_FUNCDEF bool xrt_backing_array_matches(const XrtManagedHeader *owner, XrtBack
         backing_producer(owner) == &array_plan_families[family];
 }
 
+static const size_t map_key_offset = offsetof(XrtMapBackingRow,key);
+static const XrtRuntimeTypeSpec map_i64_spec = {
+    .fixed_size=sizeof(XrtMapBacking), .alignment=alignof(XrtMapBacking),
+    .capacity_offset=offsetof(XrtMapBacking,capacity), .stride=sizeof(XrtMapBackingRow),
+    .tail_child_offsets=&map_key_offset, .tail_child_count=1
+};
+static const XrtRuntimeTypeSpec set_i64_spec = {
+    .fixed_size=sizeof(XrtSetBacking), .alignment=alignof(XrtSetBacking),
+    .capacity_offset=offsetof(XrtSetBacking,capacity), .stride=sizeof(XrtSetBackingRow)
+};
+XR_FUNCDEF bool xrt_backing_collection_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_managed_layout_matches_static(owner,&map_i64_spec);
+    if (kind == XRT_VALUE_SET_I64) return xrt_managed_layout_matches_static(owner,&set_i64_spec);
+    return xrt_backing_array_matches(owner,xrt_backing_array_kind_from_value(kind));
+}
+
 static bool backing_types_empty(const XrtBackingTypes *types) {
     if (!types || types->string || types->map || types->set) return false;
     for (size_t i = 0; i < XRT_BACKING_ARRAY_COUNT; ++i)
@@ -102,17 +118,8 @@ XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, Xrt
         size_t length_offset = i == XRT_BACKING_ARRAY_STRING ? offsetof(XrtArrayBacking,length) : SIZE_MAX;
         status = backing_bind(billing, spec, length_offset, &types.arrays[i]);
     }
-    if (status == XRT_MANAGED_OK) {
-        spec = (XrtRuntimeTypeSpec){.fixed_size=sizeof(XrtMapBacking), .alignment=alignof(XrtMapBacking),
-            .capacity_offset=offsetof(XrtMapBacking, capacity), .stride=sizeof(XrtMapBackingRow),
-            .tail_child_offsets=&tail, .tail_child_count=1};
-        status = backing_bind(billing, spec, SIZE_MAX, &types.map);
-    }
-    if (status == XRT_MANAGED_OK) {
-        spec = (XrtRuntimeTypeSpec){.fixed_size=sizeof(XrtSetBacking), .alignment=alignof(XrtSetBacking),
-            .capacity_offset=offsetof(XrtSetBacking,capacity), .stride=sizeof(XrtSetBackingRow)};
-        status = backing_bind(billing,spec,SIZE_MAX,&types.set);
-    }
+    if (status == XRT_MANAGED_OK) status = backing_bind(billing,map_i64_spec,SIZE_MAX,&types.map);
+    if (status == XRT_MANAGED_OK) status = backing_bind(billing,set_i64_spec,SIZE_MAX,&types.set);
     if (status != XRT_MANAGED_OK) { xrt_backing_types_drop(&types); return status; }
     XR_CHECK(types.string && types.arrays[XRT_BACKING_ARRAY_STRING] && types.map && types.set,
         "complete setup owns every typed descriptor");
