@@ -1591,19 +1591,19 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     }
     c_checked_managed_frame(c);
     if (field) {
-        c_text(c, "        status = xrt_inline_value_replace(");
+        c_text(c, "        xrl_checked_status = xrt_inline_value_replace(");
         c_values_replace_arguments(c, normal.parameters[0]);
         c_text(c, "&");
         c_value(c, v->operands[0]);
         c_format(c, ".f%" PRIu64 ");\n", v->bits);
     } else {
-        c_format(c, "        status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
+        c_format(c, "        xrl_checked_status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
         c_value(c, v->operands[0]);
         c_format(c, ", %s);\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false");
     }
-    c_text(c, "      if (status == XRT_MANAGED_OK) {\n");
+    c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "      } else { v%u = (uint64_t)status;\n", failure.parameters[0]);
+    c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "      }\n    }\n");
 }

@@ -357,21 +357,21 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
 
 static void c_checked_managed_frame(LirC *c) {
     bool locations = c->header_edges || c->binding_forwarding;
-    c_text(c, "    { XrtManagedStatus status = XRT_MANAGED_OK;\n"
+    c_text(c, "    { XrtManagedStatus xrl_checked_status = XRT_MANAGED_OK;\n"
         "      if (!xrl_frame) {\n"
-        "        status = xrt_native_managed_root_checked(&xrl_root);\n"
-        "        if (status == XRT_MANAGED_OK) {\n");
+        "        xrl_checked_status = xrt_native_managed_root_checked(&xrl_root);\n"
+        "        if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     if (locations) {
-        c_format(c, "          status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32
+        c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32
             ", &xrl_frame_locations);\n"
-            "          if (status == XRT_MANAGED_OK) {\n"
+            "          if (xrl_checked_status == XRT_MANAGED_OK) {\n"
             "            xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n",
             c->function.id);
         c_text(c, "          }\n");
     } else
-        c_format(c, "          status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32
+        c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32
             ", &xrl_frame, &xrl_payload);\n", c->function.id);
-    c_text(c, "        }\n      }\n      if (status == XRT_MANAGED_OK)\n");
+    c_text(c, "        }\n      }\n      if (xrl_checked_status == XRT_MANAGED_OK)\n");
 }
 
 static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instruction) {
@@ -399,12 +399,12 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
     }
     c_checked_managed_frame(c);
     if (inline_element)
-        c_format(c, "        status = xrt_native_array_inline_empty_checked(xrl_frame, %zu, &xrl_value_image,"
+        c_format(c, "        xrl_checked_status = xrt_native_array_inline_empty_checked(xrl_frame, %zu, &xrl_value_image,"
             " UINT32_C(%" PRIu32 "));\n", home->first_owner, home->type);
     else
-        c_format(c, "        status = xrt_native_array_empty_checked(xrl_frame, %zu, %s);\n",
+        c_format(c, "        xrl_checked_status = xrt_native_array_empty_checked(xrl_frame, %zu, %s);\n",
             home->first_owner, kind);
-    c_format(c, "      if (status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint64_t)status; goto bb%" PRIu32
+    c_format(c, "      if (xrl_checked_status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint64_t)xrl_checked_status; goto bb%" PRIu32
         "; }\n", failure.parameters[0], instruction->edges[1].target);
    
     c_format(c, "      goto bb%" PRIu32 ";\n    }\n", instruction->edges[0].target);
