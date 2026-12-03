@@ -986,6 +986,17 @@ static uint32_t rbc_lir_window_arguments(uint32_t physical) {
     return physical < XR_RBC_REGISTER_PARAMETER_MAX ? physical : XR_RBC_REGISTER_PARAMETER_MAX;
 }
 
+/* Managed spawns read the checked argument table directly; even a long
+ * argument list needs no contiguous register window or spill temporaries. */
+static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
+    for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
+        XrLirType type = rbc_lir_value_type(c, i->operands[p]);
+        if (xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY) return true;
+    }
+    return false;
+}
+
 /* A direct call to compiled code whose arguments are all scalars moves each
  * argument straight into its window register or outgoing spill argument. A
  * spilled argument reloads through one bits temporary, so the call needs no
@@ -999,9 +1010,9 @@ static bool rbc_lir_direct_scalar_call(RbcLirCompiler *c, const XrLirInstruction
     return true;
 }
 
-/* Physical scalar parameters beyond the register window arrive in the spill
- * bank. Only a plain, non-throwing function of scalar parameters uses that
- * convention, so every other call form keeps its register-only window. */
+/* Beyond the register window a plain callee receives scalar lanes in its
+ * spill bank. A typed worker additionally borrows its endpoint arguments from
+ * its retained capture; their physical spill lanes remain placeholders. */
 static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     if (c->scalar_parameter_count <= XR_RBC_REGISTER_PARAMETER_MAX) return true;
     XrLirClosureTarget target = {0};
@@ -1009,10 +1020,11 @@ static bool rbc_lir_spill_parameters(RbcLirCompiler *c) {
     if (c->aggregate_parameter_count || target.capture_count || c->view.error)
         return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
             "only a plain function receives parameters beyond the register window");
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+    bool mixed = xr_lir_task_mixed_parameters(c->view.parameter_count, c->view.parameter_types);
+    for (uint32_t p = 0; !mixed && p < c->view.parameter_count; ++p)
         if (!rbc_lir_scalar(c->view.parameter_types[p]))
             return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED,
-                "a function with parameters beyond the register window takes only scalars");
+                "parameters beyond the register window require scalars or i64 channel worker arguments");
     c->spill_parameter_count = c->scalar_parameter_count - XR_RBC_REGISTER_PARAMETER_MAX;
     c->scalar_parameter_count = XR_RBC_REGISTER_PARAMETER_MAX;
     return true;
@@ -1071,6 +1083,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             uint64_t strings=0,bits=0,refs=0,maps=0,arrays[XR_RBC_ARRAY_FAMILY_COUNT]={0};
             if (rbc_lir_callable_scope_point(&i) || xr_lir_range_point(c->input, &i) || xr_lir_string_role(c->input, &i) || xr_lir_display_point(c->input, &i) || rbc_lir_map_point(c, &i) || rbc_lir_set_point(c, &i) || rbc_lir_array_point(c, &i) || rbc_lir_aggregate_point(&i) ||
                 rbc_lir_aggregate_state(c->input, c->function, &i)) continue;
+            if (rbc_lir_owned_spawn(c, &i)) continue;
             bool direct = rbc_lir_direct_scalar_call(c, &i);
             for(uint32_t a=0;!direct && a<i.operand_count;++a) {
                 uint32_t v=i.operands[a];XrLirType type=rbc_lir_value_type(c,v);
@@ -1140,6 +1153,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
+            if (rbc_lir_owned_spawn(c, &i)) continue;
             if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
@@ -1468,12 +1482,10 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]], result, 0, 0);
     }
     case XR_LIR_GO: {
-        for (uint32_t p = 0; p < i->operand_count; ++p) {
-            XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-            if (!xr_lir_channel_endpoint(type) && type != XR_LIR_ARRAY) continue;
-            return rbc_lir_value_append(c,(XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN,
-                .source=i->operands[p], .other=i->operand_count == 2 ? i->operands[1-p] : 0,
-                .first=p, .result=i->result, .index=c->functions[i->callee-1]-1});
+        if (rbc_lir_owned_spawn(c, i)) {
+            XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
+                .result=i->result, .index=c->functions[i->callee-1]-1};
+            return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
         }
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "task arguments exceed the scalar register window");
@@ -1715,7 +1727,7 @@ static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstruction
     if (i->op == XR_LIR_CONST &&
         (c->immediates[i->result].known || c->immediates[i->result].pooled) &&
         !c->immediates[i->result].materialize) return true;
-    if(!c->spill_count)return rbc_lir_instruction(c,i);
+    if(!c->spill_count || rbc_lir_owned_spawn(c, i)) return rbc_lir_instruction(c,i);
     uint32_t staged[XR_RBC_REGISTER_COUNT_MAX],count=0;
     RbcLirTemporaryUse use = {0};
     uint32_t immediate = rbc_lir_immediate_operand(c, i);

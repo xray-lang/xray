@@ -267,8 +267,8 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
     for(unsigned pool=0;pool<2;++pool) {
         if (pool == 1 && c->spill_parameter_count) {
             /* Spill parameters open the scalar suffix, where CALL places the
-             * caller's outgoing spill arguments. Only plain scalar functions
-             * take them, so no other value can claim a register home first. */
+             * caller's outgoing spill arguments. A typed task entry also
+             * initializes this prefix from its captured argument span. */
             XR_DCHECK(c->spill_count == c->reference_spill_count, "the reference prefix precedes scalar spills");
             for (uint32_t p = c->scalar_parameter_count; p < c->view.parameter_count; ++p) {
                 uint32_t value = c->view.parameters[p];

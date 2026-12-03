@@ -165,9 +165,7 @@ struct XrRbcExecution {
     XrtModuleLayout *layout;
     XrtModuleState *state;
     XrRbcExecution *retired_tasks, *retired_next;
-    XrtManagedHeader *task_argument;
-    uint32_t task_owner_index;
-    bool task_argument_busy;
+    struct RbcTaskArguments *task_arguments;
     XrtExecutionFailure scope_failure;
     XrtModuleState *task_state; /* Borrow from the owner of this invocation. */
     XrRbcCodeLease code_lease;
@@ -713,12 +711,25 @@ static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
     return true;
 }
 
+typedef struct {
+    XrtManagedHeader *owner;
+    XrtExternalOwner place;
+    uint64_t bits;
+    bool busy;
+} RbcTaskArgument;
+
 typedef struct RbcTaskArguments {
-    uint32_t owner_index, count;
-    uint64_t scalar;
+    XrRbcExecution *root;
+    XrtBillingOwner *billing;
+    uint32_t count, worker, source, references;
+    size_t bytes;
 } RbcTaskArguments;
-static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, uint32_t worker, XrtValueKind kind, const XrtManagedHeader *, RbcTaskArguments,
-    uint32_t source, XrtTaskId *empty);
+
+static RbcTaskArgument *rbc_task_args(RbcTaskArguments *args) {
+    return (RbcTaskArgument *)(args + 1);
+}
+XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
+    "task argument headers align their trailing formals");
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
@@ -786,8 +797,7 @@ typedef struct RbcPrepareRequest {
     XrtFunction *owned_function;
     XrtModuleLayout *shared_layout;
     XrtModuleState *shared_state;
-    XrtValueKind task_argument_kind;
-    uint32_t task_owner_index;
+    RbcTaskArguments *task_arguments;
 } RbcPrepareRequest;
 static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution **output) {
     const XrRbcModule *module=request->module;
@@ -796,7 +806,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     size_t argument_count=request->argument_count;
     XrtLocationOwner *locations=request->locations;
     if (!output || *output || !locations || !module || !module->functions ||
-        entry >= module->function_count || (argument_count && !arguments))
+        entry >= module->function_count || (argument_count && !arguments && !request->task_arguments))
         return XR_RBC_INVALID;
     const XrRbcFunction *function = &module->functions[entry];
     if (function->cleanup_only) return XR_RBC_INVALID;
@@ -839,15 +849,16 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
             image->types[value_code->homes->result_type-1].kind!=XRT_VALUE_FUNCTION)) ||
         (!inject_state && function->parameter_count &&
          rbc_register_kind(function, function->parameter_count - 1) == XR_RBC_STATE)) return XR_RBC_INVALID;
-    if (request->task_argument_kind && !rbc_task_owned_worker(module,entry,request->task_argument_kind,
-        request->task_owner_index,argument_count)) return XR_RBC_INVALID;
-    for (size_t p = 0; !request->task_argument_kind && p < argument_count; ++p) {
+    if (request->task_arguments && (request->task_arguments->worker != entry ||
+        request->task_arguments->count != argument_count || request->task_arguments->root->module != module))
+        return XR_RBC_INVALID;
+    for (size_t p = 0; !request->task_arguments && p < argument_count; ++p) {
         uint32_t parameter = (uint32_t)(captures + p);
         if ((function->register_kinds && parameter < function->parameter_count &&
              function->register_kinds[parameter] != XR_RBC_BITS) ||
             rbc_requires_typed_value(image, rbc_formal_value_type(value_code, parameter))) return XR_RBC_INVALID;
     }
-    if (function->callable && !request->task_argument_kind) {
+    if (function->callable && !request->task_arguments) {
         XrRbcCallableType type = module->callable_types[function->callable - 1];
         if (rbc_callable_needs_homes(type)) return XR_RBC_INVALID;
         for (size_t p = 0; p < argument_count; ++p)
@@ -935,9 +946,10 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     /* The host is the entry's caller: arguments past the register window go to
      * the spill parameters, which only a capture-free plain function declares. */
     for (size_t i = 0; i < argument_count; ++i) {
-        if (captures + i < function->parameter_count) execution->stack.slots[captures+i].bits = arguments[i];
+        uint64_t bits = request->task_arguments ? rbc_task_args(request->task_arguments)[i].bits : arguments[i];
+        if (captures + i < function->parameter_count) execution->stack.slots[captures+i].bits = bits;
         else execution->stack.spills[function->reference_spill_count + (captures + i - function->parameter_count)] =
-            (XrRbcRegister){.bits = arguments[i]};
+            (XrRbcRegister){.bits = bits};
     }
     execution->task_state = request->shared_state ? request->shared_state : execution->state;
     if (inject_state) execution->stack.slots[argument_count].state =
@@ -1011,12 +1023,14 @@ static void xr_rbc_begin(XrRbcExecution *execution) {
     execution->pending->status = xr_rbc_values_begin(execution->module, &execution->stack,
         (uint32_t)execution->stack.frames[0].function, 0);
     if (execution->pending->status != XR_RBC_OK) return;
-    if (execution->task_argument) {
-        RbcValueActivation *activation=execution->stack.values ? execution->stack.values->top : NULL;
-        if (!activation) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,0);
-        activation->task_argument=(XrtExternalOwner){.owner=&execution->task_argument,
-            .busy=&execution->task_argument_busy,.preflight=rbc_argument_readonly};
-        activation->borrowed_parameters[execution->task_owner_index]=(const uint8_t *)&execution->task_argument;
+    if (execution->task_arguments) {
+        RbcValueActivation *activation = execution->stack.values ? execution->stack.values->top : NULL;
+        if (!activation) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, execution->task_arguments->source);
+        activation->task_arguments = rbc_task_args(execution->task_arguments);
+        for (uint32_t p = 0; p < execution->task_arguments->count; ++p) {
+            RbcTaskArgument *arg = &activation->task_arguments[p];
+            if (arg->owner) activation->borrowed_parameters[p] = (const uint8_t *)&arg->owner;
+        }
     }
     if (execution->stack.entry_function) {
         RbcFunctionCall call={0};
@@ -1164,52 +1178,72 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     return rbc_worker_step(child, NULL);
 }
 
-typedef struct RbcOwnedTaskStart {
-    XrRbcExecution *owner;
-    uint32_t worker;
-    XrtValueKind kind;
-    XrtManagedHeader *argument;
-    RbcTaskArguments arguments;
-} RbcOwnedTaskStart;
-
-static void rbc_drop_owned_start(void *context) {
-    RbcOwnedTaskStart *start=context;
-    xrt_managed_drop(start->argument);
-    xr_free(start);
+/* The queue owns this capture until the first callback returns. A resumed
+ * activation holds its own reference, including when its task handle is gone. */
+static void rbc_task_args_drop(void *context) {
+    RbcTaskArguments *args = context;
+    if (!args || --args->references) return;
+    for (uint32_t p = 0; p < args->count; ++p) xrt_managed_drop(rbc_task_args(args)[p].owner);
+    xrt_managed_metadata_free(args->billing, args, args->bytes);
 }
 
 static XrtTaskStep rbc_start_owned_worker(void *context) {
-    RbcOwnedTaskStart *start=context;
-    XrRbcExecution *owner=start->owner, *child=NULL;
-    uint64_t bits[2] = {0};
-    if (start->arguments.count == 2) bits[1 - start->arguments.owner_index] = start->arguments.scalar;
-    RbcPrepareRequest request={.module=owner->module,.entry=start->worker,.arguments=bits,.argument_count=start->arguments.count,
-        .task_owner_index=start->arguments.owner_index,
-        .locations=owner->pending->locations,.shared_layout=owner->task_state ? owner->layout : NULL,
-        .shared_state=owner->task_state,.task_argument_kind=start->kind};
-    XrRbcStatus status=rbc_prepare(&request,&child);
-    if (status!=XR_RBC_OK)
-        xrt_native_managed_failure(status==XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,0);
-    child->task_argument=start->argument;
-    child->task_owner_index=start->arguments.owner_index;
-    start->argument=NULL;
-    child->stack.task_owner=owner;
-    child->stack.scheduler=owner->stack.scheduler;
+    RbcTaskArguments *args = context;
+    XrRbcExecution *root = args->root, *child = NULL;
+    RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
+        .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
+        .shared_state=root->task_state};
+    XrRbcStatus status = rbc_prepare(&request, &child);
+    if (status != XR_RBC_OK)
+        xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
+    ++args->references;
+    child->task_arguments = args;
+    child->stack.task_owner = root;
+    child->stack.scheduler = root->stack.scheduler;
     return rbc_worker_step(child, NULL);
 }
 
-static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, uint32_t worker, XrtValueKind kind, const XrtManagedHeader *argument,
-    RbcTaskArguments arguments, uint32_t source, XrtTaskId *empty) {
-    RbcOwnedTaskStart *start=xr_malloc(sizeof(*start));
-    if (!start) return XRT_MANAGED_OOM;
-    XrtManagedHeader *header=(XrtManagedHeader *)argument;
-    if (!xrt_managed_retain(header)) { xr_free(start); return XRT_MANAGED_REFCOUNT; }
-    *start=(RbcOwnedTaskStart){stack->task_owner,worker,kind,header,arguments};
-    if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
-    XrtManagedStatus status = xrt_single_spawn_owned(stack->scheduler,rbc_start_owned_worker,start,rbc_drop_owned_start,worker,source,empty);
-    const XrRbcFunction *function = &stack->task_owner->module->functions[worker];
-    if (status == XRT_MANAGED_OK && function->task_name_length)
-        xrt_native_task_name(*empty,function->task_name,function->task_name_length);
+static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t source, XrtTaskId *empty) {
+    if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    size_t count = access.count;
+    if (count > (SIZE_MAX - sizeof(RbcTaskArguments)) / sizeof(RbcTaskArgument)) return XRT_MANAGED_OOM;
+    size_t bytes = sizeof(RbcTaskArguments) + count * sizeof(RbcTaskArgument);
+    void *block = NULL;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(stack->scheduler->values, &billing);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing, bytes, &block);
+    if (status != XRT_MANAGED_OK) return status;
+    RbcTaskArguments *args = block;
+    *args = (RbcTaskArguments){.root=stack->task_owner, .billing=billing, .count=0, .worker=access.index,
+        .source=source, .references=1, .bytes=bytes};
+    const uint32_t *values = rbc_value_arguments(activation->code, access);
+    for (uint32_t p = 0; p < count; ++p) {
+        RbcTaskArgument *arg = &rbc_task_args(args)[p];
+        *arg = (RbcTaskArgument){0};
+        if (rbc_task_argument(args->root->module, activation->code, values[p])) {
+            XrtPlace place;
+            const XrtManagedHeader *header = NULL;
+            status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
+            if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
+            if (status == XRT_MANAGED_OK && !header) status = XRT_MANAGED_ARGUMENT;
+            if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
+            if (status != XRT_MANAGED_OK) {
+                rbc_task_args_drop(args);
+                return status;
+            }
+            arg->owner = (XrtManagedHeader *)header;
+            arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
+        } else {
+            arg->bits = rbc_value_register(stack, activation, values[p])->bits;
+        }
+        ++args->count;
+    }
+    status = xrt_single_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
+        access.index, source, empty);
+    const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
+    if (status == XRT_MANAGED_OK && callee->task_name_length)
+        xrt_native_task_name(*empty, callee->task_name, callee->task_name_length);
     return status;
 }
 
@@ -1329,6 +1363,8 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     }
     owned->consumed = true;
     xr_rbc_stack_free(&owned->stack);
+    rbc_task_args_drop(owned->task_arguments);
+    owned->task_arguments = NULL;
     xrt_module_state_drop(&owned->state);
     XrOsIoStatus status = close_metadata ? xrt_value_root_drain_with(&owned->values, close_metadata) :
         xrt_value_root_drain(&owned->values);
@@ -1338,7 +1374,6 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     xr_rbc_outcome_free(&owned->pending);
     xrt_module_layout_drop(&owned->layout);
     xrt_execution_failure_drop(&owned->scope_failure);
-    xrt_managed_drop(owned->task_argument);
     xrt_managed_drop(owned->owned_function.owner);
     if (owned->code_lease.owner) owned->code_lease.release(owned->code_lease.owner);
     xr_free(owned);

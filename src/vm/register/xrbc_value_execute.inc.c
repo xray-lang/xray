@@ -19,6 +19,8 @@
 #include "xray_native_values.h"
 
 typedef struct RbcValueActivation RbcValueActivation;
+static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
+    uint32_t source, XrtTaskId *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
 typedef struct RbcValuePayload {
     uint8_t *address;
@@ -62,7 +64,7 @@ struct RbcValueActivation {
     const uint8_t **borrowed_parameters;
     RbcParameterStorage *parameter_storage;
     RbcFormalOwner *formal_owners;
-    XrtExternalOwner task_argument;
+    RbcTaskArgument *task_arguments;
     XrtPlaceEdge *edges;
     RbcValuePublication *publications;
     uint8_t *snapshots;
@@ -379,7 +381,7 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     activation->depth = depth;
     activation->frame = NULL;
     activation->frame_locations = (XrtManagedFrameLocations){0};
-    activation->task_argument=(XrtExternalOwner){0};
+    activation->task_arguments = NULL;
     activation->publication_count = 0;
     activation->backings_ready = activation->receiving_call = activation->inline_owner_reads = false;
     activation->invoke_error = activation->invoke_status = 0;
@@ -583,9 +585,9 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS ?
         XRT_PLACE_NONNULL : XRT_PLACE_NULLABLE;
     if (home->parameter && home->parameter <= origin.activation->code->parameter_count &&
-        origin.activation->task_argument.owner && !temporary && !leaf &&
-        origin.activation->borrowed_parameters[home->parameter - 1] == (const uint8_t *)origin.activation->task_argument.owner) {
-        *out=(XrtPlace){.external=&origin.activation->task_argument,.nulls=nulls};
+        origin.activation->task_arguments && !temporary && !leaf &&
+        origin.activation->task_arguments[home->parameter-1].owner) {
+        *out=(XrtPlace){.external=&origin.activation->task_arguments[home->parameter-1].place,.nulls=nulls};
         return XRT_MANAGED_OK;
     }
     const XrRbcHomeLocation location = {origin.activation->code->homes,origin.activation->frame,origin.value,temporary};
@@ -2187,15 +2189,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
-        XrtPlace input;
         XrtTaskId task=0;
-        const XrtManagedHeader *argument=NULL;
-        XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&input);
-        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(input,&argument);
-        RbcTaskArguments arguments = {.owner_index=access.first, .count=access.other ? 2 : 1};
-        if (access.other) arguments.scalar = rbc_value_register(stack, activation, access.other)->bits;
-        if (status==XRT_MANAGED_OK) status=rbc_submit_owned_task(stack,access.index,
-            rbc_value_kind(module,activation->code,access.source),argument,arguments,source,&task);
+        XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source, &task);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         rbc_value_register(stack,activation,access.result)->bits=task;
         stack->frames[stack->depth-1].pc=pc;
