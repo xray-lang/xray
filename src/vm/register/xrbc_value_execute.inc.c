@@ -1210,7 +1210,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         const XrtValueImageType *type = &activation->image->types[home->type - 1];
         if (type->owned_count)
             return xrt_module_initialize_channel_pair(operand->state, access.index, payload.address, payload.size);
-        return xrt_module_initialize_i64_group(operand->state,access.index,(uint32_t)type->field_count,
+        return xrt_module_initialize_scalar_group(operand->state,access.index,(uint32_t)type->field_count,
             payload.address,payload.size);
     }
     if (access.operation==XR_RBC_VALUE_STATE_READ || access.operation==XR_RBC_VALUE_STATE_WRITE) {
@@ -2177,6 +2177,66 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     return XRT_MANAGED_OK;
 }
 
+static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
+    bool create = access.operation == XR_RBC_VALUE_ATOMIC_NEW;
+    XrtValueKind kind = rbc_value_kind(module, activation->code, create ? access.result : access.source);
+    bool flag = kind == XRT_VALUE_ATOMIC_BOOL;
+    uint32_t operand = create ? access.source : access.other;
+    uint64_t bits = operand ? rbc_value_register(stack,activation,operand)->bits : 0;
+    if (flag && bits > 1) return XRT_MANAGED_ARGUMENT;
+    int64_t value;
+    memcpy(&value,&bits,sizeof(value));
+    if (create) {
+        size_t slot = rbc_value_home(activation->code,access.result)->first_owner;
+        if (flag) xrt_native_atomic_bool_new(activation->frame,slot,bits != 0,source);
+        else xrt_native_atomic_i64_new(activation->frame,slot,value,source);
+        return XRT_MANAGED_OK;
+    }
+    RbcValueOrigin origin = rbc_value_origin(activation,access.source);
+    const XrtManagedHeader *borrowed = NULL;
+    XrtManagedStatus status = origin.activation ?
+        rbc_value_borrow_header(origin,rbc_value_home(origin.activation->code,origin.value),&borrowed) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *cell = (XrtManagedHeader *)borrowed;
+    if (access.operation == XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE) {
+        const XrtValueImageType *tuple = &activation->image->types[rbc_value_home(activation->code,access.result)->type - 1];
+        const XrtValueImageSlot *fields = activation->image->slots + tuple->first_field;
+        RbcValuePayload output;
+        status = rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
+        if (status != XRT_MANAGED_OK) return status;
+        if (!output.address || output.size != tuple->size) return XRT_MANAGED_ARGUMENT;
+        uint32_t desired = activation->code->arguments[access.first];
+        bool ok = xrt_native_atomic_compare_exchange(cell,kind,&bits,rbc_value_register(stack,activation,desired)->bits,access.index,source);
+        memset(output.address,0,output.size);
+        if (flag) output.address[fields[0].offset] = bits != 0;
+        else memcpy(output.address + fields[0].offset,&bits,sizeof(bits));
+        output.address[fields[1].offset] = ok;
+        return XRT_MANAGED_OK;
+    }
+    uint64_t previous = 0;
+    switch (access.operation) {
+    case XR_RBC_VALUE_ATOMIC_STORE:
+        if (flag) xrt_native_atomic_bool_store(cell,bits != 0,access.index,source);
+        else xrt_native_atomic_i64_store(cell,value,access.index,source);
+        break;
+    case XR_RBC_VALUE_ATOMIC_LOAD:
+        previous = flag ? (uint64_t)xrt_native_atomic_bool_load(cell,access.index,source) :
+            (uint64_t)xrt_native_atomic_i64_load(cell,access.index,source);
+        break;
+    case XR_RBC_VALUE_ATOMIC_TOGGLE: previous = xrt_native_atomic_bool_toggle(cell,access.index,source); break;
+    default:
+        if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
+        else {
+            XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
+                access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
+            previous = (uint64_t)xrt_native_atomic_i64_rmw(cell,value,op,access.index,source);
+        }
+    }
+    if (access.result) rbc_value_register(stack,activation,access.result)->bits = previous;
+    return XRT_MANAGED_OK;
+}
+
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -2226,33 +2286,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation >= XR_RBC_VALUE_ATOMIC_I64_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_I64_SWAP) {
-        if (access.operation == XR_RBC_VALUE_ATOMIC_I64_NEW) {
-            int64_t initial;
-            memcpy(&initial, &rbc_value_register(stack,activation,access.source)->bits, sizeof(initial));
-            xrt_native_atomic_i64_new(activation->frame, rbc_value_home(activation->code,access.result)->first_owner, initial, source);
-        } else {
-            RbcValueOrigin origin = rbc_value_origin(activation,access.source);
-            const XrtManagedHeader *cell = NULL;
-            XrtManagedStatus status = origin.activation ?
-                rbc_value_borrow_header(origin,rbc_value_home(origin.activation->code,origin.value),&cell) : XRT_MANAGED_ARGUMENT;
-            if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-            if (access.operation == XR_RBC_VALUE_ATOMIC_I64_LOAD)
-                rbc_value_register(stack,activation,access.result)->bits = (uint64_t)xrt_native_atomic_i64_load((XrtManagedHeader *)cell,access.index,source);
-            else {
-                int64_t value;
-                memcpy(&value, &rbc_value_register(stack,activation,access.other)->bits, sizeof(value));
-                if (access.operation == XR_RBC_VALUE_ATOMIC_I64_STORE)
-                    xrt_native_atomic_i64_store((XrtManagedHeader *)cell,value,access.index,source);
-                else {
-                    XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_I64_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
-                        access.operation == XR_RBC_VALUE_ATOMIC_I64_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
-                    int64_t previous = xrt_native_atomic_i64_rmw((XrtManagedHeader *)cell,value,op,access.index,source);
-                    if (access.result) rbc_value_register(stack,activation,access.result)->bits = (uint64_t)previous;
-                }
-            }
-        }
-        stack->frames[stack->depth-1].pc=pc;
+    if (access.operation >= XR_RBC_VALUE_ATOMIC_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE) {
+        XrtManagedStatus status = rbc_value_atomic(module,stack,activation,access,source);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        stack->frames[stack->depth-1].pc = pc;
         return XR_RBC_OK;
     }
     if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {

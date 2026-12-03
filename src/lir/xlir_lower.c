@@ -248,11 +248,11 @@ static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || type == XR_LIR_ATOMIC_I64 ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
         xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || type == XR_LIR_ATOMIC_I64 ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
         xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_STRING_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
@@ -270,7 +270,9 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
     return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
 }
 static XrLirType lower_type(const Lower *c, XrXirType type) {
-    if (xr_xir_atomic_element(c->source->types, type) == XR_XIR_I64) return XR_LIR_ATOMIC_I64;
+    XrXirType atomic = xr_xir_atomic_element(c->source->types, type);
+    if (atomic == XR_XIR_I64) return XR_LIR_ATOMIC_I64;
+    if (atomic == XR_XIR_BOOL) return XR_LIR_ATOMIC_BOOL;
     XrLirType handle = lower_task_type(c, type);
     if (handle) return handle;
     if (xr_xir_type_is_sender(c->source->types, type) || xr_xir_type_is_receiver(c->source->types, type)) {
@@ -856,6 +858,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPE_BEGIN:
         case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
+        case XR_XIR_ATOMIC_TOGGLE: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
         case XR_XIR_ATOMIC_FETCH_SUB: case XR_XIR_ATOMIC_SWAP:
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
@@ -1227,8 +1230,8 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64 && !lower_channel_slot_pair(c, first, count)) {
-                    good = lower_unsupported(c, "module group requires I64 slot payloads");
+                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && !lower_channel_slot_pair(c, first, count)) {
+                    good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }
                 if (!d->slots[slot].mutable) continue;
@@ -1643,7 +1646,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
-                (xr_lir_channel_endpoint(lower_type(c,op->type)) || lower_type(c,op->type) == XR_LIR_ATOMIC_I64))) return true;
+                (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
@@ -3029,26 +3032,28 @@ static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstru
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
         lower_managed_copy(f, b, borrowed, &f->values[result]);
 }
-static XrLirOp lower_i64_atomic_op(XrXirOp op) {
+static XrLirOp lower_atomic_op(XrXirOp op) {
     switch (op) {
-    case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_I64_NEW;
-    case XR_XIR_ATOMIC_LOAD: return XR_LIR_ATOMIC_I64_LOAD;
-    case XR_XIR_ATOMIC_STORE: return XR_LIR_ATOMIC_I64_STORE;
-    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD: return XR_LIR_ATOMIC_I64_FETCH_ADD;
-    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_I64_FETCH_SUB;
-    case XR_XIR_ATOMIC_SWAP: return XR_LIR_ATOMIC_I64_SWAP;
+    case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
+    case XR_XIR_ATOMIC_LOAD: return XR_LIR_ATOMIC_LOAD;
+    case XR_XIR_ATOMIC_STORE: return XR_LIR_ATOMIC_STORE;
+    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD: return XR_LIR_ATOMIC_FETCH_ADD;
+    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_FETCH_SUB;
+    case XR_XIR_ATOMIC_SWAP: return XR_LIR_ATOMIC_SWAP;
+    case XR_XIR_ATOMIC_TOGGLE: return XR_LIR_ATOMIC_TOGGLE;
+    case XR_XIR_ATOMIC_COMPARE_EXCHANGE: return XR_LIR_ATOMIC_COMPARE_EXCHANGE;
     default: return XR_LIR_OP_INVALID;
     }
 }
 
-static bool lower_i64_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
+static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
     const XrXirInstruction *op, XrLirOp physical) {
     Lower *c = f->owner;
-    bool create = physical == XR_LIR_ATOMIC_I64_NEW;
-    uint32_t count = create || physical == XR_LIR_ATOMIC_I64_LOAD ? 1 : 2;
+    bool create = physical == XR_LIR_ATOMIC_NEW;
+    uint32_t count = create ? 1 : xr_xir_atomic_required_operands(op->op);
     const uint32_t *operands = create ? op->args : f->source->operands + op->args[0];
     XrXirType atomic = create ? op->type : xr_xir_operand_type(f->source, operands[0]);
-    if (lower_type(c, atomic) != XR_LIR_ATOMIC_I64) return lower_unsupported(c, "atomic element type");
+    if (!xr_lir_atomic_handle(lower_type(c, atomic))) return lower_unsupported(c, "atomic element type");
     if (!xr_atomic_i64_lock_free()) return lower_unsupported(c, "target has no lock-free i64 atomic");
     int order = create ? 0 : XR_ORDER_SEQ_CST;
     if (!create && op->args[1] > count) {
@@ -3056,7 +3061,7 @@ static bool lower_i64_atomic(LowerFunction *f, uint32_t block, uint32_t instruct
         if (xr_xir_atomic_known_ordering(f->source, c->source->types, xr_xir_operand_type(f->source, last), last, &order) != XR_XIR_OK ||
             order < 0) return lower_unsupported(c, "dynamic atomic memory order");
     }
-    XrLirValue args[2];
+    XrLirValue args[3];
     for (uint32_t a = 0; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
     XrLirInstruction call = {.op=physical, .type=lower_type(c,op->type), .operands=args,
@@ -3095,8 +3100,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         xr_free(args);
         return good;
     }
-    XrLirOp atomic = lower_i64_atomic_op(op->op);
-    if (atomic != XR_LIR_OP_INVALID) return lower_i64_atomic(f, b, i, op, atomic);
+    XrLirOp atomic = lower_atomic_op(op->op);
+    if (atomic != XR_LIR_OP_INVALID) return lower_atomic(f, b, i, op, atomic);
     XrLirOp channel = XR_LIR_OP_INVALID;
     switch (op->op) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
@@ -3704,10 +3709,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
 static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInstruction *op) {
     Lower *c = f->owner;
     uint32_t first = (uint32_t)((uint64_t)op->immediate >> 32), count = (uint32_t)op->immediate;
-    bool channel_pair = lower_channel_slot_pair(c, first, count);
     XrLirValue *elements = lower_alloc(c, count, sizeof(*elements));
     if (!elements) return false;
-    bool good = true;
+    XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
+    bool good = fields != NULL;
     for (uint32_t n = 0; n < count && good; ++n) {
         uint32_t value = f->source->operands[op->args[0] + n];
         if (c->source->declarations->slots[first + n].mutable) {
@@ -3722,7 +3727,9 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
             }
             value = cell->args[0];
         }
-        XrXirType expected = channel_pair ? c->source->declarations->slots[first + n].type : XR_XIR_I64;
+        const XrXirSlot *slot = &c->source->declarations->slots[first + n];
+        XrXirType expected = slot->mutable ? xr_xir_cell_element(c->source->types, slot->type) : slot->type;
+        fields[n] = (XrLirRecordField){.type=lower_type(c,expected)};
         if (xr_xir_operand_type(f->source, value) != expected) {
             good = lower_unsupported(c, "module group value disagrees with its receiving slot");
             break;
@@ -3735,11 +3742,8 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
     }
     XrLirValue args[2] = {f->state, {0}};
     XrLirType type = XR_LIR_TYPE_INVALID;
-    if (good && channel_pair) {
-        const XrXirSlot *slots = c->source->declarations->slots + first;
-        const XrLirRecordField fields[] = {{.type=lower_type(c,slots[0].type)},{.type=lower_type(c,slots[1].type)}};
-        good = lower_build(c, xr_lir_tuple_type(c->module, fields, 2, &type));
-    } else if (good) good = lower_build(c, xr_lir_tuple_i64_type(c->module, count, &type));
+    if (good) good = lower_build(c, xr_lir_tuple_type(c->module, fields, count, &type));
+    xr_free(fields);
     /* Pack already evaluated fields into the existing atomic publication carrier. */
     XrLirInstruction tuple = {.op=XR_LIR_RECORD_NEW, .type=type,
         .operands=elements, .operand_count=count, .source=lower_source(c)};

@@ -333,6 +333,16 @@ XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, 
  * real Cell/Env owner alive for the complete descriptor lifetime. */
 XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *, uint32_t source_id);
 
+XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *, size_t slot, bool value, uint32_t source_id);
+XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
+XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *, bool value, uint32_t ordering, uint32_t source_id);
+XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *, bool value, uint32_t ordering, uint32_t source_id);
+XRAY_API bool xrt_native_atomic_bool_toggle(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
+/* The caller prepares its scalar result destination before invoking CAS.
+ * On a mismatch expected receives the observed value without changing the cell. */
+XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *, XrtValueKind, uint64_t *expected,
+    uint64_t desired, uint32_t ordering, uint32_t source_id);
+
 typedef enum XrtAtomicI64Rmw {
     XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_SUB, XRT_ATOMIC_I64_EXCHANGE
 } XrtAtomicI64Rmw;

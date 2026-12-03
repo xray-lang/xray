@@ -63,7 +63,7 @@ struct XrtNativeValues {
     size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
     XrtBackingTypes backings;
     XrtChannelTypes channels;
-    XrtManagedOps *atomic_i64_ops;
+    XrtManagedOps *atomic_cell_ops;
     XrtValuePlan *channel_i64, *channel_string;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
@@ -1392,8 +1392,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
         if (code.context) code.drop(code.context);
     }
     xrt_channel_types_drop(&values->channels);
-    xrt_managed_ops_drop(values->atomic_i64_ops);
-    values->atomic_i64_ops = NULL;
+    xrt_managed_ops_drop(values->atomic_cell_ops);
+    values->atomic_cell_ops = NULL;
     xrt_value_plan_drop(values->channel_i64);
     values->channel_i64 = NULL;
     xrt_value_plan_drop(values->channel_string);

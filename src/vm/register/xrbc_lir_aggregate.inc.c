@@ -10,7 +10,7 @@
  * physical offsets. Those facts come exclusively from the common image. */
 static bool rbc_lir_inline_type(const XrLirModule *module,XrLirType type) {
     XrLirTypeView shape = {0};
-    return type == XR_LIR_ATOMIC_I64 || xr_lir_inline_aggregate_type(module,type) || xr_lir_class_payload(module,type,NULL) ||
+    return xr_lir_atomic_handle(type) || xr_lir_inline_aggregate_type(module,type) || xr_lir_class_payload(module,type,NULL) ||
         (xr_lir_type_view(module,type,&shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_SUM);
 }
 static bool rbc_lir_aggregate_point(const XrLirInstructionView *instruction) {

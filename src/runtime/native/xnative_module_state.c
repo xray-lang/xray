@@ -194,10 +194,10 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
         } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_ATOMIC_I64) {
+        } else if (xrt_value_kind_is_atomic(spec->kind)) {
             XrtManagedHeader *owner;
             memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_native_atomic_i64_matches(owner)) return XRT_MANAGED_ARGUMENT;
+            if (!xrt_native_atomic_matches(owner,spec->kind)) return XRT_MANAGED_ARGUMENT;
         } else if (xrt_value_kind_is_channel_endpoint(spec->kind)) {
             XrtManagedHeader *owner;
             memcpy(&owner, top->value, sizeof(owner));
@@ -465,13 +465,11 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
     --state->remaining[spec->module];
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, uint32_t first,
-    uint32_t count, const void *values, size_t value_size) {
+static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uint32_t first,
+    uint32_t count, const void *values, size_t value_size, bool i64_only) {
     if (!state || state->owner != state || state->busy || !count || !values || first >= state->layout->view.slot_count ||
         count > state->layout->view.slot_count - first) return XRT_MANAGED_ARGUMENT;
-    size_t bytes = 0;
-    if (!module_extent(&bytes, count, sizeof(int64_t))) return XRT_MANAGED_OVERFLOW;
-    if (value_size != bytes) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = 0, alignment = 1;
     uint32_t module = state->layout->view.slots[first].module;
     if (state->modules[module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
     bool initialize = false;
@@ -479,10 +477,18 @@ XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, 
         uint32_t slot = first + n;
         const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
         uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
-        if (spec->module != module || module_slot_type(state, slot)->spec.kind != XRT_VALUE_I64 ||
-            state->flags[slot] != required) return XRT_MANAGED_ARGUMENT;
+        XrtValueKind kind = module_slot_type(state, slot)->spec.kind;
+        if (spec->module != module || state->flags[slot] != required ||
+            (kind != XRT_VALUE_I64 && (i64_only || kind != XRT_VALUE_BOOL))) return XRT_MANAGED_ARGUMENT;
+        if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
+        if (bytes > value_size || spec->size > value_size - bytes ||
+            (kind == XRT_VALUE_BOOL && ((const unsigned char *)values)[bytes] > 1)) return XRT_MANAGED_ARGUMENT;
+        bytes += spec->size;
+        if (alignment < spec->alignment) alignment = spec->alignment;
         initialize |= !(spec->flags & XRT_MODULE_SLOT_MUTABLE);
     }
+    if (!module_align(&bytes, alignment)) return XRT_MANAGED_OVERFLOW;
+    if (value_size != bytes) return XRT_MANAGED_ARGUMENT;
     /* Sources may alias any mutable binding: snapshot the entire group before
      * publishing an immutable member. Reservation failure changes no slot. */
     state->busy = true;
@@ -490,10 +496,14 @@ XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, 
     XrtManagedStatus status = initialize ? xrt_managed_metadata_allocate(state->billing, bytes, &prepared) : XRT_MANAGED_OK;
     if (status == XRT_MANAGED_OK) {
         if (initialize) memcpy(prepared, values, bytes);
-        for (uint32_t n = 0; n < count; ++n)
-            if (!(state->layout->view.slots[first + n].flags & XRT_MODULE_SLOT_MUTABLE))
-                memcpy(module_payload(state, first + n),
-                    (const unsigned char *)prepared + (size_t)n * sizeof(int64_t), sizeof(int64_t));
+        size_t offset = 0;
+        for (uint32_t n = 0; n < count; ++n) {
+            const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
+            (void)module_align(&offset, slot->alignment); /* proved in preflight */
+            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE))
+                memcpy(module_payload(state, first + n), (const unsigned char *)prepared + offset, slot->size);
+            offset += slot->size;
+        }
         for (uint32_t n = 0; n < count; ++n) {
             state->flags[first + n] = SLOT_CONSTRUCTED | SLOT_PUBLISHED;
             state->publication[state->publication_count++] = first + n;
@@ -503,6 +513,14 @@ XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, 
     }
     state->busy = false;
     return status;
+}
+XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, uint32_t first,
+    uint32_t count, const void *values, size_t value_size) {
+    return module_initialize_scalar_group(state, first, count, values, value_size, true);
+}
+XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *state, uint32_t first,
+    uint32_t count, const void *values, size_t value_size) {
+    return module_initialize_scalar_group(state, first, count, values, value_size, false);
 }
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *state, uint32_t first,
     const void *values, size_t value_size) {

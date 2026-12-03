@@ -28,6 +28,12 @@ static inline memory_order xr_atomic_success_order(uint32_t order) {
     default: return memory_order_seq_cst;
     }
 }
+/* A failed comparison only reads. Strip the write component of Release and AcqRel. */
+static inline memory_order xr_atomic_failure_order(uint32_t order) {
+    if (order == XR_ORDER_RELEASE) return memory_order_relaxed;
+    if (order == XR_ORDER_ACQUIRE_RELEASE) return memory_order_acquire;
+    return xr_atomic_success_order(order);
+}
 static inline bool xr_atomic_i64_lock_free(void) {
     _Atomic(uint64_t) bits;
     atomic_init(&bits, 0);

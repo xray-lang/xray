@@ -230,10 +230,10 @@ static void c_format(LirC *c, const char *format, ...) {
     c_bytes(c, buffer, (size_t) length);
 }
 static bool c_managed_leaf(XrLirType type) {
-    return xr_lir_channel_endpoint(type) || type == XR_LIR_ATOMIC_I64 || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
+    return xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(type) || type == XR_LIR_ATOMIC_I64) return "XrtManagedHeader *";
+    if (xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
     if (xr_lir_task_type(type)) return "XrtTaskId";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
@@ -828,8 +828,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             else if (!c->export_symbol)
                 c->runtime = true;
             break;
-        case XR_LIR_ATOMIC_I64_NEW: case XR_LIR_ATOMIC_I64_LOAD: case XR_LIR_ATOMIC_I64_STORE:
-        case XR_LIR_ATOMIC_I64_FETCH_ADD: case XR_LIR_ATOMIC_I64_FETCH_SUB: case XR_LIR_ATOMIC_I64_SWAP:
+        case XR_LIR_ATOMIC_NEW: case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
+        case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
+        case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
             c->runtime = c->atomics = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "atomic source map overflow");
@@ -1068,7 +1069,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_i64_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1557,35 +1558,52 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", %" PRIu32 ");\n", source);
 }
 
+static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    bool flag = (v->op == XR_LIR_ATOMIC_NEW ? v->type : c_value_type(c, v->operands[0])) == XR_LIR_ATOMIC_BOOL;
+    const char *element = flag ? "bool" : "i64";
+    if (v->op == XR_LIR_ATOMIC_COMPARE_EXCHANGE) {
+        c_text(c, "    { uint64_t observed = (uint64_t)");
+        c_value(c, v->operands[1]);
+        c_text(c, "; bool success = xrt_native_atomic_compare_exchange(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", XRT_VALUE_ATOMIC_%s, &observed, (uint64_t)", flag ? "BOOL" : "I64");
+        c_value(c, v->operands[2]);
+        c_format(c, ", %u, %u); ", (uint32_t)v->bits, source);
+        if (flag) c_format(c, "v%u.f0 = observed != 0; ", v->result);
+        else c_format(c, "memcpy(&v%u.f0, &observed, sizeof(observed)); ", v->result);
+        c_format(c, "v%u.f1 = success; }\n", v->result);
+        return;
+    }
+    if (v->op == XR_LIR_ATOMIC_NEW) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_atomic_%s_new(xrl_frame, %zu, ", element, c->homes->values[v->result].first_owner);
+    } else if (v->op == XR_LIR_ATOMIC_LOAD) {
+        c_format(c, "    v%u = xrt_native_atomic_%s_load(", v->result, element);
+    } else if (v->op == XR_LIR_ATOMIC_STORE) {
+        c_format(c, "    xrt_native_atomic_%s_store(", element);
+    } else {
+        if (v->result) c_format(c, "    v%u = ", v->result);
+        else c_text(c, "    (void)");
+        c_text(c, !flag ? "xrt_native_atomic_i64_rmw(" :
+            v->op == XR_LIR_ATOMIC_TOGGLE ? "xrt_native_atomic_bool_toggle(" : "xrt_native_atomic_bool_swap(");
+    }
+    c_value(c, v->operands[0]);
+    if (v->operand_count == 2) {
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+    }
+    if (!flag && v->op >= XR_LIR_ATOMIC_FETCH_ADD)
+        c_text(c, v->op == XR_LIR_ATOMIC_FETCH_ADD ? ", XRT_ATOMIC_I64_ADD" :
+            v->op == XR_LIR_ATOMIC_FETCH_SUB ? ", XRT_ATOMIC_I64_SUB" : ", XRT_ATOMIC_I64_EXCHANGE");
+    if (v->op != XR_LIR_ATOMIC_NEW) c_format(c, ", %u", (uint32_t)v->bits);
+    c_format(c, ", %u);\n", source);
+}
+
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
-    if (xr_lir_atomic_i64_op(v->op)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        if (v->op == XR_LIR_ATOMIC_I64_NEW) {
-            c_values_ensure(c, source);
-            c_format(c, "    xrt_native_atomic_i64_new(xrl_frame, %zu, ", c->homes->values[v->result].first_owner);
-        } else if (v->op == XR_LIR_ATOMIC_I64_LOAD) {
-            c_format(c, "    v%u = xrt_native_atomic_i64_load(", v->result);
-        } else if (v->op == XR_LIR_ATOMIC_I64_STORE) {
-            c_text(c, "    xrt_native_atomic_i64_store(");
-        } else {
-            if (v->result) c_format(c, "    v%u = ", v->result);
-            else c_text(c, "    (void)");
-            c_text(c, "xrt_native_atomic_i64_rmw(");
-        }
-        c_value(c, v->operands[0]);
-        if (v->operand_count == 2) {
-            c_text(c, ", ");
-            c_value(c, v->operands[1]);
-        }
-        if (v->op >= XR_LIR_ATOMIC_I64_FETCH_ADD)
-            c_text(c, v->op == XR_LIR_ATOMIC_I64_FETCH_ADD ? ", XRT_ATOMIC_I64_ADD" :
-                v->op == XR_LIR_ATOMIC_I64_FETCH_SUB ? ", XRT_ATOMIC_I64_SUB" : ", XRT_ATOMIC_I64_EXCHANGE");
-        if (v->op != XR_LIR_ATOMIC_I64_NEW) c_format(c, ", %u", (uint32_t)v->bits);
-        c_format(c, ", %u);\n", source);
-        return;
-    }
+    if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {
