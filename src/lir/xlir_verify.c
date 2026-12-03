@@ -215,9 +215,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 count != arms + 1 || fields[0].type != XR_LIR_I64) return false;
             for (uint32_t i = 0; i < arms; ++i) {
                 XrLirChannelArm arm = xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type);
+                XrLirType element = arm >= XR_LIR_SELECT_STRING_RECEIVE ? XR_LIR_STRING : XR_LIR_I64;
                 if (!arm || xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
                     shape.kind != XR_LIR_TYPE_NULLABLE ||
-                    shape.element != (arm >= XR_LIR_SELECT_STRING_RECEIVE ? XR_LIR_STRING : XR_LIR_I64)) return false;
+                    shape.element != element) return false;
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
