@@ -436,14 +436,6 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
 
 #include "xlir_c_channel_select.inc.c"
 
-static void c_task_source_name(LirC *c, const XrLirInstructionView *v) {
-    const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
-    if (!worker->task_name_length) return;
-    c_format(c, "    xrt_native_task_name(v%" PRIu32 ", ", v->result);
-    c_path(c, &(XrLirSource){.path=worker->name + worker->task_name_offset, .path_length=worker->task_name_length});
-    c_format(c, ", %" PRIu32 ");\n", worker->task_name_length);
-}
-
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
@@ -456,7 +448,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, ";\n      if (!xrt_managed_retain(argument)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
                 "      v%" PRIu32 " = xrt_native_task_spawn_owned(xrl_owned_start%" PRIu32
                 ", argument, xrl_drop_arg%" PRIu32 ", %" PRIu32 "); }\n", site, v->result, v->callee, v->callee, site);
-            c_task_source_name(c, v);
+
             return;
         }
         bool step = v->bits == XR_LIR_GO_MAY_SUSPEND;
@@ -464,7 +456,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             step ? "xrt_native_task_spawn_step" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);
         c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
-        c_task_source_name(c, v);
+
         return;
     }
     uint32_t arg = v->operands[0];
