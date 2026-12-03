@@ -470,6 +470,12 @@ add_test(NAME test_lir_cli_enum_error_union
 set_tests_properties(test_lir_cli_enum_error_union PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership;errors")
 
+add_test(NAME test_lir_cli_readme_tasks
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_readme_copy.py
+        --root ${PROJECT_SOURCE_DIR} --binary $<TARGET_FILE:xray>
+        --output ${PROJECT_BINARY_DIR}/readme-tasks)
+set_tests_properties(test_lir_cli_readme_tasks PROPERTIES TIMEOUT 120 LABELS "cli;lir;native;coroutine")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
