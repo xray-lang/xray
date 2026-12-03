@@ -1,0 +1,31 @@
+import { File, exists } from io
+import os
+import path
+import time
+
+fn blocked(pipeName: string) -> i64 {
+    const file = File.open(path.from(pipeName))!
+    const entered = File.openWrite(path.from("entered"), false)!
+    entered.close()
+    const bytes = file.read(1)!
+    file.close()
+    if (len(bytes) == 1 && bytes[0] == 65) { return 65 }
+    return -1
+}
+
+fn peer() -> i64 {
+    while (!exists(path.from("observe"))) { time.sleep(1) }
+    const progress = File.openWrite(path.from("progress"), false)!
+    progress.close()
+    return 1
+}
+
+fn run() {
+    const pipeName = os.getenv("XRAY_TEST_READ_PIPE")!
+    const reader = go blocked(pipeName)
+    const other = go peer()
+    print(await reader)
+    print(await other)
+}
+
+run()
