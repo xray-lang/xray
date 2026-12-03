@@ -6,6 +6,7 @@
 #include "runtime/native/xnative_channel_task.h"
 #include "runtime/native/xnative_execution.h"
 #include "os/os_time.h"
+#include "xray_native_channel.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -167,6 +168,25 @@ static void test_select(Fixture *f) {
     expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT); release_selection(&s); pair_drop(f);
 }
 
+static void facade_wakeup_retry(Fixture *f) {
+    pair_new(f, 1);
+    uint64_t start = f->now;
+    XrtChannelI64Select token = {0};
+    XrtChannelI64SelectArm arm = {.kind=XRT_SELECT_I64_RECEIVE, .endpoint=f->pair.receiver};
+    (void)xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 10, &token, 1);
+    CHECK(token.ready);
+    f->now += 7 * MS;
+    expect_try_send(f, 42, XRT_CHANNEL_SENT);
+    wait_ready(f, token.ready);
+    expect_try_recv(f, 42, XRT_CHANNEL_VALUE);
+    (void)xrt_native_channel_i64_select_resume(&token, 1);
+    CHECK(token.ready);
+    wait_ready(f, token.ready);
+    XrtChannelI64SelectResult outcome = xrt_native_channel_i64_select_resume(&token, 1);
+    CHECK(!token.selection && !token.ready && !outcome.received && outcome.arm == 1);
+    CHECK(f->now == start + 10 * MS);
+    pair_drop(f);
+}
 static void test_clock_failure(Fixture *f) {
     pair_new(f, 1);
     XrtChannelTaskWait w = {0};
@@ -228,7 +248,7 @@ static void virtual_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks(); f->now = 10 * MS;
     OK(xrt_single_timer_clock(f->scheduler, (XrtTimerClock){simulated_now, simulated_sleep, f}));
-    test_operations(f); test_select(f); test_clock_failure(f); test_rollback_and_shutdown(f);
+    test_operations(f); test_select(f); facade_wakeup_retry(f); test_clock_failure(f); test_rollback_and_shutdown(f);
 }
 typedef struct TimedFrame {
     Fixture *fixture;

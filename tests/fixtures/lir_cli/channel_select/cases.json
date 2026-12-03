@@ -1,0 +1,37 @@
+{
+  "buffered": {
+    "exit": 0,
+    "stdout": "1\n2\n-7000000000\n4\n",
+    "stderr": ""
+  },
+  "peer_select": {
+    "exit": 0,
+    "stdout": "1\n9000000000\n7\n",
+    "stderr": ""
+  },
+  "timeout": {
+    "exit": 0,
+    "stdout": "2\n0\n",
+    "stderr": ""
+  },
+  "impossible": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0701: no select arm can become ready\n"
+  },
+  "closed_send": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+  },
+  "arms_nine": {
+    "exit": 0,
+    "stdout": "-42\n0\n",
+    "stderr": ""
+  },
+  "stolen_wake": {
+    "exit": 0,
+    "stdout": "11\n1\n99\n25\n7\n",
+    "stderr": ""
+  }
+}
