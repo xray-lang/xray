@@ -29,6 +29,20 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
+struct XrtManagedOps {
+    _Atomic(int32_t) references;
+    XrtBillingOwner *billing;
+    XrtRuntimeTypePlan *plan;
+    XrtManagedOps *next;
+    /* The last static layout this descriptor's immutable plan matched. */
+    _Atomic(const XrtRuntimeTypeSpec *) verified;
+};
+/* The answer xrt_managed_layout_matches_static has already cached: true only
+ * when this owner's descriptor matched the static layout before. */
+static inline bool xrt_managed_layout_known(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
+    return owner && owner->ops &&
+        atomic_load_explicit(&((XrtManagedOps *)owner->ops)->verified, memory_order_relaxed) == expected;
+}
 
 /* Trusted contiguous-tail producers publish their initialized row count after
  * installing each row, even on pending objects. Only this prefix owns child

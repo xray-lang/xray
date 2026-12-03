@@ -40,7 +40,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     switch (winner.choice) {
     case XRT_CHANNEL_SELECTED:
-        if (kind == XRT_CHANNEL_ARM_SEND) (void)channel_i64_result(true, winner.result, 0, source);
+        if (kind == XRT_CHANNEL_ARM_SEND) (void)xrt_channel_i64_outcome(true, winner.result, 0, source);
         return result;
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
