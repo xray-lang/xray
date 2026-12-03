@@ -66,6 +66,7 @@ typedef struct SourceChannelDeclaration {
 
 typedef struct SourceContext {
     XrModuleGraph *graph;
+    const XrNativePackagePlan *native_package; /* Borrowed for this project file check. */
     XrHirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
     XrXirEffects *semantic_prepare; /* Private numeric owner before lifetime relocation. */
     XrHirBody *typed_body; /* Closed before this construction replaces its type view. */

@@ -189,9 +189,9 @@ static XrSourceCompileStatus source_compile(
             .authority = xr_source_authority_entry(authority), .context = request->context,
             .stdlib_path = stdlib, .lockfile = xr_source_authority_lockfile(authority),
             .linkage_kind = XR_XIR_PROGRAM, .libraries = request->libraries, .target = request->target};
-        detail.source.status = validation_only ? xr_xir_compile_source_validate(&input,
-            &detail.source.diagnostic, &detail.source.failure) :
-            xr_xir_compile_source_check(&input, &source, &detail.source.diagnostic, &detail.source.failure);
+        const XrProject *project = xr_source_authority_project(authority);
+        detail.source.status = xr_xir_compile_source_project_file(&input, project ? project->native_plan : NULL,
+            validation_only ? NULL : &source, &detail.source.diagnostic, &detail.source.failure);
         status = xr_source_compile_from_xir(detail.source.status, detail.source.failure.origin);
     }
     if (owns_session) xr_compile_session_free(session);
