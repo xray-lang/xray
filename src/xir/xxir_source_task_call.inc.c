@@ -143,6 +143,8 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
         child = (SourceExpectedType) {true, task_context->element, context.infer_result, false};
     SourceDirectArguments prepared = {0};
     uint32_t function=target ? target->index : UINT32_MAX;
+    if (target && (ctx->identities[function].promises & XR_XIR_FUNCTION_PACKAGE_C))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
     if (target) {
         SourceDirectRequest direct = {function, {0}, NULL, child, true, NULL};
         if (!source_direct_arguments(ctx, call, &direct, &prepared)) return false;
