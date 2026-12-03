@@ -842,6 +842,8 @@ jobs:
       - name: Verify exact CLI and current gates
         id: current
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence
+      - name: Check native callback frame retirement
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_single_tasks|native_execution_scope)$'
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
