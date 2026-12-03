@@ -245,6 +245,15 @@ static bool native_command_run(NativeCommand *command, const char *step, bool pr
     return native_command_run_capture(command, step, prepared, NULL);
 }
 
+#if XR_OS_MACOS
+/* An admitted package object exposes stable names. Its alias list binds the
+ * generated program's local declaration IDs without changing ordinary links. */
+static bool native_package_link_aliases(NativeCommand *command, const char *path) {
+    return !path || (native_arg(command, "-Xlinker") && native_arg(command, "-alias_list") &&
+        native_arg(command, "-Xlinker") && native_arg(command, path));
+}
+#endif
+
 static bool native_compile(NativeCommand *command, const XtcHostToolchainView *host,
     const NativeInputs *inputs, const char *source, const char *object) {
 #if XR_OS_WINDOWS
@@ -324,10 +333,7 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
 #else
     bool okay = native_arg(command, object) && native_arg(command, "-o") && native_arg(command, output);
 #if XR_OS_MACOS
-    if (okay) okay = native_arg(command, "-Wl,-dead_strip");
-    if (okay && package_aliases)
-        okay = native_arg(command, "-Xlinker") && native_arg(command, "-alias_list") &&
-            native_arg(command, "-Xlinker") && native_arg(command, package_aliases);
+    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_package_link_aliases(command, package_aliases);
 #else
     if (okay) okay = native_arg(command, "-Wl,--gc-sections");
 #endif
