@@ -101,6 +101,25 @@ static bool native_values_accepts_work(const XrtValueRoot *owner) {
         (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle));
 }
 
+static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBillingOwner *billing) {
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(billing,sizeof(struct XrtNativeValues),&memory);
+    if (status != XRT_MANAGED_OK) {
+        xrt_billing_owner_drop(billing);
+        return status;
+    }
+    struct XrtNativeValues *values = memory;
+    *values = (struct XrtNativeValues){.billing=billing};
+    owner->managed = values;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *owner,XrtBillingOwner *billing) {
+    if (!xrt_value_root_empty(owner) || !billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
+    return native_values_initialize(owner,billing);
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
     if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
     if (!owner->managed) {
@@ -114,16 +133,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
         }
         XrtManagedStatus status = xrt_billing_owner_new(NULL, limit, &billing);
         if (status != XRT_MANAGED_OK) return status;
-        void *memory = NULL;
-        status = xrt_managed_metadata_allocate(billing, sizeof(struct XrtNativeValues), &memory);
-        if (status != XRT_MANAGED_OK) {
-            xrt_billing_owner_drop(billing);
-            return status;
-        }
-        memset(memory, 0, sizeof(struct XrtNativeValues));
-        struct XrtNativeValues *values = memory;
-        values->billing = billing;
-        owner->managed = values;
+        status = native_values_initialize(owner,billing);
+        if (status != XRT_MANAGED_OK) return status;
     }
     *output = owner->managed->billing;
     return XRT_MANAGED_OK;

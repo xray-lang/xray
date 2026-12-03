@@ -566,6 +566,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_SENDER_STRING: kind = "SENDER_STRING"; break;
         case XR_LIR_RECEIVER_STRING: kind = "RECEIVER_STRING"; break;
         case XR_LIR_STRING: kind = "STRING"; break;
+        case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
         default: kind = xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" : "I64"; break;
         }
         c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind, types[a] == XR_LIR_I64 ? "scalar" : "managed");
@@ -906,13 +907,21 @@ static void c_task_source_name(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", %" PRIu32 ");\n", worker->task_name_length);
 }
 
-/* This closed subset has no panic, suspension, managed values or shared
- * state. Its generated entry needs only its own C stack and copied scalars. */
-static bool c_isolated_scalar_worker(const XrLirFunctionData *f) {
+/* Both background entry kinds use a closed body and a private C stack. Only
+ * atomic entries may access shared objects, through their retained formals. */
+static bool c_background_worker(const XrLirFunctionData *f, bool atomic) {
     if (f->kind==XR_LIR_FUNCTION_EXTERNAL || f->result!=XR_LIR_I64 || f->has_cleanups || f->error) return false;
-    for (uint32_t p=0;p<f->parameter_count;++p) if (f->parameter_types[p]!=XR_LIR_I64) return false;
+    bool has_atomic = false;
+    for (uint32_t p=0;p<f->parameter_count;++p) {
+        XrLirType type = f->parameter_types[p];
+        if (atomic && type == XR_LIR_ATOMIC_I64) has_atomic = true;
+        else if (type != XR_LIR_I64) return false;
+    }
+    if (atomic && !has_atomic) return false;
     for (uint32_t i=0;i<f->value_count;++i) {
-        if (f->values[i].type<XR_LIR_I1 || f->values[i].type>XR_LIR_U64) return false;
+        const XrLirValueData *value = &f->values[i];
+        if (atomic && value->type == XR_LIR_ATOMIC_I64) continue;
+        if (value->type<XR_LIR_I1 || value->type>XR_LIR_U64) return false;
     }
     for (uint32_t b=0;b<f->block_count;++b) {
         const XrLirBlockData *block=&f->blocks[b];
@@ -921,6 +930,14 @@ static bool c_isolated_scalar_worker(const XrLirFunctionData *f) {
             case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
             case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
             case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
+            case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
+            case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
+                if (!atomic) return false;
+                break;
+            case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
+                if (!atomic || f->values[block->instructions[i].view.operands[0]-1].type != XR_LIR_ATOMIC_I64)
+                    return false;
+                break;
             default: return false;
             }
         }
@@ -973,7 +990,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c,", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",worker.operand_count,site,v->result,group);
             return;
         }
-        if (v->bits == XR_LIR_GO_SYNC && c_isolated_scalar_worker(target)) {
+        if (v->bits == XR_LIR_GO_SYNC && c_background_worker(target,false)) {
             c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
                 v->result, group, v->callee);
         } else {
@@ -1149,8 +1166,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         const char *affinity = main ? "_main" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
+            const char *route = v->bits == XR_LIR_GO_SYNC && c_background_worker(worker,true) ? "_atomic" : affinity;
             c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments(xrl_mixed_start%" PRIu32 ", ",
-                v->result, affinity, v->callee);
+                v->result, route, v->callee);
             c_task_mixed_arguments(c, v, worker->parameter_types);
             c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
             c_task_source_name(c, v);
@@ -1167,7 +1185,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
         bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
-        const char *kind = step ? "_step" : !main && c_isolated_scalar_worker(worker) ? "_scalar" : "";
+        const char *kind = step ? "_step" : !main && c_background_worker(worker,false) ? "_scalar" : "";
         c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
             affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);

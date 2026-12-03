@@ -172,7 +172,7 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY
+    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
@@ -187,6 +187,10 @@ XRAY_API XrtTaskId xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativeTas
 XRAY_API XrtTaskId xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+/* The admitted step may use its retained Atomic<i64> arguments and copied
+ * scalars. It completes synchronously with a scalar result. */
+XRAY_API XrtTaskId xrt_native_task_spawn_atomic_arguments(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_main_arguments(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);

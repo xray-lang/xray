@@ -569,6 +569,13 @@ add_test(NAME test_lir_cli_atomic_i64
         --output ${PROJECT_BINARY_DIR}/lir-cli-atomic-i64)
 set_tests_properties(test_lir_cli_atomic_i64 PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_atomic_task_workers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_atomic_task_workers.py
+        $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/handshake.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        "${CMAKE_C_COMPILER}")
+set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

@@ -81,6 +81,9 @@ XR_FUNC XrtManagedStatus xrt_single_spawn_main_owned(XrtSingleScheduler *, XrtNa
  * retires the context on every submission or execution outcome. */
 XR_FUNC XrtManagedStatus xrt_single_spawn_scalar_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_single_spawn_atomic_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC void xrt_atomic_task_publish_arguments(void *context);
 /* Owner-thread event sources resolve a promise exactly once. Resolving
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */

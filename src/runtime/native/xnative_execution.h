@@ -230,6 +230,10 @@ XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
 XR_FUNC bool xrt_execution_root_driver(const struct XrtSingleScheduler *);
 XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, XrtSynchronousRoot,
     XrtExecutionCaught, void *context, XrtExecutionFailure *failure);
+/* A verified atomic step has private value and recovery state. It borrows
+ * only the execution's billing owner and source locations. */
+XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const XrtSourceMap *,
+    XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id);
