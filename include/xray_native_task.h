@@ -223,6 +223,10 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t fra
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskId, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
+/* A ready outcome borrows the producer's failure while the caller owns the
+ * Task. A cancelled waiter has its own outcome even if the child is pending. */
+XRAY_API bool xrt_native_task_await_probe(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
+_Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId, XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);

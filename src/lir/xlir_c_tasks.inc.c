@@ -31,7 +31,8 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
-        op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE;
+        op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
+        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_AWAIT_RAISE;
 }
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
@@ -181,7 +182,8 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_SCOPE_JOIN || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT || c_task_call_site(c, v);
+    return v->op == XR_LIR_SCOPE_JOIN || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
+        v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || c_task_call_site(c, v);
 }
 
 static bool c_task_spilled(const LirC *c, uint32_t id, uint32_t pc) {
@@ -1190,6 +1192,24 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t arg = v->operands[0];
+    if (v->op == XR_LIR_TASK_AWAIT_RAISE) {
+        if (c->task_live && c->task_live[arg].spilled)
+            c_format(c, "    if (frame) frame->v%u = 0;\n", arg);
+        c_format(c, "    xrt_native_task_await_raise(v%u, dependency, %u);\n", arg, site);
+        return;
+    }
+    if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) {
+        ++c->task_pc;
+        c_format(c, "    if (!xrt_native_task_await_probe(v%u, &dependency, %u)) {\n"
+            "        if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", arg, site, site);
+        c_task_save(c, site);
+        c_format(c, "        return (XrtTaskStep){.wait_for=v%u, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
+            " .cancel_masked=xrt_native_task_cancel_masked()};\n    }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
+            arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, c->task_pc, c->task_pc);
+        c_task_restore_values(c, site);
+        c_format(c, "xrl_ready%u: v%u = dependency.kind != XRT_TASK_VALUE || dependency.failure;\n", c->task_pc, v->result);
+        return;
+    }
     if (v->op == XR_LIR_PANIC_INFO_MESSAGE) {
         c_values_ensure(c, site);
         c_text(c, "    xrt_native_panic_info_message("); c_value(c, arg);

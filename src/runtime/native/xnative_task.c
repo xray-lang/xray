@@ -962,6 +962,33 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t
     if (ready) xrt_native_task_check_result(*out,source);
     return ready;
 }
+XRAY_API bool xrt_native_task_await_probe(XrtTaskId id, XrtTaskResult *out, uint32_t source) {
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    bool ready = false;
+    if (scheduler && !scheduler->native_cancel_mask && xrt_native_task_take_cancel(source, out)) return true;
+    check_status(xrt_single_poll(scheduler, id, &ready, out), source);
+    return ready;
+}
+
+typedef struct TaskAwaitFailure { XrtTaskResult result; uint32_t source; } TaskAwaitFailure;
+static void task_await_failure(void *context) {
+    const TaskAwaitFailure *failure = context;
+    xrt_native_task_check_result(failure->result, failure->source);
+}
+
+_Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult result, uint32_t source) {
+    TaskAwaitFailure pending = {result, source};
+    XrtExecutionFailure failure = {0};
+    /* Acquire the actual failure before the last handle retires its producer. */
+    if (xrt_execution_task_guard(task_await_failure, &pending, &failure))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = release_owner(xrt_execution_tasks(), id);
+    if (status != XRT_MANAGED_OK) {
+        xrt_execution_failure_drop(&failure);
+        xrt_native_managed_failure(status, source);
+    }
+    xrt_execution_rethrow_take(&failure);
+}
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
     XrtTaskResult result={0};
     check_status(xrt_single_await(xrt_execution_tasks(),id,&result),source);

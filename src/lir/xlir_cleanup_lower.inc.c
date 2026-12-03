@@ -1051,7 +1051,7 @@ static bool lower_persistent_task(const LowerFunction *, uint32_t);
 /* The predecessor proof identifies the incoming prefix. Only constructors
  * preceding the guard in its own block can extend that prefix. */
 static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
-    XrLirSource source) {
+    XrLirSource source, uint32_t retained) {
     if (!f->local_tasks) return true;
     uint32_t incoming = f->task_predecessors[b].incoming, rank = f->next[b];
     for (uint32_t n = 0; n <= rank; ++n) {
@@ -1061,9 +1061,11 @@ static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock c
         for (uint32_t i = block->first; i < limit; ++i) {
             if (!lower_persistent_task(f, i)) continue;
             XrLirValue task = f->values[f->source->parameter_count + i];
-            XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,
-                .source=source,.operands=&task,.operand_count=1};
-            if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, cleanup, &release))) return false;
+            if (task.id != retained) {
+                XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,
+                    .source=source,.operands=&task,.operand_count=1};
+                if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, cleanup, &release))) return false;
+            }
             if (n != rank && !--incoming) break;
         }
     }
@@ -1100,8 +1102,10 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
             .operands=&failed,.operand_count=1,.source=probe->source};
         if (!lower_build(c, xr_lir_emit_effect(c->module,cleanup,&drop))) return false;
     }
-    if (!lower_guard_release_tasks(f,b,cleanup,probe->source)) return false;
-    XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source};
+    bool awaiting = failure_op == XR_LIR_TASK_AWAIT_RAISE;
+    if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
+    XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
+        .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
     if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
     if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);

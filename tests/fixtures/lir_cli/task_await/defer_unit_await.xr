@@ -1,0 +1,24 @@
+import time
+fn waiting(ready: Sender<i64>) {
+    defer { print("child-cleanup") }
+    ready.send(1)
+    time.sleep(10000)
+}
+fn done() { time.sleep(1) }
+fn normal() {
+    defer { print("normal-cleanup") }
+    const task = go done()
+    await task
+    print("normal-await")
+}
+fn main() {
+    defer { print("root-cleanup") }
+    const (ready, gate) = Channel<i64>(1)
+    var task = go waiting(ready)
+    gate.recv()
+    task.cancel()
+    await task
+    print("unreachable")
+}
+normal()
+main()
