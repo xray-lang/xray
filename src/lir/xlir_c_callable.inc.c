@@ -196,15 +196,18 @@ static void c_callable_parameters(LirC *c, XrLirCallableType signature, bool nam
 #include "xlir_c_callable_values.inc.c"
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
-    /* Apple Clang on arm64 macOS saves the suspension frame on a guarded
-     * callback's immediate path. Other providers retain their default layout. */
+    /* Layout capabilities are scoped to the host compilers measured for them. */
     if (c->step_callables)
         c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
             "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
             "#elif defined(__GNUC__)\n#define XRL_STEP_BODY static inline __attribute__((always_inline))\n"
             "#else\n#define XRL_STEP_BODY static inline\n#endif\n"
             "#if defined(__apple_build_version__) && defined(__aarch64__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)\n"
-            "#define XRL_GUARDED_STEP_OUTLINE static __attribute__((noinline))\n#endif\n");
+            "#define XRL_GUARDED_STEP_OUTLINE static __attribute__((noinline))\n"
+            "#define XRL_PURE_STEP_OUTLINE XRL_GUARDED_STEP_OUTLINE\n"
+            "#elif defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)\n"
+            "#define XRL_PURE_STEP_OUTLINE static __declspec(noinline)\n"
+            "#define XRL_SCALAR_STEP_RETURN 1\n#endif\n");
     bool opened = false;
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
         if (c->constructed_types[t].shape.kind != XR_LIR_TYPE_CALLABLE || !c->constructed_types[t].layout.size) continue;
@@ -269,6 +272,7 @@ static bool c_small_callable_body(const XrLirFunctionData *f) {
 
 typedef struct LirCCallableGuard {
     const XrLirInstructionView *test;
+    uint32_t hot_block;
     bool when_true;
 } LirCCallableGuard;
 
@@ -297,7 +301,7 @@ static LirCCallableGuard c_callable_step_guard(const LirC *c, const XrLirFunctio
     }
     bool first = c_block_suspends(c,&f->blocks[branch->edges[0].target-1]);
     bool second = c_block_suspends(c,&f->blocks[branch->edges[1].target-1]);
-    return (LirCCallableGuard){first != second ? test : NULL, first};
+    return (LirCCallableGuard){first != second ? test : NULL, branch->edges[first ? 1 : 0].target, first};
 }
 
 static void c_callable_step_argument(LirC *c, uint32_t parameter, uint32_t captures) {
@@ -305,18 +309,75 @@ static void c_callable_step_argument(LirC *c, uint32_t parameter, uint32_t captu
     else c_format(c,"a%" PRIu32,parameter-captures);
 }
 
+static const char *c_integer_binary_operator(XrLirOp op);
+
+static void c_callable_scalar_operand(LirC *c, const XrLirFunctionData *f, uint32_t id,
+    uint32_t captures) {
+    if (id <= f->parameter_count) c_callable_step_argument(c,id-1,captures);
+    else c_format(c,"s%" PRIu32,id);
+}
+
+/* Only a straight-line, cleanup-free chain of modular scalar operations may
+ * return without materializing a step. A NULL emitter only checks eligibility.
+ * The small-function limit bounds this traversal even on a CFG backedge. */
+static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t block,
+    uint32_t captures) {
+    if (f->has_cleanups || f->consumed_parameter_count ||
+        (f->result != XR_LIR_I64 && f->result != XR_LIR_U64)) return false;
+    for (uint32_t p=0; p<f->parameter_count; ++p) {
+        if (f->parameters[p] != p+1 ||
+            (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64)) return false;
+    }
+    for (uint32_t traversed=0; traversed<f->block_count; ++traversed) {
+        const XrLirBlockData *b=&f->blocks[block-1];
+        if (b->parameter_count || b->cleanup) return false;
+        for (uint32_t i=0; i<b->instruction_count; ++i) {
+            const XrLirInstructionView *v=&b->instructions[i].view;
+            if (v->op == XR_LIR_BR) {
+                block=v->edges[0].target;
+                break;
+            }
+            if (v->op == XR_LIR_RET) {
+                if (c) {
+                    c_text(c,"    return xrt_task_scalar_from_u64((uint64_t)");
+                    c_callable_scalar_operand(c,f,v->operands[0],captures);
+                    c_text(c,");\n");
+                }
+                return true;
+            }
+            const char *op=c_integer_binary_operator(v->op);
+            if ((!op && v->op != XR_LIR_CONST) ||
+                (v->type != XR_LIR_I64 && v->type != XR_LIR_U64)) return false;
+            if (!c) continue;
+            c_format(c,"    uint64_t s%" PRIu32 " = ",v->result);
+            if (op) {
+                c_text(c,"(uint64_t)");
+                c_callable_scalar_operand(c,f,v->operands[0],captures);
+                c_text(c,op);
+                c_text(c,"(uint64_t)");
+                c_callable_scalar_operand(c,f,v->operands[1],captures);
+            } else c_format(c,"UINT64_C(%" PRIu64 ")",v->bits);
+            c_format(c,"; (void)s%" PRIu32 ";\n",v->result);
+        }
+    }
+    return false;
+}
+
 static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunctionView target,
     XrLirClosureTarget closure, XrLirCallableType signature, LirCCallableGuard guard, bool outlined) {
-    if (outlined) c_text(c,"#ifdef XRL_GUARDED_STEP_OUTLINE\n");
+    const XrLirFunctionData *f=&c->request->module->functions[function.id-1];
+    bool scalar=guard.test && c_callable_scalar_path(NULL,f,guard.hot_block,closure.capture_count);
+    const char *outline=scalar ? "XRL_PURE_STEP_OUTLINE" : "XRL_GUARDED_STEP_OUTLINE";
+    if (outlined) c_format(c,"#ifdef %s\n",outline);
     c_format(c,"%s int64_t xrl_%s_thunk_%" PRIu32 "(uintptr_t context",
-        outlined ? "XRL_GUARDED_STEP_OUTLINE" : "static", outlined ? "cold" : "step",function.id);
+        outlined ? outline : "static", outlined ? "cold" : "step",function.id);
     c_callable_parameters(c,signature,true);
     c_text(c,", XrlColdStep *cold) {\n    (void)context;\n");
     if (closure.capture_count)
         c_format(c,"    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n",function.id);
     if (guard.test && !outlined) {
         const XrLirInstructionView *test=guard.test;
-        c_text(c,"#ifdef XRL_GUARDED_STEP_OUTLINE\n");
+        c_format(c,"#ifdef %s\n",outline);
         c_text(c,guard.when_true ? "    if (" : "    if (!(");
         c_callable_step_argument(c,test->operands[0]-1,closure.capture_count);
         c_format(c," %s ",c_predicates[test->predicate]);
@@ -325,6 +386,11 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
         c_format(c,") return xrl_cold_thunk_%" PRIu32 "(context",function.id);
         for (uint32_t p=0; p<signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
         c_text(c,", cold);\n#endif\n");
+        if (scalar) {
+            c_text(c,"#ifdef XRL_SCALAR_STEP_RETURN\n");
+            c_callable_scalar_path(c,f,guard.hot_block,closure.capture_count);
+            c_text(c,"#else\n");
+        }
     }
     c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
     if (target.parameter_count) {
@@ -338,7 +404,9 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
         c_text(c,"}");
     }
     c_text(c,");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
-        "        cold->step = step; cold->slow = true; return 0;\n    }\n    return step.result.value;\n}\n");
+        "        cold->step = step; cold->slow = true; return 0;\n    }\n    return step.result.value;\n");
+    if (scalar && !outlined) c_text(c,"#endif\n");
+    c_text(c,"}\n");
     if (outlined) c_text(c,"#endif\n");
 }
 
