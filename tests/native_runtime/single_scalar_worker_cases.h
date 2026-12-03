@@ -1,9 +1,30 @@
 /* Additional scalar worker handoff, cancellation and release prior to settlement.
  * The two party handshake distinguishes actual overlapping execution from
  * sequential completion on a single thread. */
+#include "runtime/native/xnative_scalar_deque.h"
 #include "os/os_time.h"
 #include "os/os_thread.h"
 #include <stdatomic.h>
+
+/* Batch transfers retain the victim's newest work, and each transferred
+ * job can be removed by a later thief or by the cancellation owner. */
+static void scalar_deque_transfer(void) {
+    XrtScalarJob jobs[9]={0};
+    XrtScalarDeque producer={0},first={0},second={0};
+    for (unsigned i=0;i<9;++i) scalar_push(&producer,&jobs[i]);
+    CHECK(scalar_steal(&producer,&first)==&jobs[0]);
+    CHECK(producer.count==4 && producer.oldest==&jobs[5] && producer.newest==&jobs[8]);
+    CHECK(first.count==4 && first.oldest==&jobs[1] && first.newest==&jobs[4]);
+    CHECK(scalar_steal(&first,&second)==&jobs[1]);
+    CHECK(first.count==2 && second.count==1 && second.oldest==&jobs[2]);
+    scalar_unlink(&producer,&jobs[6]);
+    CHECK(jobs[5].next==&jobs[7] && jobs[7].previous==&jobs[5]);
+    scalar_unlink(&second,second.newest);
+    CHECK(!second.count && !second.oldest && !second.newest);
+    CHECK(scalar_steal(&first,&second)==&jobs[3] && !second.count);
+    CHECK(scalar_steal(&first,&second)==&jobs[4] && !first.count);
+    CHECK(!first.oldest && !first.newest);
+}
 
 static atomic_uint scalar_arrivals;
 static XR_THREAD_LOCAL unsigned scalar_thread_marker;
