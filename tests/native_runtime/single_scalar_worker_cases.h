@@ -243,33 +243,33 @@ static void scalar_owned_test_drop(void *context) {
     ++*f->drops;
     xrt_native_task_frame_free(f);
 }
-static ScalarOwnedFixture *scalar_owned_prepare(XrtSingleScheduler *s,unsigned *drops,int64_t value) {
+static ScalarOwnedFixture *scalar_owned_prepare(XrtSingleScheduler *s,unsigned *retired_activations,int64_t value) {
     void *frame=NULL;
     CHECK(xrt_single_frame_allocate(s,sizeof(ScalarOwnedFixture),&frame)==XRT_MANAGED_OK);
     ScalarOwnedFixture *f=frame;
-    *f=(ScalarOwnedFixture){drops,value};
+    *f=(ScalarOwnedFixture){retired_activations,value};
     return f;
 }
 static void scalar_owned_rollback(void *unused) {
     (void)unused;
     XrtSingleScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    unsigned drops=0;
-    ScalarOwnedFixture *f=scalar_owned_prepare(s,&drops,17);
+    unsigned retired_activations=0;
+    ScalarOwnedFixture *f=scalar_owned_prepare(s,&retired_activations,17);
     XrtTaskId task=0;
     xrt_billing_owner_fail_after(s->billing,0);
     CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,&task)==XRT_MANAGED_OOM);
-    CHECK(!task && !s->frames && !s->live && !s->first && drops==1);
+    CHECK(!task && !s->frames && !s->live && !s->first && retired_activations==1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskId pending=0;
-    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&drops,11),
+    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,11),
         scalar_owned_test_drop,1,&pending)==XRT_MANAGED_OK);
-    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&drops,17),
+    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,17),
         scalar_owned_test_drop,1,&task)==XRT_MANAGED_OK);
     CHECK(xrt_single_cancel(s,pending,1)==XRT_MANAGED_OK);
     XrtTaskResult r={0};
     CHECK(xrt_single_await(s,task,&r)==XRT_MANAGED_OK && r.value==17);
     CHECK(xrt_single_await(s,pending,&r)==XRT_MANAGED_OK && r.kind==XRT_TASK_CANCELLED);
     CHECK(xrt_single_release(s,pending)==XRT_MANAGED_OK && xrt_single_release(s,task)==XRT_MANAGED_OK);
-    CHECK(!s->frames && !s->live && drops==3);
+    CHECK(!s->frames && !s->live && retired_activations==3);
 }
