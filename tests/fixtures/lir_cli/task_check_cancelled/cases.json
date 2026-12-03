@@ -16,8 +16,8 @@
   },
   "unwind_sync_defer": {
     "exit": 1,
-    "stdout": "1\n2\n3\n4\n7\n5\n",
-    "stderr": "[Uncaught Cancellation] at {source}:26:5-26:5\n"
+    "stdout": "kept-8\n4\n8\n5\n1\n2\n3\n4\n7\n5\n",
+    "stderr": "[Uncaught Cancellation] at {source}:27:5-27:5\n"
   },
   "reject_argument": {
     "source_error": ":1:6: error: Task.checkCancelled takes no arguments or type arguments"
