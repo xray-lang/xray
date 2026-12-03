@@ -85,7 +85,10 @@ caller spill, and zero hot sleep, caller, or ordinary frame allocations.
 python3 bench/native/coro/call_abi/product_stored.py --cc clang --output product-stored.json
 ```
 
-The three-host workflow archives all samples and the four measured loop
-offsets. The JSON `performance_gate` reports whether the median Xray/C ratio
-meets the 1.15 limit and the 1.05 target. A measured ratio over the limit
-remains available in the workflow artifacts.
+The sampler links four layouts using 0, 80, 160 and 240 bytes of padding.
+At each layout the default run warms up once and scores five fresh processes
+per implementation. The ordinary native executable above only checks the
+result. The three-host workflow archives each layout's samples, actual loop
+address offset and ratio. The JSON `performance_gate` compares the median of
+the four Xray/C ratios with the 1.15 limit and the 1.05 target. Individual
+layouts can exceed a limit even when that aggregate passes.
