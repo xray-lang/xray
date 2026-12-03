@@ -273,6 +273,7 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
 static XrLirType lower_type(const Lower *c, XrXirType type) {
     XrXirType atomic = xr_xir_atomic_element(c->source->types, type);
     if (atomic == XR_XIR_I64) return XR_LIR_ATOMIC_I64;
+    if (atomic == XR_XIR_F64) return XR_LIR_ATOMIC_F64;
     if (atomic == XR_XIR_BOOL) return XR_LIR_ATOMIC_BOOL;
     XrLirType handle = lower_task_type(c, type);
     if (handle) return handle;
@@ -1232,7 +1233,7 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && !lower_channel_slot_pair(c, first, count)) {
+                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && payload != XR_XIR_F64 && !lower_channel_slot_pair(c, first, count)) {
                     good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }

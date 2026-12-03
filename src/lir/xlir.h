@@ -71,14 +71,15 @@ enum XrLirBuiltinType {
     XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
-    XR_LIR_TASK_STRING,
+    XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
     XR_LIR_TYPE_COUNT
 };
 
 static inline bool xr_lir_atomic_handle(XrLirType type) {
-    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
+    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL || type == XR_LIR_ATOMIC_F64;
 }
 static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
+    if (type == XR_LIR_ATOMIC_F64) return XR_LIR_F64;
     return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
 }
 

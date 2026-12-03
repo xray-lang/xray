@@ -59,6 +59,8 @@ struct RbcValueActivation {
     const XrRbcValueCode *code;
     const XrtValueImage *image;
     uint32_t function;
+    bool atomic_retry;
+    uint64_t atomic_observed;
     size_t depth, bytes;
     XrtManagedFrame *frame;
     uint8_t *payload;
@@ -2211,7 +2213,8 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
     memcpy(&value,&bits,sizeof(value));
     if (create) {
         size_t slot = rbc_value_home(activation->code,access.result)->first_owner;
-        if (flag) xrt_native_atomic_bool_new(activation->frame,slot,bits != 0,source);
+        if (kind == XRT_VALUE_ATOMIC_F64) xrt_native_atomic_f64_new(activation->frame,slot,bits,source);
+        else if (flag) xrt_native_atomic_bool_new(activation->frame,slot,bits != 0,source);
         else xrt_native_atomic_i64_new(activation->frame,slot,value,source);
         return XRT_MANAGED_OK;
     }
@@ -2239,16 +2242,27 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
     uint64_t previous = 0;
     switch (access.operation) {
     case XR_RBC_VALUE_ATOMIC_STORE:
-        if (flag) xrt_native_atomic_bool_store(cell,bits != 0,access.index,source);
+        if (kind == XRT_VALUE_ATOMIC_F64) xrt_native_atomic_f64_store(cell,bits,access.index,source);
+        else if (flag) xrt_native_atomic_bool_store(cell,bits != 0,access.index,source);
         else xrt_native_atomic_i64_store(cell,value,access.index,source);
         break;
     case XR_RBC_VALUE_ATOMIC_LOAD:
-        previous = flag ? (uint64_t)xrt_native_atomic_bool_load(cell,access.index,source) :
+        previous = kind == XRT_VALUE_ATOMIC_F64 ? xrt_native_atomic_f64_load(cell,access.index,source) :
+            flag ? (uint64_t)xrt_native_atomic_bool_load(cell,access.index,source) :
             (uint64_t)xrt_native_atomic_i64_load(cell,access.index,source);
         break;
     case XR_RBC_VALUE_ATOMIC_TOGGLE: previous = xrt_native_atomic_bool_toggle(cell,access.index,source); break;
     default:
-        if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
+        if (kind == XRT_VALUE_ATOMIC_F64) {
+            if (access.operation == XR_RBC_VALUE_ATOMIC_SWAP) previous = xrt_native_atomic_f64_swap(cell,bits,access.index,source);
+            else {
+                if (!activation->atomic_retry) activation->atomic_observed = xrt_native_atomic_f64_load(cell,XR_ORDER_RELAXED,source);
+                activation->atomic_retry = !xrt_native_atomic_f64_attempt(cell,&activation->atomic_observed,bits,
+                    access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB,access.index,source);
+                if (activation->atomic_retry) return XRT_MANAGED_OK;
+                previous = activation->atomic_observed;
+            }
+        } else if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
         else {
             XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
                 access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
@@ -2311,7 +2325,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     if (access.operation >= XR_RBC_VALUE_ATOMIC_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE) {
         XrtManagedStatus status = rbc_value_atomic(module,stack,activation,access,source);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-        stack->frames[stack->depth-1].pc = pc;
+        stack->frames[stack->depth-1].pc = activation->atomic_retry ? pc - 1 : pc;
         return XR_RBC_OK;
     }
     if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {

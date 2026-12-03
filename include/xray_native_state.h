@@ -87,7 +87,7 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, 
  * count values. Failure preserves prior construction. */
 XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
-/* Publish a tuple of i64 and bool slots, with natural field and trailing alignment. */
+/* Publish a tuple of i64, f64 and bool slots, with natural field and trailing alignment. */
 XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
 /* Snapshot the two endpoint owners and publish both immutable slots together.

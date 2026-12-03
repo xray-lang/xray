@@ -1617,9 +1617,56 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", %" PRIu32 ");\n", source);
 }
 
+static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    bool create = v->op == XR_LIR_ATOMIC_NEW, compare = v->op == XR_LIR_ATOMIC_COMPARE_EXCHANGE;
+    bool read = v->op == XR_LIR_ATOMIC_LOAD, store = v->op == XR_LIR_ATOMIC_STORE;
+    if (create) c_values_ensure(c,source);
+    c_text(c,"    { ");
+    if (!read) {
+        c_text(c,"uint64_t input; memcpy(&input, &");
+        c_value(c,v->operands[create ? 0 : 1]);
+        c_text(c,", sizeof(input)); ");
+    }
+    if (create) {
+        c_format(c,"xrt_native_atomic_f64_new(xrl_frame, %zu, input, %u); }\n",
+            c->homes->values[v->result].first_owner,source);
+        return;
+    }
+    if (compare) {
+        c_text(c,"uint64_t desired; memcpy(&desired, &");
+        c_value(c,v->operands[2]);
+        c_text(c,", sizeof(desired)); bool ok = xrt_native_atomic_compare_exchange(");
+        c_value(c,v->operands[0]);
+        c_format(c,", XRT_VALUE_ATOMIC_F64, &input, desired, %u, %u); ",(uint32_t)v->bits,source);
+        c_format(c,"memcpy(&v%u.f0, &input, sizeof(input)); v%u.f1 = ok; }\n",v->result,v->result);
+        return;
+    }
+    if (v->op == XR_LIR_ATOMIC_FETCH_ADD || v->op == XR_LIR_ATOMIC_FETCH_SUB) {
+        c_text(c,"uint64_t observed = xrt_native_atomic_f64_load(");
+        c_value(c,v->operands[0]);
+        c_format(c,", 0, %u); while (!xrt_native_atomic_f64_attempt(",source);
+        c_value(c,v->operands[0]);
+        c_format(c,", &observed, input, %s, %u, %u)) {} ",v->op == XR_LIR_ATOMIC_FETCH_SUB ? "true" : "false",
+            (uint32_t)v->bits,source);
+        if (v->result) c_format(c,"memcpy(&v%u, &observed, sizeof(observed)); ",v->result);
+        c_text(c,"}\n");
+        return;
+    }
+    if (v->result) c_text(c,"uint64_t observed = ");
+    const char *name = read ? "load" : store ? "store" : "swap";
+    c_format(c,"xrt_native_atomic_f64_%s(",name);
+    c_value(c,v->operands[0]);
+    if (!read) c_text(c,", input");
+    c_format(c,", %u, %u); ",(uint32_t)v->bits,source);
+    if (v->result) c_format(c,"memcpy(&v%u, &observed, sizeof(observed)); ",v->result);
+    c_text(c,"}\n");
+}
+
 static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    bool flag = (v->op == XR_LIR_ATOMIC_NEW ? v->type : c_value_type(c, v->operands[0])) == XR_LIR_ATOMIC_BOOL;
+    XrLirType handle = v->op == XR_LIR_ATOMIC_NEW ? v->type : c_value_type(c, v->operands[0]);
+    if (handle == XR_LIR_ATOMIC_F64) { c_atomic_f64_instruction(c,v,source); return; }
+    bool flag = handle == XR_LIR_ATOMIC_BOOL;
     const char *element = flag ? "bool" : "i64";
     if (v->op == XR_LIR_ATOMIC_COMPARE_EXCHANGE) {
         c_text(c, "    { uint64_t observed = (uint64_t)");

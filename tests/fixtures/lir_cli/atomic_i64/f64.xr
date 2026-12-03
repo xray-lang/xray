@@ -1,0 +1,29 @@
+import math
+
+const rate = Atomic(1.0)
+rate.add(0.5)
+print("rate: ${rate.load()}")
+
+fn exercise(cell: Atomic<f64>) {
+    assert(cell.fetchSub(0.5, Ordering.AcquireRelease) == 1.5)
+    assert(cell.fetchAdd(0.5, Ordering.Acquire) == 1.0)
+    cell.sub(2.0, Ordering.Release)
+    assert(cell.swap(-0.0, Ordering.SeqCst) == -0.5)
+    const (old, matched) = cell.compareExchange(0.0, 42.0, Ordering.Release)
+    assert(!matched)
+    print(old)
+    assert(cell.compareExchange(-0.0, math.NAN, Ordering.Relaxed).1)
+    assert(cell.compareExchange(math.NAN, 2.0, Ordering.AcquireRelease).1)
+    cell.store(5e-324, Ordering.Release)
+    assert(cell.fetchAdd(5e-324, Ordering.Relaxed) == 5e-324)
+    print(cell.load(Ordering.Acquire))
+    cell.store(-0.0)
+    cell.sub(0.0)
+    print(cell.load())
+    cell.store(1.0)
+    cell.add(1.1102230246251565e-16)
+    assert(cell.load() == 1.0)
+}
+exercise(rate)
+const (prior, changed) = rate.compareExchange(1.0, 7.0)
+print("f64 CAS ok=${changed} was=${prior} now=${rate.load()}")
