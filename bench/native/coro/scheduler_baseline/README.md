@@ -72,3 +72,10 @@ JSON records every elapsed time, medians, ratio, host and build identities.
 Pass `--build DIR` for a different CMake build. Windows and macOS Release
 jobs archive `current-evidence/ping-pong.json`. Incorrect results fail the
 check. Timings on shared runners are observations for comparison.
+
+
+The coroutine reference workflow also runs the sampler with `--case spawn-single`.
+It executes `spawn_await.xr` in the VM, then measures the compiled native program
+and single-P Go creating and joining one million tasks. Each must report
+`500000500000`. The artifact `measurements/product-spawn.json` records per-task
+wall time, process samples, hashes, and the Go and native compiler identities.

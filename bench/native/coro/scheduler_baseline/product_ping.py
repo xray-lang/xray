@@ -1,4 +1,4 @@
-"""Measure whole-process native Xray and single-P Go channel round trips."""
+"""Measure whole-process native Xray and single-P Go channel round trips or task creation and joins."""
 
 import argparse
 import datetime
@@ -14,9 +14,7 @@ from pathlib import Path
 from run import CASES, HERE, ROOT, digest, expected, prepare_go
 
 
-CASE = CASES["ping-single"]
-SOURCE = HERE.parent / "ping_pong.xr"
-CHECKSUM = expected(CASE.work, CASE.size)
+SOURCES = {"ping-single": "ping_pong.xr", "spawn-single": "spawn_await.xr"}
 EXEC_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
@@ -29,35 +27,35 @@ def product_run(argv, env=None):
     return elapsed, proc
 
 
-def sample(program, executable, env=None):
+def sample(program, executable, case, env=None):
     args = [executable]
     if program == "go":
-        args.extend([CASE.work, str(CASE.size)])
+        args.extend([case.work, str(case.size)])
     elapsed, proc = product_run(args, env=env)
     if proc.stderr:
         raise ValueError(f"{program} wrote to stderr: {proc.stderr}")
     if program == "go":
         data = json.loads(proc.stdout)
         checksum = data["checksum"]
-        if (checksum != CHECKSUM or data["unit"] != CASE.unit or
-                data["details"]["gomaxprocs"] != CASE.procs):
+        if (checksum != expected(case.work, case.size) or data["unit"] != case.unit or
+                data["details"]["gomaxprocs"] != case.procs):
             raise ValueError(f"unexpected Go result: {data}")
     else:
-        checksum = check_xray_output(proc.stdout, program)
+        checksum = check_xray_output(proc.stdout, program, case)
     return {"program": program, "checksum": checksum, "elapsed_ns": elapsed,
-            "ns_per_roundtrip": elapsed / CASE.size}
+            case.unit.replace("/", "_per_"): elapsed / case.size}
 
 
-def check_xray_output(output, program):
-    if output != f"{CHECKSUM}\n":
+def check_xray_output(output, program, case):
+    if output != f"{expected(case.work, case.size)}\n":
         raise ValueError(f"unexpected {program} output: {output!r}")
     return int(output)
 
 
-def measure(build, go, repeats, directory, report):
+def measure(build, go, repeats, directory, report, case, source):
     xray = (build / ("xray" + EXEC_SUFFIX)).resolve()
-    native = directory / ("ping-pong" + EXEC_SUFFIX)
-    generated = directory / "ping-pong.c"
+    native = directory / (source.stem + EXEC_SUFFIX)
+    generated = directory / (source.stem + ".c")
     report["compiler_sha256"] = digest(xray)
     cache = build / "CMakeCache.txt"
     if cache.is_file():
@@ -65,12 +63,12 @@ def measure(build, go, repeats, directory, report):
         report["cmake"] = {line.split(":", 1)[0]: line.split("=", 1)[1]
                            for line in cache.read_text(encoding="utf-8").splitlines()
                            if line.split(":", 1)[0] in keys and "=" in line}
-    _, vm = product_run([xray, "run", SOURCE])
+    _, vm = product_run([xray, "run", source])
     if vm.stderr:
         raise ValueError(f"VM wrote to stderr: {vm.stderr}")
-    report["vm_checksum"] = check_xray_output(vm.stdout, "VM")
-    product_run([xray, "build", "-c", SOURCE, "-o", generated])
-    _, compiled = product_run([xray, "build", "-v", SOURCE, "-o", native])
+    report["vm_checksum"] = check_xray_output(vm.stdout, "VM", case)
+    product_run([xray, "build", "-c", source, "-o", generated])
+    _, compiled = product_run([xray, "build", "-v", source, "-o", native])
     report["native_build"] = (compiled.stdout + compiled.stderr).splitlines()
     report["generated_c_sha256"] = digest(generated)
     go_binary, settings, sources = prepare_go(go, directory)
@@ -78,21 +76,23 @@ def measure(build, go, repeats, directory, report):
     report["source_sha256"].update({p.name: digest(p) for p in sources})
     programs = {"native": native, "go": go_binary}
     report["executable_sha256"] = {name: digest(path) for name, path in programs.items()}
-    single_go = {**os.environ, "GOMAXPROCS": str(CASE.procs)}
+    single_go = {**os.environ, "GOMAXPROCS": str(case.procs)}
     for i in range(repeats + 1):
         order = ("native", "go") if i % 2 == 0 else ("go", "native")
-        rows = [sample(p, programs[p], single_go if p == "go" else None) for p in order]
+        rows = [sample(p, programs[p], case, single_go if p == "go" else None) for p in order]
         if i:
             report["pairs"].append(rows)
-    medians = {name: statistics.median(row["ns_per_roundtrip"] for pair in report["pairs"]
+    rate = case.unit.replace("/", "_per_")
+    medians = {name: statistics.median(row[rate] for pair in report["pairs"]
                                        for row in pair if row["program"] == name)
                for name in programs}
-    report["medians_ns_per_roundtrip"] = medians
+    report["medians_" + rate] = medians
     report["native_over_go"] = medians["native"] / medians["go"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", choices=SOURCES, default="ping-single")
     parser.add_argument("--build", type=Path, default=ROOT / "build")
     parser.add_argument("--go", default="go")
     parser.add_argument("--samples", type=int, default=9, help="number of measured pairs")
@@ -100,19 +100,23 @@ def main():
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
+    case = CASES[args.case]
+    source = HERE.parent / SOURCES[args.case]
+    count_name = "roundtrips" if case.work == "ping" else "tasks"
     report = {
+        "case": args.case,
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "host": platform.platform(), "machine": platform.machine(), "processor": platform.processor(),
-        "logical_cpus": os.cpu_count(), "roundtrips": CASE.size, "expected_checksum": CHECKSUM,
-        "warmup_pairs": 1, "unit": CASE.unit, "clock": "whole fresh process wall time",
-        "source_sha256": {p.name: digest(p) for p in (SOURCE, Path(__file__), HERE / "run.py")},
+        "logical_cpus": os.cpu_count(), count_name: case.size, "expected_checksum": expected(case.work, case.size),
+        "warmup_pairs": 1, "unit": case.unit, "clock": "whole fresh process wall time",
+        "source_sha256": {p.name: digest(p) for p in (source, Path(__file__), HERE / "run.py")},
         "pairs": [],
     }
     try:
         revision = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
         report["checkout_revision"] = revision.stdout.strip() if revision.returncode == 0 else None
-        with tempfile.TemporaryDirectory(prefix="xray-product-ping-") as folder:
-            measure(args.build, args.go, args.samples, Path(folder), report)
+        with tempfile.TemporaryDirectory(prefix=f"xray-product-{case.work}-") as folder:
+            measure(args.build, args.go, args.samples, Path(folder), report, case, source)
         report["status"] = "passed"
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         report.update(status="failed", error=str(error))
