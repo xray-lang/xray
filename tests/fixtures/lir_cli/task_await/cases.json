@@ -1,4 +1,6 @@
 {
+  "stored_callback": {"exit": 0, "stdout": "6234450000\n225\n24691\n", "stderr": ""},
+  "cancel_stored_callback": {"exit": 1, "stdout": "1\n2\n41\n", "stderr": "[Uncaught Cancellation] at {source}:13:9-13:9\n"},
   "array_snapshot": {"exit": 0, "stdout": "5\n5\n5\n5\n9\n", "stderr": ""},
   "array_unit": {"exit": 0, "stdout": "4\n5\n9\n", "stderr": ""},
   "array_failed_member": {"exit": 1, "stdout": "1\n8\n0\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

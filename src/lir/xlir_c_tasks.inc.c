@@ -69,9 +69,29 @@ static void c_task_calls(LirC *c) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
-                    if (!v->callee || !c_task_step(c, v->callee)) continue;
+                    if (v->op == XR_LIR_CALL_INDIRECT) {
+                        if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
+                    } else if (!v->callee || !c_task_step(c, v->callee)) continue;
+                    if (v->op == XR_LIR_FUNCTION_REF) {
+                        const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+                        if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_UNIT)) {
+                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
+                        }
+                        for (uint32_t p = 0; p < target->parameter_count; ++p)
+                            if (target->parameter_types[p] != XR_LIR_I64) {
+                                c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
+                            }
+                        for (uint32_t t = 0; t < c->constructed_count; ++t)
+                            if (!c->constructed_types[t].step_callable &&
+                                xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, target->closure.callable)) {
+                                c->constructed_types[t].step_callable = true;
+                                c->step_callables = true;
+                                changed = true;
+                            }
+                        continue;
+                    }
                     if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && v->bits == XR_LIR_GO_MAY_SUSPEND) continue;
-                    if (v->op != XR_LIR_CALL) {
+                    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
@@ -107,6 +127,10 @@ static void c_task_calls(LirC *c) {
 }
 
 static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CALL_INDIRECT) {
+        const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+        return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
+    }
     return v->op == XR_LIR_CALL && c_task_step(c, v->callee);
 }
 
@@ -147,6 +171,11 @@ static bool c_task_borrowed_parameter(const LirC *c, uint32_t id) {
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     return value->parameter && !value->block && (xr_lir_channel_endpoint(value->type) ||
         (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(count, f->parameter_types)));
+}
+
+static bool c_task_callable_parameter(LirC *c, uint32_t id) {
+    const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
+    return v->parameter && !v->block && c_callable_type(c, v->type, NULL);
 }
 
 /* An SSA result and a successor's block parameters are defined after the
@@ -222,7 +251,8 @@ static void c_task_frame(LirC *c) {
     c->task_parks_aggregates = false;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64 && !c_task_borrowed_parameter(c, f->parameters[p]) &&
+        if (f->parameter_types[p] != XR_LIR_I64 && !c_task_callable_parameter(c, f->parameters[p]) &&
+            !c_task_borrowed_parameter(c, f->parameters[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
@@ -293,6 +323,12 @@ static void c_task_frame(LirC *c) {
         XrLirTypeView shape;
         bool inline_record = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             shape.kind == XR_LIR_TYPE_RECORD;
+        if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF && definition->operand_count) {
+            const XrLirHomeEvent *event = c_callable_event(c, id);
+            if (event && event->callable_transport == XR_LIR_CALLABLE_TRANSPORT_FRAME) {
+                c_error(c,XR_LIR_C_UNSUPPORTED,"borrowed stack captures in a resumable caller"); return;
+            }
+        }
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              inline_record ||
@@ -314,7 +350,7 @@ static void c_task_frame(LirC *c) {
          * same managed frame until the suspended activation is reattached. */
         bool aggregate = type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
-             shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD);
+             shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_CALLABLE);
         if (aggregate && c->task_live[id].spilled && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX) {
@@ -324,7 +360,7 @@ static void c_task_frame(LirC *c) {
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
-        if (!local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_type(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_type(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -341,7 +377,9 @@ static void c_task_frame(LirC *c) {
         if (owners) {
             for (uint32_t end = 0; end < owners; ++end)
                 c_format(c, "    if (frame->v%" PRIu32 ".f%u) xrt_managed_drop(frame->v%" PRIu32 ".f%u);\n", id, end, id, end);
-        } else if (c_task_owned_leaf(c, id) || c_task_borrowed_parameter(c, id))
+        } else if (c_task_callable_parameter(c,id))
+            c_format(c, "    if (frame->v%" PRIu32 ".owner) xrt_managed_drop(frame->v%" PRIu32 ".owner);\n",id,id);
+        else if (c_task_owned_leaf(c, id) || c_task_borrowed_parameter(c, id))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_managed_drop(frame->v%" PRIu32 ");\n", id, id);
         else if (xr_lir_task_type(f->values[id - 1].type))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_native_task_release(frame->v%" PRIu32 ", 0);\n", id, id);
@@ -476,6 +514,16 @@ static void c_task_held_views(LirC *c, bool restore) {
 static void c_task_save_frame(LirC *c, uint32_t site);
 static void c_task_resume_homes(LirC *c, uint32_t site);
 
+/* A borrowed callback can outlive its caller's activation while a child is
+ * waiting. Keep its environment alive until this continuation is destroyed. */
+static void c_task_save_callable(LirC *c, uint32_t id, uint32_t site) {
+    c_text(c, "        { XrtFunction value = "); c_value(c,id); c_text(c,";\n");
+    c_format(c,"          if (value.owner != frame->v%" PRIu32 ".owner) {\n",id);
+    c_format(c, "              if (value.owner && !xrt_managed_retain(value.owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n", site);
+    c_format(c, "              if (frame->v%" PRIu32 ".owner) xrt_managed_drop(frame->v%" PRIu32 ".owner);\n"
+        "          } frame->v%" PRIu32 " = value; }\n", id, id, id);
+}
+
 static void c_task_save(LirC *c, uint32_t site) {
     if (c->task_parks_aggregates) { c_task_save_frame(c, site); return; }
     c_task_held_views(c, false);
@@ -495,6 +543,8 @@ static void c_task_save(LirC *c, uint32_t site) {
                     "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n",
                     c->homes->values[id].first_owner + end, id, end, site);
             }
+        } else if (c_task_callable_parameter(c, id)) {
+            c_task_save_callable(c, id, site);
         } else if (c_task_borrowed_parameter(c, id)) {
             c_format(c, "        if (!frame->v%" PRIu32 ") {\n            if (!xrt_managed_retain(", id);
             c_value(c, id);
@@ -570,6 +620,8 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
                 c_value(c, id);
                 c_text(c, ".f1;\n");
             }
+        } else if (c_task_callable_parameter(c, id)) {
+            c_task_save_callable(c, id, site);
         } else if (c_task_borrowed_parameter(c, id)) {
             c_format(c, "        if (!frame->v%" PRIu32 ") {\n            if (!xrt_managed_retain(", id);
             c_value(c, id);

@@ -38,6 +38,7 @@
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
+    bool step_callable;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -75,6 +76,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
+    bool step_callables;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -387,6 +389,7 @@ static void c_parameter(LirC *c, uint32_t p) {
         c_format(c, "%s p%" PRIu32, c_type(c, type), p);
 }
 #include "xlir_c_nullable.inc.c"
+static bool c_task_step(const LirC *c, uint32_t id);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
     return (type >= XR_LIR_UNIT && type <= XR_LIR_U64) || type == XR_LIR_F64;
@@ -1090,6 +1093,27 @@ static void c_signature(LirC *c, bool definition) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
         bool mixed = xr_lir_task_mixed_parameters(count, c->view.parameter_types);
+        if (c_step_has_callable(c, count, c->view.parameter_types)) {
+            if (!definition) {
+                c_text(c, "typedef struct {");
+                for (uint32_t p = 0; p < count; ++p)
+                    c_format(c, " %s p%" PRIu32 ";", c_type(c,c->view.parameter_types[p]), p);
+                c_format(c, " } XrlStepArgs%" PRIu32 ";\n", c->function.id);
+            }
+            c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency, const XrlStepArgs%" PRIu32 " *args",
+                c->function.id, c->function.id);
+            if (state) c_format(c,", XrtModuleState *p%u", count);
+            c_text(c, definition ? ") {\n" : ");\n");
+            if (definition) {
+                c_text(c, "    (void)saved; (void)dependency;\n");
+                for (uint32_t p = 0; p < count; ++p) {
+                    const char *type = c_type(c,c->view.parameter_types[p]);
+                    c_format(c,"    %s p%" PRIu32 " = args ? args->p%" PRIu32 " : (%s){0}; (void)p%" PRIu32 ";\n",
+                        type, p, p, type, p);
+                }
+            }
+            return;
+        }
         c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s",
             c->function.id, mixed ? ", const XrtTaskArgument *args" :
                 count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
@@ -1557,7 +1581,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
-        bool cleanup = c->request->module->functions[v->callee - 1].cleanup_owner != 0;
+        bool cleanup = v->op == XR_LIR_CALL && c->request->module->functions[v->callee - 1].cleanup_owner != 0;
         if (c->task_live || cleanup) c_text(c, "    { ");
         if (cleanup) c_text(c, "bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n      ");
         if (c->task_live) {
@@ -1572,20 +1596,31 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "xrt_native_task_drive_step(");
         }
         if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
-        c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
-        if (v->operand_count) {
-            c_text(c, ", ");
-            const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
-            XrLirInstructionView user = *v;
-            user.operand_count = xr_lir_worker_arguments(callee->parameter_count, callee->parameter_types);
-            if (xr_lir_task_mixed_parameters(user.operand_count, callee->parameter_types))
-                c_task_mixed_arguments(c, &user, callee->parameter_types);
-            else if (user.operand_count == 1 && xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))
-                c_value(c, v->operands[0]);
-            else if (user.operand_count) c_task_arguments(c, &user);
-            if (user.operand_count != v->operand_count) {
-                if (user.operand_count) c_text(c, ", ");
-                c_value(c, v->operands[user.operand_count]);
+        if (v->op == XR_LIR_CALL_INDIRECT) {
+            c_callable_invocation(c, v, site, true);
+        } else {
+            c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
+            if (v->operand_count) {
+                c_text(c, ", ");
+                const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
+                XrLirInstructionView user = *v;
+                user.operand_count = xr_lir_worker_arguments(callee->parameter_count, callee->parameter_types);
+                if (c_step_has_callable(c, user.operand_count, callee->parameter_types)) {
+                    c_format(c, "&(XrlStepArgs%" PRIu32 "){", v->callee);
+                    for (uint32_t p = 0; p < user.operand_count; ++p) {
+                        if (p) c_text(c, ", ");
+                        c_value(c, v->operands[p]);
+                    }
+                    c_text(c, "}");
+                } else if (xr_lir_task_mixed_parameters(user.operand_count, callee->parameter_types))
+                    c_task_mixed_arguments(c, &user, callee->parameter_types);
+                else if (user.operand_count == 1 && xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))
+                    c_value(c, v->operands[0]);
+                else if (user.operand_count) c_task_arguments(c, &user);
+                if (user.operand_count != v->operand_count) {
+                    if (user.operand_count) c_text(c, ", ");
+                    c_value(c, v->operands[user.operand_count]);
+                }
             }
         }
         if (cleanup) c_text(c, "), xrl_parent_mask");
