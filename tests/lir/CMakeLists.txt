@@ -199,6 +199,9 @@ if(TARGET xray_stdlib_scalar_export)
     if(ENABLE_UBSAN OR ENABLE_SANITIZERS)
         list(APPEND stdlib_export_sanitizers --ubsan)
     endif()
+    if(ENABLE_TSAN)
+        list(APPEND stdlib_export_sanitizers --tsan)
+    endif()
     set(lir_c_native_command ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_stdlib_scalar_export.py"
         --producer $<TARGET_FILE:xray_stdlib_scalar_producer>
         --xray $<TARGET_FILE:xray>
