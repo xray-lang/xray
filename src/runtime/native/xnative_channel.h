@@ -69,6 +69,8 @@ typedef enum XrtChannelDeadlineState {
 XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send,
     const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelDeadlineState timer_state,
     XrtChannelWait **empty);
+XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
+    bool *sending, XrtChannelResult *);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);

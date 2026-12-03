@@ -5,6 +5,10 @@
  */
 #include "xnative_channel_task.h"
 #include "base/xchecks.h"
+#include "xray_native_channel.h"
+#include "xray_native_values.h"
+#include "xnative_execution.h"
+#include "shared/xerror_codes.h"
 #include <limits.h>
 
 typedef struct ChannelPromise ChannelPromise;
@@ -209,4 +213,85 @@ XR_FUNC void xrt_channel_task_watch_drop(XrtChannelTaskWatch *watch) {
     XrtChannelSelectWatch *registration = watch->registration;
     *watch = (XrtChannelTaskWatch){0};
     xrt_channel_select_watch_drop(registration);
+}
+
+/* Generated C and the register VM use exactly the same terminal semantics.
+ * A send on a closed transmitter panics. Loss of the receiving side cancels
+ * the task, including when the sender was already parked. */
+static XrtChannelI64Result channel_i64_result(bool sending, XrtChannelResult outcome,
+    int64_t value, uint32_t source) {
+    switch (outcome) {
+    case XRT_CHANNEL_SENT:
+        if (sending) return (XrtChannelI64Result){0};
+        break;
+    case XRT_CHANNEL_VALUE:
+        if (!sending) return (XrtChannelI64Result){.value=value};
+        break;
+    case XRT_CHANNEL_CLOSED:
+        if (sending) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, source);
+        return (XrtChannelI64Result){.tag=3};
+    case XRT_CHANNEL_NO_RECEIVERS:
+    case XRT_CHANNEL_CANCELLED:
+        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    default: break;
+    }
+    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+}
+
+static XrtChannelI64Result channel_i64_begin(XrtManagedHeader *endpoint, bool sending,
+    int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
+    if (!empty || empty->operation || empty->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(endpoint,
+        sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
+    XrtChannelResult outcome;
+    XrtManagedStatus status = sending ? xrt_channel_try_send(endpoint, plan, &value, &outcome) :
+        xrt_channel_try_recv(endpoint, plan, &value, &outcome);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (outcome != XRT_CHANNEL_FULL && outcome != XRT_CHANNEL_EMPTY)
+        return channel_i64_result(sending, outcome, value, source);
+    /* The registration retries under the queue lock before parking. It owns
+     * the endpoint and the copied send payload for the entire suspension. */
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtChannelTaskWait wait = {0};
+    status = sending ? xrt_channel_task_send(scheduler, endpoint, plan, &value, &wait) :
+        xrt_channel_task_recv(scheduler, endpoint, plan, &wait);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    *empty = (XrtChannelI64Wait){wait.operation, wait.ready};
+    return (XrtChannelI64Result){0};
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader *sender,
+    int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_i64_begin(sender, true, value, empty, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtManagedHeader *receiver,
+    XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_i64_begin(receiver, false, 0, empty, source);
+}
+XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {
+    if (!wait) return;
+    XrtChannelWait *operation = wait->operation;
+    *wait = (XrtChannelI64Wait){0};
+    xrt_channel_wait_drop(operation);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *wait, uint32_t source) {
+    if (!wait || !wait->operation || !wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    int64_t value = 0;
+    bool sending = false, ready = false;
+    XrtChannelResult outcome;
+    XrtManagedStatus status = xrt_channel_wait_take_i64(wait->operation, &value, &ready, &sending, &outcome);
+    xrt_native_channel_i64_wait_drop(wait);
+    if (status != XRT_MANAGED_OK || !ready)
+        xrt_native_managed_failure(status != XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT, source);
+    return channel_i64_result(sending, outcome, value, source);
+}
+
+XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait, uint32_t source) {
+    if (!wait || !wait->operation || !wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    void *frame = NULL;
+    XrtManagedStatus status = xrt_single_frame_allocate(xrt_execution_tasks(), size, &frame);
+    if (status != XRT_MANAGED_OK) {
+        xrt_native_channel_i64_wait_drop(wait);
+        xrt_native_managed_failure(status, source);
+    }
+    return frame;
 }
