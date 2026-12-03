@@ -97,3 +97,32 @@ The Task335 eight-worker scaling gate requires an observed change from one
 to eight participating product threads and an available CPU ceiling of at
 least eight. Until both conditions hold the report retains the raw timings
 and the ratio between the two requested configurations.
+
+### First multi-worker integration boundary
+
+In the current product, `xrt_single_enqueue` in
+`src/runtime/native/xnative_task_record.h` links a ready task into one FIFO.
+`run_one` in `src/runtime/native/xnative_task.c` takes the item, installs
+the scheduler's single `current` pointer, calls its start/resume function
+and settles the step. Completion, cancellation, waiter links, failure
+observation and reclamation all use that same scheduler owner.
+
+The archived `archive/carrier-final` tree (4db048c39b) contains the bounded
+Chase–Lev ring in `src/coro/xsteal_queue.c` and the old scheduling policy in
+`xworker_runq.c`. That policy keeps oldest-first durable work, spills local
+bursts to global injection and supports stealing a batch from a victim.
+Its entries are old `XrCoroutine *` shells. The overflow list mutates the
+shell's `sched_link`, and the LIFO and injection paths depend on the old
+worker/runtime fields, scheduler clock, wakeup policy and statistics.
+
+The first integration point is the ownership transfer between ready
+publication and execution. A worker must receive exclusive authority to run
+one task once. For a first slice, pass a pinned runnable with captured
+arguments to the worker, bind the execution context on that thread, and
+return its owned result or failure to the scheduler that settles waiters.
+VM workers also need their own activation stack. Keep the existing root
+path for SINGLE and validate shutdown, enqueue rollback and cancellation
+during transfer. The archived fixed-capacity ring and its owner/thief tests
+can be adapted to this runnable type once its lifetime is explicit. Calling
+the current `run_one` concurrently would race the shared current task and
+intrusive state, even with a correct ready queue.
