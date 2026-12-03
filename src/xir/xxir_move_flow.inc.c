@@ -13,7 +13,7 @@
 static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
     if(op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||xr_xir_op_is_spawn(op->op)) {
-        uint32_t prefix=op->op==XR_XIR_SCOPED_GO?1u:0u;
+        uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
         if(argument<prefix)return false;
         argument-=prefix;
         const XrXirFunction *callee=&module->functions[op->immediate];

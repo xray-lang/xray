@@ -485,7 +485,8 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                 if (status != XR_XIR_OK) break;
                 EffectCheckCall call = roots->call[c];
                 EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-                if (call.fixed_effects || call.protocol == 8 ||
+                if (call.fixed_effects || call.protocol == EFFECT_CALL_WORKER_SPAWN ||
+                    call.protocol == EFFECT_CALL_MAIN_SPAWN ||
                     (call.target == callee.result && !call.default_result)) continue;
                 const uint64_t *bits = effect_check_suspend_bits(roots, call.target);
                 for (uint32_t p = 0; p < callee.parameters * 2u; ++p) {
@@ -689,9 +690,10 @@ static XrXirStatus effect_checked_task_transfers(const XrXirCompileContext *memo
         if (status!=XR_XIR_OK) return status;
         EffectCheckCall call=roots->call[c];
         uint32_t caller=roots->node[call.output].function;
-        if (call.protocol!=8 || caller>=roots->templates) continue;
+        bool transfer = call.protocol == EFFECT_CALL_WORKER_SPAWN;
+        if ((!transfer && call.protocol != EFFECT_CALL_MAIN_SPAWN) || caller >= roots->templates) continue;
         uint32_t callee=roots->function[roots->node[call.target].function].declaration;
-        status=xir_compile_task_transfer_verified(memory,module,callee);
+        status=xir_compile_task_transfer_verified(memory,module,callee,transfer);
         if (status!=XR_XIR_OK) {
             if (diagnostic) *diagnostic=(XrXirDiagnostic){status,caller,
                 roots->node[call.output].block,call.instruction,

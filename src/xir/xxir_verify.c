@@ -246,7 +246,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         }
     }
     XrXirType result = op->type;
-    if (op->op == XR_XIR_GO || op->op==XR_XIR_SCOPED_GO) {
+    if (xr_xir_op_is_spawn(op->op)) {
         generic_status = task_go_shape(module, op);
         if (generic_status != XR_XIR_OK) return generic_status;
         result = xr_xir_task_element(module->types, op->type);
@@ -371,7 +371,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if(grouped!=XR_XIR_OK)return grouped;
     }
     bool range = xr_xir_op_uses_operand_table(op->op);
-    if (range && (op->args[1] > 65536u+(op->op==XR_XIR_SCOPED_GO) || op->args[0] > function->operand_count ||
+    if (range && (op->args[1] > 65536u+xr_xir_op_is_scoped_spawn(op->op) || op->args[0] > function->operand_count ||
         op->args[1] > function->operand_count - op->args[0] || (!op->args[1] && op->args[0])))
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus scope_status=task_scope_shape(function,op,context);
@@ -496,7 +496,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
         if (op->immediate < 0 || (uint64_t)op->immediate > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CLEANUP_REGISTER && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&
-               op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op != XR_XIR_GO && op->op != XR_XIR_SCOPED_GO && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
+               op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && !xr_xir_op_is_spawn(op->op) && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
                op->op != XR_XIR_INVOKE_RESULT && op->op != XR_XIR_INVOKE_ERROR && op->op != XR_XIR_INVOKE_DISCARD && op->op != XR_XIR_CALL_INDIRECT &&
                op->op != XR_XIR_CONST_STRING && op->op != XR_XIR_MAP_LITERAL && op->op != XR_XIR_SLOT_LOAD &&
                op->op != XR_XIR_SLOT_INIT && op->op != XR_XIR_SLOT_STORE && op->op != XR_XIR_SLOT_GROUP_INIT &&
@@ -1385,7 +1385,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 uint32_t operand = function->operands[op->args[0] + a];
                 if (operand >= (uint64_t) function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
                 operand_type = xr_xir_operand_type(function, operand);
-                uint32_t prefix=op->op==XR_XIR_SCOPED_GO?1u:0u;
+                uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
                 XrXirStatus match = a<prefix ? XR_XIR_OK : xr_xir_compile_call_type_matches(&context->remaining, context->module, context->location.function, op, context->module->functions[op->immediate].parameters[a-prefix], operand_type);
                 if (match == XR_XIR_BAD_TYPE && callable_binding_operation(op->op))
                     match = xir_effect_call_binding_candidate(&context->remaining,context->module,

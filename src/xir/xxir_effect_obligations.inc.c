@@ -249,7 +249,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
             const XrXirInstruction *op = &function->instructions[i];
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
-            status = xir_effects_spawn_read(remaining, facts, f, i, &root);
+            if (!xr_xir_op_is_main_spawn(op->op))
+                status = xir_effects_spawn_read(remaining, facts, f, i, &root);
             XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
             if (status == XR_XIR_BAD_TYPE) {
                 if (root.requires_root) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED;

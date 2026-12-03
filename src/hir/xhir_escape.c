@@ -237,7 +237,7 @@ static bool escape_alias(HirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
 static const char *escape_argument_reason(HirEscape *owner, uint32_t f,
     const XrXirInstruction *op, uint32_t ordinal) {
     const XrXirFunction *body = &owner->module->functions[f];
-    if (op->op == XR_XIR_GO || op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_GENERATOR_NEW)
+    if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW)
         return "a task or generator";
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLEANUP_REGISTER) {
@@ -387,7 +387,7 @@ static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, 
     bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE || op->op == XR_XIR_CALL_INDIRECT ||
         op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_CALL_REQUIREMENT ||
         op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLEANUP_REGISTER ||
-        op->op == XR_XIR_GO || op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_GENERATOR_NEW;
+        xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW;
     bool store = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_LITERAL ||
         op->op == XR_XIR_MAP_SET || op->op == XR_XIR_SET_NEW || op->op == XR_XIR_STRUCT_NEW ||
         op->op == XR_XIR_CLASS_NEW || op->op == XR_XIR_TUPLE_NEW || op->op == XR_XIR_ENUM_NEW ||
@@ -395,11 +395,11 @@ static XrXirStatus escape_record_uses(HirEscape *owner, uint32_t f, uint32_t i, 
     if (!call && !store) return XR_XIR_OK;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         if (!escape_poll(owner)) return owner->status;
-        if (op->op == XR_XIR_SCOPED_GO && !a) continue;
+        if (xr_xir_op_is_scoped_spawn(op->op) && !a) continue;
         const char *reason = call ? escape_argument_reason(owner, f, op, a) : "aggregate or collection storage";
         XrXirStatus status = escape_use(owner, f, i, body->operands[op->args[0] + a], UINT32_MAX, reason);
         if (status != XR_XIR_OK) return status;
-        if (reason && (op->op == XR_XIR_GO || op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_GENERATOR_NEW ||
+        if (reason && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW ||
             op->op == XR_XIR_SLOT_GROUP_INIT) &&
             xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, body->operands[op->args[0] + a])))
             owner->uses[owner->use_count - 1].kind = HIR_ESCAPE_CELL_PUBLICATION;
