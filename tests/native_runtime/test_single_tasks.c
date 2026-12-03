@@ -494,6 +494,37 @@ static void ordinary_worker_resume(void *unused) {
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
+typedef struct OrdinaryAllocationProbe {
+    bool await, ran;
+} OrdinaryAllocationProbe;
+
+static XrtTaskStep ordinary_allocation_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    OrdinaryAllocationProbe *probe = context;
+    CHECK(!count && !probe->ran);
+    probe->ran = true;
+    return (XrtTaskStep){.result.value=42};
+}
+
+static void ordinary_worker_allocation_failure(void *context) {
+    OrdinaryAllocationProbe *probe = context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    XrtTaskId id = 0;
+    CHECK(xrt_single_spawn(s,ordinary_allocation_task,probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,1);
+    if (!probe->await) {
+        xrt_native_task_release(id,1);
+        return;
+    }
+    XrtTaskResult result = {.value=81};
+    CHECK(xrt_single_await(s,id,&result) == XRT_MANAGED_OOM && result.value == 81);
+    CHECK(!probe->ran && s->blocking_pool && s->first);
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(xrt_single_await(s,id,&result) == XRT_MANAGED_OK && result.value == 42 && probe->ran);
+    xrt_native_task_release(id,1);
+}
+
 
 static XrtTaskStep main_probe_resume(void *context, XrtTaskResult dependency) {
     MainTaskProbe *probe = context;
@@ -629,6 +660,14 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
+    OrdinaryAllocationProbe await_ordinary = {.await=true};
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
+        XRT_EXECUTION_COMPLETED && await_ordinary.ran);
+    OrdinaryAllocationProbe drain_ordinary = {0};
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&drain_ordinary)==
+        XRT_EXECUTION_FAILURE && !drain_ordinary.ran);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_wakes,NULL)==XRT_EXECUTION_COMPLETED);

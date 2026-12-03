@@ -18,6 +18,7 @@ typedef struct XrtBlockingWorker {
 typedef struct XrtWorkerDrive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
+    XrtManagedStatus status;
     bool root, claimed, done;
 } XrtWorkerDrive;
 
@@ -173,7 +174,7 @@ static bool blocking_task_caught(void *context, XrtExecutionFailure *failure) {
 
 static void blocking_drive_steps(void *context) {
     XrtWorkerDrive *drive = context;
-    (void)drive_scalar_tasks(drive->scheduler,drive->until,drive->root);
+    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root);
 }
 
 static bool blocking_drive_caught(void *context, XrtExecutionFailure *failure) {
@@ -610,7 +611,7 @@ static XrtManagedStatus blocking_drive_worker(XrtSingleScheduler *s, XrtSingleTa
     blocking_acquire(&entry);
     xr_mutex_unlock(&pool->lock);
     xrt_blocking_rethrow();
-    return s->fault;
+    return drive.status;
 }
 
 /* The attached driver retains its caller frames while an ordinary worker

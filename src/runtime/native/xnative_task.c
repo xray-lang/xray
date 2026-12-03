@@ -677,11 +677,12 @@ typedef struct Drive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
     bool root;
+    XrtManagedStatus status;
     XrtExecutionFailure failure;
 } Drive;
 static void drive_body(void *context) {
     Drive *d=context;
-    (void)drive_tasks(d->scheduler,d->until,d->root);
+    d->status=drive_tasks(d->scheduler,d->until,d->root);
 }
 static bool drive_caught(void *context,XrtExecutionFailure *failure) {
     Drive *d=context;
@@ -696,6 +697,7 @@ static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until,bool ro
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
     s->driving=false;
     raise_unobserved(s);
+    if (d.status!=XRT_MANAGED_OK) return d.status;
     if ((until || root) && !drive_done(s,until,root) && s->fault==XRT_MANAGED_OK) return XRT_MANAGED_ARGUMENT;
     return s->fault;
 }
