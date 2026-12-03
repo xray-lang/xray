@@ -1,6 +1,11 @@
 nosuspend fn check() { Task.checkCancelled() }
 
-fn child(n: i64) -> i64 { return n + 1 }
+const (gate, input) = Channel<i64>(1)
+const (ready, start) = Channel<i64>(1)
+fn child(n: i64) -> i64 {
+    ready.send(1)
+    return n + input.recvOr(-1)
+}
 fn owner(n: i64) -> i64 {
     defer {
         print(1)
@@ -17,13 +22,13 @@ fn worker(n: i64) -> i64 {
     print(99)
     return 0
 }
-fn marker() -> i64 { return 2 }
 fn example() {
     var task = go worker(6)
-    const started = go marker()
-    print(await started)
+    start.recv()
+    print(2)
     task.cancel()
     print(3)
+    gate.send(1)
     print(await task)
 }
 example()
