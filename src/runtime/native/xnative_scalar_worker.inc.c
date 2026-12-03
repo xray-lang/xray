@@ -31,6 +31,9 @@ typedef struct XrtScalarPool {
     /* Only the owner mutates the free list and the outstanding count. */
     XrtScalarJob *free;
     uint32_t outstanding;
+#if XR_SCHEDULER_TRACE
+    XrtSingleScheduler *trace_owner;
+#endif
 } XrtScalarPool;
 _Static_assert(_Alignof(XrtScalarPool)>=_Alignof(XrtScalarLane),
     "worker lanes follow their aligned pool header");
@@ -46,6 +49,9 @@ static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *
     return function(context).result;
 }
 static XrtTaskResult scalar_execute_job(const XrtScalarJob *job) {
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_start(job->trace, true);
+#endif
     if (!job->owned) return scalar_entry(job->function,job->arguments,job->count);
     if (!job->atomic) return scalar_owned_entry(job->owned,job->context);
     XrtTaskStep step = job->owned(job->context);
@@ -126,6 +132,9 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     if (status!=XRT_MANAGED_OK) return status;
     XrtScalarPool *pool=block;
     *pool=(XrtScalarPool){.capacity=count};
+#if XR_SCHEDULER_TRACE
+    pool->trace_owner = s;
+#endif
     xr_mutex_init(&pool->lock);
     xr_cond_init(&pool->work);
     xr_cond_init(&pool->completion);
@@ -155,6 +164,9 @@ static void scalar_publish(XrtScalarPool *pool, XrtSingleTask *task) {
     ++pool->outstanding;
     *job=(XrtScalarJob){.task=task,.function=task->start.leaf,.owned=task->start.owned,.context=task->start.context,
         .arguments=(const int64_t *)(task+1),.count=task->argument_count,.atomic=task->parallel_atomic};
+#if XR_SCHEDULER_TRACE
+    job->trace = scheduler_trace_row(pool->trace_owner, task->id);
+#endif
     xr_mutex_lock(&pool->lock);
     scalar_push(&scalar_lanes(pool)[0].ready,job);
     ++pool->queued;

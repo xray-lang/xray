@@ -20,6 +20,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if XR_SCHEDULER_TRACE
+#include "os/os_thread.h"
+#include "xnative_scheduler_trace.inc.c"
+#endif
 #include "xnative_scalar_worker.inc.c"
 
 typedef union XrtTaskFrame {
@@ -109,6 +113,10 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
     t->hash_next=s->buckets[slot];
     s->buckets[slot]=t;
     ++s->live;
+#if XR_SCHEDULER_TRACE
+    if (t->id == 1) scheduler_trace_prepare(s);
+    if (!event) scheduler_trace_submit(s, t);
+#endif
     if (event) t->state=TASK_PROMISE;
     else xrt_single_enqueue(s,t);
     *empty=t->id;
@@ -575,6 +583,9 @@ static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {
 }
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     s->current=t;
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_start(scheduler_trace_row(s, t->id), false);
+#endif
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
     if (s->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
@@ -861,6 +872,9 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     xrt_metadata_pool_dispose(s->billing, &s->channel_waits);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_dispose(s);
+#endif
     *s=(XrtSingleScheduler){0};
 }
 static void check_status(XrtManagedStatus status,uint32_t source) {
