@@ -819,9 +819,12 @@ XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *s, size_t
     *empty = frame + 1;
     return XRT_MANAGED_OK;
 }
+XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty) {
+    return xrt_single_frame_allocate(xrt_execution_tasks(), size, empty);
+}
 XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
     void *frame = NULL;
-    XrtManagedStatus status = xrt_single_frame_allocate(xrt_execution_tasks(), size, &frame);
+    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(size, &frame);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return frame;
 }

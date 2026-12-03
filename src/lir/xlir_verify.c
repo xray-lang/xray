@@ -1002,7 +1002,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
-        if (task != XR_LIR_TASK_UNIT || v->type != result || v->bits || v->edge_count) goto invalid;
+        if (!xr_lir_task_type(task) || v->type != result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {

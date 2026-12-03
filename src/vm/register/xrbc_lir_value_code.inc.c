@@ -82,7 +82,8 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         xr_lir_block_at(c->input,c->function,b,&block); xr_lir_block_view(c->input,block,&view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
-            if (instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
+            if (rbc_lir_owned_spawn(c, &instruction) ||
+                instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||

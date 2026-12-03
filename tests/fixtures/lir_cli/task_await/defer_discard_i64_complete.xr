@@ -1,0 +1,15 @@
+import time
+
+fn worker() -> i64 {
+    time.sleep(50)
+    return 7
+}
+
+fn main() {
+    defer { print("root-cleanup") }
+    const task = go worker()
+    await task
+    print("completed")
+}
+
+main()

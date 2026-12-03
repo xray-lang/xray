@@ -230,6 +230,9 @@ XRAY_API void xrt_native_task_copy_managed(XrtTaskResult, XrtTaskResultKind expe
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */
 XRAY_API void *xrt_native_task_frame_allocate(size_t size, uint32_t source_id);
+/* Allocate a zeroed continuation in the current execution. An empty output
+ * remains empty on failure so its caller can finish lexical cleanup. */
+XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
 XRAY_API void xrt_native_task_frame_free(void *frame);
 /* Consume the callee's pending step. Allocate the caller frame only here.
  * The caller finishes populating its captures before returning the step.

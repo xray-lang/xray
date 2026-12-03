@@ -536,10 +536,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
         return xr_rbc_module_code_owner(module) && a < registers && b < registers && !c &&
-            rbc_register_kind(function, a) == XR_RBC_BITS && rbc_register_kind(function, b) == XR_RBC_TASK_UNIT;
+            rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b));
     case XR_RBC_TASK_AWAIT_RAISE:
         return xr_rbc_module_code_owner(module) && a < registers && !b && !c &&
-            rbc_register_kind(function, a) == XR_RBC_TASK_UNIT;
+            xr_rbc_task_kind(rbc_register_kind(function, a));
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;

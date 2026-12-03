@@ -1742,10 +1742,16 @@ static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction 
         lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_RECEIVER_I64;
 }
 
-static bool lower_cleanup_unit_await(const Lower *c, const XrXirFunction *f,
-    uint32_t frontier, const XrXirInstruction *op) {
-    return op->op == XR_XIR_TASK_AWAIT && lower_lexical_defer_frontier(f, frontier) &&
-        lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_TASK_UNIT;
+static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op, const uint8_t *uses) {
+    if (op->op != XR_XIR_TASK_AWAIT || !lower_lexical_defer_frontier(f, frontier)) return false;
+    XrLirType task = lower_type(c, xr_xir_operand_type(f, op->args[0]));
+    if (!xr_lir_task_type(task)) return false;
+    if (task == XR_LIR_TASK_UNIT) return true;
+    const XrXirBlock *normal = &f->blocks[op->targets[0]];
+    if (!uses || !normal->count || normal->frontier != frontier || uses[normal->first]) return false;
+    const XrXirInstruction *success = &f->instructions[normal->first];
+    return success->op == XR_XIR_INVOKE_RESULT && success->immediate == op - f->instructions;
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
@@ -1759,7 +1765,6 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     if (!cleanup_body && direct_spawn) return true;
     uint32_t frontier = f->blocks[block].frontier;
     bool lexical_defer = !cleanup_body && lower_lexical_defer_frontier(f, frontier);
-    if (!cleanup_body && lower_cleanup_unit_await(c, f, frontier, op)) return true;
     if (lexical_defer && (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ)) {
         XrXirType cell = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, op->args[0]);
         if (lower_task_type(c, xr_xir_cell_element(c->source->types, cell))) return true;
@@ -2394,9 +2399,18 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
                 discarded_receive = !scope_reference_uses[i];
             }
+            bool discarded_await = false;
+            if (!cleanup_body && block->frontier && instruction->op == XR_XIR_TASK_AWAIT) {
+                XrLirType task = lower_type(c, xr_xir_operand_type(f, instruction->args[0]));
+                if (task != XR_LIR_TASK_UNIT && !lower_scope_reference_uses(c,f,&scope_reference_uses)) {
+                    good = false;
+                    break;
+                }
+                discarded_await = lower_cleanup_discard_await(c,f,block->frontier,instruction,scope_reference_uses);
+            }
             if (guarded_arithmetic && arithmetic == ARITHMETIC_UNKNOWN)
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
-            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive &&
+            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &literal_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
@@ -2842,10 +2856,15 @@ static bool lower_liveness(LowerFunction *f) {
 }
 
 static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) {
-    const XrXirInstruction *start=&f->source->instructions[f->source->blocks[block].first];
-    if (start->op == XR_XIR_INVOKE_RESULT)
-        return f->source->instructions[start->immediate].op == XR_XIR_TASK_AWAIT_RESULT ?
-            XR_LIR_TYPE_INVALID : lower_type(f->owner,start->type);
+    const XrXirBlock *source = &f->source->blocks[block];
+    const XrXirInstruction *start = &f->source->instructions[source->first];
+    if (start->op == XR_XIR_INVOKE_RESULT) {
+        const XrXirInstruction *origin = &f->source->instructions[start->immediate];
+        if (origin->op == XR_XIR_TASK_AWAIT_RESULT ||
+            lower_cleanup_discard_await(f->owner, f->source, source->frontier, origin, f->scope_reference_uses))
+            return XR_LIR_TYPE_INVALID;
+        return lower_type(f->owner,start->type);
+    }
     if (start->op != XR_XIR_INVOKE_ERROR) return XR_LIR_TYPE_INVALID;
     const XrXirInstruction *invoke=&f->source->instructions[start->immediate];
     return lower_type(f->owner,f->owner->source->functions[invoke->immediate].error_type);
@@ -2913,6 +2932,10 @@ static bool lower_blocks(LowerFunction *f) {
                    source->instructions[block->first + phis].op == XR_XIR_PHI)
                 ++phis;
             f->phis[b] = phis;
+            const XrXirInstruction *first = &source->instructions[block->first];
+            if (block->frontier && first->op == XR_XIR_INVOKE_RESULT &&
+                source->instructions[first->immediate].op == XR_XIR_TASK_AWAIT &&
+                !lower_scope_reference_uses(c, source, &f->scope_reference_uses)) return false;
             XrLirType produced = lower_invoke_parameter(f,b);
             uint32_t offset = produced != XR_LIR_TYPE_INVALID;
             count = phis + offset;
@@ -4889,7 +4912,7 @@ static bool lower_release_tasks(LowerFunction *f, uint32_t b) {
     return true;
 }
 
-static bool lower_guarded_unit_await(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
+static bool lower_guarded_discard_await(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
     Lower *c = f->owner;
     XrLirValue task = {0};
     if (!lower_value(f, term->args[0], &task)) return false;
@@ -4960,7 +4983,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     const XrXirInstruction *term = lower_term(c, f->source, b);
     if (!term)
         return false;
-    if (lower_cleanup_unit_await(c, f->source, block->frontier, term)) return lower_guarded_unit_await(f,b,term);
+    if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
+        return lower_guarded_discard_await(f,b,term);
     if (term->op == XR_XIR_SCOPE_JOIN && lower_scope_timer(f,block->frontier)) return lower_guarded_scope_join(f,b,term);
     bool directory_closed = false;
     if (!lower_cleanup_block(f, b, term)) return false;

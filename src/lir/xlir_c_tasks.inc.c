@@ -468,6 +468,8 @@ static void c_task_dispatch(LirC *c) {
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SLEEP)
         c_text(c, "    XrtSleepFailure xrl_sleep_failure = {0};\n");
+    if (c->seen[c->function.id - 1] & LIR_C_GUARDED_AWAIT)
+        c_text(c, "    XrtManagedStatus xrl_await_status = XRT_MANAGED_OK;\n");
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SEND)
         c_text(c, "    XrtChannelSendFailure xrl_send_failure = {0};\n");
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -1285,19 +1287,29 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_AWAIT_RAISE) {
         if (c->task_live && c->task_live[arg].spilled)
             c_format(c, "    if (frame) frame->v%u = 0;\n", arg);
-        c_format(c, "    xrt_native_task_await_raise(v%u, dependency, %u);\n", arg, site);
+        c_format(c, "    if (xrl_await_status != XRT_MANAGED_OK) {\n"
+            "        xrt_native_task_unwind_release(v%u, %u);\n"
+            "        xrt_native_managed_failure(xrl_await_status, %u);\n"
+            "    }\n    xrt_native_task_await_raise(v%u, dependency, %u);\n", arg, site, site, arg, site);
         return;
     }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) {
         ++c->task_pc;
-        c_format(c, "    if (!xrt_native_task_await_probe(v%u, &dependency, %u)) {\n"
-            "        if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", arg, site, site);
+        c_format(c, "    if (!xrt_native_task_await_probe(v%u, &dependency, %u)) {\n", arg, site);
+        c_text(c, "        if (!frame) {\n"
+            "            void *storage = NULL;\n"
+            "            xrl_await_status = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n");
+        c_format(c, "            if (xrl_await_status != XRT_MANAGED_OK) { v%u = 1; goto xrl_await_done%u; }\n",
+            v->result, c->task_pc);
+        c_text(c, "            frame = storage;\n        }\n");
         c_task_save(c, site);
         c_format(c, "        return (XrtTaskStep){.wait_for=v%u, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
             " .cancel_masked=xrt_native_task_cancel_masked()};\n    }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
             arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, c->task_pc, c->task_pc);
         c_task_restore_values(c, site);
-        c_format(c, "xrl_ready%u: v%u = dependency.kind != XRT_TASK_VALUE || dependency.failure;\n", c->task_pc, v->result);
+        const char *kind = c_task_owner_kind(xr_lir_task_payload(c_value_type(c, arg)));
+        c_format(c, "xrl_ready%u: v%u = dependency.kind != %s || dependency.failure;\nxrl_await_done%u: ;\n",
+            c->task_pc, v->result, kind ? kind : "XRT_TASK_VALUE", c->task_pc);
         return;
     }
     if (v->op == XR_LIR_PANIC_INFO_MESSAGE) {

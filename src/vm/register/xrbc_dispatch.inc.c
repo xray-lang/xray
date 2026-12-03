@@ -582,7 +582,10 @@ XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
-    bool failed = result.kind != XRT_TASK_VALUE || result.failure;
+    XrRbcRegisterKind kind = function->register_kinds[XR_RBC_B()];
+    XrtTaskResultKind expected = kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING :
+        kind == XR_RBC_TASK_ARRAY_I64 ? XRT_TASK_ARRAY_I64 : XRT_TASK_VALUE;
+    bool failed = result.kind != expected || result.failure;
     XR_RBC_REG(XR_RBC_A()) = failed;
     stack->guarded_dependency = failed ? result : (XrtTaskResult){0};
     XR_RBC_NEXT();
