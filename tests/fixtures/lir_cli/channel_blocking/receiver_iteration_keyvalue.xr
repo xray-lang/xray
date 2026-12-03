@@ -1,0 +1,5 @@
+fn count(rx: Receiver<i64>) {
+    for (key, value in rx) {
+        print(key + value)
+    }
+}

@@ -39,6 +39,41 @@ static bool source_for_in_body(SourceContext *ctx, AstNode *node,
 #include "xxir_source_iterator_loop.inc.c"
 #include "xxir_source_iterable.inc.c"
 
+/* Blocking recv produces only Value or Closed on its normal path. Testing
+ * the governed Value arm before projecting it keeps the owner in the body. */
+static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue receiver) {
+    if (node->as.for_in_stmt.is_keyvalue)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Receiver for-in binds its single received value");
+    XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
+    if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t head = body->block_count;
+    if (!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={head}},NULL) ||
+        !begin_block(ctx)) return false;
+    SourceValue received, tag, value_tag, has_value;
+    if (!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_RECV,.type=recv_type,.args={receiver.id}},&received) ||
+        !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ENUM_TAG,.type=XR_XIR_I64,.args={received.id}},&tag) ||
+        !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},&value_tag) ||
+        !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_EQ_INT,.type=XR_XIR_BOOL,
+            .args={tag.id,value_tag.id}},&has_value)) return false;
+    uint32_t branch = body->count;
+    if (!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
+            .args={has_value.id},.targets={body->block_count}},NULL) || !begin_block(ctx)) return false;
+    SourceValue element = {.id=UINT32_MAX,.type=XR_XIR_UNIT};
+    if (element_type != XR_XIR_UNIT && !source_hir_nominal_get(ctx,node,received,0,0,&element)) return false;
+    SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
+        .label=node->as.for_in_stmt.label};
+    ctx->loop = &loop;
+    bool ok = source_for_in_body(ctx,node,(SourceValue){0},element);
+    ctx->loop = loop.parent;
+    if (!ok || (!ctx->returned && !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,
+            .type=XR_XIR_UNIT,.targets={head}},NULL)) || !patch_exits(ctx,loop.continues,head)) return false;
+    uint32_t exit = body->block_count;
+    if (!begin_block(ctx)) return false;
+    body->recipes[branch].instruction.targets[1] = exit;
+    return patch_exits(ctx,loop.breaks,exit);
+}
+
 /* A counting loop over [first, bound) or [first, bound] on an i64 cursor cell. The emitter is left in the
  * body block with the loop registered for break and continue; the body reads `index` once per iteration. */
 typedef struct SourceCounter {
@@ -186,6 +221,7 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
         if (!source_iteration_receiver(ctx,node,&array)) return false;
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);
         if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array);
+        if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);
         if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax->is_keyvalue)
             return source_map_iteration(ctx,node,array);
         if (!xr_xir_type_is_array(&ctx->types,array.type)) {
