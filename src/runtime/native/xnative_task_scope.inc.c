@@ -111,9 +111,12 @@ _Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source) {
     XR_UNREACHABLE();
 }
 XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
+    /* One execution lookup decides the common case: nothing to deliver. */
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtSingleTask *task = s ? s->current : NULL;
+    if (!task || s->native_cancel_mask || !task->cancel_requested || task->cancel_delivered) return;
     XrtTaskResult result;
-    if (!xrt_native_task_cancel_masked() && xrt_native_task_take_cancel(source,&result))
-        xrt_native_task_check_result(result,source);
+    if (xrt_native_task_take_cancel(source,&result)) xrt_native_task_check_result(result,source);
 }
 
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
