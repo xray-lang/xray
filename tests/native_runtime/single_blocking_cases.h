@@ -96,6 +96,17 @@ static void blocking_bootstrap_with_backlog(void *unused) {
     CHECK(xrt_native_task_await(b, 1).value == 43);
     xrt_native_task_release(a, 1);
     xrt_native_task_release(b, 1);
+
+    /* Reuse the provisioned substitute on a later burst of entry work. */
+    atomic_store(&blocked_scalar_started, false);
+    a = xrt_native_task_spawn(blocked_scalar, first, 2, 1);
+    b = xrt_native_task_spawn(blocked_scalar, second, 2, 1);
+    wait_for_blocking_compensation(scheduler);
+    CHECK(xr_thread_current_id() == entry);
+    CHECK(xrt_native_task_await(a, 1).value == 42);
+    CHECK(xrt_native_task_await(b, 1).value == 43);
+    xrt_native_task_release(a, 1);
+    xrt_native_task_release(b, 1);
 }
 
 typedef struct BlockingProbe {
