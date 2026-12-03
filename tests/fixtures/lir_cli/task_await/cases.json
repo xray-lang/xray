@@ -1,5 +1,6 @@
 {
   "stored_unsigned": {"exit": 0, "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n", "stderr": ""},
+  "callable_entry_results": {"exit": 0, "stdout": "7\n9\n11\n", "stderr": ""},
   "stored_callback": {"exit": 0, "stdout": "6234450000\n225\n24691\n", "stderr": ""},
   "cancel_stored_callback": {"exit": 1, "stdout": "1\n2\n41\n", "stderr": "[Uncaught Cancellation] at {source}:13:9-13:9\n"},
   "array_snapshot": {"exit": 0, "stdout": "5\n5\n5\n5\n9\n", "stderr": ""},
