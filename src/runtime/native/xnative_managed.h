@@ -27,6 +27,8 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
+/* The same check for an expected layout with static storage duration. */
+XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 
 /* Trusted contiguous-tail producers publish their initialized row count after
  * installing each row, even on pending objects. Only this prefix owns child

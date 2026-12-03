@@ -124,11 +124,11 @@ static const XrtRuntimeTypeSpec channel_end_spec = {
 };
 
 static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
-    return xrt_managed_layout_matches(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
+    return xrt_managed_layout_matches_static(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (!xrt_value_kind_is_channel_endpoint(kind) || !xrt_managed_layout_matches(owner,&channel_end_spec)) return NULL;
+    if (!xrt_value_kind_is_channel_endpoint(kind) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
     const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
     return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue && end->queue->i64 ? end->queue->element : NULL;
 }

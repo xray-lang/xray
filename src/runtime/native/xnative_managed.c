@@ -36,6 +36,8 @@ struct XrtManagedOps {
     XrtBillingOwner *billing;
     XrtRuntimeTypePlan *plan;
     XrtManagedOps *next;
+    /* The last static layout this descriptor's immutable plan matched. */
+    _Atomic(const XrtRuntimeTypeSpec *) verified;
 };
 
 static void billing_lock(XrtBillingOwner *owner) {
@@ -330,6 +332,7 @@ XRAY_API XrtManagedStatus xrt_managed_ops_bind(XrtBillingOwner *owner,
     }
     XrtManagedOps *candidate = memory;
     atomic_init(&candidate->references, -1);
+    atomic_init(&candidate->verified, NULL);
     candidate->billing = owner; candidate->plan = plan;
     billing_lock(owner);
     existing = ops_find(owner, plan);
@@ -386,6 +389,17 @@ XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const 
             actual->child_count * sizeof(size_t))) &&
         (!actual->tail_child_count || !memcmp(actual->tail_child_offsets, expected->tail_child_offsets,
             actual->tail_child_count * sizeof(size_t)));
+}
+/* A descriptor's plan never changes and a static layout never moves, so a
+ * positive match is remembered on the descriptor itself. A new descriptor,
+ * even at a reused address, starts without one. */
+XR_FUNCDEF bool xrt_managed_layout_matches_static(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
+    if (!owner || !owner->ops || !expected) return false;
+    XrtManagedOps *ops = (XrtManagedOps *)owner->ops;
+    if (atomic_load_explicit(&ops->verified, memory_order_relaxed) == expected) return true;
+    if (!xrt_managed_layout_matches(owner, expected)) return false;
+    atomic_store_explicit(&ops->verified, expected, memory_order_relaxed);
+    return true;
 }
 
 static bool allocation_extent(const XrtRuntimeTypePlan *plan, const XrtManagedHeader *value,
