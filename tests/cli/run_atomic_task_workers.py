@@ -10,8 +10,8 @@ from xraytest import proc
 
 
 def main():
-    binary, source, gap, serial = (Path(value).resolve() for value in sys.argv[1:5])
-    compiler = sys.argv[5]
+    binary, source, gap, timer, serial = (Path(value).resolve() for value in sys.argv[1:6])
+    compiler = sys.argv[6]
     environment = dict(os.environ, NO_COLOR="1")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -25,19 +25,20 @@ def main():
             if expected is not None:
                 assert result.stdout == expected and not result.stderr, (result.argv, result.stdout, result.stderr)
 
-        def check_native(fixture, parallel, single):
+        def check_native(fixture, parallel, single, atomic_count=2, ordinary_spawn="xrt_native_task_spawn_arguments"):
             c_file = work / (fixture.stem + ".c")
             native = work / (fixture.stem + (".exe" if os.name == "nt" else ""))
             run([binary, "build", "-c", fixture, "-o", c_file])
             emitted = c_file.read_text(encoding="utf-8")
-            assert emitted.count("xrt_native_task_spawn_atomic_arguments(") == 2
-            assert emitted.count("xrt_native_task_spawn_arguments(") == 1
+            assert emitted.count("xrt_native_task_spawn_atomic_arguments(") == atomic_count
+            assert emitted.count(ordinary_spawn + "(") == 1
             run([binary, "build", fixture, "-o", native, "--cc", compiler])
             run([native], parallel, XRAY_WORKERS="2")
             run([native], single, XRAY_WORKERS="1")
 
         check_native(source, b"42\n2\n", b"1\n2\n")
         check_native(gap, b"7\n42\n", b"7\n1\n")
+        check_native(timer, b"1\n42\n", b"1\n-1\n", atomic_count=1, ordinary_spawn="xrt_native_task_spawn_owned")
         run([binary, "run", serial], b"42\n", XRAY_WORKERS="2")
 
 

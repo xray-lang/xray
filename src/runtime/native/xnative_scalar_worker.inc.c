@@ -194,18 +194,13 @@ static XrtSingleTask *scalar_reclaim(XrtScalarPool *pool, XrtScalarJob *job, Xrt
     --pool->outstanding;
     return task;
 }
-/* Reap in publication order. With no ready work on the scheduler, the
- * owner can pop its deque or wait for a running job or timer deadline. */
-static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, XrtTaskResult *result) {
+/* Reap in publication order. With no other work or deadline, the owner
+ * can pop its deque or wait for a running job. */
+static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, XrtTaskResult *result) {
     if (!pool || !pool->outstanding) return NULL;
     xr_mutex_lock(&pool->lock);
-    while (idle && !pool->done_first && !pool->queued) {
-        if (timers) {
-            (void)xr_cond_wait_for_ns(&pool->completion,&pool->lock,UINT64_C(1000000));
-            break;
-        }
+    while (idle && !pool->done_first && !pool->queued)
         xr_cond_wait(&pool->completion,&pool->lock);
-    }
     XrtScalarJob *job=pool->done_first;
     if (job) {
         pool->done_first=job->next;
@@ -226,7 +221,8 @@ static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, X
     return job ? scalar_reclaim(pool,job,result) : NULL;
 }
 
-/* An attached main driver may settle results but must never take a scalar job. */
+/* A driver that cannot help with a scalar job waits for work to settle.
+ * A pending timer bounds the wait even if the job itself needs its wake. */
 static void scalar_wait_for_worker(XrtScalarPool *pool, bool timers) {
     xr_mutex_lock(&pool->lock);
     if (!pool->done_first) {

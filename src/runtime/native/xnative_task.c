@@ -683,25 +683,28 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
                 if (worker->timer_wake) return XRT_MANAGED_OK;
             }
             xrt_single_timer_step(s,idle);
+            timers = xrt_single_timer_pending(s);
         }
         if (drive_done(s,until,root)) break;
         XrtTaskResult result={0};
-        XrtSingleTask *done=scalar_take(pool,!s->first && !host_wait,timers,&result);
+        /* Keep the owner free to advance a live timer while a job runs. */
+        XrtSingleTask *done=scalar_take(pool,!s->first && !host_wait && !timers,&result);
         if (done) {
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
             XrtSingleTask *first = s->first, *next = first->next;
-            /* The owner can dispatch the next ready task while a certified
-             * head runs in the pool. Leave the rest in FIFO order. */
-            if ((!pool || pool->free) && next && !first->cancel_requested &&
-                (first->isolated_scalar || first->parallel_atomic)) {
+            /* The timer can supply work even when the Atomic task is the sole
+             * ready one. Its peer may depend on the owner reaching that wake. */
+            if ((!pool || pool->free) && !first->cancel_requested &&
+                ((next && first->isolated_scalar) || ((next || timers) && first->parallel_atomic))) {
                 s->fault=scalar_pool_prepare(s);
                 if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(&s->first,&s->last));
             } else if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar) {
                 return blocking_drive_worker(s,until,root);
             } else run_one(s,claim_ready(&s->first,&s->last));
         } else if (host_wait && blocking_pause(s,false)) continue;
-        else if (!working && !xrt_single_timer_pending(s)) break;
+        else if (working && timers) scalar_wait_for_worker(pool,true);
+        else if (!working && !timers) break;
         if (s->unobserved && bound_here(s)) break;
     }
     return s->fault;
@@ -718,7 +721,7 @@ static XrtManagedStatus drive_main_tasks(XrtSingleScheduler *s,XrtSingleTask *un
         if (timers) xrt_single_timer_step(s,!s->main_first && !s->first && !host_wait && !scalars);
         if (drive_done(s,until,root) || s->fault!=XRT_MANAGED_OK) break;
         XrtTaskResult result = {0};
-        XrtSingleTask *done = scalar_take(s->scalar_pool,false,false,&result);
+        XrtSingleTask *done = scalar_take(s->scalar_pool,false,&result);
         if (done) step_end(s,done,&(XrtTaskStep){.result=result});
         else if (s->main_first && (!ran_main || !s->first)) {
             run_one(s,claim_ready(&s->main_first,&s->main_last));
