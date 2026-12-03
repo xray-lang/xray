@@ -14,6 +14,8 @@ typedef struct XrtScalarJob {
      * copied argument tail and entry function are visible to an executor. */
     XrtSingleTask *task;
     XrtNativeTaskWorker function;
+    XrtNativeTaskOwnedStart owned;
+    void *context;
     const int64_t *arguments;
     uint32_t count;
     XrtTaskResult result;
@@ -47,6 +49,13 @@ static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *a
     return function(arguments,count);
 }
 
+static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *context) {
+    return function(context).result;
+}
+static XrtTaskResult scalar_execute_job(const XrtScalarJob *job) {
+    if (job->owned) return scalar_owned_entry(job->owned,job->context);
+    return scalar_entry(job->function,job->arguments,job->count);
+}
 static void scalar_unlink(XrtScalarPool *pool, XrtScalarJob *job) {
     if (job->previous) job->previous->next=job->next;
     else pool->oldest=job->next;
@@ -73,7 +82,7 @@ static void *scalar_worker_main(void *context) {
         }
         scalar_unlink(pool,job);
         xr_mutex_unlock(&pool->lock);
-        XrtTaskResult result=scalar_entry(job->function,job->arguments,job->count);
+        XrtTaskResult result=scalar_execute_job(job);
         xr_mutex_lock(&pool->lock);
         scalar_complete(pool,job,result);
     }
@@ -128,7 +137,7 @@ static void scalar_publish(XrtScalarPool *pool, XrtSingleTask *task) {
     XrtScalarJob *job=pool->free;
     pool->free=job->next;
     ++pool->outstanding;
-    *job=(XrtScalarJob){.task=task,.function=task->start.leaf,
+    *job=(XrtScalarJob){.task=task,.function=task->start.leaf,.owned=task->start.owned,.context=task->start.context,
         .arguments=(const int64_t *)(task+1),.count=task->argument_count};
     xr_mutex_lock(&pool->lock);
     job->previous=pool->newest;
@@ -180,7 +189,7 @@ static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, X
         job=pool->newest;
         scalar_unlink(pool,job);
         xr_mutex_unlock(&pool->lock);
-        XrtTaskResult value=scalar_entry(job->function,job->arguments,job->count);
+        XrtTaskResult value=scalar_execute_job(job);
         /* Publish under the same lock as thieves. Older completions settle
          * first even when they occurred during the owner's execution. */
         xr_mutex_lock(&pool->lock);

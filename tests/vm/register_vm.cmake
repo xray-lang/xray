@@ -91,6 +91,8 @@ endforeach()
 if(UNIX)
     target_link_libraries(test_lir_bytecode_source PRIVATE m)
 endif()
+add_test(NAME lir_vm_scalar_task_lifetime COMMAND test_lir_bytecode_source --scalar-task-lifetime)
+set_tests_properties(lir_vm_scalar_task_lifetime PROPERTIES TIMEOUT 30 LABELS "unit;vm;concurrency" ENVIRONMENT "XRAY_WORKERS=8")
 add_test(NAME lir_bytecode_source COMMAND test_lir_bytecode_source)
 add_test(NAME lir_vm_source COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_vm_run.py

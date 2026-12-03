@@ -56,6 +56,11 @@ XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *, XrtSingleWork
 /* Takes context on success and failure, with the same lifetime as the native entry. */
 XR_FUNC XrtManagedStatus xrt_single_spawn_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
+/* Transfer an already-prepared, private scalar activation. The entry cannot
+ * suspend, fail, allocate or use shared execution state. The scheduler owner
+ * retires the context on every submission or execution outcome. */
+XR_FUNC XrtManagedStatus xrt_single_spawn_scalar_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
 /* Owner-thread event sources resolve a promise exactly once. Resolving
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */

@@ -135,8 +135,11 @@ and the owner can take the newest after exhausting its private ready queue.
 Both paths publish completion back to the owner. Busy or blocking operations,
 timers, cancellation of waiting tasks and managed value retirement still run
 on that owner. A queued stealable job can be withdrawn until an executor
-claims it. SINGLE retains the dedicated inline driving loop, and the VM
-continues to use its owner-thread activation stack.
+claims it. SINGLE keeps the original inline driving loop. In the register VM,
+sealed bytecode consisting only of scalar register operations, branches and
+return can use a billed private activation and the existing interpreter on an
+executor. Tasks using references, managed values, calls, suspension, or a
+borrowed raw bytecode descriptor keep their ordinary owner-thread activation.
 
 Use `product_compute.py --parallel-request 2 --samples 9 --output result.json`
 for the two-worker control. The default compares one against eight. The
