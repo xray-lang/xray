@@ -120,6 +120,19 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
     return xrt_managed_layout_matches(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
 }
 
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (!xrt_value_kind_is_channel_endpoint(kind) || !xrt_managed_layout_matches(owner,&channel_end_spec)) return NULL;
+    const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
+    XrtValuePlanSpec payload;
+    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
+        xrt_value_plan_view(end->queue->element,&payload)==XRT_MANAGED_OK && payload.kind==XRT_VALUE_I64 ?
+        end->queue->element : NULL;
+}
+
+XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    return xrt_channel_endpoint_i64_plan(owner,kind)!=NULL;
+}
+
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChannelTypes *empty) {
     if (!owner || !empty || empty->billing || empty->ops) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;

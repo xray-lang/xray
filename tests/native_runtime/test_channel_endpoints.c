@@ -210,6 +210,35 @@ static void owned_payload(Fixture *f) {
     xrt_value_plan_drop(plan);
 }
 
+static void typed_pair_transfer(Fixture *f) {
+    const size_t owners[]={offsetof(XrtChannelPair,sender),offsetof(XrtChannelPair,receiver)};
+    XrtValuePlanSpec leaf={.kind=XRT_VALUE_SENDER_I64,.size=sizeof(XrtManagedHeader *),
+        .alignment=_Alignof(XrtManagedHeader *),.owned_offsets=owners,.owned_count=1};
+    XrtValuePlan *tx=NULL, *rx=NULL, *pair=NULL;
+    OK(xrt_value_plan_new(f->billing,&leaf,&tx));
+    leaf.kind=XRT_VALUE_RECEIVER_I64;
+    OK(xrt_value_plan_new(f->billing,&leaf,&rx));
+    const XrtValueSlotSpec fields[]={{.type=tx,.offset=owners[0]},{.type=rx,.offset=owners[1]}};
+    XrtValuePlanSpec tuple={.kind=XRT_VALUE_TUPLE,.size=sizeof(XrtChannelPair),.alignment=_Alignof(XrtChannelPair),
+        .fields=fields,.field_count=2,.owned_offsets=owners,.owned_count=2};
+    OK(xrt_value_plan_new(f->billing,&tuple,&pair));
+    XrtChannelPair channels=make_pair(f,f->i64,1), unit=make_pair(f,f->unit,1), copy={0};
+    XrtChannelPair swapped={channels.receiver,channels.sender};
+    CHECK(xrt_value_copy_empty(pair,&swapped,&copy)==XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(pair,&unit,&copy)==XRT_MANAGED_ARGUMENT);
+    CHECK(!copy.sender && !copy.receiver && unit.sender && unit.receiver);
+    OK(xrt_value_copy_empty(pair,&channels,&copy));
+    drop_pair(channels);
+    CHECK(fixture_send(f,copy.sender,42)==XRT_CHANNEL_SENT);
+    int64_t result=0;
+    CHECK(receive(f,copy.receiver,&result)==XRT_CHANNEL_VALUE && result==42);
+    xrt_value_drop(pair,&copy);
+    drop_pair(unit);
+    xrt_value_plan_drop(pair);
+    xrt_value_plan_drop(tx);
+    xrt_value_plan_drop(rx);
+}
+
 static void unit_and_failures(Fixture *f) {
     XrtChannelPair p = make_pair(f, f->unit, 1);
     XrtChannelResult state;
@@ -253,6 +282,7 @@ int main(void) {
     select_closed(&f); check_usage(&f, before);
     select_send(&f); check_usage(&f, before);
     owned_payload(&f); check_usage(&f, before);
+    typed_pair_transfer(&f); check_usage(&f, before);
     unit_and_failures(&f); check_usage(&f, before);
     xrt_value_plan_drop(f.unit); xrt_value_plan_drop(f.i64);
     xrt_channel_types_drop(&f.types);
