@@ -4,6 +4,7 @@
   "defer_discard_managed_await": {"exit": 0, "stdout": "completed\ncleanup\n", "stderr": ""},
   "defer_discard_live_receiver": {"exit": 0, "stdout": "finished\nroot-cleanup\n", "stderr": ""},
   "defer_discard_live_string": {"exit": 0, "stdout": "hello 12\nroot-cleanup\n", "stderr": ""},
+  "defer_task_aggregate_success": {"exit": 0, "stdout": "completed\ncleanup\n", "stderr": ""},
   "defer_unit_await": {"exit": 1, "stdout": "normal-await\nnormal-cleanup\nchild-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n", "set_env": {"XRAY_WORKERS": "1"}},
   "defer_unit_await_panic": {"exit": 1, "stdout": "root-cleanup\n", "stderr": "[Uncaught Panic] E0445: awaited-panic\n    at {raw_source}:4:5\n"},
   "defer_unit_await_waiter_cancelled": {"exit": 1, "stdout": "waiter-armed\nwaiter-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n", "set_env": {"XRAY_WORKERS": "1"}},

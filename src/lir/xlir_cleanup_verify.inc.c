@@ -915,7 +915,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             frame_source |= matching_source;
             continue;
         }
-        if (xr_lir_checked_channel(term->op)) {
+        if (xr_lir_checked_managed(term->op)) {
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
                 !lir_cleanup_one_predecessor(g, term->edges[1].target - 1) ||
@@ -937,7 +937,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (!lir_cleanup_one_predecessor(g, b)) return false;
             const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
             if (origin->edge_count != 2 || origin->edges[1].target != b + 1) return false;
-            if (xr_lir_checked_channel(origin->op)) {
+            if (xr_lir_checked_managed(origin->op)) {
                 if (!from || remaining || term->operand_count != 1 || term->operands[0] != block->parameters[0] ||
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;
                 for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {

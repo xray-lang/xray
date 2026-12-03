@@ -1584,7 +1584,7 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
 
 static void lower_scope_note_reference(const XrXirFunction *body, uint8_t *uses, uint32_t value) {
     if (value >= body->parameter_count && value - body->parameter_count < body->instruction_count)
-        uses[value - body->parameter_count] = 1;
+        uses[value - body->parameter_count] = 2;
 }
 
 /* Direct scope submission receives the worker declaration and its arguments.
@@ -1752,6 +1752,48 @@ static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
     if (!uses || !normal->count || normal->frontier != frontier || uses[normal->first]) return false;
     const XrXirInstruction *success = &f->instructions[normal->first];
     return success->op == XR_XIR_INVOKE_RESULT && success->immediate == op - f->instructions;
+}
+
+/* Only an adjacent, unobserved literal can share the aggregate's landing. */
+static bool lower_cleanup_task_aggregate(const Lower *c, const XrXirFunction *f,
+    const XrXirBlock *block, uint32_t index, const uint8_t *uses) {
+    if (!uses || !lower_lexical_defer_frontier(f, block->frontier)) return false;
+    bool call_site = f->instructions[index].op == XR_XIR_CALL;
+    if (call_site && index == block->first) return false;
+    uint32_t literal = index - call_site;
+    if (literal < block->first || literal >= block->first + block->count - 1 || uses[literal] != 1) return false;
+    const XrXirInstruction *array = &f->instructions[literal], *call = array + 1;
+    if (array->op != XR_XIR_ARRAY_NEW || call->args[1] != 1 || !lower_task_aggregate(c, call) ||
+        f->operands[call->args[0]] != f->parameter_count + literal) return false;
+    XrLirType item = lower_array_element(c, array->type);
+    if (item != XR_LIR_TASK_I64 && item != XR_LIR_TASK_UNIT && item != XR_LIR_TASK_STRING) return false;
+    const XrXirSourceDebugFunction *debug = lower_debug_body(c);
+    if (!debug || !debug->points || literal + 1 >= debug->instruction_count) return false;
+    XrXirSourceRange a = debug->points[literal].range, b = debug->points[literal + 1].range;
+    return a.module == b.module && a.line > 0 && a.column > 0 && a.line == b.line && a.column == b.column &&
+        a.end_line == b.end_line && a.end_column == b.end_column;
+}
+
+static bool lower_checked_task_aggregate(LowerFunction *f, uint32_t block, uint32_t result,
+    const XrXirInstruction *op) {
+    Lower *c = f->owner;
+    const XrXirInstruction *literal = op - 1;
+    uint32_t count = literal->args[1];
+    XrLirValue *items = lower_alloc(c, count, sizeof(*items));
+    if (count && !items) return false;
+    LowerGuardOwners owners = {0};
+    bool ok = true;
+    for (uint32_t i = 0; i < count && ok; ++i)
+        ok = lower_value(f, f->source->operands[literal->args[0] + i], &items[i]);
+    XrLirInstruction check = {.op=XR_LIR_CHECKED_TASK_AGGREGATE,.type=lower_type(c, op->type),
+        .bits=lower_task_aggregate(c, op),.operands=items,.operand_count=count,.source=lower_source(c)};
+    ok = ok && lower_guard_owners(f, f->blocks[block], &owners) &&
+        lower_checked_managed(f, block, result, check, &owners);
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(owners.forward);
+    xr_free(items);
+    return ok;
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
@@ -2399,7 +2441,11 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
                 discarded_receive = !scope_reference_uses[i];
             }
-            bool discarded_await = false;
+            bool discarded_await = false, checked_aggregate = false;
+            if (!cleanup_body && block->frontier && (instruction->op == XR_XIR_ARRAY_NEW || lower_task_aggregate(c, instruction))) {
+                if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
+                checked_aggregate = lower_cleanup_task_aggregate(c, f, block, i, scope_reference_uses);
+            }
             if (!cleanup_body && block->frontier && instruction->op == XR_XIR_TASK_AWAIT) {
                 XrLirType task = lower_type(c, xr_xir_operand_type(f, instruction->args[0]));
                 if (task != XR_LIR_TASK_UNIT && !lower_scope_reference_uses(c,f,&scope_reference_uses)) {
@@ -2410,7 +2456,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             }
             if (guarded_arithmetic && arithmetic == ARITHMETIC_UNKNOWN)
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
-            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await &&
+            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &literal_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
@@ -4202,6 +4248,14 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (lower_directory_projected_value(directory_tail, f->directory_loop, op)) continue;
         if (op == array_return && !lower_directory_array_return_guard(f, b, op)) return false;
         uint32_t result = f->source->parameter_count + i;
+        if (block->frontier && (op->op == XR_XIR_ARRAY_NEW || lower_task_aggregate(c, op))) {
+            if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
+            if (lower_cleanup_task_aggregate(c, f->source, block, i, f->scope_reference_uses)) {
+                if (op->op == XR_XIR_CALL && !lower_checked_task_aggregate(f, b, result, op)) return false;
+                if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
+                continue;
+            }
+        }
         if (op->op == XR_XIR_CLASS_METHOD_REF) {
             if (!lower_class_call(c,c->function,i + 1))
                 return lower_unsupported(c,xr_xir_op_name(op->op));

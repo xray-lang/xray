@@ -883,10 +883,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     bool directory = (a.operation >= XR_RBC_VALUE_HOST_DIRECTORY_FRAME &&
         a.operation <= XR_RBC_VALUE_HOST_DIRECTORY_FAIL && !receiver) ||
         a.operation == XR_RBC_VALUE_CHECKED_ARRAY_PUSH;
-    if ((directory || receiver || a.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
+    bool aggregate = a.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
+        (receiver && a.index < code->access_count && code->accesses[a.index].operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE);
+    bool requires_frame = directory || (receiver && !aggregate) || a.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
+        rbc_value_checked_channel(a.operation) || (a.operation == XR_RBC_VALUE_MANAGED_FAILURE && a.other);
+    if ((directory || receiver || aggregate || a.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
         rbc_value_checked_channel(a.operation) || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
-        (!xr_rbc_module_code_owner(module) || (directory && !code->directory_frame_source) || !code->homes ||
-         !code->homes->owned_frame_needed || !function->source_ids ||
+        (!xr_rbc_module_code_owner(module) || (directory && !code->directory_frame_source) ||
+         (requires_frame && (!code->homes || !code->homes->owned_frame_needed)) || !function->source_ids ||
          function->source_id_count != function->code_count || !function->source_ids[pc])) return false;
     if (a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_INVOKE &&
         !rbc_value_checked_primitive(a.operation) && a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY &&
@@ -1174,6 +1178,23 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_channel_access_valid(module,code,function,(XrRbcValueAccess){
                 .operation=XR_RBC_VALUE_CHANNEL_NEW,.source=a.source,.result=a.result}) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
+    case XR_RBC_VALUE_CHECKED_TASK_AGGREGATE: {
+        bool all = a.index == XR_LIR_ARRAY_OP_TASK_ALL_I64;
+        if ((!all && a.index != XR_LIR_ARRAY_OP_TASK_FIRST) ||
+            a.count > 1 || a.window >= function->register_count ||
+            rbc_register_kind(function,a.window) != XR_RBC_CALL_WINDOW ||
+            a.first > code->argument_count || a.source > code->argument_count - a.first ||
+            (a.source && !code->arguments) || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS)) return false;
+        XrRbcRegisterKind item = XR_RBC_TASK_I64;
+        if (all) {
+            if (!rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY_I64)) return false;
+        } else if (rbc_value_scalar(code,function,a.result,XR_RBC_TASK_UNIT)) item = XR_RBC_TASK_UNIT;
+        else if (rbc_value_scalar(code,function,a.result,XR_RBC_TASK_STRING)) item = XR_RBC_TASK_STRING;
+        else if (!rbc_value_scalar(code,function,a.result,item)) return false;
+        for (uint32_t i = 0; i < a.source; ++i)
+            if (!rbc_value_scalar(code,function,code->arguments[a.first + i],item)) return false;
+        return rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
+    }
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
         return !a.first && !a.count && a.window < function->register_count &&

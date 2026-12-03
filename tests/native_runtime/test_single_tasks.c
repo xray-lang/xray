@@ -1006,6 +1006,9 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,task_all_ready_failures,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_all_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_first,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot aggregate_values = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,task_literal_aggregate_failure,NULL,&aggregate_values)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded_owned(locations,&failure,task_literal_aggregate_failure,&aggregate_values,&aggregate_values)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);

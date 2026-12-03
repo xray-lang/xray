@@ -558,7 +558,7 @@ set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LAB
 add_test(NAME test_lir_cli_g11_observation
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
-        --fixtures tests/fixtures/lir_cli/await_cancel --case observe --case parent_scope_cancel
+        --fixtures tests/fixtures/lir_cli/await_cancel --case observe --case parent_scope_cancel --case all_cancel --case first_cancel
         --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-g11-observation)
 set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
