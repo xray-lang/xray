@@ -1955,6 +1955,53 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
         xrt_value_image_class(resolver->stack->values->plans, id, binding);
 }
+static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
+    if (access.operation==XR_RBC_VALUE_CHANNEL_NEW) {
+        int64_t capacity;
+        memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
+        xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
+        return XRT_MANAGED_OK;
+    }
+    RbcValueOrigin origin=rbc_value_origin(activation,access.source);
+    if (!origin.activation) return XRT_MANAGED_ARGUMENT;
+    const XrtManagedHeader *borrowed=NULL;
+    XrtManagedStatus status=rbc_value_borrow_header(origin,rbc_value_home(origin.activation->code,origin.value),&borrowed);
+    if (status!=XRT_MANAGED_OK) return status;
+    XrtManagedHeader *endpoint=(XrtManagedHeader *)borrowed;
+    switch (access.operation) {
+    case XR_RBC_VALUE_CHANNEL_CLOSE:
+        xrt_native_channel_close(endpoint,source); return XRT_MANAGED_OK;
+    case XR_RBC_VALUE_CHANNEL_CAPACITY:
+        rbc_value_register(stack,activation,access.result)->bits=(uint64_t)xrt_native_channel_capacity(endpoint,source);
+        return XRT_MANAGED_OK;
+    case XR_RBC_VALUE_CHANNEL_IS_CLOSED:
+        rbc_value_register(stack,activation,access.result)->bits=xrt_native_channel_is_closed(endpoint,source);
+        return XRT_MANAGED_OK;
+    default: break;
+    }
+    /* The admitted sum is plain data. Resolve its complete destination before
+     * the queue operation commits so no later allocation can lose a message. */
+    const XrtValueImageType *sum=&activation->image->types[result->type-1];
+    RbcValuePayload out={0};
+    status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&out);
+    if (status!=XRT_MANAGED_OK) return status;
+    int64_t number=0;
+    uint32_t tag;
+    if (access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV)
+        tag=xrt_native_channel_i64_try_recv(endpoint,&number,source);
+    else {
+        memcpy(&number,&rbc_value_register(stack,activation,access.other)->bits,sizeof(number));
+        tag=xrt_native_channel_i64_try_send(endpoint,number,source);
+    }
+    memset(out.address,0,sum->size);
+    out.address[sum->sum_tag]=(uint8_t)tag;
+    if (access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV && !tag)
+        memcpy(out.address+activation->image->slots[sum->first_field].offset,&number,sizeof(number));
+    return XRT_MANAGED_OK;
+}
+
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -2004,13 +2051,20 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation==XR_RBC_VALUE_TASK_ARRAY_SPAWN) {
+    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_CLOSE) {
+        XrtManagedStatus status=rbc_channel_step(module,stack,activation,access,source);
+        if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        stack->frames[stack->depth-1].pc=pc;
+        return XR_RBC_OK;
+    }
+    if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
         XrtPlace input;
         XrtTaskId task=0;
-        const XrtManagedHeader *array=NULL;
+        const XrtManagedHeader *argument=NULL;
         XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&input);
-        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(input,&array);
-        if (status==XRT_MANAGED_OK) status=rbc_submit_array_task(stack,access.index,array,source,&task);
+        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(input,&argument);
+        if (status==XRT_MANAGED_OK) status=rbc_submit_owned_task(stack,access.index,
+            rbc_value_kind(module,activation->code,access.source),argument,source,&task);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         rbc_value_register(stack,activation,access.result)->bits=task;
         stack->frames[stack->depth-1].pc=pc;
