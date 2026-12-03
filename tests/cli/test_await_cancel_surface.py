@@ -40,12 +40,7 @@ def invoke_case(name: str) -> tuple[Path, str, int, str]:
 
 
 CASES = {
-    "never": ('''fn value() -> i64 { return 42 }
-var task = go value()
-print(await task)
-print(Task.all([task])[0])
-print(Task.first([task]))
-''', "42\n42\n42\n", 0, ""),
+    "never": invoke_case("await_never_aggregates"),
     "await_chain": (PRELUDE + '''fn middle(task: Task<i64>) -> i64 {
     defer { print("middle-cleanup") }
     try { const v = await task; fail(); return v }
