@@ -367,6 +367,7 @@ int main(int argc,char **argv) {
     CHECK(runs==3);
     XrtManagedHeader *array=NULL;
     CHECK(xrt_run_embedded(locations,&failure,string_task_array_owners,NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,task_array_first,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);

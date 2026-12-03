@@ -1,0 +1,14 @@
+import time
+fn slow() -> i64 {
+    print(17)
+    time.sleep(86400000)
+    print(999)
+    return 13
+}
+fn fail(n: i64) -> i64 { return 1 / n }
+fn race() {
+    const a = go slow()
+    const b = go fail(0)
+    print(Task.first([a, b]))
+}
+race()

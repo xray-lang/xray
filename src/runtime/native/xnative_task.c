@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_task_record.h"
+#include "xnative_status.h"
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
 #include "xnative_execution.h"
@@ -186,6 +187,8 @@ XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *s, XrtTaskId id) 
     return XRT_MANAGED_OK;
 }
 static void finish(XrtSingleScheduler *, XrtSingleTask *);
+static void race_finished(XrtSingleScheduler *, XrtSingleTask *);
+static void race_cancel_observation(void *);
 static void scope_member_finished(XrtSingleScheduler *, XrtSingleTask *);
 static void scope_dispose_all(XrtSingleScheduler *);
 static void cancel_wait(XrtSingleScheduler *, XrtSingleTask *);
@@ -196,6 +199,8 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
     --t->owners;
     if (!t->owners && t->state==TASK_PROMISE) {
+        if (t->registration.promise.revoke == race_cancel_observation)
+            race_cancel_observation(t->registration.promise.context);
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
     } else xrt_single_retire(s,t);
@@ -277,6 +282,8 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
 }
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->state=TASK_DONE;
+    t->completion_order=++s->completions;
+    if (s->races && !t->private_event) race_finished(s,t);
     if (t->scope) scope_member_finished(s,t);
     XrtSingleTask *waiter=t->waiting_first;
     while (waiter) {
@@ -306,14 +313,21 @@ XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *s,XrtTaskId id) {
     if (promise && promise->state==TASK_PROMISE)
         (void)xrt_single_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
 }
+static XrtManagedStatus promise_copy_result(XrtSingleTask *t, XrtTaskResult *result) {
+    if ((unsigned)result->kind > XRT_TASK_STRING ||
+        (result->kind == XRT_TASK_STRING && (!result->string || result->failure))) return XRT_MANAGED_ARGUMENT;
+    if (result->failure) {
+        if (!xrt_execution_failure_copy(result->failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
+        result->failure = &t->failure;
+    }
+    if (result->kind == XRT_TASK_STRING && !xrt_managed_retain(result->string)) return XRT_MANAGED_REFCOUNT;
+    return XRT_MANAGED_OK;
+}
 XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
     XrtSingleTask *t=lookup(s,id);
-    if (!t || !t->owners || t->state!=TASK_PROMISE || (unsigned)result.kind>XRT_TASK_CANCELLED)
-        return XRT_MANAGED_ARGUMENT;
-    if (result.failure) {
-        if (!xrt_execution_failure_copy(result.failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
-        result.failure=&t->failure;
-    }
+    if (!t || !t->owners || t->state!=TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status=promise_copy_result(t,&result);
+    if (status!=XRT_MANAGED_OK) return status;
     t->registration.promise.revoke=NULL;
     t->registration.promise.context=NULL;
     t->step.result=result;
@@ -491,11 +505,13 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
     return frame;
 }
 #include "xnative_task_array.inc.c"
+#include "xnative_task_first.inc.c"
 
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
     task_array_detach(s);
+    while (s->races) race_drop(s,&s->races);
     xrt_single_timer_dispose(s);
     for (size_t b=0;b<s->capacity;++b) {
         XrtSingleTask *t=s->buckets[b];

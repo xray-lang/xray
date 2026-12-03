@@ -1,0 +1,9 @@
+fn value(n: i64) -> i64 { return n }
+fn race() {
+    const a = go value(17)
+    const b = go value(29)
+    print(await b)
+    print(Task.first([b, a]))
+    print(await a)
+}
+race()

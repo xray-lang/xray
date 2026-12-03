@@ -1404,6 +1404,13 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirInstruction *term) {
         default: return 0;
     }
 }
+static bool lower_task_first(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count)
+        return false;
+    uint32_t target = (uint32_t)op->immediate;
+    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN &&
+        xir_native_callable_verify(c->source,target) == XR_XIR_OK;
+}
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
@@ -1993,6 +2000,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count)
             return lower_unsupported(c, "unresolved direct call");
         uint32_t callee = (uint32_t)op->immediate;
+        if (lower_task_first(c,op))
+            return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
             if (op->args[1] != 1 || op->args[0] >= f->operand_count)
@@ -3540,6 +3549,16 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
+    if (lower_task_first(c,op)) {
+        XrLirValue array={0};
+        uint32_t intrinsic=0;
+        XrLirType task=lower_type(c,op->type);
+        if (!lower_value(f,f->source->operands[op->args[0]],&array) ||
+            !lower_build(c,xr_lir_array_operation(c->module,task,XR_LIR_ARRAY_OP_TASK_FIRST,&intrinsic))) return false;
+        XrLirInstruction begin={.op=XR_LIR_CALL_INTRINSIC,.type=task,.intrinsic=intrinsic,
+            .operands=&array,.operand_count=1,.source=lower_source(c)};
+        return lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&begin,&f->values[f->source->parameter_count+i]));
+    }
     if (op->op == XR_XIR_PRINT && op->args[1] == 1) {
         uint32_t value = f->source->operands[op->args[0]];
         if (xr_xir_operand_type(f->source, value) != XR_XIR_U8 &&
@@ -4407,11 +4426,11 @@ static bool lower_directory_loop_exit(LowerFunction *f, uint32_t b, const XrLirI
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guard));
 }
 
-static bool lower_array_task_get(const LowerFunction *f, const XrXirInstruction *op) {
-    return op->op == XR_XIR_ARRAY_GET && lower_task_type(f->owner, op->type);
+static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_ARRAY_GET || lower_task_first(f->owner,op)) && lower_task_type(f->owner,op->type);
 }
 
-/* A push retains its element. A get acquires a fresh owner, which a completed
+/* A push retains its element. An array read or race produces an owner, which a completed
  * await has already observed. Retire direct expression temporaries at those
  * points, before the surrounding loop can re-enter their defining block. */
 static bool lower_array_task_lifetimes(LowerFunction *f) {
@@ -4419,7 +4438,7 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
     bool relevant = false;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        relevant |= lower_array_task_get(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
+        relevant |= lower_array_task_owner(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
             lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1])));
     }
     if (!relevant) return true;
@@ -4472,7 +4491,7 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
                 if (body->instructions[def].op != XR_XIR_GO) continue;
                 f->array_task_release[i] = def + 1;
             } else {
-                if (!lower_array_task_get(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
+                if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
                 f->array_task_resume[op->targets[0]] = def + 1;
             }
             f->array_task_temporary[def] = 1;
@@ -4490,7 +4509,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
     if (!lower_array_task_lifetimes(f)) return false;
     for (uint32_t i = 0; i < body->instruction_count; ++i)
         f->local_tasks |= (!f->array_task_temporary || !f->array_task_temporary[i]) &&
-            (body->instructions[i].op == XR_XIR_GO || lower_array_task_get(f, &body->instructions[i]));
+            (body->instructions[i].op == XR_XIR_GO || lower_array_task_owner(f, &body->instructions[i]));
     if (!f->local_tasks) return true;
     uint32_t *covered = lower_alloc(f->owner, f->ordered, sizeof(*covered));
     if (!covered) return false;
@@ -4524,7 +4543,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
         for (uint32_t i = 0; i < block->count; ++i)
             if ((!f->array_task_temporary || !f->array_task_temporary[block->first + i]) &&
                 (body->instructions[block->first + i].op == XR_XIR_GO ||
-                 lower_array_task_get(f, &body->instructions[block->first + i]))) {
+                 lower_array_task_owner(f, &body->instructions[block->first + i]))) {
                 good = lower_unsupported(f->owner, "conditional or repeated task owner construction"); break;
             }
     }
@@ -4537,7 +4556,7 @@ static bool lower_release_tasks(LowerFunction *f, uint32_t b) {
     for (uint32_t i = 0; i < f->source->instruction_count; ++i) {
         XrLirValue owner = f->values[f->source->parameter_count + i];
         if (!owner.id || (f->array_task_temporary && f->array_task_temporary[i]) ||
-            (f->source->instructions[i].op != XR_XIR_GO && !lower_array_task_get(f, &f->source->instructions[i]))) continue;
+            (f->source->instructions[i].op != XR_XIR_GO && !lower_array_task_owner(f, &f->source->instructions[i]))) continue;
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
             .source = lower_source(f->owner), .operands = &owner, .operand_count = 1};
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &release))) return false;
