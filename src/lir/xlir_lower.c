@@ -838,6 +838,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_GO:
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
@@ -2972,6 +2973,13 @@ static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstru
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
+    if (op->op == XR_XIR_TIMER_AFTER_MS) {
+        XrLirValue ms = {0};
+        if (!lower_value(f, op->args[0], &ms)) return false;
+        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=&ms,
+            .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &sleep));
+    }
     if (op->op == XR_XIR_CHANNEL_SELECT) {
         uint32_t count = op->args[1];
         uint32_t arms = count - (op->immediate == XR_LIR_SELECT_AFTER);

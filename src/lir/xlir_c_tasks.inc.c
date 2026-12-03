@@ -16,7 +16,7 @@ static bool c_channel_wait(XrLirOp op) {
 }
 
 static bool c_task_points(XrLirOp op) {
-    return c_channel_wait(op) || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_RELEASE;
+    return c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_RELEASE;
 }
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
@@ -88,7 +88,7 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
-    return c_channel_wait(v->op) || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || c_task_call_site(c, v);
+    return c_channel_wait(v->op) || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || c_task_call_site(c, v);
 }
 
 static bool c_task_spilled(const LirC *c, uint32_t id, uint32_t pc) {
@@ -207,7 +207,7 @@ static void c_task_frame(LirC *c) {
     /* The initial local-owner family uses an acyclic chain. Derive live ranges
      * from definitions and uses, including explicit owner releases. */
     uint32_t epoch = 0;
-    bool branched = false, select = false;
+    bool branched = false, select = false, sleep = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -216,6 +216,7 @@ static void c_task_frame(LirC *c) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) c_task_use(c, v->operands[a], epoch);
             if (v->op == XR_LIR_CHANNEL_SELECT) select = true;
+            if (v->op == XR_LIR_SLEEP) sleep = true;
             if (c_task_boundary(c, v)) ++epoch;
             if (v->result) c->task_live[v->result].birth = epoch;
             for (uint32_t e = 0; e < v->edge_count; ++e) {
@@ -229,6 +230,7 @@ static void c_task_frame(LirC *c) {
     c_text(c, "typedef struct { ");
     if (c->seen[c->function.id - 1] & LIR_C_TASK_CALLER) c_text(c, "XrtTaskCaller caller; ");
     c_text(c, "uint32_t pc;\n");
+    if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT) c_text(c, "    XrtChannelI64Wait wait;\n");
     for (uint32_t id = 1; id <= f->value_count; ++id) {
@@ -272,6 +274,7 @@ static void c_task_frame(LirC *c) {
         else if (xr_lir_task_type(f->values[id - 1].type))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_native_task_release(frame->v%" PRIu32 ", 0);\n", id, id);
     }
+    if (sleep) c_text(c, "    xrt_native_sleep_drop(&frame->sleep);\n");
     if (select) c_text(c, "    xrt_native_channel_i64_select_drop(&frame->selection);\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT) c_text(c, "    xrt_native_channel_i64_wait_drop(&frame->wait);\n");
     c_text(c, "    xrt_native_task_frame_free(frame);\n}\n");
@@ -410,6 +413,29 @@ static void c_task_restore(LirC *c, uint32_t site) {
     }
 }
 
+/* A pending native leaf transfers its token into this activation. Only
+ * the scheduler resumes it. A token-aware spill rolls back on allocation failure. */
+static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const char *spill) {
+    c_format(c, "        if (!frame) frame = %s(sizeof(*frame), &pending, %" PRIu32 ");\n"
+        "        frame->%s = pending;\n", spill, site, member);
+    c_task_save(c, site);
+    c_format(c, "        return (XrtTaskStep){.wait_for=frame->%s.ready, .resume=%s%" PRIu32
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "};\n",
+        member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
+}
+
+static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    ++c->task_pc;
+    c_text(c, "    { XrtSleepWait pending;\n      pending = (XrtSleepWait){0};\n      xrt_native_sleep_begin(");
+    c_value(c, v->operands[0]);
+    c_format(c, ", &pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
+        site, c->task_pc);
+    c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill");
+    c_task_restore(c, site);
+    c_format(c, "      xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ");\nxrl_sleep_done%" PRIu32 ": ;\n    }\n",
+        site, c->task_pc);
+}
+
 static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     bool send = v->op == XR_LIR_CHANNEL_SEND;
     ++c->task_pc;
@@ -417,14 +443,9 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         "      pending = (XrtChannelI64Wait){0};\n      answer = xrt_native_channel_i64_%s_begin(", send ? "send" : "recv");
     c_value(c, v->operands[0]);
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
-    c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n"
-        "        if (!frame) frame = xrt_native_channel_i64_spill(sizeof(*frame), &pending, %" PRIu32 ");\n"
-        "        frame->wait = pending;\n", site, site);
-    c_task_save(c, site);
-    c_format(c, "        return (XrtTaskStep){.wait_for=frame->wait.ready, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "};\n      }\n"
-        "      goto xrl_channel_ready%" PRIu32 ";\n",
-        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, c->task_pc);
+    c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n", site);
+    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill");
+    c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
     c_format(c, "      answer = xrt_native_channel_i64_finish(&frame->wait, %" PRIu32 ");\n"
         "xrl_channel_ready%" PRIu32 ": ;\n", site, c->task_pc);
@@ -446,6 +467,7 @@ static void c_task_source_name(LirC *c, const XrLirInstructionView *v) {
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_SLEEP) { c_sleep_instruction(c, v, site); return; }
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
     if (c_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }
     if (v->op == XR_LIR_GO) {

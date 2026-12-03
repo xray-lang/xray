@@ -232,6 +232,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
             return send || (fields[0].type == XR_LIR_I64 && variants[0].field_count == 1);
         }
+        case XR_LIR_SLEEP: return a == XR_LIR_I64 && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
