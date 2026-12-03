@@ -698,9 +698,20 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_ASSERT_CONDITION) {
+        /* A deferred literal message is borrowed only on the failing path. */
+        uint32_t message = v->operands[1];
+        bool deferred = message <= c->view.value_count && c->deferred_literals && c->deferred_literals[message];
+        if (deferred) {
+            const XrLirInstructionView *literal =
+                xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], message);
+            XR_CHECK(literal && literal->op == XR_LIR_STRING_LITERAL, "a deferred message names its literal");
+            c_text(c, "    if (!"); c_value(c, v->operands[0]); c_text(c, ") {\n");
+            c_values_literal_keeper(c, literal, source);
+        }
         c_text(c, "    xrt_assert_condition("); c_value(c, v->operands[0]);
-        c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        c_text(c, ", (const XrtStringBacking *)"); c_value(c, message);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        if (deferred) c_text(c, "    }\n");
         return true;
     }
     if (v->op == XR_LIR_CALL && c_slice_type(c, v->type)) {
