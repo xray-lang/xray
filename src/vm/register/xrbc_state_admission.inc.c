@@ -25,7 +25,7 @@ static bool xr_rbc_state_payload_kind(uint32_t kind) {
     XrRbcRegisterKind payload;
     return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
         kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
-        xrt_value_kind_is_array(kind) ||
+        xrt_value_kind_is_array(kind) || xrt_value_kind_is_channel_endpoint(kind) ||
         rbc_state_register_kind(kind,&payload);
 }
 static bool rbc_state_span(size_t first, size_t count, size_t total) {

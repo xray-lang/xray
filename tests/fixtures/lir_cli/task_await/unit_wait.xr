@@ -1,0 +1,9 @@
+fn speak(n: i64) { print(n) }
+fn example() {
+    const t = go speak(5)
+    print(3)
+    await t
+    await t
+    print(9)
+}
+example()

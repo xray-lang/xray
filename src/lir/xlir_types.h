@@ -180,6 +180,25 @@ XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirTyp
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
+typedef enum XrLirChannelArm {
+    XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED
+} XrLirChannelArm;
+enum { XR_LIR_SELECT_WAIT, XR_LIR_SELECT_DEFAULT, XR_LIR_SELECT_AFTER };
+
+static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *module, XrLirType type) {
+    if (type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_RECEIVE;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    XrLirTypeView shape;
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
+        shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK)
+        return XR_LIR_SELECT_INVALID;
+    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_CLOSED;
+    if (count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_I64)
+        return XR_LIR_SELECT_SEND;
+    return XR_LIR_SELECT_INVALID;
+}
+
 static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;

@@ -1,0 +1,10 @@
+fn example() {
+    const (tx, rx) = Channel<i64>(2)
+    tx.send(0)
+    tx.send(-42)
+    tx.close()
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => 99 })
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => 99 })
+    print(match (rx.recv()) { Recv.Closed => 3, _ => -1 })
+}
+example()

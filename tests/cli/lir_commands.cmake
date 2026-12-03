@@ -483,6 +483,20 @@ add_test(NAME test_lir_cli_channel_local
         --output ${PROJECT_BINARY_DIR}/lir-cli-channel-local)
 set_tests_properties(test_lir_cli_channel_local PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_channel_blocking
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/channel_blocking --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-channel-blocking)
+set_tests_properties(test_lir_cli_channel_blocking PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
+add_test(NAME test_lir_cli_channel_select
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/channel_select --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-channel-select)
+set_tests_properties(test_lir_cli_channel_select PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -493,7 +507,7 @@ set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;l
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)
         set(probe_dir "${PROJECT_BINARY_DIR}/task-frame-probe/${fixture}/$<CONFIG>")
-        set(source "${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_await/${fixture}.xr")
+        set(source "${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/${fixture}.xr")
         add_custom_command(OUTPUT "${probe_dir}/task_program.inc"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${probe_dir}"
             COMMAND $<TARGET_FILE:xray> build -c "${source}" -o "${probe_dir}/task_program.inc"
@@ -502,12 +516,20 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
         target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/include" "${probe_dir}")
         target_link_libraries(${target} PRIVATE xray_native_runtime)
     endfunction()
-    xray_add_task_probe(test_native_task_frame_counts ready task_frame_probe.c)
+    xray_add_task_probe(test_native_task_frame_counts task_await/ready task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
     set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
 
-    xray_add_task_probe(test_native_task_string_resume live_string task_string_probe.c)
-    xray_add_task_probe(test_native_task_string_unwind panic_string task_string_probe.c)
+    xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
+    xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)
+    target_compile_definitions(test_native_channel_pending_frames PRIVATE XR_CHANNEL_EXPECT_PENDING=1)
+    add_test(NAME test_native_channel_ready_frames COMMAND test_native_channel_ready_frames)
+    add_test(NAME test_native_channel_pending_frames COMMAND test_native_channel_pending_frames)
+    set_tests_properties(test_native_channel_ready_frames test_native_channel_pending_frames
+        PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+
+    xray_add_task_probe(test_native_task_string_resume task_await/live_string task_string_probe.c)
+    xray_add_task_probe(test_native_task_string_unwind task_await/panic_string task_string_probe.c)
     target_compile_definitions(test_native_task_string_unwind PRIVATE XR_TASK_EXPECT_UNWIND=1)
     add_test(NAME test_native_task_string_ownership
         COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/task_string_probe.py"

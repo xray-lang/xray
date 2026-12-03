@@ -166,7 +166,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
             class_only_field(&plan->view))) ||
-        (kind == XRT_VALUE_NULLABLE && managed_nullable(plan));
+        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
 }
 static bool capture_type(const XrtValuePlan *plan) {
     XrtValueKind kind = plan->view.kind;

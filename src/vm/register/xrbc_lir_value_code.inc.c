@@ -546,7 +546,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             ((uint32_t *)code->literals)[i->result] = access.index + 1;
         }
         break;
+    case XR_LIR_CHANNEL_SELECT:
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_CHANNEL_SELECT, .result=i->result,
+            .index=(uint32_t)i->bits, .count=i->operand_count};
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        break;
     case XR_LIR_CHANNEL_NEW: access.operation=XR_RBC_VALUE_CHANNEL_NEW; break;
+    case XR_LIR_CHANNEL_SEND: access.operation=XR_RBC_VALUE_CHANNEL_SEND; break;
+    case XR_LIR_CHANNEL_RECV: access.operation=XR_RBC_VALUE_CHANNEL_RECV; break;
     case XR_LIR_CHANNEL_TRY_SEND: access.operation=XR_RBC_VALUE_CHANNEL_TRY_SEND; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
@@ -853,7 +860,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         XrLirStateReference shape = {0};
         xr_lir_state_reference_view(c->input,(XrLirValue){c->input,c->function.id,access.source},&shape);
-        if (shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY && shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_SET_I64 &&
+        if (!xr_lir_channel_endpoint(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
+            shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_SET_I64 &&
             !rbc_lir_inline_type(c->input,shape.payload) && !rbc_lir_callable_type(c->input,shape.payload)) return true;
         access.operation = i->op == XR_LIR_STATE_READ ? XR_RBC_VALUE_STATE_READ : XR_RBC_VALUE_STATE_WRITE;
         break;

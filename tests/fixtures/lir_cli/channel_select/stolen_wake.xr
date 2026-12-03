@@ -1,0 +1,19 @@
+fn delay() -> i64 { print(11); return 25 }
+fn waitForValue(rx: Receiver<i64>) -> i64 {
+    select {
+        value from rx => { print(value) }
+        after delay() => { print(25) }
+    }
+    return 7
+}
+fn marker() -> i64 { return 1 }
+fn exchange() {
+    const (tx, rx) = Channel<i64>(1)
+    const waiter = go waitForValue(rx)
+    const barrier = go marker()
+    print(await barrier)
+    tx.send(99)
+    print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 })
+    print(await waiter)
+}
+exchange()

@@ -1,0 +1,11 @@
+fn worker(tx: Sender<i64>) -> i64 {
+    tx.send(42)
+    return 7
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const job = go worker(tx)
+    print(match (rx.recv()) { Recv.Value {value: n} => n, _ => -1 })
+    print(await job)
+}
+example()

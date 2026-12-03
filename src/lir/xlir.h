@@ -68,8 +68,13 @@ enum XrLirBuiltinType {
     /* Execution-scoped handle to Task<i64, Never>. */
     XR_LIR_TASK_I64,
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
+    XR_LIR_TASK_UNIT,
     XR_LIR_TYPE_COUNT
 };
+
+static inline bool xr_lir_task_type(XrLirType type) {
+    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT;
+}
 
 static inline bool xr_lir_channel_endpoint(XrLirType type) {
     return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64;
@@ -250,7 +255,7 @@ typedef struct XrLirInstructionView {
  * An ordinary forwarded argument starts after that value. */
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
-    return term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
 }
 

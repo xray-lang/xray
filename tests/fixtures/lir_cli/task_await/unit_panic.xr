@@ -1,0 +1,8 @@
+fn fail(n: i64) { print(42 / n) }
+fn example() {
+    const t = go fail(0)
+    print(7)
+    await t
+    print(9)
+}
+example()
