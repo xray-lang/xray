@@ -39,6 +39,17 @@ static bool effect_shared_loan_call_may_suspend(const EffectCheckedRoots *roots,
                 return true;
             continue;
         }
+        if (call->suspend_projected) {
+            bool substituted = false;
+            for (uint32_t a = call->suspend_actuals; a != UINT32_MAX; a = roots->suspend_actual[a].next) {
+                const EffectCheckSuspendActual *actual = &roots->suspend_actual[a];
+                if (actual->parameter != term) continue;
+                substituted = true;
+                if (actual->formula ? effect_checked_suspend_mask(roots, actual->source) != 0 :
+                    (effect_check_suspend_bits(roots, actual->source)[0] & 3u) != 0) return true;
+            }
+            if (substituted) continue;
+        }
         uint32_t argument = roots->argument[call->first + parameter];
         if (contents) {
             const EffectCheckFunction *caller = &roots->function[roots->node[argument].function];
@@ -110,6 +121,8 @@ static XrXirStatus effect_shared_loan_function(EffectSharedLoan *check, uint32_t
     uint32_t node = roots->function[function].root;
     if (!body->instruction_count || !effect_checked_suspend_mask(roots, node)) return XR_XIR_OK;
     bool has_view = false, has_ref = false;
+    for (uint32_t p = 0; p < body->parameter_count && effect_check_poll(build); ++p)
+        has_view |= effect_module_view_type(check->input.module->types, body->parameters[p]);
     for (uint32_t i = 0; i < body->instruction_count && effect_check_poll(build); ++i) {
         const XrXirInstruction *op = &body->instructions[i];
         has_view |= effect_module_view_type(check->input.module->types, op->type);

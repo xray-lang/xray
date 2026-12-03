@@ -143,7 +143,7 @@ add_test(NAME test_lir_cli_shared_loan_suspend
         --fixtures tests/fixtures/lir_cli/shared_loan_suspend --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-shared-loan-suspend)
 set_tests_properties(test_lir_cli_shared_loan_suspend PROPERTIES TIMEOUT 90 LABELS "cli;ownership;concurrency")
-foreach(case local_view dead_module_view local_ref)
+foreach(case local_view dead_module_view local_ref pure_callback_storage)
     add_test(NAME test_xir_shared_loan_suspend_${case}
         COMMAND $<TARGET_FILE:xray> check
             ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/shared_loan_suspend/positive/${case}.xr)
