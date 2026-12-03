@@ -208,15 +208,16 @@ func allocating(n int) measurement {
 		go func(k int) {
 			defer done.Done()
 			var ring [live][]byte
+			var clock latencyClock
 			<-gate
 			for i := k; i < n; i += workers {
-				start := time.Now()
+				start := clock.nowNS()
 				block := make([]byte, blockBytes)
 				for page := 0; page < len(block); page += 4096 {
 					block[page] = byte(i)
 				}
 				ring[(i/workers)%live] = block
-				samples[i] = time.Since(start).Nanoseconds()
+				samples[i] = clock.nowNS() - start
 				sums[k] += uint64(block[12288])
 			}
 			runtime.KeepAlive(ring)

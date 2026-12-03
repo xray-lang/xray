@@ -99,6 +99,45 @@ static XrXirStatus declaration_function_suspend_verify(const XrXirModule *module
     return status;
 }
 
+/* Reporting the same failure on the owning function hides the defer that
+ * actually introduced it. Follow only registered children with the same
+ * failed obligation, leaving independent declaration diagnostics in order. */
+static XrXirStatus declaration_cleanup_diagnostic(XirEffectInput input,
+    const XrXirCompileContext *memory, const XrXirEffects *facts, XrXirDiagnostic *diagnostic) {
+    const XrXirModule *module = input.module;
+    uint32_t progress = 0;
+    for (uint32_t depth = 0; depth < module->function_count; ++depth) {
+        uint32_t owner = diagnostic->function;
+        const XrXirFunction *body = &module->functions[owner];
+        bool specific = diagnostic->instruction != UINT32_MAX;
+        if (specific && diagnostic->instruction >= body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+        if (!specific && diagnostic->reason != XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND) return XR_XIR_BAD_TYPE;
+        uint32_t first = specific ? diagnostic->instruction : 0;
+        uint32_t limit = specific ? first + 1 : body->instruction_count;
+        bool found = false;
+        for (uint32_t i = first; i < limit; ++i) {
+            XrXirStatus status = xir_receive_step(input.control, &progress);
+            if (status != XR_XIR_OK) return status;
+            const XrXirInstruction *op = &body->instructions[i];
+            if (!specific && xr_xir_op_is_spawn(op->op)) break;
+            if (op->op != XR_XIR_CLEANUP_REGISTER) continue;
+            uint32_t child = (uint32_t)op->immediate;
+            if (child >= module->function_count || module->declarations->functions[child].cleanup_owner != owner + 1)
+                return XR_XIR_BAD_STRUCTURE;
+            XrXirDiagnostic nested = {0};
+            status = declaration_function_suspend_verify(module, memory, facts, child, &nested);
+            if (status == XR_XIR_OK) continue;
+            if (status != XR_XIR_BAD_TYPE) return status;
+            if (nested.reason != diagnostic->reason) continue;
+            *diagnostic = nested;
+            found = true;
+            break;
+        }
+        if (!found) return XR_XIR_BAD_TYPE;
+    }
+    return XR_XIR_BAD_STRUCTURE;
+}
+
 typedef struct DeclarationDispatchTrace {
     XirEffectInput input;
     const XrXirCompileContext *remaining;
@@ -222,6 +261,9 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
     }
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f)
         status = declaration_function_suspend_verify(module, remaining, facts, f, diagnostic);
+    if (status == XR_XIR_BAD_TYPE && (diagnostic->reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ||
+        diagnostic->reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND))
+        status = declaration_cleanup_diagnostic(input, remaining, facts, diagnostic);
     if (status == XR_XIR_BAD_TYPE && diagnostic->reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND) {
         XrXirEffectFacts failed = xir_effects_declaration_read(remaining, facts, diagnostic->function, NULL);
         if (failed.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL) {

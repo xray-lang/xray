@@ -8,8 +8,11 @@
 #include "xir/xxir_generic.h"
 #include "xir_channel_select_fixture.h"
 
-enum { RX_I64 = XR_XIR_CONSTRUCTED_TYPE_BASE, RX_STRING, TX_I64, LEGACY };
 static void endpoint_types(void) {
+    const XrXirType rx_i64 = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    const XrXirType rx_string = (XrXirType)(rx_i64 + 1);
+    const XrXirType tx_i64 = (XrXirType)(rx_i64 + 2);
+    const XrXirType legacy = (XrXirType)(rx_i64 + 3);
     XrXirTypeNode nodes[] = {
         {.kind=XR_XIR_TYPE_RECEIVER, .element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_RECEIVER, .element=XR_XIR_STRING},
@@ -24,13 +27,13 @@ static void endpoint_types(void) {
     CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
     XrXirConstraint sendable = {.markers=XR_XIR_CONSTRAINT_SENDABLE};
     XirChannelSelectOperandKind kind;
-    CHECK(xr_xir_compile_type_constraints(&context, &module, 0, LEGACY, sendable) == XR_XIR_BAD_TYPE);
-    CHECK(xir_channel_select_operand_type(&types, LEGACY, &kind) == XR_XIR_UNIT);
-    CHECK(xir_channel_select_operand_type(&types, TX_I64, &kind) == XR_XIR_UNIT);
-    CHECK(xir_channel_select_operand_type(&types, RX_I64, &kind) == RX_I64 && kind == XIR_SELECT_OPERAND_RECEIVE);
-    CHECK(xir_channel_select_operand_type(&types, RX_STRING, &kind) == RX_STRING && kind == XIR_SELECT_OPERAND_RECEIVE);
-    CHECK(xr_xir_channel_element(&types, RX_I64) == XR_XIR_I64);
-    CHECK(xr_xir_channel_element(&types, RX_STRING) == XR_XIR_STRING);
+    CHECK(xr_xir_compile_type_constraints(&context, &module, 0, legacy, sendable) == XR_XIR_BAD_TYPE);
+    CHECK(xir_channel_select_operand_type(&types, legacy, &kind) == XR_XIR_UNIT);
+    CHECK(xir_channel_select_operand_type(&types, tx_i64, &kind) == XR_XIR_UNIT);
+    CHECK(xir_channel_select_operand_type(&types, rx_i64, &kind) == rx_i64 && kind == XIR_SELECT_OPERAND_RECEIVE);
+    CHECK(xir_channel_select_operand_type(&types, rx_string, &kind) == rx_string && kind == XIR_SELECT_OPERAND_RECEIVE);
+    CHECK(xr_xir_channel_element(&types, rx_i64) == XR_XIR_I64);
+    CHECK(xr_xir_channel_element(&types, rx_string) == XR_XIR_STRING);
     xr_compile_resources_release(context.resources);
 }
 
