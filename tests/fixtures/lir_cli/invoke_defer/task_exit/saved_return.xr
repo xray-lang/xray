@@ -1,0 +1,16 @@
+fn child(value: i64) -> i64 {
+    print("child")
+    return value + 1
+}
+
+fn owner(value: i64) -> i64 {
+    defer {
+        print("enter")
+        const task = go child(value)
+        print(await task)
+        print("finished")
+    }
+    return value + 5
+}
+
+print(owner(12))

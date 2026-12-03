@@ -18,7 +18,8 @@ typedef struct XrtChannelPair {
 
 typedef enum XrtChannelResult {
     XRT_CHANNEL_SENT, XRT_CHANNEL_VALUE, XRT_CHANNEL_FULL, XRT_CHANNEL_EMPTY,
-    XRT_CHANNEL_CLOSED, XRT_CHANNEL_NO_RECEIVERS, XRT_CHANNEL_CANCELLED
+    XRT_CHANNEL_CLOSED, XRT_CHANNEL_NO_RECEIVERS, XRT_CHANNEL_CANCELLED,
+    XRT_CHANNEL_TIMED_OUT, XRT_CHANNEL_BAD_CLOCK
 } XrtChannelResult;
 
 /* SINGLE execution owns these values, selections and callbacks.
@@ -28,6 +29,9 @@ XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *, XrtChannelTyp
 XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *element,
     int64_t capacity, XrtChannelPair *empty);
+/* Borrow the queue's actual payload plan while the endpoint is owned. */
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
+XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
 XR_FUNC XrtManagedStatus xrt_channel_is_closed(XrtManagedHeader *endpoint, bool *closed);
 XR_FUNC XrtManagedStatus xrt_channel_capacity(XrtManagedHeader *endpoint, int64_t *capacity);
@@ -55,6 +59,17 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const
     XrtChannelWake, XrtChannelWait **empty);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
     void *empty, bool *ready, XrtChannelResult *);
+typedef enum XrtChannelDeadlineState {
+    XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
+    XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
+} XrtChannelDeadlineState;
+
+/* Deadline operations attempt once on an already-due timer; bad clocks never
+ * touch queued payloads. Pending waits park until an owner-domain event. */
+XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send,
+    const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelDeadlineState timer_state,
+    XrtChannelWait **empty);
+XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
 
@@ -71,7 +86,7 @@ typedef struct XrtChannelArm {
 typedef struct XrtChannelSelection XrtChannelSelection;
 typedef enum XrtChannelChoice {
     XRT_CHANNEL_PENDING, XRT_CHANNEL_REROLL, XRT_CHANNEL_SELECTED, XRT_CHANNEL_DEFAULT,
-    XRT_CHANNEL_TIMEOUT, XRT_CHANNEL_IMPOSSIBLE
+    XRT_CHANNEL_TIMEOUT, XRT_CHANNEL_IMPOSSIBLE, XRT_CHANNEL_CLOCK_FAILED, XRT_CHANNEL_STOPPED
 } XrtChannelChoice;
 typedef enum XrtChannelFallback {
     XRT_CHANNEL_WAIT, XRT_CHANNEL_OTHERWISE, XRT_CHANNEL_AFTER
@@ -90,6 +105,8 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *, const XrtChan
     uint32_t count, XrtChannelFallback, XrtChannelSelection **empty);
 XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *, uint64_t entropy,
     bool due, XrtChannelWinner *);
+XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *, uint64_t entropy,
+    XrtChannelDeadlineState timer_state, XrtChannelWinner *);
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
@@ -104,5 +121,8 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
     XrtChannelSelectWatch **empty);
+XR_FUNC XrtManagedStatus xrt_channel_select_watch_after(XrtChannelSelection *, XrtChannelWake,
+    bool expired, XrtChannelSelectWatch **empty);
+XR_FUNC void xrt_channel_select_watch_wake(XrtChannelSelectWatch *);
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
 #endif

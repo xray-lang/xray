@@ -11,6 +11,7 @@
  *   leaves before publication; physical object retirement stays in the kernel.
  */
 #include "xnative_value_plan.h"
+#include "xnative_channel.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
 #include "shared/xnative_declaration.h"
@@ -27,7 +28,7 @@
 
 struct XrtValuePlan {
     _Atomic(int32_t) references;
-    bool nullable_array_owners;
+    bool checked_leaf_owners;
     bool class_payload_only;
     /* Nesting of dynamic sums below and including this plan; zero when static. */
     uint32_t owner_depth;
@@ -85,7 +86,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    return kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -120,17 +121,18 @@ static bool nullable_array_kind(XrtValueKind kind) {
 static bool managed_nullable(const XrtValuePlan *plan) {
     while (plan->view.kind == XRT_VALUE_NULLABLE) plan = plan->view.nullable.element;
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_has_fields(kind) ||
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         nullable_array_kind(kind);
 }
-static bool plan_has_nullable_array_owners(const XrtValuePlanSpec *spec) {
+static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
+    if (xrt_value_kind_is_channel_endpoint(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
-        return element->nullable_array_owners || nullable_array_kind(element->view.kind);
+        return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
-            if (spec->fields[i].type->nullable_array_owners) return true;
+            if (spec->fields[i].type->checked_leaf_owners) return true;
     }
     return false;
 }
@@ -160,7 +162,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
     if (plan->class_payload_only || plan->view.dynamic_owners) return false;
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 ||
-        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_has_fields(kind) ||
+        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
             class_only_field(&plan->view))) ||
@@ -230,7 +232,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT &&
-        !nullable_array_kind(kind)) return false;
+        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -321,7 +323,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment || slot->type->nullable_array_owners) return false;
+            if (!child->size || !child->alignment || slot->type->checked_leaf_owners) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
             if (end > SIZE_MAX - (child->alignment - 1)) return false;
@@ -471,7 +473,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     }
     XrtValuePlan *plan = memory;
     atomic_init(&plan->references, -1);
-    plan->nullable_array_owners = plan_has_nullable_array_owners(spec);
+    plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
@@ -627,6 +629,7 @@ static void class_finish(void *context) {
 }
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
+    if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
     if (kind == XRT_VALUE_ARRAY_INLINE) return xrt_array_backing_inline_matches(owner, plan->view.element);
@@ -646,7 +649,7 @@ static const XrtValueSlotSpec *class_payload_field_at(const XrtValuePlanSpec *pl
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
  * Class construction validates all owners; inline transfers validate the
- * Nullable Array owners that carry a backing family in their value plan. */
+ * nullable Array backings and the direction and payload of channel endpoints. */
 static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char *row, bool class_field) {
     const XrtValuePlanSpec *plan = &type->view;
     for (size_t leaf = 0; leaf < plan->owned_count;) {
@@ -660,7 +663,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 const XrtValueSlotSpec *field = class_payload_field_at(shape, offset);
                 if (!field) return false;
                 offset -= field->offset; bytes += field->offset; part = field->type;
-            } else if (shape->kind == XRT_VALUE_NULLABLE && (class_field || part->nullable_array_owners)) {
+            } else if (shape->kind == XRT_VALUE_NULLABLE && (class_field || part->checked_leaf_owners)) {
                 uint8_t tag = bytes[shape->nullable.tag_offset];
                 if (tag > 1) return false;
                 if (!tag) break;
@@ -670,14 +673,15 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
             } else break;
         }
         const XrtValuePlanSpec *shape = &part->view;
-        if (shape->kind == XRT_VALUE_NULLABLE && (class_field || part->nullable_array_owners)) {
+        if (shape->kind == XRT_VALUE_NULLABLE && (class_field || part->checked_leaf_owners)) {
             if (!shape->owned_count || shape->owned_count > plan->owned_count - leaf ||
                 offset != shape->owned_offsets[0]) return false;
             for (size_t i = 0; i < shape->owned_count; ++i)
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if (check_leaf && (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
+            if ((check_leaf || xrt_value_kind_is_channel_endpoint(shape->kind)) &&
+                (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;
         }
     }
@@ -1058,7 +1062,7 @@ static bool transfer_valid(const XrtValuePlan *plan, const void *source, void *e
     if (plan->view.dynamic_owners) return owner_tags_valid(plan, source) && dynamic_empty(plan, empty);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
-    return !plan->nullable_array_owners || aggregate_owners_match(plan, source, false);
+    return !plan->checked_leaf_owners || aggregate_owners_match(plan, source, false);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_copy_empty(const XrtValuePlan *plan, const void *source, void *empty) {
     if (!transfer_valid(plan, source, empty)) return XRT_MANAGED_ARGUMENT;

@@ -1,0 +1,14 @@
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const writer = tx
+    const reader = rx
+    print(match (writer.trySend(7)) { SendResult.Full => 1, _ => -1 })
+    print(match (reader.tryRecv()) { Recv.Empty => 1, _ => -1 })
+    reader.close()
+    print(rx.isClosed())
+    print(match (writer.trySend(0)) { SendResult.Closed => 3, _ => -1 })
+    rx.close()
+    tx.close()
+    print(writer.isClosed())
+}
+example()

@@ -72,7 +72,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
-            xr_lir_map_element(rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
+            xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_element(rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_REF ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64 || rbc_lir_value_type(c,v) == XR_LIR_SET_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64_REF || rbc_lir_value_type(c,v) == XR_LIR_I64_REF) return true;
@@ -546,6 +546,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             ((uint32_t *)code->literals)[i->result] = access.index + 1;
         }
         break;
+    case XR_LIR_CHANNEL_NEW: access.operation=XR_RBC_VALUE_CHANNEL_NEW; break;
+    case XR_LIR_CHANNEL_TRY_SEND: access.operation=XR_RBC_VALUE_CHANNEL_TRY_SEND; break;
+    case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
+    case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
+    case XR_LIR_CHANNEL_IS_CLOSED: access.operation=XR_RBC_VALUE_CHANNEL_IS_CLOSED; break;
+    case XR_LIR_CHANNEL_CLOSE: access.operation=XR_RBC_VALUE_CHANNEL_CLOSE; break;
     case XR_LIR_STRING_I64: access.operation = XR_RBC_VALUE_STRING_I64; break;
     case XR_LIR_STRING_F64: access.operation = XR_RBC_VALUE_STRING_F64; break;
     case XR_LIR_STRING_CONCAT: access.operation = XR_RBC_VALUE_STRING_CONCAT; break;

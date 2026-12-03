@@ -1,0 +1,24 @@
+fn increment(value: i64) -> i64 { return value + 1 }
+
+fn child(value: i64) -> i64 {
+    const task = go increment(value)
+    return await task
+}
+
+fn caller(value: i64) -> i64 {
+    const original = value + 7
+    const pending = go increment(100)
+    const label = "saved" + " caller"
+    const left = child(value)
+    const right = child(left)
+    print(label)
+    return original + right + (await pending)
+}
+
+fn observe() {
+    const task = go caller(20)
+    print(await task)
+    print(await task)
+}
+
+observe()

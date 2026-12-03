@@ -172,6 +172,9 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
             if (phase != BODY) {
                 if (!lir_cleanup_retirement(call->op)) return false;
                 phase = RETIREMENT;
+            } else if (f->cleanup_owner && !*frontier &&
+                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
+                continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call)) return false;
             continue;
@@ -802,6 +805,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (term->op == XR_LIR_INVOKE) {
                 if (!from || !lir_cleanup_invoke_shape(m, f, term, from)) return false;
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR &&
+                !(f->cleanup_owner && !from && term->op == XR_LIR_TASK_AWAIT) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
                 term->op != XR_LIR_ARITHMETIC_PANIC) {
                 return false;
@@ -871,12 +875,25 @@ static bool lir_cleanup_nonzero(const XrLirFunctionData *f, uint32_t block, uint
     return false;
 }
 
+/* A task operation can return a panic or cancellation even when its result
+ * has no business-error alternative. Only a final cleanup on a normal exit
+ * may currently propagate that outcome directly to its caller. */
+static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
+    if (!body->cleanup_owner) return false;
+    for (uint32_t b = 0; b < body->block_count; ++b)
+        for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
+            XrLirOp op = body->blocks[b].instructions[i].view.op;
+            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT) return true;
+        }
+    return false;
+}
+
 /* Called after every function's instructions, registrations and whole CFG
  * have been verified. A direct leaf can call its own proved cleanups and the
  * scalar and String output sinks, and divide by a proved nonzero divisor. The
  * entire body must exclude other operations that can panic, including before
  * its own registrations. */
-static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function) {
+static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function, const uint8_t *task_roles) {
     const XrLirFunctionData *f = &m->functions[function - 1];
     if (f->kind != XR_LIR_FUNCTION_DEFINITION || !f->error || f->closure.callable) return false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -886,8 +903,10 @@ static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function) {
             return false;
         for (uint32_t n = 0; n + 1 < body->instruction_count; ++n) {
             const XrLirInstructionView *op = &body->instructions[n].view;
-            if (op->op == XR_LIR_CALL && m->functions[op->callee - 1].cleanup_owner == function)
+            if (op->op == XR_LIR_CALL && m->functions[op->callee - 1].cleanup_owner == function) {
+                if (task_roles && task_roles[op->callee - 1]) return false;
                 continue;
+            }
             /* A division whose divisor is proved nonzero cannot fault. */
             if (lir_cleanup_arithmetic_code(op->op) && op->type == XR_LIR_I64 &&
                 lir_cleanup_nonzero(f, b + 1, op->operands[1])) continue;
@@ -899,18 +918,44 @@ static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function) {
 
 static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnostic *d) {
     enum { UNKNOWN, SAFE_LEAF, NOT_SAFE };
-    uint8_t *proofs = NULL;
+    uint8_t *proofs = NULL, *task_roles = NULL;
     XrLirStatus status = XR_LIR_OK;
+    for (uint32_t f = 0; f < m->function_count; ++f) {
+        if (!lir_cleanup_may_fail_task(&m->functions[f])) continue;
+        if (!task_roles) {
+            task_roles = xr_calloc(m->function_count, sizeof(*task_roles));
+            if (!task_roles) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup task proof allocation failed");
+        }
+        task_roles[f] = 1;
+    }
     for (uint32_t f = 0; f < m->function_count && status == XR_LIR_OK; ++f) {
         const XrLirFunctionData *body = &m->functions[f];
         if (!body->has_cleanups) continue;
         for (uint32_t b = 0; b < body->block_count; ++b) {
             const XrLirInstructionView *term = lir_terminator(body, b);
+            const XrLirBlockData *block = &body->blocks[b];
+            for (uint32_t i = 0; task_roles && i + 1 < block->instruction_count; ++i) {
+                const XrLirInstructionView *call = &block->instructions[i].view;
+                if (call->op != XR_LIR_CALL || !task_roles[call->callee - 1])
+                    continue;
+                const XrLirCleanupBlock *registration = lir_cleanup_registration(m, f + 1, call->callee);
+                bool normal_return = term->op == XR_LIR_RET;
+                if (term->op == XR_LIR_BR) {
+                    const XrLirBlockData *next = &body->blocks[term->edges[0].target - 1];
+                    normal_return = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
+                }
+                if (!registration || registration->frontier || body->cleanup_owner || !normal_return) {
+                    status = xr_lir_internal_error(d, "suspending cleanup requires a final normal exit",
+                        f + 1, b + 1, i + 1, &call->source);
+                    break;
+                }
+            }
+            if (status != XR_LIR_OK) break;
             if (term->op != XR_LIR_INVOKE || !lir_cleanup_frontier(body, b + 1)) continue;
             if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
             if (!proofs) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
             uint8_t *proof = &proofs[term->callee - 1];
-            if (*proof == UNKNOWN) *proof = lir_cleanup_direct_leaf(m, term->callee) ? SAFE_LEAF : NOT_SAFE;
+            if (*proof == UNKNOWN) *proof = lir_cleanup_direct_leaf(m, term->callee, task_roles) ? SAFE_LEAF : NOT_SAFE;
             if (*proof != SAFE_LEAF) {
                 status = xr_lir_internal_error(d, "call with active cleanups requires a panic-free leaf", f + 1,
                     b + 1, body->blocks[b].instruction_count, &term->source);
@@ -918,6 +963,7 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
             }
         }
     }
+    xr_free(task_roles);
     xr_free(proofs);
     return status;
 }

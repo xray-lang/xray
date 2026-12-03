@@ -1,0 +1,2 @@
+fn consume<T>(callback: fn(T) -> T) -> i64 { return 1 }
+print(consume(((item) => item)))

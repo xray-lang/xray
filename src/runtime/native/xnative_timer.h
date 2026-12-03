@@ -7,6 +7,8 @@
 #define XNATIVE_TIMER_H
 #include "xnative_managed.h"
 
+#define XRT_TIMER_MAX_DELAY_MS INT64_C(86400000)
+
 struct XrtSingleScheduler;
 typedef struct XrtTimerWheel XrtTimerWheel;
 typedef enum XrtTimerEvent {
@@ -36,6 +38,8 @@ typedef struct XrtTimerEntry {
  * A bad host reading is reported as CLOCK_FAILED, never as DUE. */
 XR_FUNC XrtManagedStatus xrt_single_timer_arm(struct XrtSingleScheduler *, XrtTimerEntry *,
     int64_t milliseconds, XrtTimerNotify, void *context, uint64_t *generation);
+/* Refresh one deadline before a selection takes its readiness snapshot. */
+XR_FUNC void xrt_single_timer_refresh(struct XrtSingleScheduler *, XrtTimerEntry *);
 XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *, uint64_t generation);
 /* A clock provider is borrowed for this execution. Install before first use. */
 XR_FUNC XrtManagedStatus xrt_single_timer_clock(struct XrtSingleScheduler *, XrtTimerClock);
