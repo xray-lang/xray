@@ -819,8 +819,9 @@ XRAY_API XrtTaskId xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart work
 }
 XRAY_API void xrt_native_task_name(XrtTaskId id, const char *bytes, uint32_t length) {
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    XrtSingleTask *task = lookup(scheduler,id);
-    XR_CHECK(task && task->id == scheduler->last_id && task->state == TASK_QUEUED && bytes && length,
+    XrtSingleTask *task = scheduler ? scheduler->last : NULL;
+    if (scheduler && (!task || task->id != id)) task = scheduler->main_last;
+    XR_CHECK(task && task->id == id && id == scheduler->last_id && bytes && length,
         "name belongs to the just-enqueued worker");
     task->name = bytes;
     task->name_length = length;
