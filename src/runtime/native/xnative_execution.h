@@ -94,6 +94,16 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExec
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *, XrtExecutionFailure *);
+/* Absorb a failure that reached xrt_execution_loop and return true, or return
+ * false to send it on to the enclosing execution. */
+typedef bool (*XrtExecutionCaught)(void *context, XrtExecutionFailure *failure);
+/* One landing pad for a loop of steps, so no step pays for its own. A failure
+ * lands in failure and goes to caught, which runs under the same pad. When it
+ * is absorbed, body runs again and resumes from the progress it keeps in
+ * context; otherwise it leaves to the enclosing execution. The cancel mask is
+ * restored on every landing and when body returns. */
+XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
+    XrtExecutionFailure *failure);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then leave the active execution. Duplicate-key code 434 and

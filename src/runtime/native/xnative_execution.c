@@ -88,6 +88,35 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, Xrt
     return xrt_execution_task_step(NULL, run, context, failure);
 }
 
+/* The binding and its target outlive every step of body. Each landing comes
+ * from code nested inside body, so this frame is still active; body keeps its
+ * progress in context and nothing here changes after the target is set. */
+XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
+    XrtExecutionFailure *failure) {
+    if (!current_execution) {
+        body(context);
+        return;
+    }
+    jmp_buf target;
+    XrtExecutionBinding loop = *current_execution;
+    loop.previous = current_execution;
+    loop.failure = failure;
+    loop.target = &target;
+    XrtSingleScheduler *tasks = loop.tasks;
+    bool previous_mask = tasks && tasks->native_cancel_mask;
+    current_execution = &loop;
+    if (XRT_SETJMP(target) != 0) {
+        if (tasks) tasks->native_cancel_mask = previous_mask;
+        if (!caught(context, failure)) {
+            current_execution = loop.previous;
+            xrt_execution_rethrow_take(failure);
+        }
+    }
+    body(context);
+    current_execution = loop.previous;
+    if (tasks) tasks->native_cancel_mask = previous_mask;
+}
+
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target && owned && owned != binding->failure,
