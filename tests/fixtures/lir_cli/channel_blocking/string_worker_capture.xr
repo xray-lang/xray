@@ -1,8 +1,11 @@
 import time
 
+struct WorkerConfig { prefix: string }
+const CFG = WorkerConfig{prefix: "worker"}
+
 fn sendDelayed(ch: Sender<string>, msg: string, delay: i64) {
     time.sleep(delay)
-    ch.send(msg)
+    ch.send("${CFG.prefix}: ${msg}")
 }
 
 fn receive(ch: Receiver<string>) {
