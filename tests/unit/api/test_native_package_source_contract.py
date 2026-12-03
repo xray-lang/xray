@@ -17,7 +17,7 @@ version = "1.0.0"
 license = "MIT"
 source = "local"
 audit_mode = "exploratory"
-vm = "unsupported"
+vm = "{vm}"
 
 [[native.unit]]
 name = "fixture"
@@ -49,10 +49,12 @@ def check(xray, root, source, diagnostic=''):
     assert diagnostic in result.stderr, result.stderr
 
 
-def write_package(root, source):
+def write_package(root, source, *, vm='unsupported', host=None, target_vm=None):
     (root / 'fixture.c').write_bytes(source)
-    (root / 'xray.toml').write_text(MANIFEST.format(digest=hashlib.sha256(source).hexdigest()),
-                                   encoding='utf-8')
+    manifest = MANIFEST.format(digest=hashlib.sha256(source).hexdigest(), vm=vm)
+    if host:
+        manifest += f'\n[native.target."{host}"]\nprofile = "release"\nvm = "{target_vm}"\n'
+    (root / 'xray.toml').write_text(manifest, encoding='utf-8')
 
 
 def main():

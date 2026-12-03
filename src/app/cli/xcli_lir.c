@@ -17,6 +17,23 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+XR_FUNC bool xr_cli_lir_package_function(const XrLirModule *module, uint32_t ordinal,
+    XrLirFunction *id, XrLirFunctionView *view) {
+    return xr_lir_function_at(module, ordinal, id) == XR_LIR_OK &&
+        xr_lir_function_view(module, *id, view) == XR_LIR_OK &&
+        view->kind == XR_LIR_FUNCTION_EXTERNAL && view->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
+}
+
+XR_FUNC uint32_t xr_cli_lir_package_function_count(const XrLirModule *module) {
+    uint32_t count = 0;
+    for (uint32_t f = 0; f < xr_lir_function_count(module); ++f) {
+        XrLirFunction id;
+        XrLirFunctionView view;
+        count += xr_cli_lir_package_function(module, f, &id, &view);
+    }
+    return count;
+}
+
 static void cli_compile_diagnostic(bool quiet, XrCliTestCompileFailure *cause, XrSourceCompileStatus status,
     XrSourceCompileStage stage, const XrFrontendReport *report, const char *format, ...) XR_PRINTF_FMT(6, 7);
 static void cli_compile_diagnostic(bool quiet, XrCliTestCompileFailure *cause, XrSourceCompileStatus status,
