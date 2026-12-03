@@ -192,7 +192,7 @@
       "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:36:5: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/goroutines.xr:58:1: Nullable payload has no inline POD layout is not supported by LIR lowering yet"
       }
     },
     {
@@ -836,7 +836,7 @@
       "stdout_traces": "tests/smoke/expected/goroutines-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/goroutines.xr:36:5: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/goroutines.xr:58:1: Nullable payload has no inline POD layout is not supported by LIR lowering yet"
       }
     },
     {

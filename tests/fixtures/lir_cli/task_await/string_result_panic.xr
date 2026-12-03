@@ -1,0 +1,16 @@
+import time
+
+fn worker(n: i64) -> string {
+    const text = "incoming-${n}"
+    time.sleep(1)
+    const value = 12 / n
+    return "${text}-${value}"
+}
+fn check() {
+    const good = go worker(3)
+    const bad = go worker(0)
+    const first = await good
+    print(first)
+    print(await bad)
+}
+check()

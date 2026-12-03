@@ -145,6 +145,11 @@ XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length
 XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
+struct XrtManagedFrame;
+/* Direct-call completion transfers an owner. A result observed through an
+ * await or a continuation's input is borrowed and must be copied. */
+XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_copy_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */
