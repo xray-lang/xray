@@ -175,7 +175,10 @@ static void task_drop_frame_root(XrtSingleTask *t) {
     if (t->frame_root) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
         "an owned task frame root retires outside each native call");
 }
+static void timeout_abandon(void *context);
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
+    if (s->disposing && t->state == TASK_PROMISE && t->registration.promise.revoke == timeout_abandon)
+        timeout_abandon(t->registration.promise.context);
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
     task_drop_frame_root(t);
@@ -266,7 +269,8 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     --t->owners;
     if (!t->owners && t->state==TASK_PROMISE) {
         if (t->registration.promise.revoke == race_cancel_observation ||
-            t->registration.promise.revoke == all_cancel_observation)
+            t->registration.promise.revoke == all_cancel_observation ||
+            t->registration.promise.revoke == timeout_abandon)
             t->registration.promise.revoke(t->registration.promise.context);
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
@@ -852,6 +856,7 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 }
 #include "xnative_task_array.inc.c"
 #include "xnative_task_first.inc.c"
+#include "xnative_task_timeout.inc.c"
 #include "xnative_task_all.inc.c"
 
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
@@ -1029,6 +1034,21 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult 
     }
     xrt_execution_rethrow_take(&failure);
 }
+XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t milliseconds, uint32_t source) {
+    XrtTaskId observation = 0;
+    check_status(xrt_single_task_timeout(xrt_execution_tasks(),input,milliseconds,source,&observation),source);
+    return observation;
+}
+
+XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
+    /* Only Task<null, Never> enters this lane, so a fieldless Error from
+     * the private observation is the timer contender's business outcome. */
+    if (result.failure || (result.kind != XRT_TASK_VALUE && result.kind != XRT_TASK_ERROR))
+        xrt_native_task_await_raise(observation,result,source);
+    check_status(release_owner(xrt_execution_tasks(),observation),source);
+    return result.kind == XRT_TASK_ERROR;
+}
+
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
     XrtTaskResult result={0};
     check_status(xrt_single_await(xrt_execution_tasks(),id,&result),source);

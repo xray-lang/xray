@@ -114,6 +114,9 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional
 XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *, XrtTaskId, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTaskResult *output);
+/* An observation owns the queued contenders until it settles or is abandoned. */
+XR_FUNC XrtManagedStatus xrt_single_task_timeout(XrtSingleScheduler *, XrtTaskId input,
+    int64_t milliseconds, uint32_t source, XrtTaskId *empty);
 XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_unwind_release(XrtSingleScheduler *, XrtTaskId);
