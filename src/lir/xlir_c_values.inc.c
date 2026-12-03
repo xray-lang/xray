@@ -250,7 +250,7 @@ static void c_values_function(LirC *c) {
         c->binding_forwarding |= c->homes->events[n].forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE;
     c->header_edges = false;
     for (size_t n = 0; c->homes && n < c->homes->edge_count && c_request_poll(c); ++n)
-        c->header_edges |= c->homes->edges[n].direct_header_move;
+        c->header_edges |= c->homes->edges[n].direct_header_rows;
 }
 static bool c_values_owned_type(LirC *c, XrLirType type) {
     if (type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(c->request->module, type, NULL)) return true;
@@ -512,7 +512,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     }
     c_format(c, "    XrtManagedStatus status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
         c->function.id, c->block, selected, scalars && !private_scalars ? "&scalar_publication" : "NULL");
-    if (home->direct_header_move) c_text(c, ", &xrl_frame_locations");
+    if (home->direct_header_rows) c_text(c, ", &xrl_frame_locations");
     for (size_t a = 0; a < home->count && c_request_poll(c); ++a) {
         XrLirHomeTransfer transfer = c->homes->transfers[home->first + a];
         if (c->homes->values[transfer.target].value_home) {
@@ -698,9 +698,20 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_ASSERT_CONDITION) {
+        /* A deferred literal message is borrowed only on the failing path. */
+        uint32_t message = v->operands[1];
+        bool deferred = message <= c->view.value_count && c->deferred_literals && c->deferred_literals[message];
+        if (deferred) {
+            const XrLirInstructionView *literal =
+                xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], message);
+            XR_CHECK(literal && literal->op == XR_LIR_STRING_LITERAL, "a deferred message names its literal");
+            c_text(c, "    if (!"); c_value(c, v->operands[0]); c_text(c, ") {\n");
+            c_values_literal_keeper(c, literal, source);
+        }
         c_text(c, "    xrt_assert_condition("); c_value(c, v->operands[0]);
-        c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        c_text(c, ", (const XrtStringBacking *)"); c_value(c, message);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        if (deferred) c_text(c, "    }\n");
         return true;
     }
     if (v->op == XR_LIR_CALL && c_slice_type(c, v->type)) {

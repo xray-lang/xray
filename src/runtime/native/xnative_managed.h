@@ -27,6 +27,22 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
+/* The same check for an expected layout with static storage duration. */
+XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
+struct XrtManagedOps {
+    _Atomic(int32_t) references;
+    XrtBillingOwner *billing;
+    XrtRuntimeTypePlan *plan;
+    XrtManagedOps *next;
+    /* The last static layout this descriptor's immutable plan matched. */
+    _Atomic(const XrtRuntimeTypeSpec *) verified;
+};
+/* The answer xrt_managed_layout_matches_static has already cached: true only
+ * when this owner's descriptor matched the static layout before. */
+static inline bool xrt_managed_layout_known(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
+    return owner && owner->ops &&
+        atomic_load_explicit(&((XrtManagedOps *)owner->ops)->verified, memory_order_relaxed) == expected;
+}
 
 /* Trusted contiguous-tail producers publish their initialized row count after
  * installing each row, even on pending objects. Only this prefix owns child
@@ -38,6 +54,60 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner 
  * logical length is published. Only the fixed prefix is initialized here.
  * An owned field or a payload callback makes this preparation invalid. */
 XR_FUNC XrtManagedStatus xrt_managed_prepare_scalar_tail(XrtManagedOps *, size_t bytes, XrtManagedPending *);
+/* A SINGLE owner may retain one retired metadata allocation at each fixed
+ * size. Parked storage is uncharged; reopening observes the full billing and
+ * fault-injection rules of a fresh allocation. */
+typedef struct XrtMetadataSpare {
+    void *block;
+    size_t bytes;
+} XrtMetadataSpare;
+XR_FUNC XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *, XrtMetadataSpare *, size_t, void **);
+XR_FUNC void xrt_metadata_spare_return(XrtBillingOwner *, XrtMetadataSpare *, void *, size_t);
+XR_FUNC void xrt_metadata_park(XrtBillingOwner *, size_t bytes);
+XR_FUNC XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *, size_t bytes);
+XR_FUNC void xrt_metadata_parked_free_aligned(XrtBillingOwner *, void *, size_t bytes, size_t alignment);
+XR_FUNC void xrt_metadata_spare_dispose(XrtBillingOwner *, XrtMetadataSpare *);
+/* A SINGLE owner's free list of equal-sized metadata blocks. A block is
+ * charged when grown and stays charged while pooled, so popping never bills
+ * or fails. Pushing beyond the pool's limit releases the block instead. */
+typedef struct XrtMetadataPool {
+    void *head;
+    size_t bytes;
+    uint32_t count;
+} XrtMetadataPool;
+/* xrt_managed_drop for a hot path: a positive count above one, held by this
+ * execution alone, is decremented in place. */
+static inline void xrt_managed_release(XrtManagedHeader *value) {
+    int32_t count = xr_signed_rc_read(&value->references);
+    if (XR_LIKELY(count > 1)) {
+        atomic_store_explicit(&value->references, count - 1, memory_order_relaxed);
+        return;
+    }
+    xrt_managed_drop(value);
+}
+/* Bounded so that a burst of simultaneous waits does not pin its peak
+ * metadata for the rest of the owner's life. */
+enum { XRT_METADATA_POOL_LIMIT = 64 };
+XR_FUNC XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *, XrtMetadataPool *, size_t bytes);
+static inline void *xrt_metadata_pool_pop(XrtMetadataPool *pool) {
+    void *block = pool->head;
+    if (block) {
+        pool->head = *(void **)block;
+        --pool->count;
+    }
+    return block;
+}
+static inline void xrt_metadata_pool_push(XrtBillingOwner *owner, XrtMetadataPool *pool, void *block) {
+    if (XR_UNLIKELY(pool->count >= XRT_METADATA_POOL_LIMIT)) {
+        xrt_managed_metadata_free(owner, block, pool->bytes);
+        return;
+    }
+    *(void **)block = pool->head;
+    pool->head = block;
+    ++pool->count;
+}
+XR_FUNC void xrt_metadata_pool_dispose(XrtBillingOwner *, XrtMetadataPool *);
+
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
  * payload was released. Its bytes and block leave the billing owner exactly
  * as a release would; unparking charges them again under the same limits

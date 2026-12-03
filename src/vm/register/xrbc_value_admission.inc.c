@@ -959,7 +959,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.result && !a.other && rbc_value_string(module,code,a.source,false);
     case XR_RBC_VALUE_ASSERT_CONDITION:
         return !a.result && !a.index && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
-            rbc_value_string(module,code,a.other,false);
+            rbc_value_string_borrow_operand(module,code,a.other);
     case XR_RBC_VALUE_STRING_EQUAL: case XR_RBC_VALUE_STRING_NOT_EQUAL:
         return !a.index && rbc_value_string(module,code,a.source,false) &&
             rbc_value_string(module,code,a.other,false) &&

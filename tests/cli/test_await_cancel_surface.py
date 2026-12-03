@@ -364,14 +364,9 @@ REJECTED = {
     "optional": "fn value() -> i64 { return 1 }\nprint(try? value())\n",
     "assert": "fn value() -> i64 { return 1 }\nprint(try! value())\n",
     "block": "try { print(1) } catch(e) { print(2) }\n",
-    "await": "fn value() -> i64 { return 1 }\nvar t = go value()\nprint(try await t)\n",
-    "send": "const ch = Channel<i64>(1)\ntry ch.send(1)\n",
     "nested": "enum E { Bad }\ntry { const f = fn() throws(E) { throw E.Bad }; print(1) } catch(e) {}\n",
     "missing_try": "enum E { Bad }\nfn fail() throws(E) { throw E.Bad }\nfail()\n",
     "timeout_missing_try": "fn value()->i64{return 42}\nvar t=go value()\nTask.timeout(t, 100)\n",
-    "a05_mixed_without_error": "try { print(42) } catch(e) {} catch panic {}\n",
-    "a06_inner_try_send": "const ch=Channel<i64>(1)\ntry { try ch.send(1) } catch panic {}\n",
-    "a06_inner_try_await": "fn value()->i64{return 42}\nvar t=go value()\ntry { print(try await t) } catch panic {}\n",
     "a07_panic_only_undeclared": "enum Failure { Bad }\nfn fail() throws(Failure){throw Failure.Bad}\nfn relay(){try { fail() } catch panic {}}\nrelay()\n",
     "a09_handler_only": "enum Failure { Bad }\nfn f() throws(Failure){try { print(1) } catch(e){throw Failure.Bad}}\ntry f()\n",
     "a11_caller_never": "fn value()->i64{return 42}\nfn generic<E: Error>(action:fn() throws(E)->i64) throws(E)->i64{return try action()}\nprint(try generic<Never>(value))\n",
@@ -386,8 +381,6 @@ REJECTED = {
 }
 
 REJECTION_DIAGNOSTICS = {
-    "a05_mixed_without_error": b"keep only the panic boundary and review ordinary handler logic before removal",
-    "a06_inner_try_send": b"remove the marker and preserve the expression",
     "a07_panic_only_undeclared": b"E0331:",
     "timeout_grouped_move_task": b"Task.timeout takes ordinary readonly Task and i64 arguments",
     "timeout_grouped_move_duration": b"Task.timeout takes ordinary readonly Task and i64 arguments",
@@ -428,8 +421,7 @@ def main() -> int:
                 diagnostic = REJECTION_DIAGNOSTICS.get(name,
                     b"E0330:" if name.endswith("missing_try") else b"E0336:")
                 matches = diagnostic in result.stderr
-            code_matches = name not in ("a05_mixed_without_error", "a06_inner_try_send") or b"E0336:" in result.stderr
-            if result.returncode != 1 or result.stdout or not matches or not code_matches:
+            if result.returncode != 1 or result.stdout or not matches:
                 failures.append(f"{name}: expected {diagnostic!r}, got {result.returncode}, {result.stderr!r}")
             else:
                 print(f"PASS {args.engine} rejected_{name}")

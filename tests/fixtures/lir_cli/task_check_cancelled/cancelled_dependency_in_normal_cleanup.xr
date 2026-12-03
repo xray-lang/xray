@@ -1,0 +1,17 @@
+fn child(n: i64) -> i64 { return n + 2 }
+fn cancelChild(n: i64) -> i64 {
+    var t = go child(n)
+    t.cancel()
+    return await t
+}
+fn example() {
+    defer {
+        print(4)
+        const t = go cancelChild(7)
+        print(await t)
+        print(5)
+    }
+    Task.checkCancelled()
+    print(1)
+}
+example()

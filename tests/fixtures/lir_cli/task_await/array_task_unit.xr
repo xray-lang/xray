@@ -1,0 +1,9 @@
+fn cell(n: i64) { print(n) }
+fn owner() {
+    const tasks = [go cell(51), go cell(67)]
+    await tasks[1]
+    await tasks[0]
+    await tasks[1]
+    print(83)
+}
+owner()

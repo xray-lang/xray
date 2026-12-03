@@ -21,21 +21,40 @@ XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *v
 typedef struct XrtChannelI64Wait {
     struct XrtChannelWait *operation;
     XrtTaskId ready;
+    /* Cancellation mask of the step that parks on this token. */
+    bool masked;
 } XrtChannelI64Wait;
+/* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
-    uint32_t tag;
+    uint64_t tag;
     int64_t value;
 } XrtChannelI64Result;
 
-/* A zero-initialized token stays empty when the operation completes inline.
- * Otherwise it owns one registration. Move the token to the task frame and
- * await its borrowed ready ID before taking the result. Drop it on unwind.
- * The result has tag 0 (Sent/Value) or 3 (Recv.Closed). */
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtManagedHeader *, int64_t value,
-    XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtManagedHeader *,
+/* A begin is a cancellation checkpoint: a pending cancellation of the running
+ * task is delivered before the operation is attempted. The scheduler is the
+ * one xrt_native_task_scheduler returns. A zero-initialized
+ * token stays empty when the operation completes inline. Otherwise it owns
+ * one registration and records the step's cancellation mask. Move the token to
+ * the task frame and await its borrowed ready ID before taking the result.
+ * Drop it on unwind. The result has tag 0 (Sent/Value) or 3 (Recv.Closed). */
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
+    int64_t value, XrtChannelI64Wait *empty, uint32_t source_id);
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *, uint32_t source_id);
+/* Resume a step parked on the token: check the dependency as the step's
+ * result check would, link the parked managed frame (when *parked holds one)
+ * into root, the Root it was parked from, storing its homes in the empty
+ * homes, then take the result as finish does. */
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *, XrtTaskResult dependency,
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
+/* A lexical scope owns an abrupt channel outcome until all its members
+ * have finished. On failure the wait is empty and the body must leave. */
+XRAY_API bool xrt_native_scope_send(XrtTaskScope *, XrtManagedHeader *, int64_t,
+    XrtChannelI64Wait *, uint32_t source_id);
+XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
+    XrtTaskResult dependency, uint32_t source_id);
+XRAY_API bool xrt_native_scope_close(XrtTaskScope *, XrtManagedHeader *, uint32_t source_id);
 /* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
  * Finish a pending timed token with timed_finish. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManagedHeader *, int64_t value,

@@ -180,6 +180,20 @@ static void promise_fanout(void *context) {
     xrt_native_task_release(second,1);
     xrt_native_task_release(signal,1);
     CHECK(!s->live && !s->frames);
+    /* Reuse charges the same budget as a fresh event and cannot resurrect
+     * an old id, even when the new record occupies the same allocation. */
+    XrtBillingStats idle = xrt_billing_owner_stats(s->billing);
+    XrtTaskId next = 0;
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(xrt_single_promise(s,&next)==XRT_MANAGED_OOM && !next && !s->live);
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(xrt_single_promise(s,&next)==XRT_MANAGED_OK && next!=shared.child);
+    CHECK(xrt_single_resolve(s,shared.child,(XrtTaskResult){0})==XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_single_resolve(s,next,(XrtTaskResult){.value=42})==XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(next,1).value==42);
+    xrt_native_task_release(next,1);
+    XrtBillingStats after = xrt_billing_owner_stats(s->billing);
+    CHECK(after.blocks==idle.blocks && after.bytes==idle.bytes && after.allocations==idle.allocations+1);
     XrtTaskId abandoned=0;
     CHECK(xrt_single_promise(s,&abandoned)==XRT_MANAGED_OK);
     first=second=0;
@@ -205,8 +219,11 @@ static void cancel_task(void *context) {
     (void)xrt_native_task_await(id,1);
     CHECK(0);
 }
+#include "single_task_array_cases.h"
+
 static void detached_failure(void *context) {
     const char *mode=context;
+    if (strcmp(mode,"array")==0) { task_array_unobserved(); return; }
     XrtTaskId id=xrt_native_task_spawn(strcmp(mode,"warn")==0 ? error : fail,NULL,0,1);
     if (strcmp(mode,"retained")!=0) xrt_native_task_release(id,1);
 }
@@ -265,6 +282,9 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    XrtManagedHeader *array=NULL;
+    CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
+    CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);

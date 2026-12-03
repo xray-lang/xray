@@ -35,7 +35,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_SUM,
     XRT_VALUE_MAP_STRING_STRING,
     XRT_VALUE_ARRAY_F64,
-    XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64
+    XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64,
+    XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT
 } XrtValueKind;
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
     return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64;
@@ -56,8 +57,11 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) || kind == XRT_VALUE_ARRAY_F64;
 }
+static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT;
+}
 static inline int xrt_value_kind_is_array(XrtValueKind kind) {
-    return xrt_value_kind_is_scalar_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
+    return xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
 /* Tuple and Nullable rows may carry a verified display closure. */

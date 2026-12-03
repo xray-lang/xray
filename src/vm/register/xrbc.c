@@ -496,6 +496,13 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
+    case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
+    case XR_RBC_TASK_BEGIN_CANCEL_UNWIND:
+        if (!xr_rbc_module_code_owner(module) || a >= registers || b || c || rbc_register_kind(function,a) != XR_RBC_BITS) return false;
+        break;
+    case XR_RBC_TASK_CHECK_CANCELLED:
+        if (a || b || c) return false;
+        break;
     case XR_RBC_TASK_CANCEL:
     case XR_RBC_TASK_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
@@ -694,8 +701,7 @@ static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
     if (stack->channel_wait.ready) {
         result = xrt_native_channel_i64_finish(&stack->channel_wait, source);
     } else {
-        result = send ? xrt_native_channel_i64_send_begin(endpoint, *value, &stack->channel_wait, source) :
-            xrt_native_channel_i64_recv_begin(endpoint, &stack->channel_wait, source);
+        result = xrt_channel_i64_begin(endpoint, send, send ? *value : 0, &stack->channel_wait, source);
         if (stack->channel_wait.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->channel_wait.ready;

@@ -31,12 +31,6 @@ struct XrtRuntimeTypePlan {
     XrtRuntimeTypeSpec spec;
     size_t owned_tail_length_offset;
 };
-struct XrtManagedOps {
-    _Atomic(int32_t) references;
-    XrtBillingOwner *billing;
-    XrtRuntimeTypePlan *plan;
-    XrtManagedOps *next;
-};
 
 static void billing_lock(XrtBillingOwner *owner) {
     while (atomic_exchange_explicit(&owner->lock, true, memory_order_acquire)) {}
@@ -330,6 +324,7 @@ XRAY_API XrtManagedStatus xrt_managed_ops_bind(XrtBillingOwner *owner,
     }
     XrtManagedOps *candidate = memory;
     atomic_init(&candidate->references, -1);
+    atomic_init(&candidate->verified, NULL);
     candidate->billing = owner; candidate->plan = plan;
     billing_lock(owner);
     existing = ops_find(owner, plan);
@@ -386,6 +381,17 @@ XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const 
             actual->child_count * sizeof(size_t))) &&
         (!actual->tail_child_count || !memcmp(actual->tail_child_offsets, expected->tail_child_offsets,
             actual->tail_child_count * sizeof(size_t)));
+}
+/* A descriptor's plan never changes and a static layout never moves, so a
+ * positive match is remembered on the descriptor itself. A new descriptor,
+ * even at a reused address, starts without one. */
+XR_FUNCDEF bool xrt_managed_layout_matches_static(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
+    if (!owner || !owner->ops || !expected) return false;
+    XrtManagedOps *ops = (XrtManagedOps *)owner->ops;
+    if (atomic_load_explicit(&ops->verified, memory_order_relaxed) == expected) return true;
+    if (!xrt_managed_layout_matches(owner, expected)) return false;
+    atomic_store_explicit(&ops->verified, expected, memory_order_relaxed);
+    return true;
 }
 
 static bool allocation_extent(const XrtRuntimeTypePlan *plan, const XrtManagedHeader *value,
@@ -595,6 +601,67 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
     *pending = (XrtManagedPending){value, bytes};
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *owner, XrtMetadataSpare *spare,
+    size_t bytes, void **empty) {
+    if (!spare->block) return xrt_managed_metadata_allocate(owner, bytes, empty);
+    XR_CHECK(spare->bytes == bytes && empty && !*empty, "each SINGLE metadata spare has one fixed size");
+    XrtManagedStatus status = billing_reserve(owner, bytes);
+    if (status == XRT_MANAGED_OK) {
+        *empty = spare->block;
+        spare->block = NULL;
+    }
+    return status;
+}
+XR_FUNCDEF void xrt_metadata_spare_return(XrtBillingOwner *owner, XrtMetadataSpare *spare,
+    void *block, size_t bytes) {
+    if (spare->block) {
+        xrt_managed_metadata_free(owner, block, bytes);
+        return;
+    }
+    billing_refund(owner, bytes);
+    *spare = (XrtMetadataSpare){.block=block, .bytes=bytes};
+}
+/* A metadata block cached outside its owner's usage: parking refunds it,
+ * unparking charges it again exactly like a new allocation, and a parked
+ * block is released without a second refund. */
+XR_FUNCDEF void xrt_metadata_park(XrtBillingOwner *owner, size_t bytes) {
+    billing_refund(owner, bytes);
+}
+XR_FUNCDEF XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *owner, size_t bytes) {
+    return billing_reserve(owner, bytes);
+}
+XR_FUNCDEF void xrt_metadata_parked_free_aligned(XrtBillingOwner *owner, void *memory, size_t bytes,
+    size_t alignment) {
+    if (alignment <= alignof(XrMaxAlignment)) {
+        owner->allocator.deallocate(owner->allocator.context, memory, bytes);
+        return;
+    }
+    size_t physical;
+    XR_CHECK(aligned_allocation_bytes(bytes, alignment, &physical), "a parked block mirrors its admitted allocation");
+    owner->allocator.deallocate(owner->allocator.context, ((void **)memory)[-1], physical);
+}
+XR_FUNCDEF void xrt_metadata_spare_dispose(XrtBillingOwner *owner, XrtMetadataSpare *spare) {
+    if (spare->block) owner->allocator.deallocate(owner->allocator.context, spare->block, spare->bytes);
+    *spare = (XrtMetadataSpare){0};
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *owner, XrtMetadataPool *pool, size_t bytes) {
+    XR_CHECK(bytes >= sizeof(void *) && (!pool->bytes || pool->bytes == bytes), "each metadata pool has one fixed size");
+    void *block = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(owner, bytes, &block);
+    if (status != XRT_MANAGED_OK) return status;
+    pool->bytes = bytes;
+    *(void **)block = pool->head;
+    pool->head = block;
+    ++pool->count;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF void xrt_metadata_pool_dispose(XrtBillingOwner *owner, XrtMetadataPool *pool) {
+    void *block;
+    while ((block = xrt_metadata_pool_pop(pool))) xrt_managed_metadata_free(owner, block, pool->bytes);
+    *pool = (XrtMetadataPool){0};
+}
+
 XR_FUNCDEF void xrt_managed_park(XrtManagedHeader *value, size_t bytes) {
     XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only a sole owner parks its allocation");
     billing_refund(((XrtManagedOps *)value->ops)->billing, bytes);

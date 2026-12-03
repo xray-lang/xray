@@ -1,4 +1,8 @@
 {
+  "scoped_endpoints": {"exit": 0, "stdout": "10\n10\n3\n", "stderr": ""},
+  "send_loop": {"exit": 0, "stdout": "1\n2\n3\n70\n80\n", "stderr": ""},
+  "send_loop_panic": {"exit": 1, "stdout": "10\n41\n71\n77\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "send_loop_cancel": {"exit": 1, "stdout": "41\n71\n77\n", "stderr": "[Uncaught Cancellation] at {source}:39:5-39:5\n"},
   "join": {"exit": 0, "stdout": "1\n1\n3\n", "stderr": ""},
   "owned_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: scope failure 42\n    at {raw_source}:2:5\n"},
   "panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

@@ -141,7 +141,10 @@
     X(SCOPE_BEGIN, A) \
     X(SCOPE_MEMBER, AB) \
     X(SCOPE_JOIN, A) \
-    X(TASK_CANCEL, A)
+    X(TASK_CANCEL, A) \
+    X(TASK_CHECK_CANCELLED, NONE) \
+    X(TASK_BEGIN_CANCEL_UNWIND, A) \
+    X(TASK_RAISE_CANCEL, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -249,7 +252,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC;
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {

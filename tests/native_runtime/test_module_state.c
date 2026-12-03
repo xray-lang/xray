@@ -22,11 +22,6 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define BAD(c) CHECK((c) == XRT_MANAGED_ARGUMENT)
-/* This kernel returns statuses synchronously. The execution boundary and its
- * nonlocal failure mapping are exercised by the execution tests. */
-XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source) {
-    fprintf(stderr,"unexpected execution failure %d at %u\n",(int)status,source); abort();
-}
 typedef struct MaybeString { uint8_t tag; XrtManagedHeader *value; } MaybeString;
 typedef struct Pair { XrtManagedHeader *left; MaybeString right; int64_t score; } Pair;
 _Static_assert(sizeof(Pair) == 32 && offsetof(Pair, right.value) == 16, "typed C uses the shared inline layout");

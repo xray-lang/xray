@@ -1,0 +1,1 @@
+try { print(42) } catch(e) {} catch panic {}

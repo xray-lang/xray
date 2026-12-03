@@ -292,13 +292,14 @@ class TaskReceiverInventoryTest(unittest.TestCase):
             self.assertEqual(row["source"], "stdlib/types/coroutine.xr")
             self.assertEqual(row["signature"], expected[row["name"]])
 
-    def test_task_aggregate_signatures_exclude_cancellation(self) -> None:
+    def test_task_static_signatures_exclude_business_error_for_cancellation(self) -> None:
         rows = {row["name"]: row for row in inventory.collect_native_types(ROOT)
                 if row["namespace"] == "Task" and row["kind"] == "static-method"}
         expected = {
             "all": "(tasks: Array<Task<T, E>>) throws(E): Array<T>",
             "first": "(tasks: Array<Task<T, E>>) throws(E): T",
             "timeout": "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout): T",
+            "checkCancelled": "(): ()",
         }
         self.assertEqual(set(rows), set(expected))
         for name, signature in expected.items():

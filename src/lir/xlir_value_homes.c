@@ -11,6 +11,7 @@
 #include "xlir_map.h"
 #include "xlir_string.h"
 #include "xlir_state.h"
+#include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "xray_native_array_slice.h"
 #include <stdlib.h>
@@ -197,7 +198,7 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
         xrt_value_plan_view(plan,spec) != XRT_MANAGED_OK || spec->size != sizeof(XrtManagedHeader *) ||
         spec->owned_count != 1 || !spec->owned_offsets || spec->owned_offsets[0] ||
         (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 &&
-         !xrt_value_kind_is_scalar_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
+         !xrt_value_kind_is_scalar_array(spec->kind) && !xrt_value_kind_is_task_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
          !(spec->kind == XRT_VALUE_ARRAY_INLINE && key.type == XR_LIR_ARRAY &&
             xr_lir_class_array_push_element(b->compiler.input, key.array_element))))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Header payload plan");
@@ -401,7 +402,7 @@ static bool lir_home_borrows_literal_key(const XrLirModule *module, const XrLirI
 /* Managed owners and their last use stay in their defining block. Only
  * synchronous uses can borrow the execution's literal. A Map write retains
  * a new key itself before publication, just as when the caller owns a
- * separate reference. */
+ * separate reference, and a failing assertion retains its message. */
 static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values, size_t count) {
     enum { BORROW = 1, RELEASE = 2, OTHER = 4, LITERAL = 8 };
     uint8_t *uses = xr_calloc(count, sizeof(*uses));
@@ -432,7 +433,8 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
                 if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
-                    v.op == XR_LIR_STRING_HELD_APPEND || lir_home_borrows_literal_key(c->input, &v)))
+                    v.op == XR_LIR_STRING_HELD_APPEND || v.op == XR_LIR_ASSERT_CONDITION ||
+                    lir_home_borrows_literal_key(c->input, &v)))
                     uses[operand] |= BORROW;
                 else uses[operand] |= OTHER;
             }
@@ -610,8 +612,12 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
     return true;
 }
 
+/* An i64 channel endpoint has identity, but a MOVE chain never duplicates
+ * or replaces it: every member is the same endpoint reference, released by
+ * the same instructions as before. Sharing one slot changes only where
+ * failure drain finds it, which follows the producer like any frame slot. */
 static bool lir_home_chain_type(const XrLirValueData *value) {
-    return xr_lir_identity_free_owner(value->type, value->array_element);
+    return xr_lir_identity_free_owner(value->type, value->array_element) || xr_lir_channel_endpoint(value->type);
 }
 
 /* A String chain starts at an instruction that creates its own owner. String
@@ -633,6 +639,14 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     default:
         return false;
     }
+}
+
+/* An endpoint chain starts where an instruction stores its own retained
+ * reference in the value's home: a retain or a record field read. */
+static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t id) {
+    const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
+    return definition && xr_lir_channel_endpoint(definition->type) &&
+        (definition->op == XR_LIR_VALUE_RETAIN || definition->op == XR_LIR_RECORD_FIELD);
 }
 
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
@@ -687,7 +701,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
             chains[v].rejected = !lir_home_chain_producer(f, v) &&
-                !lir_home_container_chain_start(c->input, f, v);
+                !lir_home_container_chain_start(c->input, f, v) && !lir_home_endpoint_chain_start(f, v);
         }
     }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
@@ -1354,10 +1368,16 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
     return lir_home_edges(b);
 }
 
-static bool lir_home_direct_header_move(const LirHomeBuilder *b, const XrLirHomeEdge *edge) {
+/* A row moves one nonnullable Header owner between two local slots and its
+ * staging slot. The move retires nothing and publishes no bytes, so a channel
+ * endpoint qualifies exactly like the identity-free owners. */
+static bool lir_home_direct_header_kind(XrtValueKind kind, bool endpoints) {
+    return (kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64) ||
+        (endpoints && xrt_value_kind_is_channel_endpoint(kind));
+}
+static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer, bool endpoints,
+    size_t slots[3], size_t offsets[3]) {
     const XrLirValueHomes *homes = b->homes;
-    if (edge->count != 1 || !homes->owned_frame_needed) return false;
-    XrLirHomeTransfer transfer = homes->transfers[edge->first];
     if (transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || transfer.hold_transfer_mode ||
         transfer.source_workspace || transfer.target_workspace || transfer.source_storage ||
         transfer.borrowed_owner_workspace != SIZE_MAX) return false;
@@ -1372,17 +1392,35 @@ static bool lir_home_direct_header_move(const LirHomeBuilder *b, const XrLirHome
     const XrtValuePlan *plan = NULL;
     XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts, from->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
-        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || spec.kind < XRT_VALUE_STRING ||
-        spec.kind > XRT_VALUE_MAP_STRING_I64 || spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind, endpoints) ||
+        spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
         return false;
-    size_t slots[] = {from->first_owner, to->first_owner, to->temporary_first_owner};
-    size_t offsets[] = {from->offset, to->offset, to->temporary_offset};
+    slots[0] = from->first_owner; slots[1] = to->first_owner; slots[2] = to->temporary_first_owner;
+    offsets[0] = from->offset; offsets[1] = to->offset; offsets[2] = to->temporary_offset;
     for (size_t n = 0; n < 3; ++n) {
         if (slots[n] >= homes->frame.slot_count || offsets[n] > homes->frame.payload_size ||
             sizeof(XrtManagedHeader *) > homes->frame.payload_size - offsets[n] ||
             offsets[n] % _Alignof(XrtManagedHeader *) || homes->frame.owned_offsets[slots[n]] != offsets[n]) return false;
-        for (size_t p = 0; p < n; ++p) if (slots[n] == slots[p] || offsets[n] == offsets[p]) return false;
     }
+    return true;
+}
+
+/* Rows of one edge publish in order without staging, so no owner may serve
+ * two roles: every source, destination and staging slot and offset is distinct. */
+#define LIR_HOME_DIRECT_HEADER_ROWS 8u
+static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge, bool endpoints,
+    size_t limit) {
+    const XrLirValueHomes *homes = b->homes;
+    if (!edge->count || edge->count > limit || !homes->owned_frame_needed) return false;
+    XR_DCHECK(limit <= LIR_HOME_DIRECT_HEADER_ROWS, "direct header rows fit the fixed slot table");
+    size_t slots[LIR_HOME_DIRECT_HEADER_ROWS * 3], offsets[LIR_HOME_DIRECT_HEADER_ROWS * 3];
+    for (size_t row = 0; row < edge->count; ++row)
+        if (!lir_home_direct_header_row(b, homes->transfers[edge->first + row], endpoints,
+                &slots[row * 3], &offsets[row * 3]))
+            return false;
+    for (size_t n = 0; n < edge->count * 3; ++n)
+        for (size_t p = 0; p < n; ++p)
+            if (slots[n] == slots[p] || offsets[n] == offsets[p]) return false;
     return true;
 }
 
@@ -1421,8 +1459,11 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     b.homes->workspaces = b.workspaces.data; b.homes->workspace_count = b.workspaces.count;
     if (!success) { xr_lir_value_homes_destroy(b.homes); return b.compiler.status; }
     XrLirHomeEdge *edges = b.edges.data;
-    for (size_t n = 0; n < b.edges.count; ++n)
-        edges[n].direct_header_move = lir_home_direct_header_move(&b, &edges[n]);
+    for (size_t n = 0; n < b.edges.count; ++n) {
+        edges[n].direct_header_move = lir_home_direct_header_edge(&b, &edges[n], false, 1);
+        edges[n].direct_header_rows = lir_home_direct_header_edge(&b, &edges[n], true, LIR_HOME_DIRECT_HEADER_ROWS);
+        XR_DCHECK(!edges[n].direct_header_move || edges[n].direct_header_rows, "direct rows include every direct move");
+    }
     bool typed = b.homes->event_count || b.homes->unmodeled || b.homes->frame.payload_size ||
         b.homes->bindings || b.homes->call_count;
     for (size_t v = 1; !typed && v <= b.homes->value_count; ++v) typed = b.homes->values[v].type != 0;

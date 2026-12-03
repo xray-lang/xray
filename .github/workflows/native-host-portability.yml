@@ -274,6 +274,17 @@ jobs:
           test_native_single_tasks test_native_task_frame_counts test_native_task_frame_memory test_native_task_string_resume test_native_task_string_unwind
           test_native_channel_ready_frames test_native_channel_pending_frames
           test_native_channel_endpoints test_xir_channel_endpoints test_xir_select_arm_types
+      - name: Set up Go for the single-worker channel comparison
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - name: Measure native channel round trips against a single Go P
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        run: >-
+          python bench/native/coro/scheduler_baseline/product_ping.py
+          --output current-evidence/ping-pong.json
       - name: Check coroutine execution and channel types
         run: >-
           python scripts/ci_build_log.py --log current-evidence/coroutine-tests.log --

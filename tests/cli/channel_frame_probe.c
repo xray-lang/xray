@@ -9,15 +9,16 @@
 
 static unsigned sends, receives, pending, spills, finishes, ordinary_frames;
 
-static XrtChannelI64Result observed_send(XrtManagedHeader *endpoint, int64_t value,
+static XrtChannelI64Result observed_send(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint, int64_t value,
     XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_send_begin(endpoint, value, wait, source);
+    XrtChannelI64Result result = xrt_native_channel_i64_send_begin(tasks, endpoint, value, wait, source);
     ++sends;
     if (wait->ready) ++pending;
     return result;
 }
-static XrtChannelI64Result observed_recv(XrtManagedHeader *endpoint, XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(endpoint, wait, source);
+static XrtChannelI64Result observed_recv(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint,
+    XrtChannelI64Wait *wait, uint32_t source) {
+    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(tasks, endpoint, wait, source);
     ++receives;
     if (wait->ready) ++pending;
     return result;
@@ -30,6 +31,11 @@ static XrtChannelI64Result observed_finish(XrtChannelI64Wait *wait, uint32_t sou
     ++finishes;
     return xrt_native_channel_i64_finish(wait, source);
 }
+static XrtChannelI64Result observed_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
+    ++finishes;
+    return xrt_native_channel_i64_resume(wait, dependency, root, parked, homes, source);
+}
 static void *observed_frame(size_t size, uint32_t source) {
     ++ordinary_frames;
     return xrt_native_task_frame_allocate(size, source);
@@ -39,6 +45,7 @@ static void *observed_frame(size_t size, uint32_t source) {
 #define xrt_native_channel_i64_recv_begin observed_recv
 #define xrt_native_channel_i64_spill observed_spill
 #define xrt_native_channel_i64_finish observed_finish
+#define xrt_native_channel_i64_resume observed_resume
 #define xrt_native_task_frame_allocate observed_frame
 #define main channel_program_main
 #include "task_program.inc"
@@ -53,8 +60,11 @@ int main(int argc, char **argv) {
 #else
     bool matched = sends == 2 && receives == 3 && !pending && !spills && !finishes && !ordinary_frames;
 #endif
-    /* A frame allocator can be absent entirely from the ready program. */
+    /* A frame allocator can be absent entirely from the ready program, and a
+     * pending take goes through either finish or resume, not both. */
     (void)observed_frame;
+    (void)observed_finish;
+    (void)observed_resume;
     if (status == 0 && matched) return 0;
     fprintf(stderr, "status=%d sends=%u receives=%u pending=%u spills=%u finishes=%u ordinary_frames=%u\n",
         status, sends, receives, pending, spills, finishes, ordinary_frames);

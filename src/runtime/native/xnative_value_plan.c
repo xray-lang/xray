@@ -11,6 +11,7 @@
  *   leaves before publication; physical object retirement stays in the kernel.
  */
 #include "xnative_value_plan.h"
+#include "xray_native_task_array.h"
 #include "xnative_channel.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
@@ -125,7 +126,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
         nullable_array_kind(kind);
 }
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_channel_endpoint(spec->kind)) return true;
+    if (xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
@@ -629,6 +630,7 @@ static void class_finish(void *context) {
 }
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
+    if (xrt_value_kind_is_task_array(kind)) return xrt_task_array_matches(owner,kind);
     if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
@@ -680,7 +682,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || xrt_value_kind_is_channel_endpoint(shape->kind)) &&
+            if ((check_leaf || xrt_value_kind_is_channel_endpoint(shape->kind) || xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;
         }

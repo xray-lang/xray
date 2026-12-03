@@ -84,19 +84,27 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def prepare(options, names, directory):
+def prepare_go(go, directory, *, mixed=False):
     suffix = ".exe" if os.name == "nt" else ""
-    binaries = {"go": directory / ("go-reference" + suffix)}
-    settings = json.loads(run([options.go, "env", "-json", "GOVERSION", "GOOS", "GOARCH",
+    executable = directory / ("go-reference" + suffix)
+    settings = json.loads(run([go, "env", "-json", "GOVERSION", "GOOS", "GOARCH",
                                "CGO_ENABLED", "CC", "GOEXPERIMENT", "GOFLAGS"]))
     windows = settings["GOOS"] == "windows"
     clock = HERE / ("clock_windows.go" if windows else "clock_other.go")
     files = [HERE / "reference.go", clock]
-    if "mixed" in names:
+    if mixed:
         if settings["CGO_ENABLED"] != "1":
             raise ValueError("mixed needs CGO_ENABLED=1 and a working Go host C compiler")
         files.append(HERE / "blocking.go")
-    run([options.go, "build", "-o", binaries["go"], *files], cwd=directory)
+    run([go, "build", "-o", executable, *files], cwd=directory)
+    return executable, settings, files
+
+
+def prepare(options, names, directory):
+    suffix = ".exe" if os.name == "nt" else ""
+    go, settings, _ = prepare_go(options.go, directory, mixed="mixed" in names)
+    binaries = {"go": go}
+    windows = settings["GOOS"] == "windows"
     info = {"go": settings, "go_latency_clock": "QueryPerformanceCounter" if windows else "time.Since (monotonic)"}
     if any("c-model" in CASES[name].programs for name in names):
         cc = shutil.which(options.cc)

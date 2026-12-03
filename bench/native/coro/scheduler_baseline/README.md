@@ -51,3 +51,24 @@ Attribution to scheduler wait requires accounting for the reported producer
 lag. The sampler reports measurements at the rate supplied.
 
 The Go allocation and mixed-load latency samples use the monotonic clock recorded in `tools.go_latency_clock`. Windows uses QueryPerformanceCounter so sub-millisecond operations can be measured individually. All mixed-workload arrival, launch and start timestamps share that clock.
+
+### Product channel round trips
+
+Build Xray in Release and sample the original million-round-trip program:
+
+```sh
+cmake --build build --target xray
+python bench/native/coro/scheduler_baseline/product_ping.py --output ping-pong.json
+```
+
+The sampler runs `bench/native/coro/ping_pong.xr` once on the VM, compiles
+the same source to a native executable, then times that executable and the
+Go `ping` reference with `GOMAXPROCS=1`. Each process must complete one
+million round trips through two unbuffered channels and produce the checksum
+500000500000. Xray also checks the received value and awaits its peer before
+returning. Both measurements include process startup and shutdown. One warmup
+pair precedes nine fresh-process pairs with alternating launch order. The
+JSON records every elapsed time, medians, ratio, host and build identities.
+Pass `--build DIR` for a different CMake build. Windows and macOS Release
+jobs archive `current-evidence/ping-pong.json`. Incorrect results fail the
+check. Timings on shared runners are observations for comparison.

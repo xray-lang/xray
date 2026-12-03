@@ -1,0 +1,32 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ */
+#ifndef XRAY_NATIVE_TASK_ARRAY_H
+#define XRAY_NATIVE_TASK_ARRAY_H
+#include "xray_native_place.h"
+#include "xray_native_value_image.h"
+#include "xray_native_task.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Array<Task<T,Never>> for i64 and Unit owns one execution-local task reference for every
+ * initialized row. Inputs are borrowed for the operation. Reads return an
+ * independent owner, even when several rows refer to the same task. */
+XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *, XrtValueKind);
+XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *, size_t slot,
+    XrtValueKind kind, const XrtTaskId *items, size_t count);
+XRAY_API void xrt_native_task_array_create(XrtManagedFrame *, size_t slot,
+    XrtValueKind kind, const XrtTaskId *items, size_t count, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding,
+    XrtManagedFrame *frame, size_t temporary, XrtTaskId item);
+XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *frame,
+    size_t temporary, XrtTaskId item, uint32_t source);
+XRAY_API XrtTaskId xrt_native_task_array_get(const XrtManagedHeader *, int64_t index, uint32_t source);
+XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *, uint32_t source);
+#ifdef __cplusplus
+}
+#endif
+#endif

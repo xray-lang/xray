@@ -37,6 +37,10 @@ typedef struct XrtManagedFrameLocations {
      * every other holder of this view reads it. */
     bool *busy;
     size_t slot_count;
+    /* The owner offset table the slots were laid out from. Equality with a
+     * table of static storage duration proves the slots' owner_offset rows;
+     * it proves nothing about any other table. */
+    const size_t *owned_offsets;
 } XrtManagedFrameLocations;
 
 /* These handles come only from their constructors. A Root is exclusively
@@ -101,6 +105,23 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_payload(XrtManagedRoot *,
  * protocol. A zero-slot Frame has slots == NULL; zero payload has payload == NULL. */
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
     const XrtManagedFrameSpec *, XrtManagedFrameLocations *empty);
+/* A continuation takes the active top frame, including its payload and owners.
+ * Suspend rejects outstanding pending slots. The old address view expires.
+ * Resume consumes the detached owner and borrows a fresh view on the new root.
+ * Neither transfer allocates. Discard consumes a detached frame and retires
+ * its values exactly once. The execution keeps value-home plans alive until
+ * either the resumed frame leaves or the detached owner is discarded. */
+XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **empty);
+/* Generated continuations detach at a leaf wait, between complete
+ * instructions: every construction token is created and settled inside one
+ * runtime call, so none can be outstanding there. Park is suspend for that
+ * boundary; debug builds still scan and abort on an outstanding token. */
+XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **empty);
+XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
+    XrtManagedFrameLocations *empty);
+XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);
 /* The borrowed slab lives exactly as long as the active frame. Scalar bytes may
  * be accessed by the admitted typed code. Its owner fields are the actual slot
  * storage, not a second set of references: copies, transfers and publication

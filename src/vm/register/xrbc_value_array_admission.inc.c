@@ -10,7 +10,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrRbcFunction *function,uint32_t value) {
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
-    bool owned_shape = inline_array || kind == XRT_VALUE_STRING || kind == XRT_VALUE_MAP_STRING_I64 ||
+    bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_SET_I64;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
@@ -326,6 +326,21 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
+    if (xrt_value_kind_is_task_array(kind)) {
+        if (!xr_rbc_module_code_owner(module)) return false;
+        XrRbcRegisterKind task=kind==XRT_VALUE_ARRAY_TASK_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64;
+        if (a.index==XR_LIR_ARRAY_OP_PUSH)
+            return a.count==2 && !a.result && rbc_value_binding_valid(module,code,function,args[0]) &&
+                rbc_value_array_local_valid(module,code,function,a,kind) && rbc_value_scalar(code,function,args[1],task);
+        if (a.other || a.window!=UINT32_MAX || !rbc_value_array(module,code,array,create)) return false;
+        if (a.index==XR_LIR_ARRAY_OP_NEW) {
+            for (uint32_t p=0; p<a.count; ++p) if (!rbc_value_scalar(code,function,args[p],task)) return false;
+            return true;
+        }
+        if (a.index==XR_LIR_ARRAY_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
+        return a.index==XR_LIR_ARRAY_OP_GET && a.count==2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS) &&
+            rbc_value_scalar(code,function,a.result,task);
+    }
     if (kind == XRT_VALUE_ARRAY_INLINE) {
         if (a.index == XR_LIR_ARRAY_OP_PUSH) return rbc_value_inline_class_push_valid(module, code, function, a, args);
         if (a.other || a.window != UINT32_MAX || a.index > XR_LIR_ARRAY_OP_GET ||

@@ -191,9 +191,51 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     }
     c_text(c,"    }\n");
 }
+static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
+    XrLirType element, XrLirArrayOperation op, uint32_t source) {
+    if (op == XR_LIR_ARRAY_OP_NEW) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_task_array_create(xrl_frame, %zu, %s, ",
+            c->homes->values[v->result].temporary_first_owner,
+            element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
+        if (v->operand_count) {
+            c_text(c, "(const XrtTaskId[]){");
+            for (uint32_t i = 0; i < v->operand_count; ++i) {
+                if (i) c_text(c, ", ");
+                c_value(c, v->operands[i]);
+            }
+            c_text(c, "}");
+        } else c_text(c, "NULL");
+        c_format(c, ", %u, %u);\n", v->operand_count, source);
+        c_values_publish_leaf(c, v->result, source);
+        if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
+    } else if (op == XR_LIR_ARRAY_OP_PUSH) {
+        c_values_ensure(c, source);
+        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
+        if (!workspace) return;
+        c_text(c, "    xrt_native_task_array_push(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
+        c_value(c, v->operands[1]);
+        c_format(c, ", %u);\n", source);
+    } else if (op == XR_LIR_ARRAY_OP_GET || op == XR_LIR_ARRAY_OP_LEN) {
+        c_format(c, "    v%u = xrt_native_task_array_%s(", v->result,
+            op == XR_LIR_ARRAY_OP_GET ? "get" : "length");
+        c_value(c, v->operands[0]);
+        if (op == XR_LIR_ARRAY_OP_GET) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
+        c_format(c, ", %u);\n", source);
+    } else c_error(c, XR_LIR_C_UNSUPPORTED, "unsupported task Array operation");
+}
+
 static void c_array_call(LirC *c, const XrLirInstructionView *v,
     const XrLirArrayIntrinsic *shape, uint32_t source) {
     XrLirType element=v->type==XR_LIR_ARRAY ? shape->result_element : shape->parameter_elements[0];
+    if (xr_lir_task_type(element)) {
+        c_task_array_call(c, v, element, shape->operation, source); return;
+    }
     if (shape->operation == XR_LIR_ARRAY_OP_LEN) {
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
         c_value(c,v->operands[0]); c_text(c,")->length;\n"); return;

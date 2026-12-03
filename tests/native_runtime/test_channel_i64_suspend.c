@@ -53,11 +53,12 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
     (void)args;
     Fixture *f = context;
     CHECK(!count);
+    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
     XrtChannelI64Wait wait = {0};
     if (id == 1) {
         CHECK(!f->stage);
-        if (f->park_send) (void)xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MAX, &wait, 1);
-        else (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &wait, 1);
+        if (f->park_send) (void)xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MAX, &wait, 1);
+        else (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &wait, 1);
         CHECK(wait.ready && wait.operation);
         Frame *frame = xrt_native_channel_i64_spill(sizeof(*frame), &wait, 1);
         frame->fixture = f; frame->wait = wait;
@@ -65,8 +66,8 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
         return (XrtTaskStep){.wait_for=wait.ready, .resume=continue_exchange, .frame=frame, .drop_frame=frame_drop};
     }
     CHECK(id == 2 && f->stage == 1);
-    XrtChannelI64Result outcome = f->park_send ? xrt_native_channel_i64_recv_begin(f->pair.receiver, &wait, 1) :
-        xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MIN, &wait, 1);
+    XrtChannelI64Result outcome = f->park_send ? xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &wait, 1) :
+        xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MIN, &wait, 1);
     CHECK(!outcome.tag && outcome.value == (f->park_send ? INT64_MAX : 0) && !wait.ready && !wait.operation);
     /* The ready promise enqueues the other task. It cannot run recursively. */
     CHECK(f->stage == 1);
@@ -93,7 +94,7 @@ typedef struct Attempt {
 } Attempt;
 static void start_send(void *context) {
     Attempt *a = context;
-    (void)xrt_native_channel_i64_send_begin(a->fixture->pair.sender, 17, &a->wait, 1);
+    (void)xrt_native_channel_i64_send_begin(xrt_native_task_scheduler(), a->fixture->pair.sender, 17, &a->wait, 1);
 }
 static void finish_wait(void *context) {
     Attempt *a = context;
@@ -118,23 +119,41 @@ static void expect_failure(XrtSynchronousRoot run, Attempt *a, bool panic, XrXir
 }
 static void terminal_cases(Fixture *f) {
     Attempt a = {.fixture=f};
+    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
     new_pair(f, 1);
     /* Both the scheduler and endpoint allocator refuse. Ready operations
-     * must still transfer the full scalar without creating a promise. */
+     * must still transfer the full scalar without drawing a waiter. */
     xrt_billing_owner_fail_after(f->scheduler->billing, 0);
     xrt_billing_owner_fail_after(f->types->billing, 0);
-    XrtChannelI64Result r = xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MIN, &a.wait, 1);
+    XrtChannelI64Result r = xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MIN, &a.wait, 1);
     CHECK(!r.tag && !a.wait.ready);
-    r = xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(!r.tag && r.value == INT64_MIN && !a.wait.ready);
     xrt_billing_owner_fail_after(f->scheduler->billing, SIZE_MAX);
     xrt_billing_owner_fail_after(f->types->billing, SIZE_MAX);
-    (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
     r = xrt_native_channel_i64_finish(&a.wait, 1); CHECK(r.tag == 3 && !r.value);
-    r = xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
     expect_failure(start_send, &a, true, XR_XIR_VALUE_OK);
+    drop_pair(f);
+    /* Beginning another send may not consume or replace a live registration. */
+    new_pair(f, 0);
+    start_send(&a);
+    XrtChannelI64Wait original = a.wait;
+    CHECK(original.operation && original.ready);
+    XrtExecutionFailure misuse = {0};
+    CHECK(!xrt_execution_task_guard(start_send, &a, &misuse));
+    CHECK(misuse.kind == XRT_FAILURE_VALUE &&
+        misuse.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT &&
+        misuse.detail.value.source_id == 1);
+    CHECK(a.wait.operation == original.operation && a.wait.ready == original.ready);
+    xrt_execution_failure_drop(&misuse);
+    XrtChannelI64Wait receive = {0};
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &receive, 1);
+    CHECK(!r.tag && r.value == 17 && !receive.ready);
+    finish_wait(&a);
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
@@ -146,7 +165,7 @@ static void terminal_cases(Fixture *f) {
     expect_failure(start_send, &a, false, XR_XIR_VALUE_CANCELLED);
     drop_pair(f);
     new_pair(f, 0);
-    (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready && xrt_channel_wait_cancel(a.wait.operation));
     CHECK(!xrt_channel_wait_cancel(a.wait.operation));
     expect_failure(finish_wait, &a, false, XR_XIR_VALUE_CANCELLED);
@@ -157,40 +176,55 @@ static void check_usage(XrtBillingOwner *owner, XrtBillingStats before) {
     XrtBillingStats after = xrt_billing_owner_stats(owner);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
 }
+/* A blocking operation parks on a held waiter from the scheduler's pool.
+ * Only growing the pool bills, and only the scheduler. Once grown, blocking
+ * neither allocates nor fails, and dropping the wait returns its waiter. */
 static void dropped_and_rollback(Fixture *f) {
     Attempt a = {.fixture=f};
     new_pair(f, 0);
-    XrtBillingOwner *owners[] = {f->scheduler->billing, f->types->billing};
-    for (size_t i = 0; i < 2; ++i) {
-        bool succeeded = false;
-        XrtBillingStats before = xrt_billing_owner_stats(owners[i]);
-        for (size_t n = 0; n < 10; ++n) {
-            xrt_billing_owner_fail_after(owners[i], n);
-            XrtExecutionFailure failure = {0};
-            succeeded = xrt_execution_task_guard(start_send, &a, &failure);
-            xrt_billing_owner_fail_after(owners[i], SIZE_MAX);
-            if (succeeded) {
-                CHECK(n && a.wait.ready);
-                xrt_native_channel_i64_wait_drop(&a.wait); /* pending, never awaited */
-            } else {
-                CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-                xrt_execution_failure_drop(&failure);
-            }
-            CHECK(!a.wait.ready && !a.wait.operation);
-            int64_t number = 0;
-            CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
-            check_usage(owners[i], before);
-            if (succeeded) break;
-        }
-        CHECK(succeeded);
-    }
-    XrtBillingStats before = xrt_billing_owner_stats(f->scheduler->billing);
-    start_send(&a); CHECK(a.wait.ready);
-    xrt_billing_owner_fail_after(f->scheduler->billing, 0);
-    expect_failure(allocate_frame, &a, false, XR_XIR_VALUE_OOM);
-    xrt_billing_owner_fail_after(f->scheduler->billing, SIZE_MAX);
-    check_usage(f->scheduler->billing, before);
+    XrtSingleScheduler *s = f->scheduler;
+    XrtBillingOwner *owner = s->billing, *endpoints = f->types->billing;
+    XrtMetadataPool kept = s->channel_waits;
+    s->channel_waits = (XrtMetadataPool){0};
+    XrtBillingStats before = xrt_billing_owner_stats(owner);
+    XrtExecutionFailure failure = {0};
+    xrt_billing_owner_fail_after(owner, 0);
+    CHECK(!xrt_execution_task_guard(start_send, &a, &failure));
+    xrt_billing_owner_fail_after(owner, SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!a.wait.ready && !a.wait.operation && !s->channel_waits.count);
+    check_usage(owner, before);
     int64_t number = 0;
+    CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
+    xrt_billing_owner_fail_after(owner, 1);
+    xrt_billing_owner_fail_after(endpoints, 0);
+    start_send(&a);
+    CHECK(a.wait.ready && a.wait.operation && !s->channel_waits.count);
+    xrt_native_channel_i64_wait_drop(&a.wait); /* pending, never awaited */
+    CHECK(!a.wait.ready && !a.wait.operation && s->channel_waits.count == 1);
+    CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
+    before = xrt_billing_owner_stats(owner);
+    XrtBillingStats endpoint_usage = xrt_billing_owner_stats(endpoints);
+    xrt_billing_owner_fail_after(owner, 0);
+    for (unsigned i = 0; i < 3; ++i) {
+        start_send(&a);
+        CHECK(a.wait.ready && !s->channel_waits.count);
+        xrt_native_channel_i64_wait_drop(&a.wait);
+        CHECK(s->channel_waits.count == 1);
+    }
+    xrt_billing_owner_fail_after(owner, SIZE_MAX);
+    xrt_billing_owner_fail_after(endpoints, SIZE_MAX);
+    check_usage(owner, before);
+    check_usage(endpoints, endpoint_usage);
+    xrt_metadata_pool_dispose(owner, &s->channel_waits);
+    s->channel_waits = kept;
+    before = xrt_billing_owner_stats(owner);
+    start_send(&a); CHECK(a.wait.ready);
+    xrt_billing_owner_fail_after(owner, 0);
+    expect_failure(allocate_frame, &a, false, XR_XIR_VALUE_OOM);
+    xrt_billing_owner_fail_after(owner, SIZE_MAX);
+    check_usage(owner, before);
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
     drop_pair(f);
 }
