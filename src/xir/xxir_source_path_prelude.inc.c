@@ -10,31 +10,33 @@
  *   Type spelling observes one ordinary declaration in the complete checking graph.
  */
 #include "xxir_path_prelude.h"
-static bool source_path_named(SourceContext *ctx,const char *name) {
-    return name&&source_text_same(ctx,NULL,name,"Path");
+static bool source_discovery_name(SourcePreludeScan *scan,const char *name) {
+    const char *subject = scan->kind == SOURCE_DISCOVER_PATH ? "Path" : "JSON";
+    return name && source_text_same(scan->ctx,NULL,name,subject);
 }
-static bool source_path_shadow(SourceContext *ctx,AstNode *node) {
+static bool source_discovery_shadow(SourcePreludeScan *scan,AstNode *node) {
+    SourceContext *ctx=scan->ctx;
     const char *name=node->type==AST_CLASS_DECL?node->as.class_decl.name:
         node->type==AST_STRUCT_DECL?node->as.struct_decl.name:
         node->type==AST_ENUM_DECL?node->as.enum_decl.name:
         node->type==AST_FUNCTION_DECL?node->as.function_decl.name:
         node->type==AST_TYPE_ALIAS?node->as.type_alias.name:
         node->type==AST_VAR_DECL||node->type==AST_CONST_DECL?node->as.var_decl.name:NULL;
-    if(source_path_named(ctx,name))return true;
+    if(source_discovery_name(scan,name))return true;
     if(node->type==AST_IMPORT_STMT) {
         ImportStmtNode *import=&node->as.import_stmt;
-        if(!import->member_count)return source_path_named(ctx,import->alias);
+        if(!import->member_count)return source_discovery_name(scan,import->alias);
         for(int i=0;i<import->member_count;++i) {
             if(!source_request_poll(ctx,node))return true;
-            if(source_path_named(ctx,import->members[i].alias?import->members[i].alias:import->members[i].name))return true;
+            if(source_discovery_name(scan,import->members[i].alias?import->members[i].alias:import->members[i].name))return true;
         }
     }
     return false;
 }
-static bool source_path_scan(AstNode *node,void *pointer) {
+static bool source_scoped_type_scan(AstNode *node,void *pointer) {
     SourcePreludeScan *scan=pointer;if(!node||scan->needed)return true;
     if(!source_request_poll(scan->ctx,node))return false;
-    if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"Path type discovery depth exhausted");
+    if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"namespace or type discovery depth exhausted");
     XrGenericParam **parameters=NULL;int count=0;
     if(node->type==AST_FUNCTION_DECL||node->type==AST_FUNCTION_EXPR) {
         parameters=node->as.function_decl.type_params;count=node->as.function_decl.type_param_count;
@@ -43,25 +45,31 @@ static bool source_path_scan(AstNode *node,void *pointer) {
     } else if(node->type==AST_METHOD_DECL) {
         parameters=node->as.method_decl.type_params;count=node->as.method_decl.type_param_count;
     }
-    if(count<0||(count&&!parameters))return source_fail(scan->ctx,node,XR_XIR_BAD_TYPE,"Path type scope is malformed");
+    if(count<0||(count&&!parameters))return source_fail(scan->ctx,node,XR_XIR_BAD_TYPE,"namespace or type scope is malformed");
     for(int i=0;i<count;++i)
-        if(parameters[i]&&source_path_named(scan->ctx,parameters[i]->name))return true;
+        if(parameters[i]&&source_discovery_name(scan,parameters[i]->name))return true;
     if(node->type==AST_PROGRAM) {
         for(int i=0;i<node->as.program.count;++i)
-            if(source_path_shadow(scan->ctx,node->as.program.statements[i]))return scan->ctx->diagnostic.status==XR_XIR_OK;
+            if(source_discovery_shadow(scan,node->as.program.statements[i]))return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
     if(node->type==AST_BLOCK) {
         ++scan->depth;bool valid=true;
         for(int i=0;i<node->as.block.count&&!scan->needed;++i) {
             AstNode *item=node->as.block.statements[i];
-            if(!source_path_scan(item,scan)){valid=false;break;}
-            if(source_path_shadow(scan->ctx,item))break;
+            if(!source_scoped_type_scan(item,scan)){valid=false;break;}
+            if(source_discovery_shadow(scan,item))break;
         }
         --scan->depth;return valid&&scan->ctx->diagnostic.status==XR_XIR_OK;
     }
+    if (scan->kind == SOURCE_DISCOVER_JSON_TYPES && node->type==AST_MEMBER_ACCESS) {
+        AstNode *receiver=node->as.member_access.object;
+        if (receiver && receiver->type==AST_VARIABLE &&
+            source_text_same(scan->ctx,node,receiver->as.variable.name,"JSON") &&
+            source_text_same(scan->ctx,node,node->as.member_access.name,"ParseError")) scan->needed=true;
+    }
     if(!source_prelude_signature(scan,node))return false;
-    ++scan->depth;bool valid=xr_ast_for_each_child(node,source_path_scan,scan);--scan->depth;
-    return valid||source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"Path type discovery syntax is unknown");
+    ++scan->depth;bool valid=xr_ast_for_each_child(node,source_scoped_type_scan,scan);--scan->depth;
+    return valid||source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"namespace or type discovery syntax is unknown");
 }
 static bool source_path_owner(SourceContext *ctx,uint32_t module,const char *logical) {
     const XrModuleSpec *spec=ctx->graph->specs+module;
@@ -80,8 +88,8 @@ static bool source_path_discover(SourceContext *ctx) {
     bool needed=false;uint32_t saved=ctx->module;
     for(uint32_t m=0;m<(uint32_t)ctx->graph->spec_count&&!needed;++m) {
         if(source_owned_checked(ctx->graph->specs+m))continue;
-        ctx->module=m;SourcePreludeScan scan={ctx,0,false,true};
-        if(!source_path_scan(ctx->graph->specs[m].ast,&scan)) {
+        ctx->module=m;SourcePreludeScan scan={.ctx=ctx, .kind=SOURCE_DISCOVER_PATH};
+        if(!source_scoped_type_scan(ctx->graph->specs[m].ast,&scan)) {
             return false;
         }
         needed=scan.needed;

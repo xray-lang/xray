@@ -61,7 +61,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
-| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -71,6 +70,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `JSON.Decodable` | 解析器内建 |
 | `JSON.Encodable` | 解析器内建 |
 | `JSON.Object` | 解析器内建 |
+| `JSON.ParseError` | 解析器内建 |
 | `JSON.Path` | 解析器内建 |
 | `JSON.PathSegment` | 解析器内建 |
 | `JSON.UnknownFields` | 解析器内建 |
@@ -87,6 +87,8 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Path` | prelude |
 | `Ptr<T>` | 解析器内建 |
 | `Range` | prelude |
+| `Receiver<T>` | 解析器内建 |
+| `Sender<T>` | 解析器内建 |
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
@@ -1212,7 +1214,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
-| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -1222,6 +1223,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Decodable` | resolver built-in |
 | `JSON.Encodable` | resolver built-in |
 | `JSON.Object` | resolver built-in |
+| `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
 | `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
@@ -1238,6 +1240,8 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
 | `Range` | prelude |
+| `Receiver<T>` | resolver built-in |
+| `Sender<T>` | resolver built-in |
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |

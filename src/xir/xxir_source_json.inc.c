@@ -13,6 +13,19 @@ static bool source_json_namespace_available(SourceContext *ctx) {
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }
+static SourceName *source_json_nominal(SourceContext *ctx, const char *space, const char *name) {
+    if (!ctx->json_types_module || !source_text_same(ctx, NULL, space, "JSON") ||
+        !source_text_same(ctx, NULL, name, "ParseError") || !source_json_namespace_available(ctx))
+        return NULL;
+    uint32_t owner = ctx->json_types_module - 1;
+    const XrModuleSpec *consumer = &ctx->graph->specs[ctx->module];
+    for (int i = 0; i < consumer->dep_count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return NULL;
+        if (consumer->dep_indices[i] == (int)owner)
+            return find_name(ctx, ctx->names[owner], name);
+    }
+    return NULL;
+}
 static bool source_json_value_receiver(SourceContext *ctx, AstNode *member) {
     if (!member || member->type != AST_MEMBER_ACCESS) return false;
     AstNode *object = member->as.member_access.object;

@@ -777,7 +777,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
-| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -787,6 +786,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `JSON.Decodable` | 解析器内建 |
 | `JSON.Encodable` | 解析器内建 |
 | `JSON.Object` | 解析器内建 |
+| `JSON.ParseError` | 解析器内建 |
 | `JSON.Path` | 解析器内建 |
 | `JSON.PathSegment` | 解析器内建 |
 | `JSON.UnknownFields` | 解析器内建 |
@@ -803,6 +803,8 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Path` | prelude |
 | `Ptr<T>` | 解析器内建 |
 | `Range` | prelude |
+| `Receiver<T>` | 解析器内建 |
+| `Sender<T>` | 解析器内建 |
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |

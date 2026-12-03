@@ -417,7 +417,7 @@ class StringBuilder {
                              'stdlib/types/coroutine.xr', 'stdlib/types/channel.xr', 'stdlib/types/iterator.xr',
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
-                             'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
+                             'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/builtin_symbols.def',
                              'stdlib/defs/core.def', 'stdlib/mem/mem.xr', 'stdlib/net/net.xr',
                              'src/shared/xr_target_query_registry_gen.h',

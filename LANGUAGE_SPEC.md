@@ -776,7 +776,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
-| `Sender<T>` / `Receiver<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -786,6 +785,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Decodable` | resolver built-in |
 | `JSON.Encodable` | resolver built-in |
 | `JSON.Object` | resolver built-in |
+| `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
 | `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
@@ -802,6 +802,8 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
 | `Range` | prelude |
+| `Receiver<T>` | resolver built-in |
+| `Sender<T>` | resolver built-in |
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |

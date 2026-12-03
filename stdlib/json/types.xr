@@ -1,0 +1,9 @@
+// Business errors raised while decoding a complete document into its requested type.
+export enum ParseError {
+    InvalidSyntax,
+    TypeMismatch,
+    OutOfRange,
+    MissingField,
+    UnknownField,
+    DuplicateField
+}

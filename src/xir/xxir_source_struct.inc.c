@@ -49,6 +49,7 @@ static SourceName *source_nominal_name(SourceContext *ctx, const char *name) {
         if (!source_copy_bytes(ctx, NULL, prefix, name, length)) return NULL;
         symbol = visible_name(ctx, prefix);
         if (symbol && symbol->kind == SOURCE_MODULE) symbol = imported_declaration(ctx, symbol, dot + 1);
+        else if (!symbol) symbol = source_json_nominal(ctx, prefix, dot + 1);
         else return NULL;
     } else {
         symbol = visible_name(ctx, name);

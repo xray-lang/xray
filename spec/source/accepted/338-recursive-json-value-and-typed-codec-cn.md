@@ -26,7 +26,20 @@
 | inspect／unwrap | kind／is 各七 arm、asArray／asObject、已规定的JSON类型判断与标量解包；不能把复合 typed 解码伪装 scalar cast，也不能因为空容器跳过类型约束 |
 | path／mutation | `get<T>`、`require<T>`、`containsPath`、`set`、`remove`；混合 key／index、空 path、负／越界 index、错误中间 kind 与 createParents 保原规则；保 receiver 和实参一次求值、顺序、副作用及所有失败的持责 |
 
-声明中的错误集必须与 Task329／331／336 当前规则一致。`get/decode` 的普通失配返回 Optional 不代表可吞 OOM／LIMIT／取消；`require` 的 `JSON.PathError` 与 parse 的业务错误必须有真正声明、enum 身份、throws(E)、调用点 try 和普通清理运输。现 `json.xr` 的未标 throws 声明与旧 PanicInfo 包装不构成精确错误集合的批准；P0 先定界，不擅改成 `Error` 擦除或一律 panic。borrow／ref／move 模式也须按真正 path mutation 与共享视图的实际写集核对，不把 READ handle 当全图写权限。
+声明中的错误集必须与 Task329／331／336 当前规则一致。`get/decode` 的普通失配返回 Optional 不代表可吞 OOM／LIMIT／取消；`require` 的 `JSON.PathError` 与 parse 的业务错误必须有真正声明、enum 身份、throws(E)、调用点 try 和普通清理运输。公开 `JSON.parse<T>` 的目标签名使用 `throws(JSON.ParseError)`，调用点按语言的类型化错误规则处理。其它入口的错误集按各自合同界定。borrow／ref／move 模式也须按真正 path mutation 与共享视图的实际写集核对，不把 READ handle 当全图写权限。
+
+### JSON.parse<T> 的业务错误
+
+`JSON.ParseError` 是 prelude 命名空间 `JSON` 中的枚举。调用方可以用普通的类型化 `catch` 和 `match` 区分六个成员。
+
+| 成员 | 触发条件 |
+|---|---|
+| `InvalidSyntax` | 输入未构成完整 JSON 文档，例如 `1e+` |
+| `TypeMismatch` | 文档符合 JSON 语法，值的类型与目标不符，例如将 `true` 读为 `f64` |
+| `OutOfRange` | 数值超出目标类型的可表示范围，例如将 `1e309` 读为 `f64` |
+| `MissingField` | 类型化对象缺少必填字段 |
+| `UnknownField` | 类型化对象在 Reject 策略下含目标类型未声明的字段 |
+| `DuplicateField` | 类型化解码遇到重复字段 |
 
 ## 4. 实施前有限政策核对
 

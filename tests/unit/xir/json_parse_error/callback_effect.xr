@@ -1,0 +1,4 @@
+fn receive(callback: fn() throws(JSON.ParseError) -> i64) -> i64 {
+    return 42
+}
+print(42)

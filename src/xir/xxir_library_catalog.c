@@ -77,7 +77,7 @@ static char *catalog_text(const XrXirCompileContext *context, const char *text, 
     return xir_compile_copy(context,text,length+1,status);
 }
 #include "xxir_library_import_shape.inc.c"
-#include "xxir_library_prelude.inc.c"
+#include "xxir_library_json_types.inc.c"
 static XrXirStatus catalog_path(
     const XrXirLibraryModuleInput *input, size_t length, size_t prefix,bool governed) {
     const char *path = input->logical_path;
@@ -138,6 +138,8 @@ static XrXirStatus catalog_module(XrXirLibraryCatalog *catalog, size_t index,
     size_t canonical=0;
     if (!catalog_length(identity,&canonical)) return XR_XIR_BUDGET;
     if (module->name_length!=canonical || memcmp(module->name,identity,canonical)) return XR_XIR_BAD_STRUCTURE;
+    status = library_json_types_validate(checked, ordinal, NULL);
+    if (status != XR_XIR_OK) return status;
     if (internal) {
         bool dependency=false;
         for (uint32_t m=0;m<checked->declarations->module_count;++m) {

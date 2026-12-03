@@ -117,6 +117,9 @@ static bool source_nominal_path(SourceContext *ctx, AstNode *path, SourceTypeArg
         binding = visible_name(ctx, path->as.member_access.object->as.variable.name);
         if (binding && binding->kind == SOURCE_MODULE)
             owner = imported_declaration(ctx, binding, path->as.member_access.name);
+        else if (!binding)
+            binding = owner = source_json_nominal(ctx, path->as.member_access.object->as.variable.name,
+                path->as.member_access.name);
     }
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     *binding_out = binding; *owner_out = owner; return true;

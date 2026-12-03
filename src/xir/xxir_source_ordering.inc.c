@@ -10,13 +10,26 @@
  *   Discovery only adds source; ordinary lookup and declaration proof grant authority.
  */
 #include "xxir_prelude_source.h"
-#include "xxir_library_prelude.inc.c"
+#include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
-typedef struct SourcePreludeScan { SourceContext *ctx; uint32_t depth; bool needed,path_only; } SourcePreludeScan;
+typedef enum SourceDiscoveryKind {
+    SOURCE_DISCOVER_PRELUDE, SOURCE_DISCOVER_PATH, SOURCE_DISCOVER_JSON_TYPES
+} SourceDiscoveryKind;
+typedef struct SourcePreludeScan {
+    SourceContext *ctx;
+    uint32_t depth;
+    bool needed;
+    SourceDiscoveryKind kind;
+} SourcePreludeScan;
+static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
-    if(scan->path_only){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
+    if (scan->kind == SOURCE_DISCOVER_JSON_TYPES) {
+        scan->needed=source_text_same(scan->ctx,NULL,name,"JSON.ParseError");
+        return scan->ctx->diagnostic.status==XR_XIR_OK;
+    }
+    if(scan->kind == SOURCE_DISCOVER_PATH){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
     if (source_text_same(scan->ctx,NULL,name,"Atomic") || source_text_same(scan->ctx,NULL,name,"Channel") ||
         source_text_same(scan->ctx,NULL,name,"Range") || source_text_same(scan->ctx,NULL,name,"Stringable") ||
         source_text_same(scan->ctx,NULL,name,"Task"))
@@ -34,7 +47,7 @@ static bool source_prelude_ref(SourcePreludeScan *scan,const XrTypeRef *ref) {
     if (scan->depth==128) return source_fail(scan->ctx,NULL,XR_XIR_BUDGET,"native source discovery depth exhausted");
     if (!source_prelude_word(scan,ref->name)) return false;
     ++scan->depth;
-    bool ok=true;
+    bool ok=source_prelude_ref(scan,ref->throws_clause.type);
     for (uint32_t i=0;i<(uint32_t)ref->nchildren && ok && !scan->needed;++i) {
         if (!ref->children) ok=source_fail(scan->ctx,NULL,XR_XIR_BAD_TYPE,"source type children are missing");
         else ok=source_prelude_ref(scan,ref->children[i]);
@@ -75,11 +88,13 @@ static bool source_prelude_signature(SourcePreludeScan *scan,AstNode *node) {
         return source_prelude_generics(scan,node->as.method_decl.type_params,node->as.method_decl.type_param_count) &&
             source_prelude_generics(scan,node->as.method_decl.conditions,node->as.method_decl.condition_count) &&
             source_prelude_ref(scan,node->as.method_decl.return_type) &&
-            source_prelude_params(scan,node->as.method_decl.params,node->as.method_decl.param_count);
+            source_prelude_params(scan,node->as.method_decl.params,node->as.method_decl.param_count) &&
+            source_prelude_ref(scan,node->as.method_decl.throws_clause.type);
     case AST_INTERFACE_METHOD:
         return source_prelude_generics(scan,node->as.interface_method.type_params,node->as.interface_method.type_param_count) &&
             source_prelude_ref(scan,node->as.interface_method.return_type) &&
-            source_prelude_params(scan,node->as.interface_method.params,node->as.interface_method.param_count);
+            source_prelude_params(scan,node->as.interface_method.params,node->as.interface_method.param_count) &&
+            source_prelude_ref(scan,node->as.interface_method.throws_clause.type);
     case AST_CLASS_DECL:case AST_STRUCT_DECL:case AST_UNION_DECL:
         return source_prelude_generics(scan,node->as.class_decl.type_params,node->as.class_decl.type_param_count) &&
             source_prelude_refs(scan,node->as.class_decl.interfaces,node->as.class_decl.interface_count);
@@ -94,8 +109,9 @@ static bool source_prelude_signature(SourcePreludeScan *scan,AstNode *node) {
     case AST_CALL_EXPR:return source_prelude_refs(scan,node->as.call_expr.type_args,node->as.call_expr.type_arg_count);
     case AST_FUNCTION_REF:return source_prelude_refs(scan,node->as.function_ref.type_args,node->as.function_ref.type_arg_count);
     case AST_NEW_EXPR:
-        return (scan->path_only || source_prelude_word(scan,node->as.new_expr.class_name)) &&
+        return (scan->kind != SOURCE_DISCOVER_PRELUDE || source_prelude_word(scan,node->as.new_expr.class_name)) &&
             source_prelude_refs(scan,node->as.new_expr.type_args,node->as.new_expr.type_arg_count);
+    case AST_PATTERN_TYPE:return source_prelude_ref(scan,node->as.pattern_type.type);
     case AST_IS_EXPR:return source_prelude_ref(scan,node->as.is_expr.type);
     case AST_AS_EXPR:return source_prelude_ref(scan,node->as.as_expr.type);
     case AST_ENUM_MEMBER:return source_prelude_refs(scan,node->as.enum_member.payload_types,node->as.enum_member.payload_count);
@@ -122,10 +138,10 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     if (!node || scan->needed) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (scan->depth==128) return source_fail(scan->ctx,node,XR_XIR_BUDGET,"native source discovery depth exhausted");
-    if (!scan->path_only && node->type==AST_VARIABLE && !source_prelude_word(scan,node->as.variable.name)) return false;
+    if (node->type==AST_VARIABLE && !source_prelude_word(scan,node->as.variable.name)) return false;
     if (!source_prelude_signature(scan,node)) return false;
-    if (!scan->path_only && (node->type==AST_RANGE || node->type==AST_AWAIT_EXPR)) scan->needed=true;
-    if (!scan->path_only && node->type==AST_MEMBER_ACCESS &&
+    if ((node->type==AST_RANGE || node->type==AST_AWAIT_EXPR)) scan->needed=true;
+    if (node->type==AST_MEMBER_ACCESS &&
         (source_text_same(scan->ctx,node,node->as.member_access.name,"fromUtf8") ||
          source_text_same(scan->ctx,node,node->as.member_access.name,"split")))
         scan->needed=true;
@@ -140,13 +156,105 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     --scan->depth;
     return ok || source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"unknown source discovery syntax");
 }
+/* Borrowed AST input owns the syntax; its supplied text is only diagnostic provenance. */
+static bool source_json_types_syntax(SourceContext *ctx, const XrModuleSpec *spec) {
+    if (!spec->ast_borrowed)
+        return source_text_same(ctx, NULL, spec->source_text, xir_json_types_source);
+    const AstNode *program = spec->ast;
+    if (!program || program->type != AST_PROGRAM || program->as.program.count != 1 ||
+        !program->as.program.statements) return false;
+    const AstNode *declaration = program->as.program.statements[0];
+    if (!declaration || declaration->type != AST_ENUM_DECL || !declaration->is_exported) return false;
+    const EnumDeclNode *enumeration = &declaration->as.enum_decl;
+    if (!source_text_same(ctx, NULL, enumeration->name, "ParseError") ||
+        enumeration->type_param_count || enumeration->interface_count || enumeration->method_count ||
+        enumeration->attr_count || !enumeration->members ||
+        enumeration->member_count != (int)(sizeof(xir_json_parse_errors) / sizeof(*xir_json_parse_errors)))
+        return false;
+    for (int i = 0; i < enumeration->member_count; ++i) {
+        const AstNode *variant = enumeration->members[i];
+        if (!variant || variant->type != AST_ENUM_MEMBER || variant->as.enum_member.payload_count ||
+            !source_text_same(ctx, NULL, variant->as.enum_member.name, xir_json_parse_errors[i])) return false;
+    }
+    return true;
+}
+
+static bool source_json_types_discover(SourceContext *ctx) {
+    uint32_t count = (uint32_t)ctx->graph->spec_count;
+    bool *consumers = source_alloc(ctx, count, sizeof(*consumers));
+    if (!consumers) return false;
+    bool used = false;
+    int index = -1;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrModuleSpec *spec = &ctx->graph->specs[i];
+        if (source_text_same(ctx, NULL, spec->canonical, xir_json_types_canonical)) {
+            if (index >= 0)
+                return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is ambiguous");
+            index = (int)i;
+            if (source_owned_checked(spec)) {
+                const XrXirModule *owned = source_owned_module_view(ctx, i);
+                if (!owned) return false;
+                uint32_t ordinal = spec->representation == XR_MODULE_CHECKED_HISTORY ?
+                    spec->history_module : spec->resource->checked_module;
+                XrXirStatus checked = library_json_types_validate(owned, ordinal, ctx->request);
+                if (checked != XR_XIR_OK) return source_fail(ctx, NULL, checked, "invalid checked JSON type owner");
+            } else if (!source_json_types_syntax(ctx, spec)) {
+                return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON types differ from the governed source");
+            }
+        }
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (source_owned_checked(spec)) continue;
+        if (!spec->ast_borrowed && spec->source_text && !source_text_find(ctx, spec->source_text, 'J')) {
+            if (ctx->diagnostic.status != XR_XIR_OK) return false;
+            continue;
+        }
+        ctx->module = i;
+        SourcePreludeScan scan = {.ctx=ctx, .kind=SOURCE_DISCOVER_JSON_TYPES};
+        if (!source_scoped_type_scan(spec->ast, &scan)) return false;
+        consumers[i] = scan.needed;
+        used |= scan.needed;
+    }
+    if (!used) return true;
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+    XrModuleStatus status = XR_MODULE_OK;
+    if (index < 0)
+        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, xir_json_types_logical, &index);
+    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON type owner lookup failed");
+    if (index < 0) {
+        char *error = NULL;
+        status = xr_compile_module_graph_include_logical_source(ctx->graph, &authority, xir_json_types_logical,
+            NULL, xir_json_types_source, &error);
+        if (status != XR_MODULE_OK) source_module_fail(ctx, NULL, status, error ? error : "JSON type source discovery failed");
+        xr_compile_resources_free(error);
+        if (status != XR_MODULE_OK) return false;
+        status = xr_compile_module_graph_find(ctx->graph, xir_json_types_canonical, &index);
+    }
+    if (status != XR_MODULE_OK || index < 0)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is missing");
+    const XrModuleSpec *spec = &ctx->graph->specs[index];
+    if (spec->representation != XR_MODULE_CHECKED_HISTORY &&
+        (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
+        !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
+        !source_text_same(ctx, NULL, spec->logical_path, xir_json_types_logical)))
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner has foreign authority");
+    ctx->json_types_module = (uint32_t)index + 1;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        if (!consumers[i] || i == (uint32_t)index) continue;
+        status = xr_compile_module_graph_add_dependency(ctx->graph, (int)i, index);
+        if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON type dependency failed");
+    }
+    return true;
+}
+
+
 static bool source_prelude_discover(SourceContext *ctx) {
     uint32_t original=(uint32_t)ctx->graph->spec_count;
     bool *needed=source_alloc(ctx,original,sizeof(*needed));
     if (original && !needed) return false;
     bool any=false;
     for (uint32_t m=0;m<original;++m) {
-        ctx->module=m; SourcePreludeScan scan={ctx,0,false,false};
+        ctx->module=m; SourcePreludeScan scan={.ctx=ctx, .kind=SOURCE_DISCOVER_PRELUDE};
         if (!source_prelude_scan(ctx->graph->specs[m].ast,&scan)) return false;
         needed[m]=scan.needed; any|=scan.needed;
     }

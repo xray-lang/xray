@@ -1,0 +1,4 @@
+export fn produce(useError: bool) -> JSON.ParseError | i64 {
+    if (useError) { return JSON.ParseError.TypeMismatch }
+    return 7
+}
