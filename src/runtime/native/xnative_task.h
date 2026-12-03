@@ -52,6 +52,7 @@ struct XrtSingleScheduler {
     XrtMetadataPool channel_waits;
 #if XR_SCHEDULER_TRACE
     struct XrtSchedulerTraceRow *trace;
+    struct XrtSchedulerTraceCompletion *trace_completions;
 #endif
 };
 

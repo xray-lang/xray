@@ -362,6 +362,9 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     task_drop_frame_root(t);
     t->state=TASK_DONE;
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_complete(s,t);
+#endif
     binding_clear(s,&t->bindings);
     t->completion_order=++s->completions;
     if (!t->private_event) {

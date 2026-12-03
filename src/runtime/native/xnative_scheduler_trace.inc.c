@@ -12,32 +12,53 @@ typedef struct XrtSchedulerTraceRow {
     bool scalar, pool;
 } XrtSchedulerTraceRow;
 
-static bool scheduler_trace_requested(void) {
+typedef struct XrtSchedulerTraceCompletion {
+    uint64_t finished, thread;
+} XrtSchedulerTraceCompletion;
+
+typedef enum XrtSchedulerTraceMode {
+    SCHEDULER_TRACE_OFF, SCHEDULER_TRACE_STARTS, SCHEDULER_TRACE_COMPLETIONS
+} XrtSchedulerTraceMode;
+
+static XrtSchedulerTraceMode scheduler_trace_mode(void) {
 #if XR_OS_WINDOWS
-    char buffer[2];
+    char buffer[sizeof("completion")];
     size_t length = 0;
-    return getenv_s(&length, buffer, sizeof(buffer), "XRAY_SCHEDULER_TRACE") == 0 &&
-        length == sizeof(buffer) && buffer[0] == '1';
+    const char *setting = getenv_s(&length, buffer, sizeof(buffer), "XRAY_SCHEDULER_TRACE") == 0 && length
+        ? buffer : NULL;
 #else
     const char *setting = getenv("XRAY_SCHEDULER_TRACE");
-    return setting && strcmp(setting, "1") == 0;
 #endif
+    if (setting && strcmp(setting, "completion") == 0) return SCHEDULER_TRACE_COMPLETIONS;
+    return setting && strcmp(setting, "1") == 0 ? SCHEDULER_TRACE_STARTS : SCHEDULER_TRACE_OFF;
 }
 
 static void scheduler_trace_prepare(XrtSingleScheduler *s) {
-    if (!scheduler_trace_requested()) return;
+    XrtSchedulerTraceMode mode = scheduler_trace_mode();
+    if (mode == SCHEDULER_TRACE_OFF) return;
     size_t size = SCHEDULER_TRACE_CAPACITY * sizeof(*s->trace);
     void *storage = NULL;
     if (xrt_managed_metadata_allocate(s->billing, size, &storage) != XRT_MANAGED_OK) {
         fputs("scheduler trace: allocation failed\n", stderr);
         return;
     }
+    if (mode == SCHEDULER_TRACE_COMPLETIONS) {
+        size_t completion_size = SCHEDULER_TRACE_CAPACITY * sizeof(*s->trace_completions);
+        void *completions = NULL;
+        if (xrt_managed_metadata_allocate(s->billing, completion_size, &completions) != XRT_MANAGED_OK) {
+            xrt_managed_metadata_free(s->billing, storage, size);
+            fputs("scheduler trace: completion allocation failed\n", stderr);
+            return;
+        }
+        memset(completions, 0, completion_size);
+        s->trace_completions = completions;
+    }
     memset(storage, 0, size);
     s->trace = storage;
 }
 
 static XrtSchedulerTraceRow *scheduler_trace_row(XrtSingleScheduler *s, XrtTaskId id) {
-    if (!s->trace || id > SCHEDULER_TRACE_CAPACITY) return NULL;
+    if (!s->trace || !id || id > SCHEDULER_TRACE_CAPACITY) return NULL;
     return &s->trace[id - 1];
 }
 
@@ -58,15 +79,31 @@ static void scheduler_trace_start(XrtSchedulerTraceRow *row, bool pool) {
     row->pool = pool;
 }
 
+/* The owner publishes completion before waking any observer on either queue. */
+static void scheduler_trace_complete(XrtSingleScheduler *s, const XrtSingleTask *task) {
+    if (!s->trace_completions || task->private_event || task->id > SCHEDULER_TRACE_CAPACITY) return;
+    XrtSchedulerTraceCompletion *completion = &s->trace_completions[task->id - 1];
+    completion->finished = xr_time_monotonic_ns();
+    completion->thread = xr_thread_current_id();
+}
+
 static void scheduler_trace_dispose(XrtSingleScheduler *s) {
     if (!s->trace) return;
-    fprintf(stderr, "scheduler trace 1 %u %u\n", s->last_id, (unsigned)SCHEDULER_TRACE_CAPACITY);
+    fprintf(stderr, "scheduler trace %u %u %u\n", s->trace_completions ? 2u : 1u,
+        s->last_id, (unsigned)SCHEDULER_TRACE_CAPACITY);
     XrtTaskId count = s->last_id < SCHEDULER_TRACE_CAPACITY ? s->last_id : SCHEDULER_TRACE_CAPACITY;
     for (XrtTaskId i = 0; i < count; ++i) {
         const XrtSchedulerTraceRow *row = &s->trace[i];
         if (!row->submitted) continue;
         fprintf(stderr, "scheduler task %u %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n",
             i + 1, row->source, (unsigned)row->scalar, row->submitted, row->started, row->thread, (unsigned)row->pool);
+        if (s->trace_completions) {
+            const XrtSchedulerTraceCompletion *completion = &s->trace_completions[i];
+            fprintf(stderr, "scheduler completion %u %" PRIu64 " %" PRIu64 "\n",
+                i + 1, completion->finished, completion->thread);
+        }
     }
+    if (s->trace_completions)
+        xrt_managed_metadata_free(s->billing, s->trace_completions, SCHEDULER_TRACE_CAPACITY * sizeof(*s->trace_completions));
     xrt_managed_metadata_free(s->billing, s->trace, SCHEDULER_TRACE_CAPACITY * sizeof(*s->trace));
 }
