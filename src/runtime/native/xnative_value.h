@@ -22,12 +22,19 @@ typedef struct XrtValueRoot {
     bool draining;
     bool implicit; /* The local embedded convenience wrapper cannot own pending host handles. */
 } XrtValueRoot;
-typedef struct XrtValueBinding { XrtValueRoot *root; size_t sources; } XrtValueBinding;
+struct XrtManagedRoot;
+typedef struct XrtValueBinding {
+    XrtValueRoot *root;
+    size_t sources;
+    struct XrtManagedRoot **frames;
+} XrtValueBinding;
 struct XrOsFileMetadataOwner;
 typedef XrOsIoStatus (*XrtMetadataCloser)(struct XrOsFileMetadataOwner *);
 
 /* One synchronous thread binding is restored on every normal or failed exit. */
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding);
+/* Use the active task's owned frame chain while borrowing the same caches. */
+XR_FUNC struct XrtManagedRoot **xrt_value_frame_root_bind(struct XrtManagedRoot **frames);
 XR_FUNC XrtValueRoot *xrt_value_root_active(void);
 XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus, uint32_t source_id);

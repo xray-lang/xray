@@ -49,8 +49,9 @@ struct XrtSingleTask {
         struct { XrtTaskFrameDrop revoke; void *context; } promise;
     } registration;
     uint32_t name_length;
-    bool isolated_scalar, affinity_main;
+    bool isolated_scalar, affinity_main, own_frame_root;
     const char *name;
+    XrtManagedRoot *frame_root;
     TaskStart start;
     XrtTaskStep step;
     XrtExecutionFailure failure;

@@ -107,7 +107,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
         .map=loan->map,.target=&target,.failure=failure,.strings=loan->values,
         .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
     const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
-    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){loan->values,loan->map.count});
+    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,.sources=loan->map.count});
     xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
     bind_execution(&binding);
     bool completed;
@@ -139,7 +139,7 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     XrtValueBinding previous_values = {0};
     if (values) {
         step.strings = values;
-        previous_values = xrt_value_root_bind((XrtValueBinding){values, step.map.count});
+        previous_values = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=step.map.count});
     }
     bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
     bind_execution(&step);
@@ -598,7 +598,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
         .result_guard = hooks.result_guard, .root_driver = true};
     bind_execution(&binding);
-    const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
+    const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
         root(context);

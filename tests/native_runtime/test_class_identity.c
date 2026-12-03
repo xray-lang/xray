@@ -670,7 +670,7 @@ int main(void) {
     file_stat_payload_facts();
     string_field_transactions();
     XrtValueRoot owner = {0};
-    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){&owner, 1});
+    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&owner, .sources=1});
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(root);
