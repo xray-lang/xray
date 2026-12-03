@@ -156,14 +156,14 @@ def main() -> None:
                 failures.append((label, "lowering refusal published artifacts", artifacts))
             continue
 
-        # Runtime diagnostics escape backslashes and control bytes on every host.
+        # Cancellation escapes the path. Assertion stack locations print the original bytes.
         diagnostic_source = "".join(
             f"\\x{ord(ch):02x}" if ch == "\\" or ord(ch) < 32 or ord(ch) == 127 else ch
             for ch in str(source)
         )
         expected_results = {
             name: (case["exit"], case[stdout_key].encode("utf-8"),
-                   case[stderr_key].replace("{source}", diagnostic_source).encode("utf-8"))
+                   case[stderr_key].replace("{source}", diagnostic_source).replace("{raw_source}", str(source)).encode("utf-8"))
             for name, case in variants
         }
         if checked != (0, b"", b""):

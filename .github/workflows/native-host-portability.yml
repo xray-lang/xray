@@ -271,7 +271,7 @@ jobs:
         run: >-
           python scripts/ci_build_log.py --log current-evidence/coroutine-build.log --
           cmake --build build --parallel 4 --target xray test_register_vm test_register_vm_alloc
-          test_native_single_tasks test_native_task_frame_counts test_native_task_string_resume test_native_task_string_unwind
+          test_native_single_tasks test_native_task_frame_counts test_native_task_frame_memory test_native_task_string_resume test_native_task_string_unwind
           test_native_channel_ready_frames test_native_channel_pending_frames
           test_native_channel_endpoints test_xir_channel_endpoints test_xir_select_arm_types
       - name: Check coroutine execution and channel types
