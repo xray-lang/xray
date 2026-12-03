@@ -54,6 +54,10 @@ jobs:
         run: >-
           python bench/native/coro/call_abi/product_rare.py --cc ${{ matrix.compiler }}
           --output measurements/product-rare.json
+      - name: Measure one million Xray tasks against single-P Go
+        run: >-
+          python bench/native/coro/scheduler_baseline/product_ping.py --case spawn-single
+          --output measurements/product-spawn.json
       - name: Measure synchronous call conventions against C and Go
         run: python bench/native/coro/call_abi/run.py --cc ${{ matrix.compiler }} --output measurements/call-abi.json
       - name: Measure timer wheels against Go
