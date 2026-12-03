@@ -1,4 +1,6 @@
 {
+  "first_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
+  "first_string": {"exit": 0, "stdout": "worker-29\nworker-29\nworker-29\n", "stderr": ""},
   "first_pending": {"exit": 0, "stdout": "17\n29\n", "stderr": ""},
   "first_ready": {"exit": 0, "stdout": "29\n17\n17\n", "stderr": ""},
   "first_panic": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
