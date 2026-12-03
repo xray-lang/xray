@@ -579,7 +579,11 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         call->link = &pool->calls;
         if (call->next) call->next->link = &call->next;
         pool->calls = call;
-        blocking_offer(pool,BLOCKING_DELAY_NS);
+        /* Let the monitor start the first substitute for an entry that already
+         * has a ready backlog. Recurring short calls retain the grace period. */
+        bool cold_backlog = s->requested_workers > 1 && !s->main_thread && !call->task &&
+            !pool->worker_count && s->first && s->first->next;
+        blocking_offer(pool,cold_backlog ? 0 : BLOCKING_DELAY_NS);
         blocking_notify_all(pool);
         blocking_host_post(pool);
     }

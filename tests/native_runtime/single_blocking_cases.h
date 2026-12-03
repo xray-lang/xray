@@ -69,6 +69,35 @@ static void blocking_compensates_scalar(void *fail_pool) {
     xrt_native_task_release(task, 1);
 }
 
+static void blocking_bootstrap_with_backlog(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    const uint64_t entry = xr_thread_current_id();
+    scheduler->requested_workers = 2;
+    atomic_store(&blocked_scalar_started, false);
+    const int64_t first[] = {42, 1}, second[] = {43, 1};
+    XrtTaskId a = xrt_native_task_spawn(blocked_scalar, first, 2, 1);
+    XrtTaskId b = xrt_native_task_spawn(blocked_scalar, second, 2, 1);
+
+    /* Let the entry publish the first offer while denying worker allocation. */
+    xrt_billing_owner_fail_after(scheduler->billing, 1);
+    XrtBlockingCall short_call = {.operation="early raw return",.source_id=1};
+    xrt_blocking_enter(&short_call);
+    CHECK(short_call.pool);
+    xrt_blocking_leave(&short_call);
+    CHECK(xrt_execution_tasks() == scheduler && xr_thread_current_id() == entry);
+    CHECK(!atomic_load(&blocked_scalar_started));
+
+    /* A subsequent raw wait can provision a substitute for the same records. */
+    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    wait_for_blocking_compensation(scheduler);
+    CHECK(xr_thread_current_id() == entry);
+    CHECK(xrt_native_task_await(a, 1).value == 42);
+    CHECK(xrt_native_task_await(b, 1).value == 43);
+    xrt_native_task_release(a, 1);
+    xrt_native_task_release(b, 1);
+}
+
 typedef struct BlockingProbe {
     XrtSingleScheduler *scheduler;
     xr_mutex_t lock;
