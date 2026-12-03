@@ -1,4 +1,19 @@
 {
+  "await": {
+    "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+  },
+  "send": {
+    "source_error": ":2:1: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+  },
+  "a05_mixed_without_error": {
+    "source_error": ":1:1: error: E0336: try body has no business-error source; for a panic-only intent keep only the panic boundary and review ordinary handler logic before removal"
+  },
+  "a06_inner_try_send": {
+    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+  },
+  "a06_inner_try_await": {
+    "source_error": ":3:13: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+  },
   "success": {
     "exit": 0,
     "stdout": "ordinary\nvalue\n17\nunit\ndone\n",
