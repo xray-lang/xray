@@ -965,7 +965,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return result && !a.first && !a.index && !a.count && !a.other && !a.window &&
             rbc_value_inline(module, code, a.result, true) &&
             xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
-            rbc_value_scalar(code, function, a.source, success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
+            rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
+                success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
     }
     case XR_RBC_VALUE_TASK_ARRAY_RESULT: return !a.source && !a.other && rbc_value_container(module, code, a.result, true) &&
         rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_I64;

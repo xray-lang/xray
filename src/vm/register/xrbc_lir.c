@@ -1526,7 +1526,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
             bool array = i->type == XR_LIR_ARRAY;
             bool scratch = false;
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_STRING, 0) &&
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
                 (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
                 rbc_lir_value_append(c, (XrRbcValueAccess){.operation=array ? XR_RBC_VALUE_TASK_ARRAY_RESULT : XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
                 rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);

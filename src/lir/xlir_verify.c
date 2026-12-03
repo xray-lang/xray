@@ -975,7 +975,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_WAIT_RESULT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (v->type != XR_LIR_UNIT || (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_STRING)) goto invalid;
+        if (v->type != XR_LIR_UNIT || (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_STRING && task != XR_LIR_TASK_ARRAY_I64)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_POLL) {
@@ -984,10 +984,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirRecordField *fields = NULL;
         const XrLirSumVariant *variants = NULL;
         uint32_t field_count = 0, variant_count = 0;
-        if ((task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_STRING) ||
+        if ((task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_STRING && task != XR_LIR_TASK_ARRAY_I64) ||
             xr_lir_type_view(m, v->type, &option) != XR_LIR_OK || option.kind != XR_LIR_TYPE_NULLABLE ||
             !xr_lir_sum_variants(m, option.element, &fields, &field_count, &variants, &variant_count) ||
             field_count != 3 || variant_count != 4 || fields[0].type != xr_lir_task_payload(task) ||
+            (task == XR_LIR_TASK_ARRAY_I64 && fields[0].array_element != XR_LIR_I64) ||
             fields[1].type != XR_LIR_ERASED_ERROR || fields[2].type != XR_LIR_PANIC_INFO) goto invalid;
         for (uint32_t i = 0; i < variant_count; ++i)
             if (variants[i].field_begin != i || variants[i].field_count != (i < 3)) goto invalid;

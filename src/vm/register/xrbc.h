@@ -285,7 +285,7 @@ typedef struct {
 
 /* The C operand of TASK_AWAIT identifies what the continuation consumes. */
 typedef enum XrRbcAwaitMode {
-    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_STRING, XR_RBC_AWAIT_COMPLETION
+    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
 } XrRbcAwaitMode;
 
 typedef enum XrRbcRegisterKind {

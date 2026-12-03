@@ -403,7 +403,7 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
         const XrtValueImageType *leaf = &image->types[field->type - 1];
         if (leaf->size > sum->size - field->offset ||
-            (i == 0 ? (leaf->kind != XRT_VALUE_I64 && leaf->kind != XRT_VALUE_STRING) :
+            (i == 0 ? (leaf->kind != XRT_VALUE_I64 && leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) :
                 leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) ||
             leaf->size != (leaf->kind == XRT_VALUE_I64 ? sizeof(int64_t) : sizeof(void *))) return false;
     }
@@ -428,10 +428,11 @@ XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *s, XrtTaskId i
         case XRT_TASK_VALUE:
             if (success_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
             break;
-        case XRT_TASK_STRING:
-            if (success_kind != XRT_VALUE_STRING || !result.string) return XRT_MANAGED_ARGUMENT;
-            if (!xrt_managed_retain(result.string)) return XRT_MANAGED_REFCOUNT;
-            owner = result.string;
+        case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
+            if (success_kind != (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) ||
+                !result.managed) return XRT_MANAGED_ARGUMENT;
+            if (!xrt_managed_retain(result.managed)) return XRT_MANAGED_REFCOUNT;
+            owner = result.managed;
             break;
         case XRT_TASK_ERROR: case XRT_TASK_PANIC:
             status = xrt_task_failure_snapshot(s, result, &owner);

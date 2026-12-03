@@ -21,6 +21,7 @@
   "poll_outcomes": {"exit": 0, "stdout": "pending\n77\n77\npanic\npanic\ncancelled\n", "stderr": ""},
   "poll_owned_string": {"exit": 0, "stdout": "pending\nvalue-21\nvalue-21\nvalue-21\n", "stderr": ""},
   "result_constructed": {"exit": 0, "stdout": "none\ncancelled\n42\n", "stderr": ""},
+  "observe_array_result": {"exit": 0, "stdout": "true\n99\n17\n99\n17\n99\n17\n420\n420\ncancelled\n", "stderr": ""},
   "array_result": {"exit": 0, "stdout": "99\n3\n2\n7\n8\n91\n", "stderr": ""},
   "array_result_empty": {"exit": 0, "stdout": "0\n14\n", "stderr": ""},
   "array_result_cancel": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n"},
