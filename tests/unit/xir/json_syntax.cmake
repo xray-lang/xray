@@ -2,6 +2,8 @@ foreach(suite IN ITEMS json_syntax json_numbers json_quote json_unquote)
     set(fixtures "${CMAKE_CURRENT_LIST_DIR}/${suite}")
     if(suite STREQUAL "json_numbers")
         list(APPEND fixtures "${CMAKE_CURRENT_LIST_DIR}/json_float_encoding")
+    elseif(suite STREQUAL "json_syntax")
+        list(APPEND fixtures "${CMAKE_CURRENT_LIST_DIR}/json_objects")
     endif()
     add_test(NAME test_stdlib_${suite}
         COMMAND ${XRAY_PYTHON} -B -X utf8

@@ -1,0 +1,24 @@
+import {jsonIntegerObject} from "./json/integer-object-decoding"
+import {jsonScalarObject, jsonBoolean} from "./json/scalar-object-decoding"
+import {jsonQuote} from "./json/string-encoding"
+import {jsonUnquote} from "./json/string-decoding"
+
+const ints = jsonIntegerObject(" {\"right\":9223372036854775807,\"le\\u0066t\":-9223372036854775808} ", ["left", "right"])!
+print(ints[0])
+print(ints[1])
+
+const key = "na\"me雪"
+const value = "line 1\nline 2😀"
+const document = "{" + jsonQuote(key) + ":" + jsonQuote(value) + ",\"on\":false,\"n\":1.25E+999999,\"rest\":null}"
+const tokens = jsonScalarObject(document, ["n", "rest", key, "on"])!
+print(tokens[0])
+print(tokens[1])
+print(jsonUnquote(tokens[2])! == value)
+print(jsonBoolean(tokens[3])!)
+
+const shortKeys = jsonScalarObject("{\"x\\u0000y\":\"\",\"x\":true}", ["x", jsonUnquote("\"x\\u0000y\"")!])!
+print(shortKeys[0])
+print(shortKeys[1])
+const empty: Array<string> = []
+print(len(jsonIntegerObject(" { } ", empty)!))
+print(len(jsonScalarObject("{}", empty)!))
