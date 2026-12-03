@@ -49,3 +49,5 @@ using the median of five host calibrations. Set `--mixed-iterations-per-us`
 to the recorded count and reuse it with the same arrival rate on both runtimes.
 Attribution to scheduler wait requires accounting for the reported producer
 lag. The sampler reports measurements at the rate supplied.
+
+The Go allocation and mixed-load latency samples use the monotonic clock recorded in `tools.go_latency_clock`. Windows uses QueryPerformanceCounter so sub-millisecond operations can be measured individually. All mixed-workload arrival, launch and start timestamps share that clock.

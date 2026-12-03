@@ -104,6 +104,7 @@ func mixed(n int) measurement {
 		}
 	}
 	type task struct {
+		clock     latencyClock
 		loops     int
 		wait      int64
 		submitLag int64
@@ -121,17 +122,18 @@ func mixed(n int) measurement {
 	var done sync.WaitGroup
 	done.Add(n)
 	cpuStart := float64(C.cpu_seconds())
-	start := time.Now()
+	var clock latencyClock
+	start := clock.nowNS()
 	for i := range tasks {
-		arrival := start.Add(time.Duration(int64(i) * 1000000000 / int64(rate)))
-		if left := time.Until(arrival); left > 0 {
-			time.Sleep(left)
+		arrival := start + int64(i)*1_000_000_000/int64(rate)
+		if left := arrival - clock.nowNS(); left > 0 {
+			time.Sleep(time.Duration(left))
 		}
-		tasks[i].submitLag = time.Since(arrival).Nanoseconds()
-		go func(i int, arrival time.Time) {
+		tasks[i].submitLag = clock.nowNS() - arrival
+		go func(i int, arrival int64) {
 			defer done.Done()
 			t := &tasks[i]
-			t.wait = time.Since(arrival).Nanoseconds()
+			t.wait = t.clock.nowNS() - arrival
 			v := recurrence(uint64(i+1), t.loops)
 			if i%5 == 0 {
 				if C.block_100us() != 0 {
@@ -143,7 +145,7 @@ func mixed(n int) measurement {
 		}(i, arrival)
 	}
 	done.Wait()
-	elapsed := time.Since(start)
+	elapsed := time.Duration(clock.nowNS() - start)
 	cpuEnd := float64(C.cpu_seconds())
 	if cpuStart < 0 || cpuEnd <= cpuStart {
 		panic("process CPU clock unavailable")

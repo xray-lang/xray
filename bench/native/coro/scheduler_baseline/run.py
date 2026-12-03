@@ -89,13 +89,15 @@ def prepare(options, names, directory):
     binaries = {"go": directory / ("go-reference" + suffix)}
     settings = json.loads(run([options.go, "env", "-json", "GOVERSION", "GOOS", "GOARCH",
                                "CGO_ENABLED", "CC", "GOEXPERIMENT", "GOFLAGS"]))
-    files = [HERE / "reference.go"]
+    windows = settings["GOOS"] == "windows"
+    clock = HERE / ("clock_windows.go" if windows else "clock_other.go")
+    files = [HERE / "reference.go", clock]
     if "mixed" in names:
         if settings["CGO_ENABLED"] != "1":
             raise ValueError("mixed needs CGO_ENABLED=1 and a working Go host C compiler")
         files.append(HERE / "blocking.go")
     run([options.go, "build", "-o", binaries["go"], *files], cwd=directory)
-    info = {"go": settings}
+    info = {"go": settings, "go_latency_clock": "QueryPerformanceCounter" if windows else "time.Since (monotonic)"}
     if any("c-model" in CASES[name].programs for name in names):
         cc = shutil.which(options.cc)
         if not cc:
@@ -185,7 +187,7 @@ def main():
               "runtime_environment": {name: os.environ.get(name)
                                       for name in ("GOGC", "GOMEMLIMIT", "GODEBUG")},
               "source_sha256": {p.name: digest(p) for p in (HERE / filename for filename in
-                                  ("run.py", "reference.go", "blocking.go", "model.c"))},
+                                  ("run.py", "reference.go", "clock_other.go", "clock_windows.go", "blocking.go", "model.c"))},
               "commit": run(["git", "-C", ROOT, "rev-parse", "HEAD"]),
               "samples": [], "medians": {}}
     try:
