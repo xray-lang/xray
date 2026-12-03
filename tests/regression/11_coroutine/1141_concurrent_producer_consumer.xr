@@ -16,27 +16,27 @@ fn recv_ok(r: Recv<i64>) -> bool {
 
 @test
 fn test_main() {
-    const ch = Channel<i64>(10)
+    const (tx, rx) = Channel<i64>(10)
     
     // 生产者发送数据
     var i = 0
     while (i < 3) {
-        ch.trySend(100 + i)
+        tx.trySend(100 + i)
         i = i + 1
     }
     i = 0
     while (i < 3) {
-        ch.trySend(200 + i)
+        tx.trySend(200 + i)
         i = i + 1
     }
     
     // 消费者接收数据（使用 Recv<T>）
-    var r1 = ch.tryRecv()
-    var r2 = ch.tryRecv()
-    var r3 = ch.tryRecv()
-    var r4 = ch.tryRecv()
-    var r5 = ch.tryRecv()
-    var r6 = ch.tryRecv()
+    var r1 = rx.tryRecv()
+    var r2 = rx.tryRecv()
+    var r3 = rx.tryRecv()
+    var r4 = rx.tryRecv()
+    var r5 = rx.tryRecv()
+    var r6 = rx.tryRecv()
     var v1 = recv_value(r1)
     var v2 = recv_value(r2)
     var v3 = recv_value(r3)
