@@ -400,7 +400,7 @@ static void c_task_frame(LirC *c) {
     if (c->seen[c->function.id - 1] & LIR_C_TASK_CALLER) c_text(c, "XrtTaskCaller caller; ");
     c_text(c, "uint32_t pc;\n");
     bool managed = c->homes && c->homes->owned_frame_needed;
-    c->task_parks_frame = managed && (sleep || managed_select ||
+    c->task_parks_frame = managed && (sleep || timeout || managed_select ||
         (c->seen[c->function.id - 1] & (LIR_C_CHANNEL_WAIT | LIR_C_GUARDED_AWAIT)));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
@@ -1257,7 +1257,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         ++c->task_pc;
         c_format(c, "    xrt_native_task_checkpoint(%u);\n"
             "    if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n",site,site);
-        c_task_save(c,site);
+        if (c->task_parks_frame) c_task_save_frame(c,site);
+        else c_task_save(c,site);
         c_format(c,"    frame->timeout_wait = xrt_native_task_timeout_start(v%u, v%u, %u, saved ? NULL : frame, xrl_task_drop%u);\n",
             v->operands[0],v->operands[1],site,c->function.id);
         c_format(c,"    return (XrtTaskStep){.wait_for=frame->timeout_wait, .resume=%s%u, .frame=frame,"
@@ -1267,7 +1268,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             "    { XrtTaskId timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n"
             "      v%u = xrt_native_task_timeout_unit_finish(timeout_wait, dependency, %u); }\n",
             c->task_pc,v->result,site);
-        c_task_restore_values(c,site);
+        if (c->task_parks_frame) c_task_resume_homes(c,site);
+        else c_task_restore_values(c,site);
         return;
     }
     if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||

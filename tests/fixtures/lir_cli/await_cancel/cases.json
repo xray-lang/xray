@@ -10,6 +10,8 @@
   "timeout_unit": {"exit": 0, "stdout": "unit\n", "stderr": ""},
   "timeout_unit_uncaught": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
   "timeout_unit_caught": {"exit": 0, "stdout": "expired\n", "stderr": ""},
+  "timeout_unit_owned": {"exit": 0, "stdout": "held 12\nheld 12\n", "stderr": "", "c_count": {"xrt_managed_frame_park(": 2, "xrt_managed_frame_resume(": 2}},
+  "timeout_unit_active_defer": {"lowering_error": ":6:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"},
   "timeout_error": {"exit": 0, "stdout": "business-error\n", "stderr": ""},
   "timeout_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation]\n"},
   "timeout_expired": {"exit": 0, "stdout": "child-cleanup\ntimeout\n3\nalive\n", "stderr": ""},

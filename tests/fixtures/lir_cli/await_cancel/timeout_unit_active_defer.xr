@@ -1,0 +1,10 @@
+import time
+fn worker() { time.sleep(10) }
+fn run() {
+    const task = go worker()
+    defer { print("cleanup") }
+    try { Task.timeout(task, 10000) }
+    catch(e: Timeout) { print("unexpected-timeout") }
+    print("unit")
+}
+run()
