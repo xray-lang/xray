@@ -44,6 +44,7 @@
     "lir_assertion",
     "test_lir_cli_assertions",
     "test_lir_cli_invoke_try_assert",
+    "test_lir_cli_g11_observation",
     "test_lir_cli_invoke_try_propagate",
     "test_lir_cli_invoke_try_optional",
     "test_lir_cli_invoke_managed_string",

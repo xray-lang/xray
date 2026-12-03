@@ -1,0 +1,36 @@
+import time
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+fn failing(gateRx: Receiver<i64>) throws(Failure) {
+    gateRx.recv()
+    throw Failure.Bad
+}
+fn receive(task: Task<i64>) -> i64 {
+    defer { print("helper-cleanup") }
+    return await task
+}
+fn main() {
+    const (readyTx, readyRx) = Channel<i64>(1)
+    const (gateTx, gateRx) = Channel<i64>(1)
+    try {
+        scope {
+            defer { print("body-cleanup") }
+            var task = go waiting(readyTx)
+            readyRx.recv()
+            go failing(gateRx)
+            gateTx.send(1)
+            try { print(receive(task)); fail() }
+            catch(e) { print("caught-inner-error") }
+            catch panic(p) { print("caught-inner-panic") }
+            print("unreachable")
+        }
+    } catch (e: Failure) { print("scope-error") }
+    print("alive")
+}
+main()

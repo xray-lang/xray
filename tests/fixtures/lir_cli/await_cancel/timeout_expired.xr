@@ -1,0 +1,22 @@
+import time
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+fn main() {
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
+    var timedOut = false
+    try { Task.timeout(task, 0) } catch(e: Timeout) { timedOut = true }
+    const terminal = task.awaitResult()
+    assert(timedOut)
+    print("timeout")
+    print(terminal.ordinal)
+    print("alive")
+}
+main()

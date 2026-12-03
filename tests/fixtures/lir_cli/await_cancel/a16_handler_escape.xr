@@ -1,0 +1,8 @@
+enum Failure { First, Second }
+fn fail() throws(Failure) { throw Failure.First }
+try {
+    try { fail() } catch (e: Failure) { throw Failure.Second }
+} catch (e: Failure) { print(e.ordinal) }
+try {
+    try { fail() } catch (e: Failure) { assert(false) }
+} catch panic { print("outer panic") }
