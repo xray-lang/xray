@@ -2555,7 +2555,9 @@ static bool lower_declare(Lower *c, uint32_t index) {
         const XrLirType parameter = XR_LIR_I64;
         const XrLirFunctionSpec spec = {.name = function->name, .name_length = function->name_length,
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
-            .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64};
+            .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
+            .package_main_only = (c->source->declarations->functions[index].promises &
+                XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);

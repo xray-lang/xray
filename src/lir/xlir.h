@@ -263,6 +263,7 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    bool package_main_only;
 } XrLirFunctionView;
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)

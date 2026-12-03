@@ -1860,6 +1860,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
+    if (f->package_main_only &&
+        (f->kind != XR_LIR_FUNCTION_EXTERNAL || f->extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64)) return false;
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
         if (f->defined || f->block_count || f->entry) return false;
         if (f->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
