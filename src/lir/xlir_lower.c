@@ -1604,7 +1604,13 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
     if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
-    if (cleanup_body) return false;
+    if (cleanup_body) {
+        if (f->blocks[block].frontier) return false;
+        if (op->op == XR_XIR_GO || op->op == XR_XIR_TASK_AWAIT) return true;
+        if (op->op == XR_XIR_INVOKE_RESULT)
+            return lower_invoke_origin(c, f, block, op, false) != NULL;
+        return false;
+    }
     switch (op->op) {
     case XR_XIR_INVOKE:
         return lower_invoke_contract(c, f, op);

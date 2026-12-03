@@ -1,0 +1,5 @@
+{
+  "saved_return": {"exit": 0, "stdout": "enter\nchild\n13\nfinished\n17\n", "stderr": ""},
+  "outer_remaining": {"lowering_error": ":3:4: suspending cleanup requires a final normal exit"},
+  "panic": {"exit": 1, "stdout": "body\nenter\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+}

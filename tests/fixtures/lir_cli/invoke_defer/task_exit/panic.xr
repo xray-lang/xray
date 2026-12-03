@@ -1,0 +1,13 @@
+fn child(value: i64) -> i64 { return 20 / value }
+
+fn owner() {
+    defer {
+        print("enter")
+        const task = go child(0)
+        print(await task)
+        print("unreachable")
+    }
+    print("body")
+}
+
+owner()
