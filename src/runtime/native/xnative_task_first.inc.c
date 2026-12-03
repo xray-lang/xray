@@ -20,19 +20,24 @@ static void race_drop(XrtSingleScheduler *s, XrtTaskRace **link) {
     xrt_managed_metadata_free(s->billing,race,sizeof(*race));
 }
 
-/* The caller owns the promise; the registration owns only its input snapshot.
- * Revoking one observation neither detaches lexical members nor cancels them. */
-static void race_cancel_observation(void *context) {
-    XrtTaskRace *race = context;
-    XrtSingleScheduler *s = race->scheduler;
-    XrtSingleTask *promise = lookup(s,race->promise);
+/* A registration owns its input snapshot. Revoking a waiter retires the
+ * observation only when no other owner or suspended waiter still needs it. */
+static bool aggregate_abandoned(XrtSingleScheduler *s, XrtTaskId id, XrtTaskFrameDrop revoke, void *context) {
+    XrtSingleTask *promise = lookup(s,id);
     if (promise->owners && (promise->owners > 1 || promise->waiting_first)) {
-        xrt_single_on_wait_cancel(s,race->promise,race_cancel_observation,race);
-        return;
+        xrt_single_on_wait_cancel(s,id,revoke,context);
+        return false;
     }
     promise->registration.promise.revoke = NULL;
     promise->registration.promise.context = NULL;
-    if (promise->owners) xrt_single_close_wait(s,race->promise);
+    if (promise->owners) xrt_single_close_wait(s,id);
+    return true;
+}
+
+static void race_cancel_observation(void *context) {
+    XrtTaskRace *race = context;
+    XrtSingleScheduler *s = race->scheduler;
+    if (!aggregate_abandoned(s,race->promise,race_cancel_observation,race)) return;
     XrtTaskRace **link = &s->races;
     while (*link != race) link = &(*link)->next;
     race_drop(s,link);
@@ -47,7 +52,7 @@ static void race_cancel_rest(XrtSingleScheduler *s, const XrtArrayBacking *array
     }
 }
 
-static void race_publish(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingleTask *winner,
+static void aggregate_publish_selected(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingleTask *winner,
     const XrtArrayBacking *array, uint32_t source) {
     promise->state = TASK_RESOLVING;
     promise->registration.promise.revoke = NULL;
@@ -79,7 +84,7 @@ static void race_finished(XrtSingleScheduler *s, XrtSingleTask *winner) {
         }
         /* Cancelling a worker can synchronously revoke its own nested race. */
         *link = race->next;
-        race_publish(s,lookup(s,race->promise),winner,array,race->source);
+        aggregate_publish_selected(s,lookup(s,race->promise),winner,array,race->source);
         xrt_managed_drop(race->array);
         xrt_managed_metadata_free(s->billing,race,sizeof(*race));
         link = &s->races;
@@ -100,7 +105,7 @@ XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
     }
     if (winner) {
         XrtManagedStatus status = xrt_single_promise(s,empty);
-        if (status == XRT_MANAGED_OK) race_publish(s,lookup(s,*empty),winner,array,source);
+        if (status == XRT_MANAGED_OK) aggregate_publish_selected(s,lookup(s,*empty),winner,array,source);
         return status;
     }
     void *storage = NULL;

@@ -386,9 +386,10 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
         result->bits=(uint64_t)xrt_native_task_array_length(owner,source);
         return XRT_MANAGED_OK;
     }
-    if (access.index==XR_LIR_ARRAY_OP_TASK_FIRST) {
+    if (access.index==XR_LIR_ARRAY_OP_TASK_FIRST || access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
         XrtTaskId task=0;
-        status=xrt_native_task_first_checked((XrtManagedHeader *)owner,source,&task);
+        status=access.index==XR_LIR_ARRAY_OP_TASK_FIRST ? xrt_native_task_first_checked((XrtManagedHeader *)owner,source,&task) :
+            xrt_native_task_all_i64_checked((XrtManagedHeader *)owner,source,&task);
         if (status==XRT_MANAGED_OK) {
             result->bits=task;
             stack->scheduler=xrt_execution_tasks();

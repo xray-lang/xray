@@ -1643,7 +1643,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
             XrLirArrayOperation array_op = array ? array->operation : XR_LIR_ARRAY_OP_INVALID;
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
-                ((array_op == XR_LIR_ARRAY_OP_GET || array_op == XR_LIR_ARRAY_OP_TASK_FIRST) && xr_lir_task_type(v->type))) {
+                ((array_op == XR_LIR_ARRAY_OP_GET || array_op == XR_LIR_ARRAY_OP_TASK_FIRST ||
+                  array_op == XR_LIR_ARRAY_OP_TASK_ALL_I64) && xr_lir_task_type(v->type))) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
@@ -2300,7 +2301,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "constructed type pool is invalid");
     if (m->slice_facts && !lir_slice_effects_valid(m,m->slice_facts->view))
         return lir_status_error(d,XR_LIR_VERIFY_ERROR,"Slice receiving summary is invalid");
-    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_FIRST] = {{0}};
+    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64] = {{0}};
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2] = {{0}};
     uint32_t array_ref_random_bytes = 0, array_u8_timing_equal = 0;
     if (m->intrinsic_count && !m->intrinsics)

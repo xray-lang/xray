@@ -1415,12 +1415,15 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirInstruction *term) {
         default: return 0;
     }
 }
-static bool lower_task_first(const Lower *c, const XrXirInstruction *op) {
+static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstruction *op) {
     if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count)
-        return false;
+        return XR_LIR_ARRAY_OP_INVALID;
     uint32_t target = (uint32_t)op->immediate;
-    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN &&
-        xir_native_callable_verify(c->source,target) == XR_XIR_OK;
+    uint32_t native = c->source->declarations->functions[target].native_callable;
+    if ((native != XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN && native != XR_NATIVE_CALLABLE_TASK_ALL_BEGIN) ||
+        xir_native_callable_verify(c->source,target) != XR_XIR_OK) return XR_LIR_ARRAY_OP_INVALID;
+    if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
+    return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
@@ -2051,7 +2054,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count)
             return lower_unsupported(c, "unresolved direct call");
         uint32_t callee = (uint32_t)op->immediate;
-        if (lower_task_first(c,op))
+        if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
@@ -3613,12 +3616,14 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
-    if (lower_task_first(c,op)) {
+    XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
+    if (aggregate) {
         XrLirValue array={0};
         uint32_t intrinsic=0;
         XrLirType task=lower_type(c,op->type);
+        XrLirType element=lower_array_element(c,c->source->functions[op->immediate].parameters[0]);
         if (!lower_value(f,f->source->operands[op->args[0]],&array) ||
-            !lower_build(c,xr_lir_array_operation(c->module,task,XR_LIR_ARRAY_OP_TASK_FIRST,&intrinsic))) return false;
+            !lower_build(c,xr_lir_array_operation(c->module,element,aggregate,&intrinsic))) return false;
         XrLirInstruction begin={.op=XR_LIR_CALL_INTRINSIC,.type=task,.intrinsic=intrinsic,
             .operands=&array,.operand_count=1,.source=lower_source(c)};
         return lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&begin,&f->values[f->source->parameter_count+i]));
@@ -4516,7 +4521,7 @@ static bool lower_directory_loop_exit(LowerFunction *f, uint32_t b, const XrLirI
 }
 
 static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstruction *op) {
-    return (op->op == XR_XIR_ARRAY_GET || lower_task_first(f->owner,op)) && lower_task_type(f->owner,op->type);
+    return (op->op == XR_XIR_ARRAY_GET || lower_task_aggregate(f->owner,op)) && lower_task_type(f->owner,op->type);
 }
 
 /* A push retains its element. An array read or race produces an owner, which a completed

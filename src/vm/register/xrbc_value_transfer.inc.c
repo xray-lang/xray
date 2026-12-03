@@ -120,7 +120,8 @@ static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueC
         if (create) {
             for (uint32_t p=0; p<access.count; ++p)
                 if (state->state[code->locations[args[p]].index]!=RBC_TASK_OWNED) return false;
-        } else if (access.index==XR_LIR_ARRAY_OP_GET || access.index==XR_LIR_ARRAY_OP_TASK_FIRST) {
+        } else if (access.index==XR_LIR_ARRAY_OP_GET || access.index==XR_LIR_ARRAY_OP_TASK_FIRST ||
+            access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
             RbcValueEdgeState array;
             uint32_t slot=code->locations[access.result].index;
             if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,args[0],&array) ||
