@@ -87,6 +87,18 @@ def assert_hosted_managed_result(args, work):
     print("managed result: generated native transfers ownership to the host")
 
 
+def assert_hosted_task_step_rejected(args, work):
+    fixture = args.source_root / "tests/fixtures/lir_cli/main_host_loop/task_step_root.xr"
+    generated = work / "task-step.c"
+    command = [args.c_driver, fixture, generated, "--stdlib", args.source_root / "stdlib",
+               "--hosted-root", "main"]
+    result = proc.run(command, cwd=work, timeout=30)
+    assert result.returncode == 1 and not result.timed_out and not result.stdout, result.combined_text()
+    assert result.stderr == (
+        b"C emission: C entry requires a synchronous root driver for the selected task step\n"
+    ) and not generated.exists(), result.combined_text()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--c-driver", type=Path, required=True)
@@ -115,6 +127,7 @@ def main():
                            "[Uncaught Panic] E0445: hosted timer panic\n"
                            "    at {raw_path}:8:5\n")
         assert_hosted_managed_result(args, work)
+        assert_hosted_task_step_rejected(args, work)
 
 
 if __name__ == "__main__":
