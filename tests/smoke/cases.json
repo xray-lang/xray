@@ -212,14 +212,10 @@
       "id": "demos/05-concurrency/shared_data.xr",
       "path": "demos/05-concurrency/shared_data.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/shared_data.txt",
-      "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:29:5: go requires a supported worker without module state is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/shared_data-traces.json"
     },
     {
       "id": "demos/06-networking/http_server.xr",
@@ -864,14 +860,10 @@
       "id": "native:demos/05-concurrency/shared_data.xr",
       "path": "demos/05-concurrency/shared_data.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/shared_data.txt",
-      "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:29:5: go requires a supported worker without module state is not supported by LIR lowering yet"
-      }
+      "stdout_traces": "tests/smoke/expected/shared_data-traces.json"
     },
     {
       "id": "native:README.md#xray-3",

@@ -62,12 +62,12 @@ typedef struct LirC {
     uint16_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
-    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled; } *task_live;
+    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled, parked_record; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame;
+    bool task_parks_frame, task_parks_records;
     bool tasks, channels, explicit_checkpoint;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
@@ -1087,16 +1087,18 @@ static void c_locations(LirC *c) {
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
-        bool state = c->view.parameter_count == 1 && c->view.parameter_types[0] == XR_LIR_STATE;
-        bool mixed = xr_lir_task_mixed_parameters(c->view.parameter_count, c->view.parameter_types);
-        c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
-            c->function.id, mixed ? ", const XrtTaskArgument *args" : state ? ", XrtModuleState *p0" :
-                c->view.parameter_count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
-                c->view.parameter_count ? ", const int64_t *args" : "",
-            definition ? " {" : ";");
+        uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
+        bool state = count != c->view.parameter_count;
+        bool mixed = xr_lir_task_mixed_parameters(count, c->view.parameter_types);
+        c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s",
+            c->function.id, mixed ? ", const XrtTaskArgument *args" :
+                count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
+                count ? ", const int64_t *args" : "");
+        if (state) c_format(c, ", XrtModuleState *p%u", count);
+        c_text(c, definition ? ") {\n" : ");\n");
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n");
-            for (uint32_t p = 0; !state && p < c->view.parameter_count; ++p) {
+            for (uint32_t p = 0; p < count; ++p) {
                 bool owner = xr_lir_channel_endpoint(c->view.parameter_types[p]) || c->view.parameter_types[p] == XR_LIR_STRING;
                 if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
@@ -1574,12 +1576,17 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->operand_count) {
             c_text(c, ", ");
             const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
-            if (xr_lir_task_mixed_parameters(callee->parameter_count, callee->parameter_types))
-                c_task_mixed_arguments(c, v, callee->parameter_types);
-            else if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_STATE ||
-                xr_lir_channel_endpoint(c_value_type(c, v->operands[0]))))
+            XrLirInstructionView user = *v;
+            user.operand_count = xr_lir_worker_arguments(callee->parameter_count, callee->parameter_types);
+            if (xr_lir_task_mixed_parameters(user.operand_count, callee->parameter_types))
+                c_task_mixed_arguments(c, &user, callee->parameter_types);
+            else if (user.operand_count == 1 && xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))
                 c_value(c, v->operands[0]);
-            else c_task_arguments(c, v);
+            else if (user.operand_count) c_task_arguments(c, &user);
+            if (user.operand_count != v->operand_count) {
+                if (user.operand_count) c_text(c, ", ");
+                c_value(c, v->operands[user.operand_count]);
+            }
         }
         if (cleanup) c_text(c, "), xrl_parent_mask");
         if (!c->task_live) {
@@ -1978,7 +1985,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
             c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
-                "    return xrl_f%" PRIu32 "(frame, result, NULL);\n}\n", c->function.id, c->function.id);
+                "    return xrl_f%" PRIu32 "(frame, result, NULL%s);\n}\n", c->function.id, c->function.id,
+                c->view.parameter_count > 1 && c->view.parameter_types[c->view.parameter_count - 1] == XR_LIR_STATE ? ", NULL" : "");
     }
     c_callable_entries(c);
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {

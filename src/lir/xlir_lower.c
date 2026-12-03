@@ -1737,7 +1737,15 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_CELL_NEW_TAKE) {
         const XrXirInstruction *take = op;
         if (op->op == XR_XIR_CELL_NEW_TAKE) {
-            take = lower_place_definition(f, op->args[0]);
+            uint32_t input = op->args[0];
+            if (input < f->parameter_count && lower_local_array_move_type(c, f->parameters[input]) &&
+                f->parameters[input] == xr_xir_cell_element(c->source->types, op->type) &&
+                xr_xir_declared_parameter_mode(c->source->types, f->parameters[input], f->consume_parameters,
+                    f->consume_parameter_count, input) == XR_PARAM_MOVE) {
+                c->arrays = true;
+                return true;
+            }
+            take = lower_place_definition(f, input);
             if (!take || take->type != xr_xir_cell_element(c->source->types, op->type))
                 return lower_unsupported(c, xr_xir_op_name(op->op));
         }
@@ -1754,10 +1762,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             !xr_lir_task_type(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
-        if (!worker->block_count || lower_hidden_state(c, target) ||
+        if (!worker->block_count ||
             worker->result != xr_xir_task_element(c->source->types, op->type) ||
             worker->parameter_count != count || !lower_empty_error(worker->error_type))
-            return lower_unsupported(c, "go requires a supported worker without module state");
+            return lower_unsupported(c, "go requires a verified worker signature");
         if (!c->worker_modes) c->worker_modes = lower_alloc(c, c->source->function_count, 1);
         if (!c->worker_modes) return false;
         if (!c->worker_modes[target]) {
@@ -1771,10 +1779,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (xr_lir_channel_endpoint(lower_type(c,worker->parameters[a]))) endpoint_argument = true;
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
-            if (worker->consume_parameter_count) return lower_unsupported(c, "go worker argument type");
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if ((xr_lir_channel_endpoint(formal) || (endpoint_argument && formal == XR_LIR_STRING)) &&
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || (endpoint_argument && formal == XR_LIR_STRING)) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
@@ -3556,7 +3563,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t callee_index = method ? method->callee - 1 : (uint32_t)op->immediate;
     uint32_t parameters = op->args[1] + (method ? 1u : 0u);
     XrLirFunction selected = direct ? c->functions[callee_index] : c->print;
-    uint32_t hidden = direct ? lower_hidden_state(c,callee_index) : 0;
+    uint32_t hidden = direct && !spawn ? lower_hidden_state(c,callee_index) : 0;
     if (method && !lower_class_dispatch(f,method,op,&selected,&hidden)) return false;
     if (hidden > UINT32_MAX - parameters) return lower_unsupported(c, "module argument count");
     if (indirect && parameters == UINT32_MAX) return lower_unsupported(c, "indirect argument count");
@@ -3955,10 +3962,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             } else {
                 XrLirValue input = {0};
                 if (!lower_value(f, op->args[lower_state_new(op->op) ? 0 : 1], &input)) return false;
-                if (op->op == XR_XIR_CELL_NEW_TAKE) {
+                if (op->op == XR_XIR_CELL_NEW_TAKE && op->args[0] >= f->source->parameter_count) {
                     /* The checked take already produced this one owned SSA value. */
                     f->current[cell] = input;
                 } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
+                    /* The worker context holds its argument through execution. Give the local binding its own reference. */
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }

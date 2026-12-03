@@ -963,17 +963,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_type(v->type) ||
             v->bits > XR_LIR_GO_MAY_SUSPEND) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
+        uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
             worker->test_error_boundary || worker->error || worker->result != (XrLirType)(v->type == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64) ||
-            worker->parameter_count != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
-        for (uint32_t a = 0; a < worker->parameter_count; ++a) {
+            arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
+        for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || (actual->type == XR_LIR_STRING &&
-                xr_lir_task_mixed_parameters(worker->parameter_count,worker->parameter_types))) continue;
-            if (worker->parameter_count != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
+                xr_lir_task_mixed_parameters(arguments,worker->parameter_types))) continue;
+            if (arguments != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
         return XR_LIR_OK;

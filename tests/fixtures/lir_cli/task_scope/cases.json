@@ -1,4 +1,6 @@
 {
+  "module_const": {"exit": 0, "stdout": "saved-host\n72\nsaved-host\n", "stderr": ""},
+  "copy_move": {"exit": 0, "stdout": "[41, 2, 3, 99]\n41\n[1, 22, 3]\n", "stderr": ""},
   "scoped_endpoints": {"exit": 0, "stdout": "10\n10\n3\n", "stderr": ""},
   "send_loop": {"exit": 0, "stdout": "1\n2\n3\n70\n80\n", "stderr": ""},
   "send_loop_panic": {"exit": 1, "stdout": "10\n41\n71\n77\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},

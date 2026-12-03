@@ -245,6 +245,12 @@ static bool xr_rbc_reserve(XrRbcStack *stack, size_t slots, size_t frames, size_
 static XrRbcRegisterKind rbc_register_kind(const XrRbcFunction *function, uint32_t slot) {
     return function->register_kinds ? function->register_kinds[slot] : XR_RBC_BITS;
 }
+/* The execution supplies the final State capability of a module worker. */
+static uint32_t rbc_worker_arguments(const XrRbcFunction *worker) {
+    return worker->parameter_count - (worker->parameter_count &&
+        rbc_register_kind(worker, worker->parameter_count - 1) == XR_RBC_STATE);
+}
+
 
 #include "xrbc_array_admission.inc.c"
 
@@ -465,9 +471,11 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (index >= module->function_count || a >= registers || !function->register_kinds ||
             !xr_rbc_task_kind(function->register_kinds[a])) return false;
         const XrRbcFunction *worker = &module->functions[index];
-        if (worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
+        if (worker->parameter_count > worker->register_count) return false;
+        uint32_t count = rbc_worker_arguments(worker);
+        if ((count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
-            worker->parameter_count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
+            count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
             worker->capture_count || worker->state_capture || worker->cleanup_only ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
@@ -475,14 +483,14 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             &module->callable_types[worker->callable - 1] : NULL;
         if (signature && (signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
             signature->result.type != (worker->unit_result ? XR_POD_UNIT : XR_POD_I64) ||
-            signature->parameter_count != worker->parameter_count))
+            signature->parameter_count != count))
             return false;
-        for (uint32_t p = 0; p < worker->parameter_count; ++p) {
+        for (uint32_t p = 0; p < count; ++p) {
             if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
                 signature->parameters[p].value.type != XR_POD_I64 || signature->parameters[p].mode))
                 return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
-                function->register_kinds[registers - worker->parameter_count + p] != XR_RBC_CALL_WINDOW) return false;
+                function->register_kinds[registers - count + p] != XR_RBC_CALL_WINDOW) return false;
         }
         break;
     }
@@ -1175,7 +1183,7 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     for (uint32_t a = 0; a < count; ++a) memcpy(&bits[a], &arguments[a], sizeof(bits[a]));
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
         .argument_count=count, .locations=owner->pending->locations,
-        .shared_layout=owner->task_state ? owner->layout : NULL, .shared_state=owner->task_state};
+        .shared_layout=owner->task_state ? owner->layout : NULL, .shared_state=xrt_module_worker_view(owner->task_state)};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -1198,7 +1206,7 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     XrRbcExecution *root = args->root, *child = NULL;
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
-        .shared_state=root->task_state};
+        .shared_state=xrt_module_worker_view(root->task_state)};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
