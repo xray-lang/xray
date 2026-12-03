@@ -182,17 +182,64 @@ static void delete_pending_child(const char *parent, bool directory, bool exhaus
 #endif
 }
 
-static void compiler_transaction(const char *parent) {
+static void creator_acl(const char *path, bool directory) {
+    union {
+        TOKEN_USER user;
+        uint8_t bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    } token;
+    DWORD needed = 0;
+    CHECK(GetTokenInformation(GetCurrentProcessToken(), TokenUser, token.bytes, (DWORD)sizeof(token.bytes), &needed));
+    DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0);
+    HANDLE file = CreateFileA(path, READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, OPEN_EXISTING, flags, NULL);
+    CHECK(file != INVALID_HANDLE_VALUE);
+    union { SECURITY_DESCRIPTOR descriptor; uint8_t bytes[512]; } security;
+    CHECK(GetKernelObjectSecurity(file, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        security.bytes, (DWORD)sizeof(security.bytes), &needed));
+    BOOL present, defaulted;
+    ACL *acl = NULL;
+    CHECK(GetSecurityDescriptorDacl(security.bytes, &present, &acl, &defaulted));
+    CHECK(present && acl && acl->AceCount == 1);
+    void *entry = NULL;
+    CHECK(GetAce(acl, 0, &entry));
+    ACCESS_ALLOWED_ACE *grant = entry;
+    CHECK(grant->Header.AceType == ACCESS_ALLOWED_ACE_TYPE && grant->Mask == FILE_ALL_ACCESS &&
+        EqualSid(&grant->SidStart, token.user.User.Sid));
+    if (directory) {
+        SECURITY_DESCRIPTOR_CONTROL control;
+        DWORD revision;
+        PSID owner_sid;
+        CHECK(GetSecurityDescriptorControl(security.bytes, &control, &revision) && (control & SE_DACL_PROTECTED));
+        CHECK(GetSecurityDescriptorOwner(security.bytes, &owner_sid, &defaulted) &&
+            owner_sid && EqualSid(owner_sid, token.user.User.Sid));
+        BYTE inheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+        CHECK((grant->Header.AceFlags & inheritance) == inheritance && !(grant->Header.AceFlags & INHERITED_ACE));
+    }
+    CHECK(CloseHandle(file));
+}
+
+static void compiler_transaction(const char *parent, bool restricted) {
     XrCompileResources *resources = sdk_ledger(&sdk_unlimited); XtcXirWorkspace *owner = NULL;
     XtcXirWorkspaceRequest request = request_for(parent); char path[8192];
     CHECK(xtc_xir_workspace_new(resources, &request, &owner) == XTC_XIR_WORKSPACE_OK);
-    CHECK(xtc_xir_workspace_create(owner) == XTC_XIR_WORKSPACE_OK);
+    XtcXirWorkspaceStatus created = restricted ? xtc_xir_workspace_create_restricted(owner) :
+        xtc_xir_workspace_create(owner);
+    CHECK(created == XTC_XIR_WORKSPACE_OK);
     const XtcXirWorkspacePaths *paths = xtc_xir_workspace_paths(owner);
+    if (restricted) {
+        creator_acl(paths->root, true);
+        creator_acl(paths->input, true);
+        creator_acl(paths->output, true);
+    }
     path_join(path, sizeof(path), paths->input, "source.c"); write_file(path, "int workspace_answer(void){return 42;}\n");
     path_join(path, sizeof(path), paths->input, "bad.c"); write_file(path, "#error workspace-compiler-failure\n");
     printf("compiler_root=%s\ncompiler_input=%s\ncompiler_output=%s\n", paths->root, paths->input, paths->output);
     fflush(stdout); CHECK(getchar() == 'c');
     path_join(path, sizeof(path), paths->output, "compiler-unrecorded.tmp"); CHECK(GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES);
+    if (restricted) {
+        creator_acl(path, false);
+        puts("protected workspace ACL and creator-only real MSVC output PASS");
+    }
     size_t attempts = runtime_attempts; runtime_fail_at = attempts;
     xr_compile_resources_release(resources); drain(&owner, 1); runtime_fail_at = SIZE_MAX;
     CHECK(attempts == runtime_attempts && !runtime_live && !runtime_bytes);
@@ -694,7 +741,8 @@ int main(int argc, char **argv) {
             puts("root pin/child rename/replacement/reparse/close-one-step retry physical zero PASS"); return 0;
         }
 #endif
-        CHECK(!strcmp(argv[2], "--compiler")); compiler_transaction(argv[1]);
+        bool restricted = !strcmp(argv[2], "--restricted-compiler");
+        CHECK(restricted || !strcmp(argv[2], "--compiler")); compiler_transaction(argv[1], restricted);
         CHECK(handle_count() == before); return 0;
     }
 #ifndef WORKSPACE_PRODUCTION

@@ -44,6 +44,11 @@ XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_new(XrCompileResources *resource
  * every partial creation for close. Windows: local drive-absolute NTFS or ReFS only.
  * POSIX: mkdirat under the identity-checked parent descriptor, mode 0700. */
 XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create(XtcXirWorkspace *owner);
+/* On Windows, creates the same identity-pinned subtree with a protected DACL
+ * owned by the process user. Its inheritable grant admits compiler children
+ * using that account. The effective caller must have the same user identity.
+ * On other platforms this creation mode is unsupported. */
+XR_FUNC XtcXirWorkspaceStatus xtc_xir_workspace_create_restricted(XtcXirWorkspace *owner);
 /* Description only: paths can describe a partial failed create. */
 XR_FUNC const XtcXirWorkspacePaths *xtc_xir_workspace_paths(const XtcXirWorkspace *owner);
 XR_FUNC XrCompileResources *xtc_xir_workspace_resources(const XtcXirWorkspace *owner);

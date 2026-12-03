@@ -1,7 +1,7 @@
 add_library(xray_xir_workspace STATIC ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_workspace.c)
 target_link_libraries(xray_xir_workspace PUBLIC xray_xir_target xray_compile_resources)
 if(WIN32)
-    target_link_libraries(xray_xir_workspace PUBLIC ntdll bcrypt)
+    target_link_libraries(xray_xir_workspace PUBLIC ntdll bcrypt advapi32)
 else()
     # The scalar runtime archive owns the CSPRNG that names private roots.
     target_link_libraries(xray_xir_workspace PUBLIC xray_xir_scalar)

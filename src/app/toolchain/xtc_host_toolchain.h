@@ -56,6 +56,7 @@ typedef struct XtcHostToolchainRequest {
     uint32_t timeout_ms;
     size_t output_limit;
     XtcHostCrt crt;
+    bool installed_msvc;
 } XtcHostToolchainRequest;
 typedef struct XtcHostMsvc {
     const char *vc_include, *ucrt_include, *shared_include, *um_include, *system_root;
@@ -77,7 +78,12 @@ typedef struct XtcHostToolchainView {
  * selected platform environment facts on the caller's memory owner. A supplied
  * compiler is mandatory when present. Windows discovers the selected MSVC
  * installation without changing the parent environment; clang-cl may use its
- * platform inputs. POSIX resolves one compiler and the active Darwin SDK.
+ * platform inputs. With installed_msvc, use the active x64 Visual Studio 2022
+ * and Windows SDK versions under Windows' installed system directories.
+ * This mode trusts the system-managed installation, runs no discovery process,
+ * and leases selected executables, SDK directories and runtime libraries. It
+ * requires an x64 MSVC developer environment and is unsupported on other hosts.
+ * POSIX resolves one compiler and the active Darwin SDK.
  * Output must be NULL and is preserved on failure. */
 XR_FUNC XtcHostStatus xtc_host_toolchain_open(XrCompileResources *resources,
     const XtcHostToolchainRequest *request, XtcHostToolchain **output,
