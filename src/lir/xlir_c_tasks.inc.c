@@ -552,8 +552,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     ++c->task_pc;
-    c_format(c, "    { void *saved = frame; XrtTaskId wait = xrt_native_scope_poll(v%" PRIu32
-        ", &saved, &dependency, %" PRIu32 ");\n      if (wait) { frame = saved; frame->group = v%" PRIu32 ";\n",
+    c_format(c, "    { void *scope_frame = frame; XrtTaskId wait = xrt_native_scope_poll(v%" PRIu32
+        ", &scope_frame, &dependency, %" PRIu32 ");\n      if (wait) { frame = scope_frame; frame->group = v%" PRIu32 ";\n",
         group, site, group);
     c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=wait, .resume=%s%" PRIu32
