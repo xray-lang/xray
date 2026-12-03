@@ -1,0 +1,18 @@
+fn write(tx: Sender<i64>) -> i64 {
+    defer { print("cleanup") }
+    print("waiting")
+    select { 42 to tx => { print("sent") } }
+    return 1
+}
+fn close(rx: Receiver<i64>) {
+    print("closing")
+    rx.close()
+}
+fn main() {
+    const (tx, rx) = Channel<i64>(0)
+    var job = go write(tx)
+    const peer = go close(rx)
+    await peer
+    print(job.awaitResult().ordinal)
+}
+main()
