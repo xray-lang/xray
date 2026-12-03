@@ -433,6 +433,27 @@ XR_RBC_CASE(USHR) {
 #undef XR_RBC_RCASE
 #undef XR_RBC_COPY_MARK
 #define XR_RBC_COPY_MARK() do { } while (0)
+XR_RBC_CASE(SCOPE_BEGIN) {
+    rbc_scope_begin(stack, XR_RBC_A(), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SCOPE_MEMBER) {
+    if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
+        return XR_RBC_INVALID;
+    xrt_native_scope_member(stack->group->handle, (XrtTaskId)XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SCOPE_JOIN) {
+    if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
+        return XR_RBC_INVALID;
+    XrtExecutionFailure failure = {0};
+    if (!rbc_scope_poll(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure)) {
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_SPAWN) {
     uint32_t worker = instruction >> 16;
     uint32_t count = module->functions[worker].parameter_count;

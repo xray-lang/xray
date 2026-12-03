@@ -84,6 +84,39 @@ static void test_task_words(void) {
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
+static void test_task_group_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint32_t code[9];
+    XrRbcRegisterKind kinds[] = {XR_RBC_TASK_GROUP, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW};
+    fixture.functions[0] = (XrRbcFunction){.code=code, .code_count=9, .register_count=4,
+        .register_kinds=kinds, .register_kind_count=4};
+    emit(code, 0, XR_RBC_SCOPE_BEGIN, 0, 0, 0);
+    immediate(code, 1, XR_RBC_LOADI, 3, 42);
+    immediate(code, 2, XR_RBC_TASK_SPAWN, 1, 1);
+    emit(code, 3, XR_RBC_SCOPE_MEMBER, 0, 1, 0);
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    emit(code, 5, XR_RBC_TASK_AWAIT, 2, 1, 0);
+    emit(code, 6, XR_RBC_TASK_RELEASE, 1, 0, 0);
+    emit(code, 7, XR_RBC_MOV, 2, 2, 0);
+    emit(code, 8, XR_RBC_RET, 2, 0, 0);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+
+    emit(code, 4, XR_RBC_SCOPE_MEMBER, 0, 1, 0); /* registering independently of a spawn */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_MOV, 2, 2, 0); /* returning with a live group */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    CHECK(xr_rbc_jump(code + 7, 7, 3, 9)); /* reusing the previously registered handle */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 7, XR_RBC_SCOPE_JOIN, 0, 0, 0); /* a second join after consumption */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 7, XR_RBC_MOV, 2, 2, 0);
+    fixture.functions[0].parameter_count = 1;
+    reject_prepare(&fixture.module, 0, &bits, 1); /* caller cannot forge a group capability */
+}
+
 static void test_sleep_word(void) {
     TaskWordFixture fixture;
     make_task_words(&fixture, true);
@@ -1728,6 +1761,7 @@ int main(int argc, char **argv) {
     test_encoding();
     test_task_words();
     test_sleep_word();
+    test_task_group_words();
     test_unit_task_words();
     test_worker_wait_chain();
     test_arithmetic();
