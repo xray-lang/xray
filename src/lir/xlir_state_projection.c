@@ -57,7 +57,7 @@ static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirSt
         }
     }
     if (!supported && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 &&
-        type != XR_LIR_SET_I64)
+        type != XR_LIR_SET_I64 && !xr_lir_channel_endpoint(type))
         return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     *key = (XrLirValueLayoutKey){type,type == XR_LIR_ARRAY ? slot->array_element : 0,0};
     return XR_LIR_VALUE_LAYOUT_OK;

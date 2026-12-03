@@ -1,0 +1,6 @@
+fn closedSender() {
+    const (tx, rx) = Channel<i64>(0)
+    tx.close()
+    select { 19 to tx => { print(19) } _ => { print(-1) } }
+}
+closedSender()

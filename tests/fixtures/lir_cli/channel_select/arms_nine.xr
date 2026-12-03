@@ -1,0 +1,18 @@
+fn multiple() {
+    const (tx, rx) = Channel<i64>(1)
+    tx.send(-42)
+    select {
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        n from rx => { print(n) }
+        _ => { print(-1) }
+    }
+    select { v from rx => { print(v) } _ => { print(0) } }
+}
+multiple()

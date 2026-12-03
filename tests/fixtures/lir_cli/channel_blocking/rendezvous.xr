@@ -1,0 +1,17 @@
+fn produce(tx: Sender<i64>) -> i64 {
+    tx.send(-7000000000)
+    tx.send(9000000000)
+    return 2
+}
+fn next(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 }
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const producer = go produce(tx)
+    print(next(rx))
+    print(next(rx))
+    print(await producer)
+    print(await producer)
+}
+example()

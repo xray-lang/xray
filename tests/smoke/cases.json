@@ -183,7 +183,7 @@
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:8:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/channels.xr:50:1: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {
@@ -222,7 +222,7 @@
       "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/shared_data.xr:28:1: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
       }
     },
     {
@@ -321,13 +321,9 @@
       "id": "README.md#xray-3",
       "path": "README.md#xray-3",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme_concurrency.txt",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "README.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme_concurrency.txt"
     },
     {
       "id": "README_CN.md#xray-1",
@@ -349,13 +345,9 @@
       "id": "README_CN.md#xray-3",
       "path": "README_CN.md#xray-3",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme_concurrency.txt",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "README_CN.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme_concurrency.txt"
     },
     {
       "id": "stdlib/base64/base64.xr",
@@ -847,7 +839,7 @@
       "stdout_channels": "tests/smoke/expected/channels-catalog.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/channels.xr:8:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/channels.xr:50:1: go worker argument type is not supported by LIR lowering yet"
       }
     },
     {
@@ -886,32 +878,24 @@
       "stdout_traces": "tests/smoke/expected/shared_data-traces.json",
       "gap": {
         "feature": "Task339 M3",
-        "first_diagnostic": "demos/05-concurrency/shared_data.xr:36:8: module slot payload type is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/05-concurrency/shared_data.xr:28:1: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
       }
     },
     {
       "id": "native:README.md#xray-3",
       "path": "README.md#xray-3",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme_concurrency.txt",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "README.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme_concurrency.txt"
     },
     {
       "id": "native:README_CN.md#xray-3",
       "path": "README_CN.md#xray-3",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/readme_concurrency.txt",
-      "gap": {
-        "feature": "Task339 M3",
-        "first_diagnostic": "README_CN.md#xray-3:4:8: module slot payload type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/readme_concurrency.txt"
     },
     {
       "id": "native:stdlib/math/math.xr",

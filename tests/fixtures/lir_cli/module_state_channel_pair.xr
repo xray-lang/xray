@@ -1,0 +1,16 @@
+const (tx, rx) = Channel<i64>(1)
+
+fn writer(endpoint: Sender<i64>) -> i64 {
+    return match (endpoint.trySend(-7000000000)) { SendResult.Sent => 1, _ => -1 }
+}
+fn read() -> i64 {
+    return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 }
+}
+fn example() {
+    const job = go writer(tx)
+    print(await job)
+    print(read())
+    tx.close()
+    print(match (rx.tryRecv()) { Recv.Closed => 1, _ => -1 })
+}
+example()

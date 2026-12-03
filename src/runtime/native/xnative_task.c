@@ -387,19 +387,26 @@ XRAY_API void xrt_native_task_frame_free(void *frame) {
     if (record->info.next) record->info.next->info.previous=record->info.previous;
     xrt_managed_metadata_free(record->info.owner->billing,record,record->info.size);
 }
-XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
-    XrtSingleScheduler *s=xrt_execution_tasks();
+XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *s, size_t size, void **empty) {
+    if (!s || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=prepare(s);
     if (status==XRT_MANAGED_OK && (!size || size>SIZE_MAX-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
     void *block=NULL;
     if (status==XRT_MANAGED_OK) status=xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskFrame)+size,&block);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (status!=XRT_MANAGED_OK) return status;
     XrtTaskFrame *frame=block;
     *frame=(XrtTaskFrame){.info={.owner=s,.next=s->frames,.size=sizeof(XrtTaskFrame)+size}};
     if (s->frames) s->frames->info.previous=frame;
     s->frames=frame;
     memset(frame+1,0,size);
-    return frame+1;
+    *empty = frame + 1;
+    return XRT_MANAGED_OK;
+}
+XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
+    void *frame = NULL;
+    XrtManagedStatus status = xrt_single_frame_allocate(xrt_execution_tasks(), size, &frame);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return frame;
 }
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;

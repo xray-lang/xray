@@ -7,6 +7,7 @@
  * test_module_state.c - Real fixed values, snapshots and atomic State publication
  */
 #include "runtime/native/xnative_module_state.h"
+#include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "runtime/native/xnative_map_backing.h"
@@ -29,7 +30,7 @@ XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t
 typedef struct MaybeString { uint8_t tag; XrtManagedHeader *value; } MaybeString;
 typedef struct Pair { XrtManagedHeader *left; MaybeString right; int64_t score; } Pair;
 _Static_assert(sizeof(Pair) == 32 && offsetof(Pair, right.value) == 16, "typed C uses the shared inline layout");
-static const size_t owned[] = {0,0,0,0,0,0,8,0,16,8,24};
+static const size_t owned[] = {0,0,0,0,0,0,8,0,16,8,24,0,0};
 static const XrtValueImageSlot fields[] = {{1,0,0,0,4},{10,0,8,4,5},{2,0,24,9,5},{2,0,0,0,0},{2,0,8,0,0}};
 static const XrtValueImageType types[] = {
     {.kind=XRT_VALUE_STRING,.size=8,.alignment=8,.owned_count=1},
@@ -50,9 +51,11 @@ static const XrtValueImageType types[] = {
     {.kind=XRT_VALUE_NULLABLE,.size=2,.alignment=1,.nullable_element=13,.nullable_payload=1},
     {.kind=XRT_VALUE_U8,.size=1,.alignment=1},
     {.kind=XRT_VALUE_FIXED_INT,.size=3,.alignment=1,.count=3,.element=15},
-    {.kind=XRT_VALUE_TUPLE,.size=16,.alignment=8,.first_field=3,.field_count=2}
+    {.kind=XRT_VALUE_TUPLE,.size=16,.alignment=8,.first_field=3,.field_count=2},
+    {.kind=XRT_VALUE_SENDER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=11,.owned_count=1},
+    {.kind=XRT_VALUE_RECEIVER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=12,.owned_count=1}
 };
-static const XrtValueImage image = {types,17,fields,5,NULL,0,owned,11,"leftrightscore",14,NULL,0};
+static const XrtValueImage image = {types,19,fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
 typedef struct Audit {
     size_t leases, bytes, blocks, calls, observed, fail_at;
     void *watched[2];
@@ -142,6 +145,50 @@ static XrtManagedHeader *borrow(XrtManagedFrame *frame, size_t slot) {
 }
 static bool empty_slot(XrtManagedFrame *frame, size_t slot) {
     XrtManagedHeader *value=NULL; OK(xrt_managed_slot_borrow(frame,slot,&value)); return !value;
+}
+static void atomic_channel_pair(void) {
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){18,19}, 2, false);
+    XrtModuleState *state = NULL;
+    XrtChannelTypes endpoints = {0};
+    XrtChannelPair pair = {0};
+    const XrtValuePlan *element = NULL;
+    OK(xrt_module_layout_plan(layout, 2, &element));
+    OK(xrt_module_state_new(layout, billing, &state));
+    OK(xrt_channel_types_init(billing, &endpoints));
+    OK(xrt_channel_new(&endpoints, (XrtValuePlan *)element, 1, &pair));
+    OK(xrt_module_begin(state, 0));
+    XrtManagedHeader *values[] = {pair.sender, pair.sender};
+    BAD(xrt_module_initialize_channel_i64_pair(state, 0, values, sizeof(values)));
+    XrtModuleRef *tx = NULL, *rx = NULL;
+    BAD(xrt_module_reference(state, 0, &tx));
+    BAD(xrt_module_reference(state, 1, &rx));
+    BAD(xrt_module_ready(state, 0));
+    BAD(xrt_module_initialize(state, 1, &pair.sender));
+    values[1] = pair.receiver;
+    BAD(xrt_module_initialize_channel_i64_pair(state, 0, values, sizeof(void *)));
+    OK(xrt_module_initialize_channel_i64_pair(state, 0, values, sizeof(values)));
+    BAD(xrt_module_initialize_channel_i64_pair(state, 0, values, sizeof(values)));
+    OK(xrt_module_ready(state, 0));
+    xrt_managed_drop(pair.sender);
+    xrt_managed_drop(pair.receiver);
+    pair = (XrtChannelPair){0};
+    OK(xrt_module_reference(state, 0, &tx));
+    OK(xrt_module_reference(state, 1, &rx));
+    OK(xrt_module_copy(tx, &pair.sender));
+    OK(xrt_module_copy(rx, &pair.receiver));
+    xrt_module_state_drop(&state);
+    XrtChannelResult result;
+    int64_t input = INT64_MIN, output = 0;
+    OK(xrt_channel_try_send(pair.sender, element, &input, &result)); CHECK(result == XRT_CHANNEL_SENT);
+    OK(xrt_channel_try_recv(pair.receiver, element, &output, &result)); CHECK(result == XRT_CHANNEL_VALUE && output == input);
+    xrt_managed_drop(pair.sender);
+    xrt_managed_drop(pair.receiver);
+    xrt_channel_types_drop(&endpoints);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
 static void atomic_i64_group_span(void) {
     Audit audit = {0};
@@ -756,7 +803,7 @@ static void payloadless_sum_state(void) {
 }
 int main(void) {
     payloadless_sum_state();
-    atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
+    atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();
     metadata_and_rejection(); deep_nullable(); nullable_class_state(); function_state();

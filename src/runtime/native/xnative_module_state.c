@@ -12,6 +12,7 @@
  */
 #include "xnative_module_state.h"
 #include "xnative_array_backing.h"
+#include "xnative_channel.h"
 #include "xnative_capture_backing.h"
 #include "xray_native_function.h"
 #include "xray_native_values.h"
@@ -191,6 +192,10 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
         } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
+        } else if (xrt_value_kind_is_channel_endpoint(spec->kind)) {
+            XrtManagedHeader *owner;
+            memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_channel_endpoint_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_CLASS) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_class_backing_assignable(owner, top->plan)) return XRT_MANAGED_ARGUMENT;
@@ -480,6 +485,35 @@ XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, 
     }
     state->busy = false;
     return status;
+}
+XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *state, uint32_t first,
+    const void *values, size_t value_size) {
+    XrtManagedHeader *owners[2];
+    if (!state || state->busy || !values || value_size != sizeof(owners) ||
+        first >= state->layout->view.slot_count || state->layout->view.slot_count - first < 2)
+        return XRT_MANAGED_ARGUMENT;
+    uint32_t module = state->layout->view.slots[first].module;
+    if (state->modules[module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
+    memcpy(owners, values, sizeof(owners));
+    const XrtValueKind kinds[] = {XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64};
+    for (uint32_t n = 0; n < 2; ++n) {
+        const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
+        if (slot->module != module || slot->flags || state->flags[first + n] ||
+            module_slot_type(state, first + n)->spec.kind != kinds[n] ||
+            !xrt_channel_endpoint_matches(owners[n], kinds[n])) return XRT_MANAGED_ARGUMENT;
+    }
+    if (!xrt_managed_retain(owners[0])) return XRT_MANAGED_REFCOUNT;
+    if (!xrt_managed_retain(owners[1])) {
+        xrt_managed_drop(owners[0]);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    for (uint32_t n = 0; n < 2; ++n) {
+        memcpy(module_payload(state, first + n), &owners[n], sizeof(owners[n]));
+        state->flags[first + n] = SLOT_CONSTRUCTED | SLOT_PUBLISHED;
+        state->publication[state->publication_count++] = first + n;
+    }
+    state->remaining[module] -= 2;
+    return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {
     if (!state || state->busy || !out || *out || slot >= state->layout->view.slot_count ||

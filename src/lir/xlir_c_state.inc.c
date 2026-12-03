@@ -122,9 +122,13 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_STATE_GROUP_INITIALIZE) {
         XrLirType type = c_value_type(c, v->operands[1]);
         uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
-        c_text(c, "    xrt_module_require(xrt_module_initialize_i64_group(");
+        bool pair = c->state_layout.slots[v->bits].payload == XR_LIR_SENDER_I64;
+        c_text(c, pair ? "    xrt_module_require(xrt_module_initialize_channel_i64_pair(" :
+            "    xrt_module_require(xrt_module_initialize_i64_group(");
         c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "), &", v->bits, count);
+        c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
+        if (!pair) c_format(c, ", UINT32_C(%" PRIu32 ")", count);
+        c_text(c, ", &");
         c_value(c, v->operands[1]);
         c_text(c, ", sizeof(");
         c_value(c, v->operands[1]);

@@ -135,7 +135,7 @@
     X(MAP_MEMO, ABC) \
     X(MAP_MEMO_KEEP, AB) \
     X(TASK_SPAWN, ABX) \
-    X(TASK_AWAIT, AB) \
+    X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A)
 
 typedef enum {
@@ -285,8 +285,12 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING, XR_RBC_CAPTURED_CELL, XR_RBC_CAPTURED_CELL_BORROW,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_SET_I64, XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64
+    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT
 } XrRbcRegisterKind;
+
+static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
+    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT;
+}
 
 typedef enum XrRbcArrayOperation {
     XR_RBC_ARRAY_NEW, XR_RBC_ARRAY_LEN, XR_RBC_ARRAY_GET, XR_RBC_ARRAY_SET, XR_RBC_ARRAY_PUSH,
@@ -419,6 +423,8 @@ typedef struct {
     bool cleanup_only;
     const XrRbcEnvironment *environments;
     uint32_t environment_count, environment_size;
+    /* Unit workers complete without defining a result register in their waiter. */
+    bool unit_result;
 } XrRbcFunction;
 
 // The native set is closed. Dispatch calls each typed function directly;

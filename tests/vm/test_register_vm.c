@@ -84,6 +84,27 @@ static void test_task_words(void) {
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
+static void test_unit_task_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    fixture.kinds[0] = XR_RBC_TASK_UNIT;
+    fixture.functions[1].unit_result = true;
+    emit(fixture.worker, 0, XR_RBC_RET0, 0, 0, 0);
+    emit(fixture.code, 2, XR_RBC_TASK_AWAIT, 0, 0, 1);
+    emit(fixture.code, 3, XR_RBC_TASK_AWAIT, 0, 0, 1);
+    emit(fixture.code, 5, XR_RBC_RET0, 0, 0, 0);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK);
+    emit(fixture.code, 3, XR_RBC_TASK_AWAIT, 1, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0); /* Unit cannot initialize a result register. */
+    emit(fixture.code, 3, XR_RBC_TASK_AWAIT, 0, 0, 1);
+    fixture.functions[1].unit_result = false;
+    reject_prepare(&fixture.module, 0, NULL, 0); /* The worker must declare the handle's result. */
+    fixture.functions[1].unit_result = true;
+    emit(fixture.worker, 0, XR_RBC_RET, 0, 0, 0);
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
 static void test_worker_wait_chain(void) {
     /* Each worker waits for the next one, then awaits the same result again.
      * Only the leaf is ready to return when the runnable queue first drains. */
@@ -1686,6 +1707,7 @@ int main(int argc, char **argv) {
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
     test_task_words();
+    test_unit_task_words();
     test_worker_wait_chain();
     test_arithmetic();
     test_branches();

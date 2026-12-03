@@ -1,0 +1,7 @@
+fn waitOnce() {
+    const (tx, rx) = Channel<i64>(0)
+    select { v from rx => { print(v) } after 2 => { print(2) } }
+    select { closed rx => { print(-1) } after 0 => { print(0) } }
+    tx.close()
+}
+waitOnce()
