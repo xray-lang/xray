@@ -220,3 +220,7 @@ XR_LIR_OP(CHANNEL_TRY_RECV, "channel_try_recv", 1)
 XR_LIR_OP(CHANNEL_CAPACITY, "channel_capacity", 1)
 XR_LIR_OP(CHANNEL_IS_CLOSED, "channel_is_closed", 1)
 XR_LIR_OP(CHANNEL_CLOSE, "channel_close", 1)
+/* A blocking operation resumes at the next instruction, like a suspending
+ * CALL. Send produces the internal i64 completion, recv the full Recv<i64>. */
+XR_LIR_OP(CHANNEL_SEND, "channel_send", 2)
+XR_LIR_OP(CHANNEL_RECV, "channel_recv", 1)

@@ -203,7 +203,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return operand==v->operand_count;
         }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
-        case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
+        case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
             bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
             const XrLirRecordField *fields = NULL;
             const XrLirSumVariant *variants = NULL;
@@ -917,9 +918,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             const XrLirValueData *actual = &f->values[v->operands[a] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
-            if (v->operand_count != 1 || worker->consumed_parameter_count || v->bits != XR_LIR_GO_SYNC) goto invalid;
+            if (v->operand_count != 1 || worker->consumed_parameter_count) goto invalid;
             if (xr_lir_channel_endpoint(actual->type)) continue;
-            if (actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
+            if (v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
         return XR_LIR_OK;
