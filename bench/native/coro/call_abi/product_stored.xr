@@ -1,0 +1,24 @@
+import time
+
+fn pick(bias: i64, trip: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        if (x == trip) { time.sleep(1) }
+        return x + bias
+    }
+}
+fn sum(callback: fn(i64) -> i64, n: i64) -> i64 {
+    var total: i64 = 0
+    for (i in 0..n) { total += callback(i) }
+    return total
+}
+fn trial(n: i64) {
+    const cold = pick(12345, 1)
+    print(sum(cold, 3))
+    const hot = pick(12345, -time.nanos())
+    const start = time.nanos()
+    const value = sum(hot, n)
+    const elapsed = time.nanos() - start
+    print(value)
+    print(elapsed)
+}
+trial(200000000)

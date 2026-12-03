@@ -83,9 +83,9 @@ def expected_fields(case, n, trip):
     return (value, len(frames), digest)
 
 
-def run_sample(exe, case, n, trip, oracle):
+def run_sample(exe, case, n, trip, oracle, *, timeout=60):
     words = subprocess.check_output([exe, case, str(n), str(trip)], text=True,
-                                    timeout=60).split()
+                                    timeout=timeout).split()
     if len(words) != 6 or not all(word.isascii() and word.isdigit() for word in words):
         raise ValueError(f"{exe.name} {case}: invalid sample {words!r}")
     ns, value, frames, digest, entry, hot = map(int, words)
