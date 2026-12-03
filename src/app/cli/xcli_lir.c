@@ -80,7 +80,7 @@ static void report_lowering(bool quiet, XrCliTestCompileFailure *cause, const Xr
 
 static int cli_lir_compile(const char *input, XrCompileResources **output_resources, XrLirLowered *output,
     const char *filter, bool quiet, XrLirTestPlan **plan, XrCliTestCompileFailure *cause,
-    XrLirSuspendReport *report) {
+    XrLirSuspendReport *report, XrSourceAuthority **output_authority) {
     XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
     XrCompileResources *resources = NULL;
     XrCompileResourceStatus allocated = xr_compile_resources_new(&limits, &resources);
@@ -122,8 +122,10 @@ static int cli_lir_compile(const char *input, XrCompileResources **output_resour
 #if defined(XR_LIR_CLI_HAS_MATH_ARCHIVE)
     archive = &xray_stdlib_math_interface;
 #endif
+    const XrProject *project = xr_source_authority_project(authority);
     XrLirSourceStatus compiled = plan ? xr_lir_compile_test_plan_selected(&request, filter, plan, &failure)
-        : xr_lir_compile_source_with_report(&request, archive, report, output, &failure);
+        : xr_lir_compile_project_source(&request, archive, project ? project->native_plan : NULL,
+            report, output, &failure);
     if (compiled != XR_LIR_SOURCE_OK) {
         report_lowering(quiet, cause, &failure, paths.entry);
         goto cleanup;
@@ -131,6 +133,10 @@ static int cli_lir_compile(const char *input, XrCompileResources **output_resour
     if (output_resources) {
         *output_resources = resources;
         resources = NULL;
+    }
+    if (output_authority) {
+        *output_authority = authority;
+        authority = NULL;
     }
     result = XR_CLI_EXIT_OK;
 cleanup:
@@ -144,20 +150,20 @@ cleanup:
 
 XR_FUNC int xr_cli_lir_compile(const char *input, XrCompileResources **output_resources,
     XrLirLowered *output) {
-    return xr_cli_lir_compile_with_report(input, output_resources, output, NULL);
+    return xr_cli_lir_compile_with_report(input, output_resources, output, NULL, NULL);
 }
 
 XR_FUNC int xr_cli_lir_compile_with_report(const char *input, XrCompileResources **output_resources,
-    XrLirLowered *output, XrLirSuspendReport *report) {
-    if (!input || !output_resources || *output_resources || !output || output->module ||
+    XrLirLowered *output, XrLirSuspendReport *report, XrSourceAuthority **authority) {
+    if (!input || !output_resources || *output_resources || (authority && *authority) || !output || output->module ||
         output->entry.module || output->entry.id)
         return XR_CLI_EXIT_INTERNAL;
-    return cli_lir_compile(input, output_resources, output, NULL, false, NULL, NULL, report);
+    return cli_lir_compile(input, output_resources, output, NULL, false, NULL, NULL, report, authority);
 }
 
 XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, const char *filter, bool quiet,
     XrLirTestPlan **plan, XrCliTestCompileFailure *cause) {
     if (!input || !plan || *plan || (cause && (!cause->resources || cause->text)))
         return XR_CLI_EXIT_INTERNAL;
-    return cli_lir_compile(input, NULL, NULL, filter, quiet, plan, cause, NULL);
+    return cli_lir_compile(input, NULL, NULL, filter, quiet, plan, cause, NULL, NULL);
 }

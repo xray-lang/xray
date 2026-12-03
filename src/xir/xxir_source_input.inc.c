@@ -334,11 +334,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest 
 
 XR_FUNC XrXirStatus xr_xir_compile_source_validate(const XrXirSourceRequest *request,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    XrXirSourceResult result = {0};
-    XrXirStatus status = source_check_input(request, (SourceInput){.validation_only = true},
-        &result, diagnostic, failure);
-    xr_xir_compile_source_result_free(&result);
-    return status;
+    return xr_xir_compile_source_project_file(request, NULL, NULL, diagnostic, failure);
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_check_entry_sha256(const XrXirSourceRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure,

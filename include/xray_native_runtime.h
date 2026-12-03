@@ -39,6 +39,9 @@ typedef struct XrtStringBacking XrtStringBacking;
  * Failure retains its own exact String before execution-owned values drain. */
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
 
+/* The bridge has exactly the verified package scalar ABI. */
+XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id);
+
 typedef void (*XrtSynchronousRoot)(void *context);
 
 typedef struct XrtHostLoop {
