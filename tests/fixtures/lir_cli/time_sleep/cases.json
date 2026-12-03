@@ -1,4 +1,5 @@
 {
+  "guarded_callback": {"exit": 0, "stdout": "9223372036854775809\n9223372036854775807\n", "stderr": ""},
   "send_before_deadline": {
     "exit": 0,
     "stdout": "12345678901\n7\n",

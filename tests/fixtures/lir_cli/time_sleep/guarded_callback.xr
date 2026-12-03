@@ -1,0 +1,18 @@
+import time
+
+fn choose(cutoff: u64) -> fn(u64) -> u64 {
+    return fn(x: u64) -> u64 {
+        if (x < cutoff) { return x + 2 } else { time.sleep(1) }
+        return x - 1
+    }
+}
+fn invoke(callback: fn(u64) -> u64, x: u64) -> u64 {
+    return callback(x)
+}
+fn trial() {
+    const edge: u64 = 9223372036854775808
+    const callback = choose(edge)
+    print(invoke(callback, edge - 1))
+    print(invoke(callback, edge))
+}
+trial()
