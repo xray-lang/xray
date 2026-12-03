@@ -22,7 +22,7 @@ struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved, *current;
     XrtTaskScope *scopes;
-    struct XrtTaskArrayDomain *task_arrays[2];
+    struct XrtTaskArrayDomain *task_arrays[3];
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
     XrtManagedStatus fault;

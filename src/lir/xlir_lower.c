@@ -662,9 +662,10 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_task = lower_array_element(c, type);
-    if (array_task == XR_LIR_TASK_STRING) return lower_unsupported(c, "Array of String-result tasks");
-    if (array_task == XR_LIR_TASK_I64 || array_task == XR_LIR_TASK_UNIT)
-        c->module->task_array_families[array_task == XR_LIR_TASK_UNIT] = true;
+    if (xr_lir_task_type(array_task)) {
+        uint32_t family = xr_lir_internal_array_family(array_task);
+        c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
+    }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);

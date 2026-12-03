@@ -197,6 +197,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_task_array_create(xrl_frame, %zu, %s, ",
             c->homes->values[v->result].temporary_first_owner,
+            element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
             element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
         if (v->operand_count) {
             c_text(c, "(const XrtTaskId[]){");

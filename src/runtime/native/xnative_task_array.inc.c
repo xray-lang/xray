@@ -46,8 +46,8 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
     }
 }
 static XrtManagedStatus task_array_setup(XrtSingleScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
-    if (kind != XRT_VALUE_ARRAY_TASK_I64 && kind != XRT_VALUE_ARRAY_TASK_UNIT) return XRT_MANAGED_ARGUMENT;
-    unsigned index = kind == XRT_VALUE_ARRAY_TASK_UNIT;
+    if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;
+    unsigned index = kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
     XrtManagedStatus status = prepare(s);
     if (status != XRT_MANAGED_OK) return status;
     if (s->task_arrays[index]) { *out = s->task_arrays[index]; return XRT_MANAGED_OK; }
@@ -75,7 +75,7 @@ static XrtManagedStatus task_array_setup(XrtSingleScheduler *s, XrtValueKind kin
     return status;
 }
 static void task_array_detach(XrtSingleScheduler *s) {
-    for (unsigned i=0; i<2; ++i) {
+    for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i) {
         XrtTaskArrayDomain *domain = s->task_arrays[i];
         if (!domain) continue;
         domain->scheduler=NULL;
@@ -105,7 +105,7 @@ XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *owner, XrtValueKind
 }
 static const XrtArrayBacking *task_array_backing(XrtSingleScheduler *s, const XrtManagedHeader *owner) {
     if (!s || !owner) return NULL;
-    for (unsigned i=0; i<2; ++i)
+    for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i)
         if (s->task_arrays[i] && owner->ops==s->task_arrays[i]->ops) return (const XrtArrayBacking *)owner;
     return NULL;
 }

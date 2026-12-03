@@ -1,0 +1,6 @@
+fn number() -> i64 { return 1 }
+fn run() {
+    var tasks: Array<Task<string, Never>> = []
+    tasks.push(go number())
+}
+run()

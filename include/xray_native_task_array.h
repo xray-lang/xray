@@ -12,7 +12,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Array<Task<T,Never>> for i64 and Unit owns one execution-local task reference for every
+/* Array<Task<T,Never>> for i64, Unit and String owns one execution-local task reference for every
  * initialized row. Inputs are borrowed for the operation. Reads return an
  * independent owner, even when several rows refer to the same task. */
 XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *, XrtValueKind);
