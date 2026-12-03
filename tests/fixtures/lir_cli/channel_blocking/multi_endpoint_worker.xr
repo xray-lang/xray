@@ -1,0 +1,20 @@
+fn relay(first: Sender<i64>, left: i64, input: Receiver<i64>, again: Sender<i64>, right: i64) -> i64 {
+    const incoming = input.recvOr(-1)
+    first.send(incoming + left)
+    again.send(incoming + right)
+    return incoming
+}
+
+fn example() {
+    const (requests, input) = Channel<i64>(0)
+    const (sender, answers) = Channel<i64>(0)
+    var offset: i64 = 7000000000
+    const worker = go relay(sender, offset, input, sender, -offset)
+    offset = 41
+    requests.send(offset)
+    print(answers.recvOr(-1))
+    print(answers.recvOr(-1))
+    print(await worker)
+}
+
+example()
