@@ -133,6 +133,10 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
  * handle stays in the owner for close-only retry via xrt_value_root_drain. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings);
+/* A process entry can exit on blocking thread exhaustion. The optional
+ * temporary receiver and ordinary failure outcomes use the embedded boundary. */
+XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtExecutionFailure *,
+    XrtSynchronousRoot, void *context, XrtValueRoot *, XrtTempFailure *receiver);
 /* The host owns a stable descriptor and live context for the synchronous
  * call. The callback observes the request through that context. Neither the
  * Root nor a pending close retains the descriptor or the context. */

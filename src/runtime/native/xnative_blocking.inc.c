@@ -5,7 +5,10 @@
  *
  * xnative_blocking.inc.c - Hosted scheduler lease and dormant substitutes
  */
-enum { BLOCKING_DELAY_NS = 20000, BLOCKING_RECHECK_NS = 1000000, BLOCKING_SPARE_LIMIT = 2048 };
+enum { BLOCKING_DELAY_NS = 20000, BLOCKING_RECHECK_NS = 1000000,
+    BLOCKING_LIMIT = 2048, BLOCKING_MAX_LIMIT = 8192,
+    BLOCKING_STALL_NS = 100000000, BLOCKING_EXHAUSTED_NS = 1000000000,
+    BLOCKING_REPORT_NS = 250000000 };
 
 typedef struct XrtBlockingWorker {
     xr_thread_t thread;
@@ -19,12 +22,16 @@ typedef struct XrtBlockingPool {
     xr_mutex_t lock;
     xr_cond_t change;
     xr_thread_t monitor;
+    xr_thread_t reporter;
     XrtExecutionLoan execution;
     XrtBlockingWorker *workers;
+    XrtBlockingCall *calls;
     XrtExecutionFailure failure;
-    uint64_t owner, eligible;
-    unsigned worker_count, idle, blocked, returning, paused;
-    bool offered, closing, failed;
+    XrtBlockingLimits limits;
+    uint64_t owner, eligible, saturated_since;
+    unsigned worker_count, idle, inflight, blocked, returning, paused;
+    unsigned limit;
+    bool offered, closing, failed, terminating, reporter_started;
 } XrtBlockingPool;
 
 static bool blocking_demand(const XrtSingleScheduler *s) {
@@ -33,7 +40,24 @@ static bool blocking_demand(const XrtSingleScheduler *s) {
 }
 
 static bool blocking_can_substitute(const XrtBlockingPool *pool) {
-    return !pool->owner && !pool->returning && !pool->paused && pool->offered;
+    return !pool->owner && !pool->returning && !pool->paused && !pool->terminating && pool->offered;
+}
+
+/* While a thread can execute guest work, each call still inside the OS has
+ * been compensated by that lease, including when an original thread is the
+ * one returning the capacity. One last holder may block without a substitute. */
+static bool blocking_at_capacity(const XrtBlockingPool *pool) {
+    return pool->inflight > pool->limit;
+}
+
+static XrtBlockingLimits blocking_limits(XrtBlockingLimits limits) {
+    if (!limits.maximum || limits.maximum > BLOCKING_MAX_LIMIT) limits.maximum = BLOCKING_MAX_LIMIT;
+    if (!limits.initial) limits.initial = BLOCKING_LIMIT;
+    if (limits.initial > limits.maximum) limits.initial = limits.maximum;
+    if (!limits.increment) limits.increment = BLOCKING_LIMIT;
+    if (!limits.stalled_ns) limits.stalled_ns = BLOCKING_STALL_NS;
+    if (!limits.exhausted_ns) limits.exhausted_ns = BLOCKING_EXHAUSTED_NS;
+    return limits;
 }
 
 static uint64_t blocking_offer_delay(const XrtBlockingPool *pool) {
@@ -87,7 +111,7 @@ static void *blocking_worker(void *context) {
     XR_CHECK(thread != 0, "each scheduler lease has an operating system thread");
     xr_mutex_lock(&pool->lock);
     while (!pool->closing) {
-        if (!blocking_can_substitute(pool)) {
+        if (!blocking_can_substitute(pool) || blocking_at_capacity(pool)) {
             xr_cond_wait(&pool->change,&pool->lock);
             continue;
         }
@@ -135,6 +159,126 @@ static void blocking_start_spare(XrtBlockingPool *pool, XrtBillingOwner *billing
     ++pool->idle;
 }
 
+static bool blocking_has_ready_work(XrtSingleScheduler *s) {
+    if (s->first || xrt_single_timer_due(s)) return true;
+    XrtScalarPool *scalar = s->scalar_pool;
+    if (!scalar || !scalar->outstanding) return false;
+    xr_mutex_lock(&scalar->lock);
+    bool ready = scalar->done_first || scalar->queued;
+    xr_mutex_unlock(&scalar->lock);
+    return ready;
+}
+
+typedef struct XrtBlockingReportRow {
+    const char *operation;
+    const XrtSourceLocation *location;
+} XrtBlockingReportRow;
+
+static int blocking_call_order(const void *left, const void *right) {
+    const XrtBlockingReportRow *a = left, *b = right;
+    int name = strcmp(a->operation,b->operation);
+    if (name) return name;
+    const XrtSourceLocation *x = a->location, *y = b->location;
+    if (!x || !y) return (x != NULL) - (y != NULL);
+    size_t length = x->path_length < y->path_length ? x->path_length : y->path_length;
+    int path = memcmp(x->path,y->path,length);
+    if (path) return path;
+    if (x->path_length != y->path_length) return x->path_length < y->path_length ? -1 : 1;
+    if (x->line != y->line) return x->line < y->line ? -1 : 1;
+    return (x->column > y->column) - (x->column < y->column);
+}
+
+static void blocking_report_group(const XrtBlockingReportRow *row, size_t count) {
+    char number[64];
+    int length = snprintf(number,sizeof(number),"  %zu stopped in ",count);
+    if (length > 0 && (size_t)length < sizeof(number)) (void)xrt_io_write(2,number,(size_t)length);
+    (void)xrt_io_write(2,row->operation,strlen(row->operation));
+    const XrtSourceLocation *source = row->location;
+    if (source) {
+        (void)xrt_io_write(2," at ",4);
+        xrt_diagnostic_write_escaped(source->path,source->path_length);
+        length = snprintf(number,sizeof(number),":%" PRIu32 ":%" PRIu32,source->line,source->column);
+        if (length > 0 && (size_t)length < sizeof(number)) (void)xrt_io_write(2,number,(size_t)length);
+    }
+    (void)xrt_io_write(2,"\n",1);
+}
+
+static void *blocking_reporter(void *context) {
+    XrtBlockingPool *pool = context;
+    xr_mutex_lock(&pool->lock);
+    while (!pool->terminating && !pool->closing) xr_cond_wait(&pool->change,&pool->lock);
+    bool terminating = pool->terminating;
+    xr_mutex_unlock(&pool->lock);
+    if (!terminating) return NULL;
+
+    /* The fatal transition freezes the raw call list. Returning callers keep
+     * their tokens and the scheduler remains unowned until the process exits. */
+    XrtBlockingReportRow rows[BLOCKING_MAX_LIMIT + 1];
+    const XrtSourceMap *map = &pool->execution.map;
+    size_t used = 0;
+    for (const XrtBlockingCall *call = pool->calls; call; call = call->next) {
+        XR_CHECK(used < sizeof(rows)/sizeof(*rows),"at most one last caller can block without a substitute");
+        rows[used++] = (XrtBlockingReportRow){.operation=call->operation ? call->operation : "host call",
+            .location=call->source_id && call->source_id <= map->count ? &map->locations[call->source_id-1] : NULL};
+    }
+    const XrtSingleScheduler *s = pool->execution.tasks;
+    size_t waiting = 0;
+    for (size_t i = 0; i < s->capacity; ++i)
+        for (const XrtSingleTask *task = s->buckets[i]; task; task = task->hash_next)
+            waiting += task->state == TASK_QUEUED || task->state == TASK_WAITING || task->state == TASK_PARKED;
+    char message[224];
+    int length = snprintf(message,sizeof(message),
+        "[Fatal] E%04d: blocking call thread limit exhausted (%zu blocked, %zu tasks waiting, limit %u)\n",
+        XR_ERR_CORO_BLOCKING_EXHAUSTED,used,waiting,pool->limit);
+    if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
+    qsort(rows,used,sizeof(*rows),blocking_call_order);
+    for (size_t first = 0; first < used;) {
+        size_t end = first + 1;
+        while (end < used && blocking_call_order(rows+first,rows+end) == 0) ++end;
+        blocking_report_group(rows+first,end-first);
+        first = end;
+    }
+    xr_proc_self_abort(EXIT_FAILURE);
+}
+
+/* A terminal owned process cannot wait for unrelated C calls or for a full
+ * inherited stderr pipe. Let the reporter write while the monitor keeps the
+ * hard exit deadline. No embedding entry point selects this policy. */
+static XR_NORET void blocking_exhausted(XrtBlockingPool *pool, uint64_t started) {
+    pool->terminating = true;
+    xr_cond_broadcast(&pool->change);
+    while (pool->reporter_started) {
+        uint64_t now = xr_time_monotonic_ns();
+        if (now < started || now - started >= BLOCKING_REPORT_NS) break;
+        (void)xr_cond_wait_for_ns(&pool->change,&pool->lock,BLOCKING_REPORT_NS-(now-started));
+    }
+    xr_proc_self_abort(EXIT_FAILURE);
+}
+
+/* Checked only while no guest owns the scheduler. A clock failure does not
+ * turn admission backpressure into a spurious timeout. */
+static uint64_t blocking_capacity_wait(XrtBlockingPool *pool) {
+    if (!blocking_has_ready_work(pool->execution.tasks)) {
+        pool->saturated_since = 0;
+        return BLOCKING_RECHECK_NS;
+    }
+    uint64_t now = xr_time_monotonic_ns();
+    if (!now) return BLOCKING_RECHECK_NS;
+    if (!pool->saturated_since || now < pool->saturated_since) pool->saturated_since = now;
+    uint64_t elapsed = now - pool->saturated_since;
+    if (pool->limit == pool->limits.maximum) {
+        if (!pool->execution.tasks->exit_on_blocking_exhaustion) return 0;
+        if (elapsed >= pool->limits.exhausted_ns) blocking_exhausted(pool,now);
+        return pool->limits.exhausted_ns - elapsed;
+    }
+    if (elapsed < pool->limits.stalled_ns) return pool->limits.stalled_ns - elapsed;
+    unsigned room = pool->limits.maximum - pool->limit;
+    pool->limit += pool->limits.increment < room ? pool->limits.increment : room;
+    pool->saturated_since = 0;
+    xr_cond_broadcast(&pool->change);
+    return BLOCKING_RECHECK_NS;
+}
+
 /* Provisioning belongs to the monitor, never to the thread about to enter a
  * host call. The lease stays unclaimed under the mutex during provisioning,
  * so the execution billing callbacks remain serialized with guest work. */
@@ -142,7 +286,19 @@ static void *blocking_monitor(void *context) {
     XrtBlockingPool *pool = context;
     xr_mutex_lock(&pool->lock);
     while (!pool->closing) {
-        if (!blocking_can_substitute(pool) || pool->idle || pool->worker_count == BLOCKING_SPARE_LIMIT) {
+        if (!blocking_can_substitute(pool)) {
+            pool->saturated_since = 0;
+            xr_cond_wait(&pool->change,&pool->lock);
+            continue;
+        }
+        if (blocking_at_capacity(pool)) {
+            uint64_t delay = blocking_capacity_wait(pool);
+            if (delay) (void)xr_cond_wait_for_ns(&pool->change,&pool->lock,delay);
+            else xr_cond_wait(&pool->change,&pool->lock);
+            continue;
+        }
+        pool->saturated_since = 0;
+        if (pool->idle || pool->worker_count == pool->limits.maximum) {
             xr_cond_wait(&pool->change,&pool->lock);
             continue;
         }
@@ -160,7 +316,9 @@ static XrtBlockingPool *blocking_prepare(XrtSingleScheduler *s) {
     void *memory = NULL;
     if (xrt_managed_metadata_allocate(s->billing,sizeof(XrtBlockingPool),&memory) != XRT_MANAGED_OK) return NULL;
     XrtBlockingPool *pool = memory;
-    *pool = (XrtBlockingPool){.execution=xrt_execution_loan_capture(),.owner=xr_thread_current_id()};
+    *pool = (XrtBlockingPool){.execution=xrt_execution_loan_capture(),.owner=xr_thread_current_id(),
+        .limits=blocking_limits(s->blocking_limits)};
+    pool->limit = pool->limits.initial;
     XR_CHECK(pool->execution.tasks == s && pool->owner,"only a bound execution can publish a host call");
     xr_mutex_init(&pool->lock);
     xr_cond_init(&pool->change);
@@ -170,6 +328,8 @@ static XrtBlockingPool *blocking_prepare(XrtSingleScheduler *s) {
         xrt_managed_metadata_free(s->billing,pool,sizeof(*pool));
         return NULL;
     }
+    if (s->exit_on_blocking_exhaustion)
+        pool->reporter_started = xr_thread_create(&pool->reporter,blocking_reporter,pool);
     s->blocking_pool = pool;
     return pool;
 }
@@ -212,6 +372,11 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     xr_mutex_lock(&pool->lock);
     if (blocking_release(pool,call)) {
         ++pool->blocked;
+        ++pool->inflight;
+        call->next = pool->calls;
+        call->link = &pool->calls;
+        if (call->next) call->next->link = &call->next;
+        pool->calls = call;
         blocking_offer(pool,BLOCKING_DELAY_NS);
         xr_cond_broadcast(&pool->change);
     }
@@ -223,7 +388,17 @@ XR_FUNC void xrt_blocking_leave(void *context) {
     XrtBlockingPool *pool = call->pool;
     if (!pool) return;
     xr_mutex_lock(&pool->lock);
+    while (pool->terminating) xr_cond_wait(&pool->change,&pool->lock);
+    XR_CHECK(call->link && *call->link == call && pool->inflight,"only a published raw call may return");
+    *call->link = call->next;
+    if (call->next) call->next->link = call->link;
+    call->next = NULL;
+    call->link = NULL;
+    --pool->inflight;
+    /* The kernel returned even if the thread still has to wait for the lease. */
+    pool->saturated_since = 0;
     ++pool->returning;
+    xr_cond_broadcast(&pool->change);
     while (pool->owner) xr_cond_wait(&pool->change,&pool->lock);
     --pool->returning;
     --pool->blocked;
@@ -272,6 +447,8 @@ static void blocking_dispose(XrtSingleScheduler *s) {
     xr_cond_broadcast(&pool->change);
     xr_mutex_unlock(&pool->lock);
     XR_CHECK(xr_thread_join(pool->monitor,NULL) == 0,"retire the blocking monitor before its execution");
+    if (pool->reporter_started)
+        XR_CHECK(xr_thread_join(pool->reporter,NULL) == 0,"retire the unused blocking reporter before its execution");
     while (blocking_pending(s)) XR_CHECK(blocking_pause(s,false),"retirement waits for every host call to return");
     while (pool->workers) {
         XrtBlockingWorker *worker = pool->workers;

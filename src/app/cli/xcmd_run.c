@@ -14,6 +14,7 @@
 #include "xcli.h"
 #include "xcli_lir.h"
 #include "vm/register/xrbc_lir.h"
+#include "vm/register/xrbc_process.h"
 #include "shared/xr_value_format_core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,8 +125,8 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
         XrRbcStatus status = xr_rbc_program_prepare(program, NULL, 0, &execution);
         const char *backtrace=getenv("XRAY_BACKTRACE");
         if (status==XR_RBC_OK && backtrace && !strcmp(backtrace,"1")) xr_rbc_execution_enable_try_trace(execution);
-        XrRbcOutcome *outcome = status == XR_RBC_OK ? (receives_temp ?
-            xr_rbc_execution_run_receiving_temp(execution) : xr_rbc_execution_run(execution)) : NULL;
+        XrRbcOutcome *outcome = status == XR_RBC_OK ?
+            xr_rbc_execution_run_process_owned(execution, receives_temp) : NULL;
         if (status == XR_RBC_OK) status = xr_rbc_outcome_status(outcome);
         XrOsIoStatus retired = xr_rbc_execution_free(&execution);
         xr_rbc_program_destroy(program);

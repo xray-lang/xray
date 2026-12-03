@@ -11,10 +11,13 @@
 #include "xnative_execution.h"
 #include "xnative_blocking.h"
 #include "xray_native_values.h"
+#include "os/os_process_exit.h"
 #include "os/os_time.h"
+#include "shared/xerror_codes.h"
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "xnative_scalar_worker.inc.c"

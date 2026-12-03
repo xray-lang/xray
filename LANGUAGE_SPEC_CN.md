@@ -8847,6 +8847,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine 死锁 |
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel 已关闭 |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
+| `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
 
 ### 18.5 语法引导与内部错误
 

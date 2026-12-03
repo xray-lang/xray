@@ -11,35 +11,82 @@
 
 enum { BLOCKING_FIRST, BLOCKING_SECOND, BLOCKING_RELEASE, BLOCKING_PARTICIPANTS };
 
+typedef enum BlockingProbeMode {
+    BLOCKING_HANDOFF,
+    BLOCKING_CANCELLED,
+    BLOCKING_GROWTH,
+    BLOCKING_BACKPRESSURE,
+    BLOCKING_EXHAUSTION
+} BlockingProbeMode;
+
+static const uint64_t blocking_probe_deadline_ns = UINT64_C(5000000000);
+static const uint64_t blocking_probe_stalled_ns = UINT64_C(50000000);
+
 typedef struct BlockingProbe {
     XrtSingleScheduler *scheduler;
     xr_mutex_t lock;
     xr_cond_t ready;
     XrtTaskId tasks[BLOCKING_PARTICIPANTS];
     uint64_t threads[BLOCKING_PARTICIPANTS];
+    uint64_t second_block_ns;
     bool release[BLOCKING_RELEASE];
-    bool cancel_first;
+    bool second_waiting, first_returned;
+    BlockingProbeMode mode;
 } BlockingProbe;
 
 /* This stands in for a native call. Its synchronization has no guest effects
  * and deliberately does not depend on the scheduler it is testing. */
 static void blocking_probe_wait(BlockingProbe *probe, uint32_t role, uint64_t thread) {
     uint64_t start = xr_time_monotonic_ns();
-    const uint64_t limit = UINT64_C(5000000000);
     CHECK(xr_thread_current_id() == thread);
     xr_mutex_lock(&probe->lock);
+    if (role == BLOCKING_SECOND) {
+        probe->second_waiting = true;
+        xr_cond_broadcast(&probe->ready);
+    }
     while (!probe->release[role]) {
+        if (probe->mode == BLOCKING_EXHAUSTION) {
+            xr_cond_wait(&probe->ready,&probe->lock);
+            continue;
+        }
         uint64_t elapsed = xr_time_monotonic_ns() - start;
-        CHECK(elapsed < limit);
-        (void)xr_cond_wait_for_ns(&probe->ready, &probe->lock, limit - elapsed);
+        CHECK(elapsed < blocking_probe_deadline_ns);
+        (void)xr_cond_wait_for_ns(&probe->ready, &probe->lock, blocking_probe_deadline_ns - elapsed);
     }
     xr_mutex_unlock(&probe->lock);
+}
+
+static void *blocking_probe_return_first(void *context) {
+    BlockingProbe *probe = context;
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    while (!probe->second_waiting) {
+        uint64_t elapsed = xr_time_monotonic_ns() - start;
+        CHECK(elapsed < blocking_probe_deadline_ns);
+        (void)xr_cond_wait_for_ns(&probe->ready, &probe->lock, blocking_probe_deadline_ns - elapsed);
+    }
+
+    /* Hold both native calls while the third task is ready. The hard limit
+     * must keep that task queued until an existing guest thread returns. */
+    start = xr_time_monotonic_ns();
+    const uint64_t hold_ns = UINT64_C(35000000);
+    for (;;) {
+        CHECK(!probe->threads[BLOCKING_RELEASE]);
+        uint64_t elapsed = xr_time_monotonic_ns() - start;
+        if (elapsed >= hold_ns) break;
+        (void)xr_cond_wait_for_ns(&probe->ready, &probe->lock, hold_ns - elapsed);
+    }
+    probe->release[BLOCKING_FIRST] = true;
+    xr_cond_broadcast(&probe->ready);
+    xr_mutex_unlock(&probe->lock);
+    return NULL;
 }
 
 static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)args;
     BlockingProbe *probe = context;
     CHECK(!count && role < BLOCKING_PARTICIPANTS && xrt_execution_tasks() == probe->scheduler);
+    CHECK(probe->mode != BLOCKING_EXHAUSTION || role != BLOCKING_RELEASE);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
@@ -52,17 +99,26 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     xr_mutex_lock(&probe->lock);
     CHECK(!probe->threads[role]);
     probe->threads[role] = thread;
+    if (role == BLOCKING_SECOND) probe->second_block_ns = xr_time_monotonic_ns();
     if (role == BLOCKING_RELEASE) {
         CHECK(probe->threads[BLOCKING_FIRST] && probe->threads[BLOCKING_SECOND]);
-        if (probe->cancel_first)
+        if (probe->mode == BLOCKING_GROWTH) {
+            uint64_t now = xr_time_monotonic_ns();
+            CHECK(probe->second_block_ns && now >= probe->second_block_ns &&
+                now - probe->second_block_ns >= blocking_probe_stalled_ns);
+        }
+        if (probe->mode == BLOCKING_CANCELLED)
             CHECK(xrt_single_cancel(probe->scheduler,probe->tasks[BLOCKING_FIRST],1) == XRT_MANAGED_OK);
-        probe->release[BLOCKING_FIRST] = true;
+        if (probe->mode == BLOCKING_BACKPRESSURE) {
+            CHECK(probe->first_returned && thread == probe->threads[BLOCKING_FIRST]);
+            probe->release[BLOCKING_SECOND] = true;
+        } else probe->release[BLOCKING_FIRST] = true;
         xr_cond_broadcast(&probe->ready);
     }
     xr_mutex_unlock(&probe->lock);
 
     if (role != BLOCKING_RELEASE) {
-        XrtBlockingCall call = {0};
+        XrtBlockingCall call = {.operation="probe_wait",.source_id=1};
         xrt_blocking_enter(&call);
         CHECK(call.pool);
         blocking_probe_wait(probe, role, thread);
@@ -79,10 +135,11 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
          * original thread. Joining the substitute before resuming deadlocks. */
         xr_mutex_lock(&probe->lock);
         CHECK(!probe->release[BLOCKING_SECOND]);
-        probe->release[BLOCKING_SECOND] = true;
+        probe->first_returned = true;
+        if (probe->mode != BLOCKING_BACKPRESSURE) probe->release[BLOCKING_SECOND] = true;
         xr_cond_broadcast(&probe->ready);
         xr_mutex_unlock(&probe->lock);
-        if (probe->cancel_first) {
+        if (probe->mode == BLOCKING_CANCELLED) {
             /* The host call and its own frame retirement both complete before
              * the normal cancellation point observes the peer's request. */
             xrt_native_task_checkpoint(1);
@@ -91,26 +148,37 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     return (XrtTaskStep){.result.value=(int64_t)role + 1};
 }
 
-static void nested_blocking_handoff(void *mode) {
+static void nested_blocking_handoff(void *context) {
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
-    BlockingProbe probe = {.scheduler=scheduler,.cancel_first=mode && *(const bool *)mode};
+    BlockingProbeMode mode = context ? *(const BlockingProbeMode *)context : BLOCKING_HANDOFF;
+    if (mode == BLOCKING_GROWTH || mode == BLOCKING_BACKPRESSURE || mode == BLOCKING_EXHAUSTION)
+        scheduler->blocking_limits = (XrtBlockingLimits){.initial=1,.increment=1,
+            .maximum=mode == BLOCKING_GROWTH ? 2u : 1u,.stalled_ns=blocking_probe_stalled_ns,
+            .exhausted_ns=mode == BLOCKING_EXHAUSTION ? UINT64_C(100000000) : blocking_probe_deadline_ns};
+    BlockingProbe probe = {.scheduler=scheduler,.mode=mode};
     xr_mutex_init(&probe.lock);
     xr_cond_init(&probe.ready);
     uint64_t driver = xr_thread_current_id();
     for (uint32_t role = 0; role < BLOCKING_PARTICIPANTS; ++role)
         CHECK(xrt_single_spawn(scheduler, blocking_probe_task, &probe, role, NULL, 0,
             &probe.tasks[role]) == XRT_MANAGED_OK);
+    xr_thread_t observer = {0};
+    if (mode == BLOCKING_BACKPRESSURE)
+        CHECK(xr_thread_create(&observer,blocking_probe_return_first,&probe));
     for (uint32_t role = 0; role < BLOCKING_PARTICIPANTS; ++role) {
         XrtTaskResult result = {0};
         CHECK(xrt_single_await(scheduler,probe.tasks[role],&result) == XRT_MANAGED_OK);
-        if (role == BLOCKING_FIRST && probe.cancel_first)
+        if (role == BLOCKING_FIRST && mode == BLOCKING_CANCELLED)
             CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
         else CHECK(result.kind == XRT_TASK_VALUE && result.value == (int64_t)role + 1);
         CHECK(xrt_single_release(scheduler,probe.tasks[role]) == XRT_MANAGED_OK);
     }
-    CHECK(probe.threads[BLOCKING_FIRST] == driver && probe.threads[BLOCKING_SECOND] != driver &&
-        probe.threads[BLOCKING_RELEASE] != driver &&
+    CHECK(probe.threads[BLOCKING_FIRST] == driver && probe.threads[BLOCKING_SECOND] != driver);
+    if (mode == BLOCKING_BACKPRESSURE) {
+        CHECK(xr_thread_join(observer,NULL) == 0);
+        CHECK(probe.threads[BLOCKING_RELEASE] == driver);
+    } else CHECK(probe.threads[BLOCKING_RELEASE] != driver &&
         probe.threads[BLOCKING_RELEASE] != probe.threads[BLOCKING_SECOND]);
     CHECK(!scheduler->live && !scheduler->frames && !xrt_single_has_runnable(scheduler));
     xr_cond_destroy(&probe.ready);

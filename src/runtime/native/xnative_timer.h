@@ -44,6 +44,7 @@ XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *, uint64_t generation);
 /* A clock provider is borrowed for this execution. Install before first use. */
 XR_FUNC XrtManagedStatus xrt_single_timer_clock(struct XrtSingleScheduler *, XrtTimerClock);
 XR_FUNC bool xrt_single_timer_pending(const struct XrtSingleScheduler *);
+XR_FUNC bool xrt_single_timer_due(struct XrtSingleScheduler *);
 XR_FUNC void xrt_single_timer_step(struct XrtSingleScheduler *, bool idle);
 XR_FUNC void xrt_single_timer_dispose(struct XrtSingleScheduler *);
 #endif

@@ -618,8 +618,8 @@ XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFi
     if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtBoundClass binding = native_class(call->image, call->type, source);
     int64_t count;
-    XrOsIoStatus status = xrt_host_file_write(binding, xr_native_host_shape(callable),
-        call->file, call->data, call->offset, &count);
+    XrtHostFileWriteInput input = {call->file, call->data, call->offset};
+    XrOsIoStatus status = xrt_host_file_write(binding, xr_native_host_shape(callable), input, &count, source);
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
     return count;
 }

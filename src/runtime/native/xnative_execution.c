@@ -30,6 +30,7 @@
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
+#include <limits.h>
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -564,6 +565,7 @@ typedef struct XrtExecutionHooks {
     const XrtHostExecutionControl *control;
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
+    bool exit_on_blocking_exhaustion;
 } XrtExecutionHooks;
 
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
@@ -599,19 +601,42 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     return result;
 }
 
+static const char *execution_environment(const char *name, char *buffer, size_t capacity) {
+#if defined(_MSC_VER)
+    size_t length = 0;
+    return getenv_s(&length, buffer, capacity, name) == 0 && length ? buffer : NULL;
+#else
+    (void)buffer;
+    (void)capacity;
+    return getenv(name);
+#endif
+}
+
+static unsigned blocking_thread_setting(const char *name) {
+    char setting[32];
+    const char *digits = execution_environment(name, setting, sizeof(setting));
+    if (!digits) return 0;
+    unsigned value = 0;
+    for (; *digits; ++digits) {
+        if (*digits < '0' || *digits > '9') return 0;
+        unsigned digit = (unsigned)(*digits - '0');
+        if (value > (UINT_MAX - digit) / 10) return 0;
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
 static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
-#if defined(_MSC_VER)
     char setting[32];
-    size_t length=0;
-    const char *workers=getenv_s(&length,setting,sizeof(setting),"XRAY_WORKERS")==0 && length ? setting : NULL;
-#else
-    const char *workers=getenv("XRAY_WORKERS");
-#endif
+    const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
     char *end=NULL;
     long requested=workers ? strtol(workers,&end,10) : 0;
     XrtSingleScheduler tasks = {.values=strings,.sources=map,
-        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1};
+        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1,
+        .blocking_limits={.initial=blocking_thread_setting("XRAY_BLOCKING_THREADS"),
+            .maximum=blocking_thread_setting("XRAY_BLOCKING_THREADS_MAX")},
+        .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
     return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 
@@ -638,7 +663,8 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
+        .exit_on_blocking_exhaustion=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
     /* A completed run owns no rollback obligation. */
@@ -649,7 +675,8 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
+        .exit_on_blocking_exhaustion=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -687,7 +714,8 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     }
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
+        .exit_on_blocking_exhaustion=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -716,7 +744,8 @@ XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, X
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
+        .exit_on_blocking_exhaustion=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -747,6 +776,15 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
     XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations)};
     return run_bound(&map, failure, root, context, strings, hooks);
 }
+
+XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locations,
+    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
+    XrtTempFailure *receiver) {
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+        .exit_on_blocking_exhaustion=true};
+    return run_embedded_owned(locations, failure, root, context, strings, hooks);
+}
+
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     const XrtHostExecutionControl *control) {

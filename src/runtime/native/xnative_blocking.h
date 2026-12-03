@@ -17,6 +17,10 @@ struct XrtSingleTask;
 typedef struct XrtBlockingCall {
     struct XrtBlockingPool *pool;
     struct XrtSingleTask *task;
+    struct XrtBlockingCall *next;
+    struct XrtBlockingCall **link;
+    const char *operation;
+    uint32_t source_id;
     XrtManagedStrand strand;
     bool mask, driving;
 } XrtBlockingCall;
