@@ -510,7 +510,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         c_text(c, "};\n");
         c_format(c, "    XrtPlacePublication scalar_publication = {xrl_scalars_%" PRIu32 "_%" PRIu32 "_%" PRIu32 ", &values};\n", c->function.id, c->block, selected);
     }
-    c_format(c, "    XrtManagedStatus status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
+    c_format(c, "    XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
         c->function.id, c->block, selected, scalars && !private_scalars ? "&scalar_publication" : "NULL");
     if (home->direct_header_rows) c_text(c, ", &xrl_frame_locations");
     for (size_t a = 0; a < home->count && c_request_poll(c); ++a) {
@@ -525,7 +525,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         if (c->homes->values[transfer.target].owner_count) continue;
         c_text(c, ", &"); c_value(c, transfer.target); c_text(c, ", &"); c_value(c, transfer.source);
     }
-    c_text(c, ");\n    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+    c_text(c, ");\n    if (edge_status != XRT_MANAGED_OK) xrt_native_managed_failure(edge_status, ");
     if (source) c_format(c, "UINT32_C(%" PRIu32 ")", source);
     else c_text(c, "0");
     c_text(c, ");\n");
@@ -542,7 +542,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
     c_held_entry(c, edge, &target, offset);
-    if (offset) c_awaited_string(c, &target, source);
+    if (offset) c_awaited_owner(c, &target, source);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }

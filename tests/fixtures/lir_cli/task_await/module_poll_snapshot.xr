@@ -1,0 +1,20 @@
+fn word(n: i64) -> string { return "worker-${n}" }
+fn show(value: TaskResult<string,Never>?) {
+    if (value == null) { print("pending"); return }
+    match (value!) {
+        TaskResult.Success { value: text } => print(text),
+        TaskResult.Panic { info: _ } => print("panic"),
+        TaskResult.Error { error: _ } => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+var task = go word(27)
+var current = task.poll()
+show(current)
+print(await task)
+current = task.poll()
+const preserved = current
+show(current)
+current = null
+show(current)
+show(preserved)

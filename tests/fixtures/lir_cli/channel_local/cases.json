@@ -1,4 +1,5 @@
 {
+  "aggregate_endpoints": {"exit": 0, "stdout": "true\nmessage-27\nclosed\n", "stderr": ""},
   "buffer": {"exit": 0, "stdout": "1\nfalse\n0\n1\n42\n1\n3\n", "stderr": ""},
   "alias_close": {"exit": 0, "stdout": "1\n1\ntrue\n3\ntrue\n", "stderr": ""},
   "factory": {"exit": 0, "stdout": "0\n-42\n", "stderr": ""},

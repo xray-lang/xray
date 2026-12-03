@@ -23,9 +23,8 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
         XrXirStatus status=type_payload(types,(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE,budget);
         return status==XR_XIR_OK?xr_xir_compile_type_expression_shape(budget,types,type,0):status;
     }
-    /* The canonical Atomic carrier is an owned identity leaf; field storage
-     * retains that handle rather than copying the synchronized cell. */
-    if (node->kind==XR_XIR_TYPE_ATOMIC) return XR_XIR_OK;
+    /* Class fields retain the Atomic cell or directional endpoint identity. */
+    if (node->kind==XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(node->kind)) return XR_XIR_OK;
     if (node->kind==XR_XIR_TYPE_NULLABLE || node->kind==XR_XIR_TYPE_TUPLE) { *leaf=false; return XR_XIR_OK; }
     /* Hash containers own separately admitted dense storage. A class field
      * retains only that handle, so recursive identities stop at this edge. */

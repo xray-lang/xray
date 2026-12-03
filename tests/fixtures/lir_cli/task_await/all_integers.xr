@@ -1,0 +1,19 @@
+fn value(n: i64) -> i64 { return n }
+fn collect() {
+    var empty: Array<Task<i64, Never>> = []
+    const none = Task.all(empty)
+    print(len(none))
+    const a = go value(9)
+    const b = go value(17)
+    print(await b)
+    const ready = Task.all([b, a, b])
+    for (v in ready) { print(v) }
+    var tasks: Array<Task<i64, Never>> = []
+    for (i in 0..1024) { tasks.push(go value(i)) }
+    const values = Task.all(tasks)
+    var checksum: i64 = 0
+    for (i in 0..1024) { checksum += (i + 1) * values[i] }
+    print(len(values))
+    print(checksum)
+}
+collect()

@@ -1,0 +1,30 @@
+import time
+
+var stored: TaskResult<i64, Never>? = null
+
+fn worker(n: i64) -> i64 {
+    time.sleep(1)
+    return 77 / n
+}
+fn display(item: TaskResult<i64, Never>?) {
+    if (item == null) { print("nil"); return }
+    match (item!) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Panic { info } => { print(info.code); print(info.message) },
+        _ => print("other"),
+    }
+}
+fn setResult(n: i64) {
+    var task = go worker(n)
+    stored = task.awaitResult()
+}
+fn example() {
+    setResult(0)
+    const saved = stored
+    setResult(7)
+    display(stored)
+    stored = null
+    display(saved)
+    display(stored)
+}
+example()

@@ -843,8 +843,69 @@ static void payloadless_sum_state(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
+static void tagged_string_state(void) {
+    const XrtValueImageType rows[] = {
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_SUM,.size=sizeof(MaybeString),.alignment=alignof(MaybeString),
+            .dynamic_owners=1,.field_count=1,.sum_tag_size=1,.sum_payload=offsetof(MaybeString,value),.variant_count=2}
+    };
+    const XrtValueImageSlot field = {.type=1,.offset=offsetof(MaybeString,value)};
+    const XrtValueImageVariant variants[] = {{0,0},{0,1}};
+    const size_t owner_offset = 0;
+    const XrtValueImage values = {rows,2,&field,1,NULL,0,&owner_offset,1,NULL,0,variants,2};
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slot = {0,2,XRT_MODULE_SLOT_MUTABLE,0,sizeof(MaybeString),alignof(MaybeString)};
+    const XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,&slot,1,sizeof(MaybeString),alignof(MaybeString)};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = NULL;
+    XrtModuleState *state = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtBackingTypes setup = {0};
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_backing_types_init(billing,&setup));
+    OK(xrt_managed_root_new(billing,&root));
+    OK(xrt_managed_frame_enter(root,3,&frame));
+    OK(xrt_string_backing_create(frame,0,&setup,"old",3,0));
+    OK(xrt_string_backing_create(frame,1,&setup,"new",3,0));
+    MaybeString previous = {1,borrow(frame,0)}, next = {1,borrow(frame,1)}, invalid = {2,NULL};
+    XrtModuleRef *ref = NULL;
+    OK(xrt_module_begin(state,0));
+    BAD(xrt_module_construct(state,0,&invalid,&ref));
+    OK(xrt_module_construct(state,0,&previous,&ref));
+    OK(xrt_module_publish(ref));
+    OK(xrt_module_ready(state,0));
+    BAD(xrt_module_replace(ref,&invalid));
+    int64_t scalar = 9;
+    OK(xrt_array_backing_i64_create(frame,2,&setup,&scalar,1,1));
+    MaybeString wrong_family = {1,borrow(frame,2)};
+    BAD(xrt_module_replace(ref,&wrong_family));
+    CHECK(atomic_load(&wrong_family.value->references) == 1);
+    int32_t before = atomic_exchange(&next.value->references,INT32_MAX);
+    CHECK(xrt_module_replace(ref,&next) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&next.value->references,before);
+    BAD(xrt_module_copy(ref,&next));
+    CHECK(next.tag == 1 && next.value == borrow(frame,1));
+    CHECK(atomic_load(&previous.value->references) == 2 && atomic_load(&next.value->references) == before);
+    MaybeString snapshot = {0};
+    OK(xrt_module_copy(ref,&snapshot));
+    OK(xrt_module_replace(ref,&next));
+    CHECK(snapshot.tag == 1 && snapshot.value == previous.value && atomic_load(&previous.value->references) == 2);
+    const XrtValuePlan *plan = NULL;
+    OK(xrt_module_layout_plan(layout,2,&plan));
+    xrt_value_drop(plan,&snapshot);
+    xrt_module_state_drop(&state);
+    CHECK(atomic_load(&previous.value->references) == 1 && atomic_load(&next.value->references) == before);
+    xrt_module_layout_drop(&layout);
+    OK(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&setup);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
+}
 int main(void) {
-    payloadless_sum_state(); mixed_scalar_group();
+    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();

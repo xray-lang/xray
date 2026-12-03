@@ -260,7 +260,8 @@ static void c_task_frame(LirC *c) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
     if (f->error || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 &&
-            f->result != XR_LIR_U64 && f->result != XR_LIR_STRING)) {
+            f->result != XR_LIR_U64 && f->result != XR_LIR_STRING &&
+            !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_I64))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");
         return;
     }
@@ -454,8 +455,8 @@ static void c_task_worker(LirC *c, bool may_suspend) {
             owned ? ", context" : count ? ", args" : "", has_state ? ", xrt_native_worker_state()" : "");
         return;
     }
-    bool string = c->view.result == XR_LIR_STRING;
-    if (string) {
+    const char *owner_kind = c_task_owner_kind(c->view.result);
+    if (owner_kind) {
         c_text(c, "    static const size_t offsets[] = {0, sizeof(XrtManagedHeader *)};\n"
             "    static const XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=2 * sizeof(XrtManagedHeader *),"
             " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
@@ -466,7 +467,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     } else c_text(c, c->view.result == XR_LIR_UNIT ? "    " : "    int64_t value = ");
     c_function_name(c, c->function.id);
     c_text(c, "(");
-    if (string) c_format(c, "(XrlLanding_%u){landing, 0, 1, slots, slots + 1}%s", c->function.id,
+    if (owner_kind) c_format(c, "(XrlLanding_%u){landing, 0, 1, slots, slots + 1}%s", c->function.id,
         count || has_state ? ", " : "");
     if (owned) c_text(c, "context");
     else for (uint32_t a = 0; a < count; ++a) {
@@ -476,14 +477,14 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     }
     if (has_state) c_text(c, count ? ", xrt_native_worker_state()" : "xrt_native_worker_state()");
     bool step = may_suspend || owned || mixed;
-    if (string) {
+    if (owner_kind) {
         c_text(c, ");\n    XrtManagedHeader *value = NULL;\n"
             "    status = xrt_managed_slot_take(landing, 0, &value);\n"
             "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
             "    status = xrt_managed_frame_leave(root, landing);\n"
             "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(value); xrt_native_managed_failure(status, 0); }\n");
-        c_text(c, step ? "    return (XrtTaskStep){.result={.kind=XRT_TASK_STRING, .string=value}};\n}\n" :
-            "    return (XrtTaskResult){.kind=XRT_TASK_STRING, .string=value};\n}\n");
+        c_format(c, step ? "    return (XrtTaskStep){.result={.kind=%s, .managed=value}};\n}\n" :
+            "    return (XrtTaskResult){.kind=%s, .managed=value};\n}\n", owner_kind);
         return;
     }
     c_text(c, ");\n    return ");
@@ -1038,6 +1039,6 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t target = v->edges[0].target;
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
-    if (produced && v->type != XR_LIR_STRING) c_format(c, "    v%" PRIu32 " = dependency.value;\n", f->blocks[target - 1].parameters[0]);
+    if (produced && !c_task_owner_kind(v->type)) c_format(c, "    v%" PRIu32 " = dependency.value;\n", f->blocks[target - 1].parameters[0]);
     c_edge(c, &v->edges[0], 1, site, produced);
 }

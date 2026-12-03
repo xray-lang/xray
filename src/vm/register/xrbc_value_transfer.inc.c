@@ -120,7 +120,8 @@ static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueC
         if (create) {
             for (uint32_t p=0; p<access.count; ++p)
                 if (state->state[code->locations[args[p]].index]!=RBC_TASK_OWNED) return false;
-        } else if (access.index==XR_LIR_ARRAY_OP_GET || access.index==XR_LIR_ARRAY_OP_TASK_FIRST) {
+        } else if (access.index==XR_LIR_ARRAY_OP_GET || access.index==XR_LIR_ARRAY_OP_TASK_FIRST ||
+            access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
             RbcValueEdgeState array;
             uint32_t slot=code->locations[access.result].index;
             if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,args[0],&array) ||
@@ -198,7 +199,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE || rbc_value_flow_bits(state,code,code->arguments[access.first])) &&
             (access.operation!=XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || rbc_value_flow_bits(state,code,access.index)) &&
             (!access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}));
-    case XR_RBC_VALUE_TASK_STRING_RESULT:
+    case XR_RBC_VALUE_TASK_STRING_RESULT: case XR_RBC_VALUE_TASK_ARRAY_RESULT:
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: {
         uint32_t slot=code->locations[access.result].index;

@@ -168,6 +168,8 @@ static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) 
         !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
         xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
 }
+/* Read the tag width of an admitted sum plan from its aligned storage. */
+XR_FUNC uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *, const unsigned char *);
 /* The caller supplies a bound payloadless sum plan and its complete bytes. */
 XR_FUNC bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *, const void *);
 /* The walk recurses once per nested dynamic sum; deeper plans are rejected. */

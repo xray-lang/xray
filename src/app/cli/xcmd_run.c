@@ -41,7 +41,7 @@ static void run_try_trace(const XrRbcOutcome *outcome) {
     }
 }
 
-static int run_report(const XrRbcOutcome *outcome, XrRbcStatus status) {
+static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
     if (status == XR_RBC_OK) return XR_CLI_EXIT_OK;
     XrtArithmeticPanic panic;
     XrtTempFailure temp = {0};

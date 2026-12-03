@@ -1,0 +1,9 @@
+fn number(n: i64) -> i64 { return n }
+fn example(change: bool) {
+    const first = go number(1)
+    const second = go number(2)
+    var selected = first
+    if (change) { selected = second }
+    print(await selected)
+}
+example(true)

@@ -484,12 +484,14 @@ XR_RBC_CASE(TASK_AWAIT) {
     }
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
-    if (XR_RBC_C() == XR_RBC_AWAIT_STRING) {
+    if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
+        XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-        if (!activation || activation->depth != stack->depth || activation->awaited_string ||
-            value.kind != XRT_TASK_STRING || !value.string) return XR_RBC_INVALID;
-        if (!xrt_managed_retain(value.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
-        activation->awaited_string = value.string;
+        if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
+            value.kind != expected || !value.managed) return XR_RBC_INVALID;
+        if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        activation->awaited_owner = value.managed;
+        activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
         XR_RBC_NEXT();
     }
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;

@@ -96,6 +96,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 || field == XR_LIR_F64 ||
+            xr_lir_channel_endpoint(field) ||
             (class_type && ((field == XR_LIR_ARRAY && xr_lir_class_array_element_supported(element)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field))) ||
@@ -205,6 +206,12 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             ++frame->next;
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
+            /* Class fields have a narrower storage contract than local and module values. */
+            if (class_field && child->kind == XR_XIR_TYPE_NULLABLE &&
+                xr_xir_type_is_enum(c->source->types, child->element)) {
+                good = lower_unsupported(c, "Nullable payload has no inline POD layout");
+                break;
+            }
             if (class_field && xr_xir_type_is_enum(c->source->types, dependency)) {
                 XrXirTypeDescription marker = {0};
                 if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),

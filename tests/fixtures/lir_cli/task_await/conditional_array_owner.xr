@@ -1,0 +1,14 @@
+fn worker() -> i64 { return 7 }
+fn run(count: i64) {
+    const jobs = [go worker()]
+    if (count < 2) {
+        const saved = jobs[0]
+        print(await saved)
+        print(await saved)
+    } else {
+        const other = jobs[0]
+        print(await other)
+        print(await other)
+    }
+}
+run(1)
