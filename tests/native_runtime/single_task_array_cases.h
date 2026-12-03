@@ -59,7 +59,34 @@ static void task_array_owners(void *context) {
     CHECK(xrt_native_task_array_length(current,1)==4);
     check_task_array_read_rejected(current,-1);
     check_task_array_read_rejected(current,4);
-    XrtTaskId a=xrt_native_task_array_get(old,1,1), b=xrt_native_task_array_get(current,3,1);
+    /* The unique backing is full. Both allocation denial and an invalid
+     * appended handle must leave all four existing owners intact. */
+    xrt_billing_owner_fail_after(s->billing,0);
+    denied=xrt_native_task_array_push_checked(binding,frame,2,id);
+    CHECK(denied==XRT_MANAGED_OOM || denied==XRT_MANAGED_LIMIT);
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(xrt_native_task_array_push_checked(binding,frame,2,0)==XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *grown=NULL;
+    CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK && grown==current);
+    CHECK(xrt_native_task_array_length(grown,1)==4);
+    int64_t other_arg=7;
+    XrtTaskId other=xrt_native_task_spawn(scalar,&other_arg,1,1);
+    xrt_native_task_array_push(binding,frame,2,other,1);
+    xrt_native_task_release(other,1);
+    grown=NULL;
+    CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK);
+    CHECK(xrt_native_task_array_length(grown,1)==5 && xrt_native_task_array_length(old,1)==2);
+    XrtTaskId last=xrt_native_task_array_get(grown,4,1);
+    CHECK(xrt_native_task_await(last,1).value==7);
+    xrt_native_task_release(last,1);
+    /* Grow again with an item already owned by multiple transferred rows. */
+    for (size_t i=0;i<4;++i) xrt_native_task_array_push(binding,frame,2,id,1);
+    grown=NULL;
+    CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK && xrt_native_task_array_length(grown,1)==9);
+    last=xrt_native_task_array_get(grown,8,1);
+    CHECK(last==id);
+    xrt_native_task_release(last,1);
+    XrtTaskId a=xrt_native_task_array_get(old,1,1), b=xrt_native_task_array_get(grown,3,1);
     xrt_native_task_release(id,1);
     CHECK(xrt_managed_slot_drop(frame,0)==XRT_MANAGED_OK && xrt_managed_slot_drop(frame,1)==XRT_MANAGED_OK);
     CHECK(a==b && xrt_native_task_await(a,1).value==42);
