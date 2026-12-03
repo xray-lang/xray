@@ -34,8 +34,12 @@ typedef struct XrtScalarPool {
     /* Only the owner mutates the free list and the outstanding count. */
     XrtScalarJob *free;
     uint32_t outstanding;
-    XrtScalarLane lanes[];
 } XrtScalarPool;
+_Static_assert(_Alignof(XrtScalarPool)>=_Alignof(XrtScalarLane),
+    "worker lanes follow their aligned pool header");
+static XrtScalarLane *scalar_lanes(XrtScalarPool *pool) {
+    return (XrtScalarLane *)(pool+1);
+}
 
 static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *arguments, uint32_t count) {
     return function(arguments,count);
@@ -83,7 +87,7 @@ static void scalar_pool_destroy(XrtBillingOwner *billing, XrtScalarPool *pool) {
     xr_cond_broadcast(&pool->work);
     xr_mutex_unlock(&pool->lock);
     for (uint32_t i=0;i<pool->created;++i)
-        XR_CHECK(xr_thread_join(pool->lanes[i].thread,NULL)==0,"borrowed task arguments outlive their executors");
+        XR_CHECK(xr_thread_join(scalar_lanes(pool)[i].thread,NULL)==0,"borrowed task arguments outlive their executors");
     xr_cond_destroy(&pool->completion);
     xr_cond_destroy(&pool->work);
     xr_mutex_destroy(&pool->lock);
@@ -102,12 +106,12 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     xr_cond_init(&pool->work);
     xr_cond_init(&pool->completion);
     for (uint32_t i=0;i<count;++i) {
-        XrtScalarJob *job=&pool->lanes[i].job;
+        XrtScalarJob *job=&scalar_lanes(pool)[i].job;
         job->next=pool->free;
         pool->free=job;
     }
     for (uint32_t i=1;i<count;++i) {
-        if (!xr_thread_create(&pool->lanes[pool->created].thread,scalar_worker_main,pool)) {
+        if (!xr_thread_create(&scalar_lanes(pool)[pool->created].thread,scalar_worker_main,pool)) {
             scalar_pool_destroy(s->billing,pool);
             return XRT_MANAGED_OOM;
         }
