@@ -1,0 +1,9 @@
+import time
+
+fn observe() {
+    print(Task.isMain())
+    time.sleep(1)
+    print(Task.isMain())
+}
+
+go(main) observe()

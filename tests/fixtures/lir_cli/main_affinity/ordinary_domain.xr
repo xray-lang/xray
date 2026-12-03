@@ -1,0 +1,10 @@
+fn ordinary() -> bool { return Task.isMain() }
+
+fn run() {
+    print(Task.isMain())
+    const work = go ordinary()
+    print(await work)
+    print(Task.isMain())
+}
+
+run()
