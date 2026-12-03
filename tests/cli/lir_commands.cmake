@@ -583,7 +583,8 @@ add_test(NAME test_lir_cli_task_await
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
-set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+# The lane builds each native fixture serially, with a 30-second limit per command.
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine")
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
