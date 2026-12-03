@@ -25,13 +25,14 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - run: cmake --preset default
       - run: cmake --build build --parallel 4 --target xray
-      - run: python scripts/diagnostics/spawn_windows/measure.py
+      - run: python scripts/diagnostics/spawn_windows/waits.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-spawn-phases-${{ github.sha }}
           path: |
-            measurements/phases.json
+            measurements/waits.json
+            measurements/observer.patch
             measurements/spawn/*.c
             measurements/spawn/*.xr
             measurements/spawn/*.go
