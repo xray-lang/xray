@@ -34,7 +34,9 @@ static bool c_timeout_step_signature(const LirC *c, uint32_t id) {
 
 static bool c_timeout_root_invoke(const LirC *c, uint32_t caller, uint32_t callee) {
     const XrLirModule *module = c->request->module;
-    if ((c->seen[caller - 1] & LIR_C_TASK_BODY) || !c_timeout_step_signature(c,callee)) return false;
+    if (c_task_step(c,caller) || !c_task_step(c,callee) || !c_timeout_step_signature(c,callee) ||
+        (c->seen[callee - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) ||
+        (c->callable_used && c->callable_used[callee - 1])) return false;
     /* A typed initializer can be invoked only by the startup entry. Its
      * synchronous body therefore drives a nested step from the same root. */
     return caller == c->request->entry.id ? module->functions[callee - 1].initializer_module != 0 :
@@ -165,7 +167,10 @@ static void c_task_calls(LirC *c) {
                         continue;
                     }
                     if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAY_SUSPEND)) continue;
-                    if (v->op == XR_LIR_INVOKE && c_timeout_root_invoke(c,id,v->callee)) continue;
+                    if (v->op == XR_LIR_INVOKE && c_timeout_root_invoke(c,id,v->callee)) {
+                        c->seen[v->callee - 1] |= LIR_C_TIMEOUT_ROOT_STEP;
+                        continue;
+                    }
                     if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
@@ -347,7 +352,8 @@ static void c_task_frame(LirC *c) {
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
-    if ((f->error && !c_timeout_step_signature(c,c->function.id)) || (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 &&
+    if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP)) ||
+        (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 &&
             f->result != XR_LIR_U64 && f->result != XR_LIR_STRING &&
             !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_I64))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");

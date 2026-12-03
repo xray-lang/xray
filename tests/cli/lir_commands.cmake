@@ -562,7 +562,7 @@ add_test(NAME test_lir_cli_g11_observation
         --case timeout_unit --case timeout_unit_uncaught --case timeout_unit_caught
         --case timeout_unit_owned --case timeout_unit_active_defer
         --case timeout_success --case timeout_expired --case timeout_parenthesized_read --case timeout_i64_limits
-        --case timeout_i64_nested_error --case timeout_i64_cancelled_input
+        --case timeout_i64_nested_error --case timeout_i64_cancelled_input --case timeout_i64_typed_worker
         --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-g11-observation)
 set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")

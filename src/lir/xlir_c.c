@@ -46,7 +46,8 @@ typedef struct LirCConstructedType {
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
-    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u };
+    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
+    LIR_C_TIMEOUT_ROOT_STEP = 32768u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -1602,7 +1603,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
-    if (c_task_step(c,v->callee) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
+    if ((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
         c_text(c,"    "); c_value(c,failure.parameters[0]);
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
         c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
@@ -1978,7 +1979,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
         return;
     }
-    if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c,c->function.id) && c_timeout_step_signature(c,c->function.id)) {
+    if (v->op == XR_LIR_RETURN_ERROR && (c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP)) {
         c_values_leave(c,0);
         c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=1}};\n");
         return;

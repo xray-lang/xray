@@ -10,6 +10,7 @@
   "timeout_i64_limits": {"exit": 0, "stdout": "-9223372036854775808\n9223372036854775807\nexpired\n", "stderr": ""},
   "timeout_i64_nested_error": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
   "timeout_i64_cancelled_input": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:4:1-4:1\n"},
+  "timeout_i64_typed_worker": {"lowering_error": ":7:9: go Task result or error type is not supported by LIR lowering yet"},
   "timeout_unit": {"exit": 0, "stdout": "unit\n", "stderr": ""},
   "timeout_unit_uncaught": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
   "timeout_unit_caught": {"exit": 0, "stdout": "expired\n", "stderr": ""},
