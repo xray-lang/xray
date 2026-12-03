@@ -1,0 +1,28 @@
+import time
+
+fn callback(bias: u64, trip: u64) -> fn(u64) -> u64 {
+    return fn(n: u64) -> u64 {
+        if (n == trip) { time.sleep(1) }
+        return n + bias
+    }
+}
+fn ready() -> fn(u64) -> u64 {
+    return fn(n: u64) -> u64 { return n }
+}
+fn sum(data: Array<u64>, transform: fn(u64) -> u64) -> u64 {
+    var total: u64 = 0
+    for (n in data) { total += transform(n) }
+    return total
+}
+fn trial() {
+    var values: Array<u64> = []
+    values.push(3)
+    values.push(4)
+    const bias: u64 = 9223372036854775808
+    print(sum(values, callback(bias, 3)))
+    print(sum(values, ready()))
+    const high = callback(bias, 4)
+    print(high(4))
+    print(high(5))
+}
+trial()

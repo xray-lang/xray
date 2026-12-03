@@ -1093,7 +1093,7 @@ static void c_signature(LirC *c, bool definition) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
         bool mixed = xr_lir_task_mixed_parameters(count, c->view.parameter_types);
-        if (c_step_has_callable(c, count, c->view.parameter_types)) {
+        if (c_step_typed_arguments(c, count, c->view.parameter_types)) {
             if (!definition) {
                 c_text(c, "typedef struct {");
                 for (uint32_t p = 0; p < count; ++p)
@@ -1605,7 +1605,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
                 XrLirInstructionView user = *v;
                 user.operand_count = xr_lir_worker_arguments(callee->parameter_count, callee->parameter_types);
-                if (c_step_has_callable(c, user.operand_count, callee->parameter_types)) {
+                if (c_step_typed_arguments(c, user.operand_count, callee->parameter_types)) {
                     c_format(c, "&(XrlStepArgs%" PRIu32 "){", v->callee);
                     for (uint32_t p = 0; p < user.operand_count; ++p) {
                         if (p) c_text(c, ", ");
@@ -1655,7 +1655,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
         c_values_leave(c, 0);
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
-        if (v->operand_count) { c_text(c, ", .value="); c_value(c, v->operands[0]); }
+        if (v->operand_count) {
+            bool wide = c->view.result == XR_LIR_U64;
+            c_text(c, wide ? ", .value=xrt_task_scalar_from_u64(" : ", .value=");
+            c_value(c, v->operands[0]);
+            if (wide) c_text(c, ")");
+        }
         c_text(c, "}};\n"); return;
     }
     if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
