@@ -30,11 +30,13 @@
 
 ## 4. 实施前有限政策核对
 
+公开 `JSON.parse<f64>` 对符合 JSON 数字语法的输入按 binary64 的最近值舍入，中点取偶数。正负上溢均报告类型化范围错误。下溢产生的非零次正规数保留其舍入值，舍入到零时保留输入符号。例如，`1e309` 和 `-1e309` 产生范围错误，`1e-400` 得到 `+0.0`，`-1e-400` 得到 `-0.0`。此条款仅规定显式浮点解析。
+
 下列是静态旧行为线索，不是本任务已选的新规则，也不是动态验证结论；只就冲突／空缺补齐最小决定，不能重问第 2 节。
 
 | 接缝 | 当前事实及需冻结的边界 |
 |---|---|
-| 数值范围与类别 | 旧通用 C parser 对整数字面量先 strtoll，越界转 f64；普通 `jsonInteger` helper 对 i64 越界返回 None，`jsonFloat` helper拒非有限结果。这是不同目标／入口，不能机械当同一规则。明确动态 parse 对 `9223372036854775808`／`1e400`、typed parse 对越界和 int／float 类别的转换；不新增 BigInt／任意精度 arm。 |
+| 数值范围与类别 | 旧通用 C parser 对整数字面量先 strtoll，越界转 f64；普通 `jsonInteger` helper 对 i64 越界返回 None，`jsonFloat` helper 拒绝非有限结果。待明确动态 parse 对 `9223372036854775808`／`1e400` 的处理、其它 typed 数值目标的范围，以及 int／float 类别的转换；不新增 BigInt／任意精度 arm。 |
 | 负零、非有限与序列化 | 旧路径用 strtod 和 `%g`，`-0` 走整数路径会丢负号，`-0.0` 属浮点；旧 stringify 将 NaN／Infinity 写 null。规范七 arm 未精确定义全部往返词形与非有限策略。冻结 `-0/-0.0/1/1.0` 的 kind／数值／输出预期及非有限是拒绝还是既定转换；不能凭宿主 libc 输出反推新黄金。 |
 | 重复解码 key | L0 DOM 保留重复 member；旧动态运行时经 Map set 覆盖；ordinary exact-schema helper明确拒 unknown／duplicate／missing。分别明确动态 Object 和 typed 目标对 `{"a":1,"\u0061":2}` 的行为，不能把词面不同当两个 decoded key，也不为 Map 别名保多值隐表。 |
 | 精确业务失败 | 明确 parse／typed mismatch／require／set 的 error enum 与签名，既有 Optional 失配规则保持；真正资源失败、取消和 panic 独立。不从旧 wrapper 的 PanicInfo 运输推定目标错误 API。 |
