@@ -10,7 +10,7 @@ permissions:
 env:
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
-  PRODUCT_SHA: cabf1b6cd9ec070e4c73d4e966e593242c13b1c8
+  PRODUCT_SHA: 36a4c9cd17dc60ba702bc0bf5228b7ac3a57cdbf
 
 jobs:
   measure:
