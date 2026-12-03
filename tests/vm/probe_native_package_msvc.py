@@ -94,6 +94,7 @@ def coff_facts(data):
     string_size, = read(data, strings, '<I')
     names = span(data, strings, string_size)
     bridge = None
+    external = []
     index = 0
     while index < symbol_count:
         name, value, section, symbol_type, storage, auxiliaries = read(data, symbols + index * 18, '<8sIhHBB')
@@ -103,14 +104,17 @@ def coff_facts(data):
             if not 4 <= position < len(names) or end == -1:
                 raise ProbeError('invalid COFF symbol name')
             name = names[position:end]
-        if name.rstrip(b'\0') == BRIDGE:
+        name = name.rstrip(b'\0')
+        if section > 0 and storage == 2:
+            external.append(name.decode('ascii'))
+        if name == BRIDGE:
             if bridge is not None or not 0 < section <= count or storage != 2 or not symbol_type & 0x20:
                 raise ProbeError('invalid exact COFF bridge symbol')
             bridge = (rows[section - 1], value)
         index += 1 + auxiliaries
     if index != symbol_count or bridge is None:
         raise ProbeError('missing or invalid COFF symbol records')
-    return rows, bridge
+    return rows, bridge, external
 
 
 def pe_facts(data):
@@ -132,13 +136,51 @@ def pe_facts(data):
     return flags, entry, directories, rows
 
 
-def pe_span(data, rows, rva, size):
+def pe_section(rows, rva, size):
     matches = [row for row in rows if 0 <= rva - row.rva <= min(row.raw_size, row.virtual_size)
                and size <= min(row.raw_size, row.virtual_size) - (rva - row.rva)]
     if len(matches) != 1:
         raise ProbeError('PE RVA does not identify exactly one file-backed section')
     row, = matches
+    return row
+
+
+def pe_span(data, rows, rva, size):
+    row = pe_section(rows, rva, size)
     return span(data, row.raw + rva - row.rva, size)
+
+
+def debug_records(data, rows, directory):
+    def rdata(rva, size):
+        row = pe_section(rows, rva, size)
+        if not row.flags & READ or row.flags & (WRITE | EXECUTE):
+            raise ProbeError('PE debug records must belong to read-only non-executable data')
+        return row, span(data, row.raw + rva - row.rva, size)
+
+    rva, size = directory
+    if size not in (28, 56):
+        raise ProbeError('unexpected PE debug directory size')
+    _, records = rdata(rva, size)
+    kinds = []
+    for offset in range(0, size, 28):
+        characteristics, _, major, minor, kind, count, address, pointer = read(records, offset, '<IIHHIIII')
+        if characteristics or major or minor:
+            raise ProbeError('unexpected PE debug record header')
+        kinds.append(kind)
+        if not count and not address and not pointer and kind == 16:
+            continue
+        if not count or not address or not pointer:
+            raise ProbeError('incomplete PE debug record location')
+        row, payload = rdata(address, count)
+        if pointer != row.raw + address - row.rva:
+            raise ProbeError('inconsistent PE debug record location')
+        if kind == 16 and (count < 4 or read(payload, 0, '<I')[0] != count - 4):
+            raise ProbeError('inconsistent PE reproducibility digest')
+    # Only the selected linkers' reproducibility metadata is expected here.
+    # POGO contribution records describe the link and do not authorize code.
+    if kinds not in ([16], [13, 16]):
+        raise ProbeError('unexpected PE debug record types')
+    return kinds
 
 
 def export_rva(data, rows, directory):
@@ -166,7 +208,7 @@ def bounded_read(path):
 
 def inspect_pair(object_path, image_path=None):
     obj = bounded_read(object_path)
-    object_rows, (object_text, object_entry) = coff_facts(obj)
+    object_rows, (object_text, object_entry), external = coff_facts(obj)
     rejections = []
     if any(row.name == '.drectve' and span(obj, row.raw, row.raw_size).strip(b' \0\t\r\n')
            for row in object_rows):
@@ -175,11 +217,17 @@ def inspect_pair(object_path, image_path=None):
         rejections.append('object_relocations')
     if any(row.flags & WRITE and row.raw_size for row in object_rows):
         rejections.append('object_writable')
-    if ([row for row in object_rows if row.flags & CODE and row.raw_size] != [object_text] or
-            not 0 <= object_entry < object_text.raw_size):
+    if external != [BRIDGE.decode()]:
+        rejections.append('object_external_symbols')
+    code = span(obj, object_text.raw, object_text.raw_size)
+    executable_objects = [row for row in object_rows if row.flags & (CODE | EXECUTE) and row.raw_size]
+    if (object_text not in executable_objects or not 0 <= object_entry < object_text.raw_size or
+            any(row.name not in ('.text', '.text$mn') or row.flags & (CODE | EXECUTE) != (CODE | EXECUTE) or
+                span(obj, row.raw, row.raw_size) != code for row in executable_objects)):
         rejections.append('object_text')
     facts = {'object_sha256': sha256(obj).hexdigest(), 'object_sections': [row._asdict() for row in object_rows],
-             'object_entry': object_entry, 'rejections': rejections}
+             'object_entry': object_entry, 'object_code_sha256': sha256(code).hexdigest(),
+             'object_external_symbols': external, 'rejections': rejections}
     if image_path is None:
         return facts
 
@@ -191,8 +239,10 @@ def inspect_pair(object_path, image_path=None):
         rejections.append('image_entry')
     rejections.extend(f'image_{name}' for name in directories if name not in ('exports', 'debug'))
     if 'debug' in directories:
-        rva, size = directories['debug']
-        if size != 28 or read(pe_span(image, rows, rva, size), 12, '<I')[0] != 16:
+        try:
+            facts['debug_types'] = debug_records(image, rows, directories['debug'])
+        except ProbeError as error:
+            facts['debug_error'] = str(error)
             rejections.append('image_debug')
     if any(row.flags & WRITE and row.virtual_size for row in rows):
         rejections.append('image_writable')
@@ -211,8 +261,7 @@ def inspect_pair(object_path, image_path=None):
         rejections.append('image_text')
     elif entry is not None:
         text, = executable
-        code = span(obj, object_text.raw, object_text.raw_size)
-        if (entry != text.rva + object_entry or len(code) > min(text.raw_size, text.virtual_size)
+        if (entry != text.rva + object_entry or len(code) != text.virtual_size or len(code) > text.raw_size
                 or span(image, text.raw, len(code)) != code):
             rejections.append('image_text_provenance')
     facts.update(image_sha256=sha256(image).hexdigest(), image_sections=[row._asdict() for row in rows],
@@ -252,7 +301,8 @@ def link_fixture(cwd, obj, linker, env, startup=None, libraries=(), forwarder=Fa
     export = f'/EXPORT:{name}'
     if forwarder:
         definition = cwd / 'package.def'
-        definition.write_text(f'EXPORTS\n    {name}=KERNEL32.GetCurrentProcessId\n', encoding='ascii')
+        definition.write_text(f'LIBRARY package\nEXPORTS\n    {name}=KERNEL32.GetCurrentProcessId PRIVATE\n',
+                              encoding='ascii')
         export = f'/DEF:{definition}'
     run([str(linker), '/DLL', '/MACHINE:X64', '/NODEFAULTLIB', '/MANIFEST:NO', '/INCREMENTAL:NO',
          '/FIXED:NO', '/DYNAMICBASE', '/Brepro', '/WX', export,
@@ -270,6 +320,7 @@ def build_receipt(root, report):
     kit = Path(os.environ['WindowsSdkDir']).resolve(strict=True)
     sdk_version = os.environ['WindowsSDKVersion'].rstrip('\\/')
     includes = (vc / 'include', kit / 'Include' / sdk_version / 'ucrt')
+    kernel = kit / 'Lib' / sdk_version / 'um' / 'x64' / 'kernel32.lib'
     compiler, linker = (vc / 'bin' / 'Hostx64' / 'x64' / tool for tool in ('cl.exe', 'link.exe'))
     env = {'SystemRoot': os.environ['SystemRoot'], 'VSLANG': '1033'}
     report.update(msvc_execution='STARTED', compiler=str(compiler), linker=str(linker), sdk=sdk_version)
@@ -279,10 +330,9 @@ def build_receipt(root, report):
     fixtures = [('leaf first', LEAF, None, (), None), ('leaf second', LEAF, None, (), None),
                 ('unwind', NONLEAF, None, (), 'image_unwind'),
                 ('relocation', RELOCATED, None, (), 'image_relocations'),
-                ('import', IMPORTED, None, (kit / 'Lib' / sdk_version / 'um' / 'x64' / 'kernel32.lib',),
-                 'image_imports'),
+                ('import', IMPORTED, None, (kernel,), 'image_imports'),
                 ('entry', ENTRY, 'start', (), 'image_entry'),
-                ('forwarder', LEAF, None, (), 'image_forwarder'),
+                ('forwarder', LEAF, None, (kernel,), 'image_forwarder'),
                 ('directives', DIRECTIVE, None, (), 'object_directives')]
     for name, body, startup, libraries, expected in fixtures:
         if name == 'leaf second':
