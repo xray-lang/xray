@@ -156,22 +156,23 @@ Quoted literals use one quote for single-line inline text, two quotes for an emp
 Coroutine arguments and channel payloads must satisfy their ownership and Sendable contracts. Copyable, Sendable values cross as owned logical copies; arrays preserve value semantics through COW, while admitted identity references remain shared. `copy value` makes a logical copy explicit and leaves the source usable; `move value` follows the separately admitted consumption rules. Neither copying nor `const` grants Sendable.
 
 ```xray
-const ch = Channel<i64>(2)
-go fn() {
-    ch.send(42)
-}()
+fn sendAnswer(tx: Sender<i64>) {
+    tx.send(42)
+}
+const (tx, rx) = Channel<i64>(2)
+go sendAnswer(tx)
 select {
-    value from ch => {
+    value from rx => {
         print("received ${value}")
     }
     after 1000    => {
         print("timeout")
     }
 }
-ch.close()
+tx.close()
 ```
 
-In a `select`, `value from ch` receives, `value to ch` sends, `after milliseconds` adds a timeout, and `_ =>` adds an immediate default branch. A `scope` waits for the coroutines started inside it before the scope exits.
+In a `select`, `value from rx` receives, `value to tx` sends, `after milliseconds` adds a timeout, and `_ =>` adds an immediate default branch. A `scope` waits for the coroutines started inside it before the scope exits.
 
 ### Memory management
 

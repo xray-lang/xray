@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "demos/05-concurrency/select_and_scope.xr",
-  "sourceCanonicalSha256": "1549d194f22f8d794f88c769c5a4fbcbf32343339ca179c0f8bf8692ab2afdff",
+  "sourceCanonicalSha256": "e131cfcc33c5cf02c861b1a19a4cb88cf717892bc7b80422aec697a04fa2f2fb",
   "traces": [
     "select got: from ch1\nopen file\nprocess data...\nflush buffer\nclose file\n\n--- scope demo ---\n  task A done\n  task B done\nall tasks in scope completed\n\n--- parallel pipeline ---\ngot: data-1\ngot: data-2\ngot: data-3\n",
     "select got: from ch1\nopen file\nprocess data...\nflush buffer\nclose file\n\n--- scope demo ---\n  task A done\n  task B done\nall tasks in scope completed\n\n--- parallel pipeline ---\ngot: data-1\ngot: data-3\ngot: data-2\n",

@@ -143,22 +143,23 @@ main()
 协程实参与 Channel 载荷必须满足各自的所有权和 Sendable 合同。可复制且 Sendable 的值按拥有式逻辑副本传递；Array 通过 COW 保持值语义，合格的身份引用保持共享。`copy value` 显式形成逻辑副本并保留源值；`move value` 遵守各自已准入的消费规则。复制或 `const` 本身均不授予 Sendable。
 
 ```xray
-const ch = Channel<i64>(2)
-go fn() {
-    ch.send(42)
-}()
+fn sendAnswer(tx: Sender<i64>) {
+    tx.send(42)
+}
+const (tx, rx) = Channel<i64>(2)
+go sendAnswer(tx)
 select {
-    value from ch => {
+    value from rx => {
         print("received ${value}")
     }
     after 1000    => {
         print("timeout")
     }
 }
-ch.close()
+tx.close()
 ```
 
-在 `select` 中，`value from ch` 表示接收，`value to ch` 表示发送，`after milliseconds` 表示超时，`_ =>` 表示立即执行的默认分支。`scope` 会在退出作用域前等待其中启动的协程结束。
+在 `select` 中，`value from rx` 表示接收，`value to tx` 表示发送，`after milliseconds` 表示超时，`_ =>` 表示立即执行的默认分支。`scope` 会在退出作用域前等待其中启动的协程结束。
 
 ### 内存管理
 

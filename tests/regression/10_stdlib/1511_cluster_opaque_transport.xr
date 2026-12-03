@@ -21,7 +21,7 @@ fn envelope(seed: u8) -> Buffer {
     return out
 }
 
-fn receive_buffer(ch: Channel<Buffer>) -> Buffer {
+fn receive_buffer(ch: Receiver<Buffer>) -> Buffer {
     return match (ch.recv()) {
         Recv.Value { value } => value,
         _ => mem.allocZeroed(0),
@@ -55,7 +55,7 @@ fn test_cluster_transports_only_opaque_envelopes() {
 
     assert(cluster.listen("service.invalid", 0) == null)
     assert(cluster.listen("service.invalid", 1048577) == null)
-    var inbox: Channel<Buffer> = cluster.listen("service.>", 64)!
+    var inbox: Receiver<Buffer> = cluster.listen("service.>", 64)!
     var payload = envelope(41)
     assert(cluster.send("service.echo", move payload) == ClusterDelivery.Accepted)
     var received: Buffer = receive_buffer(inbox)
@@ -74,7 +74,7 @@ fn test_cluster_transports_only_opaque_envelopes() {
     assert(cluster.send("service.echo", move overflow) == ClusterDelivery.Overloaded)
 
     cluster.stop()
-    assert(inbox.isClosed)
+    assert(inbox.isClosed())
     var unavailable = envelope(3)
     assert(cluster.send("service.echo", move unavailable) == ClusterDelivery.Unavailable)
 }
