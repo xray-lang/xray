@@ -113,17 +113,25 @@ static XrtBlockingLimits blocking_limits(XrtBlockingLimits limits) {
 
 static uint64_t blocking_offer_delay(const XrtBlockingPool *pool) {
     uint64_t now = xr_time_monotonic_ns();
-    if (!now || now >= pool->eligible || pool->eligible-now > BLOCKING_RECHECK_NS) return 0;
-    return pool->eligible-now;
+    if (!now || now >= pool->eligible) return 0;
+    uint64_t remaining = pool->eligible - now;
+    return remaining > BLOCKING_RECHECK_NS && !pool->host ? 0 : remaining;
 }
 
 static void blocking_offer(XrtBlockingPool *pool, uint64_t delay) {
+    XrtSingleScheduler *s = pool->execution.tasks;
     bool demand = !pool->failed && !pool->closing &&
-        (!pool->host || !pool->host->failure.pending) && blocking_demand(pool->execution.tasks);
+        (!pool->host || !pool->host->failure.pending) && blocking_demand(s);
     pool->offered = demand;
     pool->eligible = 0;
     if (demand) {
         uint64_t now = xr_time_monotonic_ns();
+        /* A hosted timer can sleep on the pool condition until the wheel
+         * advances. A new lease turn can update it before then. */
+        if (pool->host && !pool->blocked && !s->first && !(s->scalar_pool && s->scalar_pool->outstanding)) {
+            pool->eligible = xrt_single_timer_next_system_wake(s,now);
+            if (pool->eligible) return;
+        }
         pool->eligible = now <= UINT64_MAX - delay ? now + delay : now;
     }
 }
