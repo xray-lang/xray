@@ -168,7 +168,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (!access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}));
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: {
         uint32_t slot=code->locations[access.result].index;
-        if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,access.source,&incoming)) return false;
+        if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,access.source,&incoming) ||
+            (access.other && !rbc_value_flow_bits(state,code,access.other))) return false;
         state->state[slot]=RBC_TASK_OWNED;
         return true;
     }

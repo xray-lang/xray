@@ -148,6 +148,8 @@ typedef struct XrRbcValueAccess {
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */
     /* HOST_FILE_WRITE takes the byte offset from one ordinary argument row. */
+    /* TASK_OWNER_SPAWN uses source for the retained Header, first for its
+     * zero-based formal position and other for the optional scalar argument. */
     /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
      * common checked receivers use index to name their producing access. */
     uint32_t index, first, count, window;

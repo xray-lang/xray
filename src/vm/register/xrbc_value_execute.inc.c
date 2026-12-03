@@ -582,7 +582,9 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
     XrtPlaceNull nulls = kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS ?
         XRT_PLACE_NONNULL : XRT_PLACE_NULLABLE;
-    if (home->parameter==1 && origin.activation->task_argument.owner && !temporary && !leaf) {
+    if (home->parameter && home->parameter <= origin.activation->code->parameter_count &&
+        origin.activation->task_argument.owner && !temporary && !leaf &&
+        origin.activation->borrowed_parameters[home->parameter - 1] == (const uint8_t *)origin.activation->task_argument.owner) {
         *out=(XrtPlace){.external=&origin.activation->task_argument,.nulls=nulls};
         return XRT_MANAGED_OK;
     }
@@ -2155,8 +2157,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrtManagedHeader *argument=NULL;
         XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,access.source),false,0,&input);
         if (status==XRT_MANAGED_OK) status=xrt_place_borrow(input,&argument);
+        RbcTaskArguments arguments = {.owner_index=access.first, .count=access.other ? 2 : 1};
+        if (access.other) arguments.scalar = rbc_value_register(stack, activation, access.other)->bits;
         if (status==XRT_MANAGED_OK) status=rbc_submit_owned_task(stack,access.index,
-            rbc_value_kind(module,activation->code,access.source),argument,source,&task);
+            rbc_value_kind(module,activation->code,access.source),argument,arguments,source,&task);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         rbc_value_register(stack,activation,access.result)->bits=task;
         stack->frames[stack->depth-1].pc=pc;
