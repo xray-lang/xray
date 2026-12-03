@@ -136,23 +136,36 @@ static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueH
 }
 static void c_value_header_move(LirC *c, const XrLirValueHomes *homes, const XrLirHomeEdge *edge) {
     /* locations is the private activation's actual constructor result, never
-     * an external input or a self-authenticating descriptor. */
-    XrLirHomeTransfer transfer = homes->transfers[edge->first];
-    const XrLirValueHome *from = &homes->values[transfer.source], *to = &homes->values[transfer.target];
-    size_t slots[] = {from->first_owner, to->first_owner, to->temporary_first_owner};
-    size_t offsets[] = {from->offset, to->offset, to->temporary_offset};
+     * an external input or a self-authenticating descriptor. Every row's
+     * source, destination and staging slot is distinct, so the rows publish
+     * one after another exactly like the staged transaction would. */
     c_text(c, "    if (!scalars && locations && locations->frame == frame && locations->payload == payload &&\n");
     c_format(c, "        locations->slots && locations->busy && locations->slot_count == %zu && !*locations->busy", homes->frame.slot_count);
-    for (size_t n = 0; n < 3; ++n)
-        c_format(c, " &&\n        locations->slots[%zu].owner_offset == %zu && !locations->slots[%zu].pending.value &&\n"
-            "        !locations->slots[%zu].pending.allocation_bytes", slots[n], offsets[n], slots[n], slots[n]);
-    c_format(c, " &&\n        !*(XrtManagedHeader **)((unsigned char *)payload + %zu) &&\n"
-        "        !*(XrtManagedHeader **)((unsigned char *)payload + %zu)) {\n", offsets[1], offsets[2]);
+    for (size_t row = 0; row < edge->count && c_request_poll(c); ++row) {
+        XrLirHomeTransfer transfer = homes->transfers[edge->first + row];
+        const XrLirValueHome *from = &homes->values[transfer.source], *to = &homes->values[transfer.target];
+        size_t slots[] = {from->first_owner, to->first_owner, to->temporary_first_owner};
+        size_t offsets[] = {from->offset, to->offset, to->temporary_offset};
+        for (size_t n = 0; n < 3; ++n)
+            c_format(c, " &&\n        locations->slots[%zu].owner_offset == %zu && !locations->slots[%zu].pending.value &&\n"
+                "        !locations->slots[%zu].pending.allocation_bytes", slots[n], offsets[n], slots[n], slots[n]);
+        c_format(c, " &&\n        !*(XrtManagedHeader **)((unsigned char *)payload + %zu) &&\n"
+            "        !*(XrtManagedHeader **)((unsigned char *)payload + %zu)", offsets[1], offsets[2]);
+    }
+    c_text(c, ") {\n");
     /* Actual pending/busy state is read on every entry. The following window
      * performs no call, retain, drop, allocation, callback or failure exit. */
-    c_format(c, "        XrtManagedHeader *incoming = *(XrtManagedHeader **)((unsigned char *)payload + %zu);\n", offsets[0]);
-    c_format(c, "        *(XrtManagedHeader **)((unsigned char *)payload + %zu) = NULL;\n", offsets[0]);
-    c_format(c, "        *(XrtManagedHeader **)((unsigned char *)payload + %zu) = incoming;\n", offsets[1]);
+    for (size_t row = 0; row < edge->count && c_request_poll(c); ++row) {
+        XrLirHomeTransfer transfer = homes->transfers[edge->first + row];
+        const XrLirValueHome *from = &homes->values[transfer.source], *to = &homes->values[transfer.target];
+        char name[32];
+        if (edge->count == 1) snprintf(name, sizeof(name), "incoming");
+        else snprintf(name, sizeof(name), "incoming_%zu", row);
+        c_format(c, "        XrtManagedHeader *%s = *(XrtManagedHeader **)((unsigned char *)payload + %zu);\n",
+            name, from->offset);
+        c_format(c, "        *(XrtManagedHeader **)((unsigned char *)payload + %zu) = NULL;\n", from->offset);
+        c_format(c, "        *(XrtManagedHeader **)((unsigned char *)payload + %zu) = %s;\n", to->offset, name);
+    }
     c_text(c, "        return XRT_MANAGED_OK;\n    }\n");
 }
 /* A transfer into a frame value home: its owners follow the sum tag. Both
@@ -250,7 +263,7 @@ static void c_value_edge_parameters(LirC *c, const XrLirValueHomes *homes,
     const XrLirHomeEdge *edge, bool managed) {
     bool first = !managed;
     if (managed) c_text(c, "XrtManagedFrame *frame, void *payload, const XrtPlacePublication *scalars");
-    if (managed && edge->direct_header_move) c_text(c, ", const XrtManagedFrameLocations *locations");
+    if (managed && edge->direct_header_rows) c_text(c, ", const XrtManagedFrameLocations *locations");
     for (size_t i = 0; i < edge->count && c_request_poll(c); ++i) {
         XrLirHomeTransfer transfer = homes->transfers[edge->first + i];
         const XrLirValueHome *target = &homes->values[transfer.target];
@@ -340,7 +353,7 @@ static void c_value_edge(LirC *c, const XrLirValueHomes *homes,
         c_text(c, "    if (scalars) scalars->publish(scalars->context);\n    return XRT_MANAGED_OK;\n}\n");
         return;
     }
-    if (edge->direct_header_move) c_value_header_move(c, homes, edge);
+    if (edge->direct_header_rows) c_value_header_move(c, homes, edge);
     size_t borrowed = 0;
     for (size_t i = 0; i < edge->count; ++i) borrowed += homes->transfers[edge->first + i].borrowed_owner_workspace != SIZE_MAX;
     if (borrowed) {
