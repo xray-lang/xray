@@ -1,4 +1,6 @@
 {
+  "direct_error_with_live_tasks": {"exit": 0, "stdout": "12\ncaught\n11\n12\n0\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "uncaught_error_with_live_task": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Problem.Missing\n", "set_env": {"XRAY_WORKERS": "1"}},
   "a08_direct_throw_mixed": {"exit": 0, "stdout": "business\n", "stderr": ""},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
   "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},

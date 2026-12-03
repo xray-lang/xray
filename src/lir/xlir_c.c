@@ -1676,7 +1676,8 @@ static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
     xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[1].target}, &failure);
     const char *item = v->type == XR_LIR_TASK_UNIT ? "XRT_VALUE_ARRAY_TASK_UNIT" :
         v->type == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" : "XRT_VALUE_ARRAY_TASK_I64";
-    c_format(c, "    { XrtTaskId task = 0; XrtManagedStatus status = xrt_native_task_array_aggregate_checked(%s, %s, ",
+    c_format(c, "    { XrtTaskId xrl_aggregate_task = 0;\n"
+        "      XrtManagedStatus xrl_aggregate_status = xrt_native_task_array_aggregate_checked(%s, %s, ",
         item, v->bits == XR_LIR_ARRAY_OP_TASK_FIRST ? "true" : "false");
     if (v->operand_count) {
         c_text(c, "(const XrtTaskId[]){");
@@ -1686,10 +1687,11 @@ static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
         }
         c_text(c, "}");
     } else c_text(c, "NULL");
-    c_format(c, ", %u, %u, &task);\n      if (status == XRT_MANAGED_OK) { v%u = task;\n",
+    c_format(c, ", %u, %u, &xrl_aggregate_task);\n"
+        "      if (xrl_aggregate_status == XRT_MANAGED_OK) { v%u = xrl_aggregate_task;\n",
         v->operand_count, source, normal.parameters[0]);
     c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "      } else { v%u = (uint64_t)status;\n", failure.parameters[0]);
+    c_format(c, "      } else { v%u = (uint64_t)xrl_aggregate_status;\n", failure.parameters[0]);
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "      }\n    }\n");
 }

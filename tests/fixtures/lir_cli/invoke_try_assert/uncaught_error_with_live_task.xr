@@ -1,0 +1,10 @@
+enum Problem { Missing }
+
+fn worker() { print("worker") }
+
+fn work() throws(Problem) {
+    const task = go worker()
+    throw Problem.Missing
+}
+
+try work()
