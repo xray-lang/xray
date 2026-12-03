@@ -80,6 +80,11 @@ XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding binding) {
     value_binding = binding;
     return previous;
 }
+XR_FUNC XrtManagedRoot **xrt_value_frame_root_bind(XrtManagedRoot **frames) {
+    XrtManagedRoot **previous = value_binding.frames;
+    value_binding.frames = frames;
+    return previous;
+}
 XR_FUNC XrtValueRoot *xrt_value_root_active(void) { return value_binding.root; }
 XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id) {
     XR_CHECK(value_binding.root && source_id <= value_binding.sources,
@@ -158,16 +163,22 @@ XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *owner, const X
     return status;
 }
 
+static XrtManagedRoot **native_frame_root_slot(const XrtValueRoot *owner) {
+    if (!owner || !owner->managed) return NULL;
+    if (owner == value_binding.root && value_binding.frames) return value_binding.frames;
+    return &owner->managed->root;
+}
+
 static XrtManagedStatus native_values_prepare_root(XrtValueRoot *owner, struct XrtNativeValues **output) {
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(owner, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    struct XrtNativeValues *values = owner->managed;
-    if (!values->root) {
-        status = xrt_managed_root_new(billing, &values->root);
+    XrtManagedRoot **slot = native_frame_root_slot(owner);
+    if (!*slot) {
+        status = xrt_managed_root_new(billing, slot);
         if (status != XRT_MANAGED_OK) return status;
     }
-    *output = values;
+    *output = owner->managed;
     return XRT_MANAGED_OK;
 }
 
@@ -179,22 +190,23 @@ static struct XrtNativeValues *native_values(uint32_t source_id) {
 }
 
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
-    /* Every frame entry asks; an accepting root whose Root exists needs no
-     * preparation. */
     XrtValueRoot *owner = xrt_value_root_current(source_id);
-    if (native_values_accepts_work(owner) && owner->managed && owner->managed->root) return owner->managed->root;
-    return native_values(source_id)->root;
+    XrtManagedRoot **slot = native_frame_root_slot(owner);
+    if (native_values_accepts_work(owner) && slot && *slot) return *slot;
+    (void)native_values(source_id);
+    return *native_frame_root_slot(owner);
 }
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty) {
     XrtValueRoot *owner = xrt_value_root_active();
     if (!empty || *empty || !owner || owner->implicit) return XRT_MANAGED_ARGUMENT;
     struct XrtNativeValues *values = NULL;
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
-    if (status == XRT_MANAGED_OK) *empty = values->root;
+    if (status == XRT_MANAGED_OK) *empty = *native_frame_root_slot(owner);
     return status;
 }
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *owner) {
-    return owner && owner->managed ? owner->managed->root : NULL;
+    XrtManagedRoot **slot = native_frame_root_slot(owner);
+    return slot ? *slot : NULL;
 }
 
 XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *root) {
@@ -974,8 +986,8 @@ XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *owne
     }
     return stats;
 }
-/* The first use makes the String in a one-slot frame on this execution's
- * Root and takes it out; the table keeps that reference until retirement. */
+/* The first use makes the String in a temporary frame. The execution's
+ * table keeps the resulting owner after the frame leaves. */
 static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key, uint32_t count, uint32_t ordinal,
     const char *bytes, size_t length, XrtManagedHeader **output) {
     struct XrtNativeValues *values = NULL;
@@ -989,12 +1001,13 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *string = table->strings[ordinal - 1];
     if (!string) {
+        XrtManagedRoot *root = *native_frame_root_slot(owner);
         XrtManagedFrame *factory = NULL;
-        status = xrt_managed_frame_enter(values->root, 1, &factory);
+        status = xrt_managed_frame_enter(root, 1, &factory);
         if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(factory, 0, types, bytes, length, 0);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(factory, 0, &string);
         if (factory) {
-            XrtManagedStatus left = xrt_managed_frame_leave(values->root, factory);
+            XrtManagedStatus left = xrt_managed_frame_leave(root, factory);
             if (status == XRT_MANAGED_OK && left != XRT_MANAGED_OK) {
                 xrt_managed_drop(string); string = NULL; status = left;
             }
