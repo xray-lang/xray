@@ -403,7 +403,7 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         image->slot_count - sum->first_field < 3) return false;
     for (unsigned i = 0; i < 4; ++i) {
         const XrtValueImageVariant *variant = &image->variants[sum->first_variant + i];
-        if (variant->first_field != i || variant->field_count != (i < 3)) return false;
+        if (variant->first_field != i || variant->field_count != (i < 3 ? 1u : 0u)) return false;
         if (i == 3) continue;
         const XrtValueImageSlot *field = &image->slots[sum->first_field + i];
         if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
