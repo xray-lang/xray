@@ -110,6 +110,7 @@ XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTa
 XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *);
+XR_FUNC void xrt_single_require_host_uninstalled(const XrtSingleScheduler *);
 XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC void xrt_single_checkpoint(XrtSingleScheduler *, uint32_t source_id);

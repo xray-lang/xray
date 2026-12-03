@@ -537,6 +537,8 @@ static void main_task_worker_allocation_failure(void *context) {
     xr_mutex_destroy(&probe.waiting.lock);
 }
 
+#include "single_main_host_cases.h"
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
     XrtLocationOwner *locations=NULL;
@@ -563,6 +565,10 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_host_wakes,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_host_uninstall_waits,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_host_timer,NULL)==XRT_EXECUTION_COMPLETED);
+    main_host_failure_waits(locations);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;

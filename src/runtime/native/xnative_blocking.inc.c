@@ -15,6 +15,16 @@ typedef struct XrtBlockingWorker {
     struct XrtBlockingWorker *next;
 } XrtBlockingWorker;
 
+typedef struct XrtMainHost {
+    XrtHostLoop loop;
+    XrtBlockingCall driver;
+    XrtExecutionFailure failure;
+    unsigned posts;
+    bool posted, waiting, draining, quitting, detaching;
+} XrtMainHost;
+
+static XR_THREAD_LOCAL bool blocking_host_callback;
+
 /* The mutex publishes the lease and return requests. Guest code runs with
  * the lease but without the mutex. An original or substitute stack inside
  * the OS holds only its detached frame chain and the raw host operands. */
@@ -27,6 +37,7 @@ typedef struct XrtBlockingPool {
     XrtBlockingWorker *workers;
     XrtBlockingCall *calls;
     XrtBlockingCall *main_call;
+    XrtMainHost *host;
     XrtExecutionFailure failure;
     XrtBlockingLimits limits;
     uint64_t owner, eligible, saturated_since;
@@ -43,7 +54,31 @@ static bool blocking_demand(const XrtSingleScheduler *s) {
 
 static bool blocking_can_substitute(const XrtBlockingPool *pool) {
     return !pool->owner && !pool->returning && !pool->paused && !pool->terminating &&
-        !pool->main_turn_started && pool->offered;
+        !pool->main_turn_started && pool->offered && (!pool->host || !pool->host->waiting);
+}
+
+static bool blocking_host_ready(const XrtBlockingPool *pool) {
+    const XrtSingleScheduler *s = pool->execution.tasks;
+    return s->main_first || s->unobserved || pool->failed || s->fault != XRT_MANAGED_OK;
+}
+
+/* Ready records are inspected only when the scheduler has returned its lease.
+ * Dropping the mutex around post lets an application take its own loop lock. */
+static void blocking_host_post(XrtBlockingPool *pool) {
+    XrtMainHost *host = pool->host;
+    if (!host || host->posted || host->draining || host->quitting || host->detaching ||
+        pool->owner || pool->returning) return;
+    if (!host->waiting && !blocking_host_ready(pool)) return;
+    host->posted = true;
+    ++host->posts;
+    XrtHostLoop loop = host->loop;
+    xr_mutex_unlock(&pool->lock);
+    blocking_host_callback = true;
+    loop.post(loop.ctx);
+    blocking_host_callback = false;
+    xr_mutex_lock(&pool->lock);
+    --host->posts;
+    xr_cond_broadcast(&pool->change);
 }
 
 /* While a thread can execute guest work, each call still inside the OS has
@@ -143,6 +178,7 @@ static void *blocking_worker(void *context) {
         pool->owner = 0;
         ++pool->idle;
         xr_cond_broadcast(&pool->change);
+        blocking_host_post(pool);
     }
     xr_mutex_unlock(&pool->lock);
     return NULL;
@@ -311,12 +347,18 @@ static void *blocking_monitor(void *context) {
         }
         uint64_t delay = blocking_offer_delay(pool);
         XrtSingleScheduler *tasks = pool->execution.tasks;
-        if (!delay && !blocking_start_spare(pool,tasks->billing) && pool->main_turn_requested &&
-            (!pool->blocked || tasks->main_first || xrt_single_timer_due(tasks))) {
-            pool->main_turn_failed = !pool->blocked;
-            pool->offered = false;
-            xr_cond_broadcast(&pool->change);
-            continue;
+        if (!delay && !blocking_start_spare(pool,tasks->billing)) {
+            bool resume_driver = pool->main_turn_requested &&
+                (!pool->blocked || tasks->main_first || xrt_single_timer_due(tasks));
+            bool fail_host = pool->host && !pool->blocked;
+            if (resume_driver || fail_host) {
+                if (resume_driver) pool->main_turn_failed = !pool->blocked;
+                else tasks->fault = XRT_MANAGED_OOM;
+                pool->offered = false;
+                xr_cond_broadcast(&pool->change);
+                blocking_host_post(pool);
+                continue;
+            }
         }
         if (!pool->idle) (void)xr_cond_wait_for_ns(&pool->change,&pool->lock,
             delay ? delay : BLOCKING_RECHECK_NS);
@@ -325,8 +367,16 @@ static void *blocking_monitor(void *context) {
     return NULL;
 }
 
-static XrtBlockingPool *blocking_prepare(XrtSingleScheduler *s) {
-    if (!blocking_demand(s) || prepare(s) != XRT_MANAGED_OK) return NULL;
+static bool blocking_ensure_monitor(XrtBlockingPool *pool) {
+    if (xr_thread_is_valid(pool->monitor)) return true;
+    if (!xr_thread_create(&pool->monitor,blocking_monitor,pool)) return false;
+    if (pool->execution.tasks->exit_on_blocking_exhaustion)
+        pool->reporter_started = xr_thread_create(&pool->reporter,blocking_reporter,pool);
+    return true;
+}
+
+static XrtBlockingPool *blocking_prepare(XrtSingleScheduler *s, bool attaching_host) {
+    if ((!attaching_host && !blocking_demand(s)) || prepare(s) != XRT_MANAGED_OK) return NULL;
     void *memory = NULL;
     if (xrt_managed_metadata_allocate(s->billing,sizeof(XrtBlockingPool),&memory) != XRT_MANAGED_OK) return NULL;
     XrtBlockingPool *pool = memory;
@@ -336,14 +386,12 @@ static XrtBlockingPool *blocking_prepare(XrtSingleScheduler *s) {
     XR_CHECK(pool->execution.tasks == s && pool->owner,"only a bound execution can publish a host call");
     xr_mutex_init(&pool->lock);
     xr_cond_init(&pool->change);
-    if (!xr_thread_create(&pool->monitor,blocking_monitor,pool)) {
+    if (!attaching_host && !blocking_ensure_monitor(pool)) {
         xr_cond_destroy(&pool->change);
         xr_mutex_destroy(&pool->lock);
         xrt_managed_metadata_free(s->billing,pool,sizeof(*pool));
         return NULL;
     }
-    if (s->exit_on_blocking_exhaustion)
-        pool->reporter_started = xr_thread_create(&pool->reporter,blocking_reporter,pool);
     s->blocking_pool = pool;
     return pool;
 }
@@ -381,9 +429,13 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     if (!s || s->disposing) return;
     XR_CHECK(call && !call->pool,"the host observer supplies a fresh call token");
-    XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s);
+    XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s,false);
     if (!pool) return;
     xr_mutex_lock(&pool->lock);
+    if (!xr_thread_is_valid(pool->monitor) && blocking_demand(s) && !blocking_ensure_monitor(pool)) {
+        xr_mutex_unlock(&pool->lock);
+        return;
+    }
     bool pinned = s->main_thread && pool->owner == s->main_thread;
     if (blocking_release(pool,call)) {
         if (pinned) {
@@ -398,6 +450,7 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         pool->calls = call;
         blocking_offer(pool,BLOCKING_DELAY_NS);
         xr_cond_broadcast(&pool->change);
+        blocking_host_post(pool);
     }
     xr_mutex_unlock(&pool->lock);
 }
@@ -463,10 +516,14 @@ static bool blocking_pause(XrtSingleScheduler *s, bool returning_only) {
  * takes a dispatch turn. A blocked worker can give the lease back before its
  * host call returns. Only the driver claims the main-domain ready queue. */
 static XrtManagedStatus blocking_background_turn(XrtSingleScheduler *s) {
-    XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s);
+    XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s,false);
     if (!pool) return XRT_MANAGED_OOM;
     XrtBlockingCall driver = {0};
     xr_mutex_lock(&pool->lock);
+    if (!blocking_ensure_monitor(pool)) {
+        xr_mutex_unlock(&pool->lock);
+        return XRT_MANAGED_OOM;
+    }
     XR_CHECK(!pool->main_turn_requested && !s->current,"the root requests one dispatch turn at a time");
     if (!blocking_release(pool,&driver)) {
         xr_mutex_unlock(&pool->lock);
@@ -499,11 +556,13 @@ static XrtManagedStatus blocking_background_turn(XrtSingleScheduler *s) {
 static void blocking_dispose(XrtSingleScheduler *s) {
     XrtBlockingPool *pool = s->blocking_pool;
     if (!pool) return;
+    XR_CHECK(!pool->host, "the foreign host loop uninstalls before execution retirement");
     xr_mutex_lock(&pool->lock);
     pool->closing = true;
     xr_cond_broadcast(&pool->change);
     xr_mutex_unlock(&pool->lock);
-    XR_CHECK(xr_thread_join(pool->monitor,NULL) == 0,"retire the blocking monitor before its execution");
+    if (xr_thread_is_valid(pool->monitor))
+        XR_CHECK(xr_thread_join(pool->monitor,NULL) == 0,"retire the blocking monitor before its execution");
     if (pool->reporter_started)
         XR_CHECK(xr_thread_join(pool->reporter,NULL) == 0,"retire the unused blocking reporter before its execution");
     while (blocking_pending(s)) XR_CHECK(blocking_pause(s,false),"retirement waits for every host call to return");
