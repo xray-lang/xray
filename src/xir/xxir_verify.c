@@ -337,15 +337,15 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirConstruction *construction=context->construction;
     if (op->op <= XR_XIR_INVALID || op->op >= XR_XIR_OP_COUNT)
         return XR_XIR_BAD_STRUCTURE;
-    const uint32_t i=context->location.instruction;
+    const uint32_t instruction_index=context->location.instruction;
     const XrXirBlock *block=&function->blocks[context->location.block];
-    if(op->op==XR_XIR_TASK_LOCAL_PUSH && (i+1>=block->first+block->count ||
-        !task_binding_cleanup(context->module,&function->instructions[i+1]))) return XR_XIR_BAD_STRUCTURE;
-    if(task_binding_cleanup(context->module,op) && (i==block->first || function->instructions[i-1].op!=XR_XIR_TASK_LOCAL_PUSH))
+    if(op->op==XR_XIR_TASK_LOCAL_PUSH && (instruction_index+1>=block->first+block->count ||
+        !task_binding_cleanup(context->module,&function->instructions[instruction_index+1]))) return XR_XIR_BAD_STRUCTURE;
+    if(task_binding_cleanup(context->module,op) && (instruction_index==block->first || function->instructions[instruction_index-1].op!=XR_XIR_TASK_LOCAL_PUSH))
         return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_TASK_LOCAL_POP && (!context->module->declarations ||
         !context->module->declarations->functions[context->location.function].cleanup_owner ||
-        i || function->instruction_count!=2 || function->instructions[1].op!=XR_XIR_RETURN ||
+        instruction_index || function->instruction_count!=2 || function->instructions[1].op!=XR_XIR_RETURN ||
         function->parameter_count || function->result!=XR_XIR_UNIT)) return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||op->op==XR_XIR_CELL_WRITE_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
