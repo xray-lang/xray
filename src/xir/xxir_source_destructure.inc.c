@@ -172,7 +172,8 @@ static bool source_destructure_binding(SourceContext *ctx,AstNode *node,bool top
         bool unit=field->type==XR_XIR_UNIT&&node->as.destructure_decl.is_const;
         *field->symbol=(SourceName){.name=field->pattern->as.identifier.name,.node=node,
             .kind=unit?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,.index=field->value.id,.module=ctx->module,
-            .type=field->type,.mutable=!node->as.destructure_decl.is_const,.inferred=true};
+            .type=field->type,.mutable=!node->as.destructure_decl.is_const,
+            .declared_const=node->as.destructure_decl.is_const,.inferred=true};
         if(!source_query_declare(ctx,field->symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
             source_destructure_range(ctx,field->pattern)))return false;
         XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,field->symbol,&binding))return false;

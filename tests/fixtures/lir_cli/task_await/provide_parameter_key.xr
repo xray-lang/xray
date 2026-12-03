@@ -1,0 +1,3 @@
+fn example(key: TaskLocal<i64>) {
+    provide key = 42 { print(42) }
+}

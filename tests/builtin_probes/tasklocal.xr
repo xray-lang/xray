@@ -1,0 +1,3 @@
+const key = TaskLocal<string>("root")
+fn use(key: TaskLocal<string>) -> i64 { return 42 }
+print(use(key))

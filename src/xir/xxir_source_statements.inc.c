@@ -7,10 +7,44 @@
  * xxir_source_statements.inc.c - Executable statements and their source sites
  */
 #include "xxir_source_throw.inc.c"
+static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
+    const ProvideBlockNode *block = &node->as.provide_block;
+    if (!block->bindings || block->count < 1 || !block->body)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide block");
+    for (int i = 0; i < block->count; ++i) {
+        AstNode *key = block->bindings[i].key;
+        if (!key || key->type != AST_VARIABLE || !block->bindings[i].value)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
+        SourceName *symbol = visible_name(ctx, key->as.variable.name);
+        if (symbol && symbol->kind == SOURCE_IMPORT)
+            symbol = imported_declaration(ctx, symbol, symbol->imported);
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (symbol && symbol->mutable)
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+        SourceValue value;
+        if (!expression(ctx, key, &value)) return false;
+        const SourceName *canonical = source_prelude_name(ctx, "TaskLocal");
+        const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, value.type);
+        if (!canonical || canonical->kind != SOURCE_NOMINAL || !type || type->kind != XR_XIR_TYPE_NOMINAL ||
+            type->nominal.declaration != canonical->index || type->nominal.argument_count != 1)
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide requires a TaskLocal key");
+        bool is_const = symbol && ((symbol->kind == SOURCE_SLOT && !ctx->slots[symbol->index].mutable) ||
+            (symbol->kind == SOURCE_LOCAL && symbol->declared_const));
+        if (!is_const)
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+        XrXirType element = type->nominal.arguments[0];
+        SourceValue provided;
+        if (!source_copy_type(ctx, block->bindings[i].value, element) ||
+            !source_plan_expression(ctx, block->bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))
+            return false;
+    }
+    return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "TaskLocal binding");
+}
 static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (ctx->returned) return source_unreachable_statement(ctx, node);
     switch (node->type) {
+    case AST_PROVIDE_BLOCK: return source_provide_keys(ctx, node);
     case AST_SCOPE_BLOCK: return source_task_scope(ctx,node,false);
     case AST_SELECT_STMT: {
         ++ctx->flow_alternatives;

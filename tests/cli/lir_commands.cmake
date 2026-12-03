@@ -4,6 +4,10 @@ add_test(NAME test_cli_task_discard_format
     COMMAND $<TARGET_FILE:xray> fmt --check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_discard_types.xr)
 set_tests_properties(test_cli_task_discard_types test_cli_task_discard_format PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")
 
+add_test(NAME test_cli_task_local_provide_format
+    COMMAND $<TARGET_FILE:xray> fmt --check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_local_provide_format.xr)
+set_tests_properties(test_cli_task_local_provide_format PROPERTIES TIMEOUT 30 LABELS "cli;frontend;coroutine")
+
 add_test(NAME test_cli_channel_endpoint_types
     COMMAND $<TARGET_FILE:xray> check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/channel_endpoints.xr)
 set_tests_properties(test_cli_channel_endpoint_types PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")

@@ -387,6 +387,7 @@ XR_FUNC AstNode *xr_parse_move_expr(Parser *parser);
 XR_FUNC AstNode *xr_parse_unsafe_expr(Parser *parser);
 XR_FUNC AstNode *xr_parse_defer_statement(Parser *parser);
 XR_FUNC AstNode *xr_parse_select_statement(Parser *parser);
+XR_FUNC AstNode *xr_parse_provide_block(Parser *parser);
 XR_FUNC AstNode *xr_parse_scope_block(Parser *parser);
 
 /* ========== Misc Helpers ========== */
