@@ -38,6 +38,16 @@ def main():
                     f"{case}: expected {expected!r}, VM produced {vm!r}, native produced {native!r}"
                 )
             print(f"{case}: VM and native matched {len(expected)} bytes")
+        wrong_type = FIXTURES / "wrong_type.xr"
+        if wrong_type.is_file():
+            source = Path(shutil.copyfile(wrong_type, work / wrong_type.name))
+            image = work / "wrong_type.exe"
+            vm = proc.run([BINARY, "run", source], cwd=work, timeout=30)
+            build = proc.run([BINARY, "build", "--native", source, "-o", image], cwd=work, timeout=30)
+            if (vm.timed_out or build.timed_out or vm.returncode != 1 or build.returncode != 1 or
+                    vm.stdout or build.stdout or b"expression cannot satisfy its declared type" not in vm.stderr or
+                    vm.stderr != build.stderr or image.exists()):
+                raise RuntimeError(f"{source.name}: unexpected rejection: {vm!r}, {build!r}")
 
 
 if __name__ == "__main__":

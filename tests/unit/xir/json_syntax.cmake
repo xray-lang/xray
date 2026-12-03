@@ -1,4 +1,4 @@
-foreach(suite IN ITEMS json_syntax json_numbers)
+foreach(suite IN ITEMS json_syntax json_numbers json_quote json_unquote)
     add_test(NAME test_stdlib_${suite}
         COMMAND ${XRAY_PYTHON} -B -X utf8
             "${CMAKE_CURRENT_LIST_DIR}/test_stdlib_json_module.py"
