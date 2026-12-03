@@ -4,7 +4,7 @@ import sys
 
 
 def main():
-    for mode in ("dropped", "retained", "warn"):
+    for mode in ("dropped", "retained", "warn", "array"):
         result = subprocess.run([sys.argv[1], mode], capture_output=True, text=True, timeout=10)
         kind = "Error" if mode == "warn" else "Panic"
         marker = f"[Unobserved {kind}]"

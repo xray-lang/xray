@@ -228,7 +228,7 @@ static void scope_member_finished(XrtSingleScheduler *, XrtSingleTask *);
 static void scope_dispose_all(XrtSingleScheduler *);
 static void cancel_wait(XrtSingleScheduler *, XrtSingleTask *);
 
-XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
+static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     if (s && s->disposing) return XRT_MANAGED_OK;
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
@@ -237,8 +237,12 @@ XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id)
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
     } else retire(s,t);
-    raise_unobserved(s);
     return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
+    XrtManagedStatus status = release_owner(s,id);
+    if (status == XRT_MANAGED_OK && !s->disposing) raise_unobserved(s);
+    return status;
 }
 XR_FUNC XrtManagedStatus xrt_single_poll(XrtSingleScheduler *s, XrtTaskId id, bool *ready, XrtTaskResult *out) {
     XrtSingleTask *t=lookup(s,id);
@@ -467,9 +471,12 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return frame;
 }
+#include "xnative_task_array.inc.c"
+
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
+    task_array_detach(s);
     xrt_single_timer_dispose(s);
     for (size_t b=0;b<s->capacity;++b) {
         XrtSingleTask *t=s->buckets[b];

@@ -219,8 +219,11 @@ static void cancel_task(void *context) {
     (void)xrt_native_task_await(id,1);
     CHECK(0);
 }
+#include "single_task_array_cases.h"
+
 static void detached_failure(void *context) {
     const char *mode=context;
+    if (strcmp(mode,"array")==0) { task_array_unobserved(); return; }
     XrtTaskId id=xrt_native_task_spawn(strcmp(mode,"warn")==0 ? error : fail,NULL,0,1);
     if (strcmp(mode,"retained")!=0) xrt_native_task_release(id,1);
 }
@@ -279,6 +282,9 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    XrtManagedHeader *array=NULL;
+    CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
+    CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
