@@ -13,6 +13,7 @@
  */
 #include "xcli.h"
 #include "xcli_lir.h"
+#include "xcli_vm_package.h"
 #include "api/xsource_authority.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_process.h"
@@ -85,10 +86,9 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
     return XR_CLI_EXIT_FAIL;
 }
 
-/* Package authorization comes from the same owner that admitted the source.
- * A target policy can override the package-wide opt-in. Neither grants a code binding. */
-static bool run_native_package_allowed(const XrSourceAuthority *authority,
-    XrCompileResources *resources, const XrLirModule *module, const char *input) {
+/* Take the target opt-in from the exact package that admitted the source. */
+static bool run_native_package_allowed(const XrSourceAuthority *authority, XrCompileResources *resources,
+    const XrLirModule *module, const char *input, const XrNativePackagePlan **admitted) {
     if (!xr_cli_lir_package_function_count(module)) return true;
     const XrProject *project = xr_source_authority_project(authority);
     const XrNativePackagePlan *package = project ? project->native_plan : NULL;
@@ -105,7 +105,10 @@ static bool run_native_package_allowed(const XrSourceAuthority *authority,
             break;
         }
     }
-    if (vm == XR_NATIVE_VM_VERIFIED_DYNAMIC) return true;
+    if (vm == XR_NATIVE_VM_VERIFIED_DYNAMIC) {
+        *admitted = package;
+        return true;
+    }
     fprintf(stderr, "%s: native package VM policy for %s is unsupported\n", input, XTC_BUILD_HOST_TARGET);
     return false;
 }
@@ -133,13 +136,20 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     XrCompileResources *resources = NULL;
     XrLirLowered lowered = {0};
     XrSourceAuthority *authority = NULL;
+    const XrNativePackagePlan *package = NULL;
     int result = xr_cli_lir_compile_with_report(input, &resources, &lowered, NULL, &authority);
-    if (result == XR_CLI_EXIT_OK && !run_native_package_allowed(authority, resources, lowered.module, input))
+    if (result == XR_CLI_EXIT_OK && !run_native_package_allowed(authority, resources, lowered.module, input, &package))
         result = XR_CLI_EXIT_FAIL;
     XrRbcProgram *program = NULL;
     if (result == XR_CLI_EXIT_OK) {
         XrRbcCompileDiagnostic diagnostic = {0};
-        if (xr_rbc_compile(lowered.module, lowered.entry, &program, &diagnostic) != XR_RBC_COMPILE_OK) {
+        XrCliNativeOptions native = {.module = lowered.module, .package = package};
+        const XrNativeUnit *package_image = NULL;
+        xr_native_package_scalar_source(package, &package_image);
+        XrRbcCompileStatus status = package_image
+            ? xr_cli_lir_compile_vm_package(resources, &native, lowered.entry, &program, &diagnostic)
+            : xr_rbc_compile(lowered.module, lowered.entry, &program, &diagnostic);
+        if (status != XR_RBC_COMPILE_OK) {
             fprintf(stderr, "%s:%u:%u: %s\n", diagnostic.path[0] ? diagnostic.path : input,
                 diagnostic.line, diagnostic.column, diagnostic.message);
             result = XR_CLI_EXIT_FAIL;
