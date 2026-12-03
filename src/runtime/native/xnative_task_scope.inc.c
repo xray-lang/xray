@@ -63,6 +63,8 @@ static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t 
     task->cancel_requested = true;
     task->cancel_source = source;
     task->cancel_scope = issuer;
+    if (s->scalar_pool && task->state==TASK_RUNNING && task->start.leaf && task->start.isolated_scalar)
+        scalar_cancel_queued(s->scalar_pool,task);
     if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
     cancel_wait(s,task);
 }

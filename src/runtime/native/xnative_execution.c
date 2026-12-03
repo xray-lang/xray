@@ -22,6 +22,7 @@
 #include "xray_native_string_value.h"
 #include "xray_native_pod.h"
 #include "base/xchecks.h"
+#include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -576,7 +577,7 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     char *end=NULL;
     long requested=workers ? strtol(workers,&end,10) : 0;
     XrtSingleScheduler tasks = {.values=strings,.sources=map,
-        .extra_scalar_worker=requested>=2 && end && !*end};
+        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1};
     return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 

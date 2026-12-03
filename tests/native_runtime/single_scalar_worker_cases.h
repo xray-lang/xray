@@ -28,7 +28,7 @@ static XrtTaskResult scalar_constant(const int64_t *args,uint32_t count) {
 static void scalar_handoff(void *unused) {
     (void)unused;
     XrtSingleScheduler *s=xrt_execution_tasks();
-    s->extra_scalar_worker=true;
+    s->requested_workers=2;
     int64_t zero=0,one=1;
     for (unsigned round=0;round<8;++round) {
         atomic_store(&scalar_arrivals,0);
@@ -77,7 +77,7 @@ static XrtTaskResult scalar_observe_start(const int64_t *args,uint32_t count) {
 }
 static void scalar_cancel_inflight(void *detach) {
     XrtSingleScheduler *s=xrt_execution_tasks();
-    s->extra_scalar_worker=true;
+    s->requested_workers=2;
     int64_t argument=17;
     atomic_store(&scalar_started,false);
     atomic_store(&scalar_continue,false);
@@ -99,13 +99,81 @@ static void scalar_cancel_inflight(void *detach) {
 static void scalar_allocation_failure(void *unused) {
     (void)unused;
     XrtSingleScheduler *s=xrt_execution_tasks();
-    s->extra_scalar_worker=true;
+    s->requested_workers=2;
     int64_t arg=1;
     (void)xrt_native_task_spawn_scalar(scalar_constant,&arg,1,1);
     (void)xrt_native_task_spawn_scalar(scalar_constant,&arg,1,1);
     XrtSingleTask *first=s->first,*last=s->last;
     xrt_billing_owner_fail_after(s->billing,0);
     CHECK(xrt_single_drain(s)==XRT_MANAGED_OOM);
-    CHECK(!s->scalar_worker && s->first==first && s->last==last);
+    CHECK(!s->scalar_pool && s->first==first && s->last==last);
     /* Leave the sticky fault and both original submissions for root teardown. */
+}
+
+static atomic_uint scalar_lane_bits;
+static const void *scalar_lane_markers[8];
+static XrtTaskResult scalar_meet_group(const int64_t *args,uint32_t count) {
+    CHECK(count==2 && args[0]>=0 && args[0]<args[1] && args[1]<=8);
+    unsigned index=(unsigned)args[0], lanes=(unsigned)args[1];
+    unsigned before=atomic_fetch_or(&scalar_lane_bits,1u<<index);
+    CHECK(!(before & (1u<<index)));
+    scalar_lane_markers[index]=&scalar_thread_marker;
+    uint64_t start=xr_time_monotonic_ns();
+    while (atomic_load(&scalar_lane_bits)!=(1u<<lanes)-1u) {
+        CHECK(xr_time_monotonic_ns()-start<UINT64_C(5000000000));
+        xr_thread_yield();
+    }
+    return (XrtTaskResult){.value=(int64_t)index+300};
+}
+static void scalar_handoff_group(void *context) {
+    unsigned lanes=*(unsigned *)context;
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    s->requested_workers=(uint8_t)lanes;
+    XrtTaskId ids[8];
+    for (unsigned round=0;round<5;++round) {
+        atomic_store(&scalar_lane_bits,0);
+        for (unsigned i=0;i<lanes;++i) {
+            int64_t args[2]={(int64_t)i,(int64_t)lanes};
+            ids[i]=xrt_native_task_spawn_scalar(scalar_meet_group,args,2,1);
+        }
+        for (unsigned i=0;i<lanes;++i) {
+            XrtTaskResult result={0};
+            CHECK(xrt_single_await(s,ids[i],&result)==XRT_MANAGED_OK && result.value==(int64_t)i+300);
+            CHECK(xrt_single_release(s,ids[i])==XRT_MANAGED_OK);
+        }
+        for (unsigned i=0;i<lanes;++i)
+            for (unsigned j=0;j<i;++j) CHECK(scalar_lane_markers[i]!=scalar_lane_markers[j]);
+    }
+}
+
+static atomic_uint scalar_unclaimed_runs;
+static XrtTaskResult scalar_must_be_revoked(const int64_t *args,uint32_t count) {
+    atomic_fetch_add(&scalar_unclaimed_runs,1);
+    return scalar_constant(args,count);
+}
+static XrtTaskResult scalar_revoke_pending(const int64_t *args,uint32_t count) {
+    XrtTaskResult result=scalar_observe_start(args,count);
+    CHECK(xrt_single_cancel(xrt_execution_tasks(),(XrtTaskId)args[0],1)==XRT_MANAGED_OK);
+    return result;
+}
+static void scalar_cancel_published(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *s=xrt_execution_tasks();
+    s->requested_workers=2;
+    int64_t number=13;
+    atomic_store(&scalar_started,false);
+    atomic_store(&scalar_continue,false);
+    atomic_store(&scalar_unclaimed_runs,0);
+    XrtTaskId holding=xrt_native_task_spawn_scalar(scalar_hold,&number,1,1);
+    XrtTaskId pending=xrt_native_task_spawn_scalar(scalar_must_be_revoked,&number,1,1);
+    int64_t target=(int64_t)pending;
+    XrtTaskId control=xrt_native_task_spawn(scalar_revoke_pending,&target,1,1);
+    XrtTaskResult result={0};
+    CHECK(xrt_single_await(s,pending,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED && result.source_id==1);
+    CHECK(!atomic_load(&scalar_unclaimed_runs));
+    atomic_store(&scalar_continue,true);
+    CHECK(xrt_single_await(s,holding,&result)==XRT_MANAGED_OK && result.value==13);
+    CHECK(xrt_single_release(s,holding)==XRT_MANAGED_OK);
+    CHECK(xrt_single_release(s,pending)==XRT_MANAGED_OK);
+    CHECK(xrt_single_release(s,control)==XRT_MANAGED_OK);
 }

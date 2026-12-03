@@ -16,7 +16,7 @@ typedef struct XrtSingleTask XrtSingleTask;
 struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
-    struct XrtScalarWorker *scalar_worker;
+    struct XrtScalarPool *scalar_pool;
     XrtTimerWheel *timers;
     XrtTimerClock timer_clock;
     XrtSingleTask **buckets;
@@ -33,7 +33,8 @@ struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
-    bool driving, disposing, native_cancel_mask, root_woken, extra_scalar_worker;
+    bool driving, disposing, native_cancel_mask, root_woken;
+    uint8_t requested_workers;
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */
     XrtMetadataPool channel_waits;

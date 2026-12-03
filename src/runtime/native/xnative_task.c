@@ -562,17 +562,18 @@ static XrtManagedStatus drive_single_tasks(XrtSingleScheduler *s,XrtSingleTask *
 static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
     while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
         bool timers=xrt_single_timer_pending(s);
-        bool working=s->scalar_worker && s->scalar_worker->task;
+        XrtScalarPool *pool=s->scalar_pool;
+        bool working=pool && pool->outstanding;
         if (timers) xrt_single_timer_step(s,!s->first && !working);
         if (drive_done(s,until,root)) break;
         XrtTaskResult result={0};
-        XrtSingleTask *done=scalar_worker_take(s->scalar_worker,!s->first,timers,&result);
+        XrtSingleTask *done=scalar_take(pool,!s->first,timers,&result);
         if (done) {
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
-            if (!working && s->first->next && s->first->start.leaf && s->first->start.isolated_scalar && !s->first->cancel_requested) {
-                s->fault=scalar_worker_prepare(s);
-                if (s->fault==XRT_MANAGED_OK) scalar_worker_publish(s->scalar_worker,claim_ready(s));
+            if ((!pool || pool->free) && s->first->next && s->first->start.leaf && s->first->start.isolated_scalar && !s->first->cancel_requested) {
+                s->fault=scalar_pool_prepare(s);
+                if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(s));
             } else run_one(s);
         } else if (!working && !xrt_single_timer_pending(s)) break;
         if (s->unobserved && bound_here(s)) break;
@@ -580,10 +581,10 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
     return s->fault;
 }
 static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
-    return s->extra_scalar_worker ? drive_scalar_tasks(s,until,root) : drive_single_tasks(s,until,root);
+    return s->requested_workers>=2 ? drive_scalar_tasks(s,until,root) : drive_single_tasks(s,until,root);
 }
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
-    return s->first || (s->scalar_worker && s->scalar_worker->task);
+    return s->first || (s->scalar_pool && s->scalar_pool->outstanding);
 }
 typedef struct Drive {
     XrtSingleScheduler *scheduler;
@@ -670,7 +671,10 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
-    scalar_worker_dispose(s);
+    if (s->scalar_pool) {
+        scalar_pool_destroy(s->billing,s->scalar_pool);
+        s->scalar_pool=NULL;
+    }
     task_array_detach(s);
     while (s->races) race_drop(s,&s->races);
     xrt_managed_ops_drop(s->failure_snapshot_ops);

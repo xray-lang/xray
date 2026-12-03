@@ -426,6 +426,10 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,scalar_cancel_inflight,&failure)==XRT_EXECUTION_COMPLETED && atomic_load(&scalar_returned));
     CHECK(xrt_run_embedded(locations,&failure,scalar_allocation_failure,NULL)==XRT_EXECUTION_FAILURE);
     xrt_execution_failure_drop(&failure);
+    CHECK(xrt_run_embedded(locations,&failure,scalar_cancel_published,NULL)==XRT_EXECUTION_COMPLETED);
+    unsigned lane_counts[]={3,5,8};
+    for (unsigned i=0;i<3;++i)
+        CHECK(xrt_run_embedded(locations,&failure,scalar_handoff_group,&lane_counts[i])==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *array=NULL;
     CHECK(xrt_run_embedded(locations, &failure, array_result_promise, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_task_array_owners,NULL) == XRT_EXECUTION_COMPLETED);

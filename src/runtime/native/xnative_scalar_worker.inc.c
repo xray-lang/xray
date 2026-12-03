@@ -3,110 +3,184 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_scalar_worker.inc.c - One additional executor for closed scalar work
+ * xnative_scalar_worker.inc.c - Stealable native scalar work
  */
 #include "os/os_thread.h"
+#include "base/xconstants.h"
 
-typedef enum ScalarJobState { SCALAR_IDLE, SCALAR_POSTED, SCALAR_DONE } ScalarJobState;
-typedef struct XrtScalarWorker {
-    xr_thread_t thread;
-    xr_mutex_t lock;
-    xr_cond_t wake;
-    ScalarJobState state;
-    bool closing;
+typedef struct XrtScalarJob {
+    struct XrtScalarJob *previous, *next;
+    /* The owner releases the execution pin after settlement. Only the
+     * copied argument tail and entry function are visible to an executor. */
+    XrtSingleTask *task;
     XrtNativeTaskWorker function;
     const int64_t *arguments;
     uint32_t count;
     XrtTaskResult result;
-    /* Only the scheduler owner touches the task. Its execution pin protects the
-     * immutable argument tail until completion, even if its handle is dropped. */
-    XrtSingleTask *task;
-} XrtScalarWorker;
+} XrtScalarJob;
+typedef struct XrtScalarLane {
+    xr_thread_t thread;
+    XrtScalarJob job;
+} XrtScalarLane;
+typedef struct XrtScalarPool {
+    xr_mutex_t lock;
+    xr_cond_t work, completion;
+    /* A mutex-protected deque. Background executors steal oldest first
+     * while the owner can execute the newest item. One producer currently
+     * admits work. The mutable scheduler records never enter this deque. */
+    XrtScalarJob *oldest, *newest, *done_first, *done_last;
+    bool closing;
+    uint32_t capacity, created;
+    /* Only the owner mutates the free list and the outstanding count. */
+    XrtScalarJob *free;
+    uint32_t outstanding;
+    XrtScalarLane lanes[];
+} XrtScalarPool;
 
 static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *arguments, uint32_t count) {
     return function(arguments,count);
 }
 
+static void scalar_unlink(XrtScalarPool *pool, XrtScalarJob *job) {
+    if (job->previous) job->previous->next=job->next;
+    else pool->oldest=job->next;
+    if (job->next) job->next->previous=job->previous;
+    else pool->newest=job->previous;
+    job->next=NULL;
+    job->previous=NULL;
+}
+static void scalar_complete(XrtScalarPool *pool, XrtScalarJob *job, XrtTaskResult result) {
+    job->result=result;
+    if (pool->done_last) pool->done_last->next=job;
+    else pool->done_first=job;
+    pool->done_last=job;
+    xr_cond_signal(&pool->completion);
+}
 static void *scalar_worker_main(void *context) {
-    XrtScalarWorker *w=context;
-    xr_mutex_lock(&w->lock);
-    for (;;) {
-        while (w->state!=SCALAR_POSTED && !w->closing) xr_cond_wait(&w->wake,&w->lock);
-        if (w->closing) break;
-        XrtNativeTaskWorker fn=w->function;
-        const int64_t *args=w->arguments;
-        uint32_t count=w->count;
-        xr_mutex_unlock(&w->lock);
-        XrtTaskResult result=scalar_entry(fn,args,count);
-        xr_mutex_lock(&w->lock);
-        w->result=result;
-        w->state=SCALAR_DONE;
-        xr_cond_signal(&w->wake);
+    XrtScalarPool *pool=context;
+    xr_mutex_lock(&pool->lock);
+    while (!pool->closing) {
+        XrtScalarJob *job=pool->oldest;
+        if (!job) {
+            xr_cond_wait(&pool->work,&pool->lock);
+            continue;
+        }
+        scalar_unlink(pool,job);
+        xr_mutex_unlock(&pool->lock);
+        XrtTaskResult result=scalar_entry(job->function,job->arguments,job->count);
+        xr_mutex_lock(&pool->lock);
+        scalar_complete(pool,job,result);
     }
-    xr_mutex_unlock(&w->lock);
+    xr_mutex_unlock(&pool->lock);
     return NULL;
 }
-
-static XrtManagedStatus scalar_worker_prepare(XrtSingleScheduler *s) {
-    if (s->scalar_worker) return XRT_MANAGED_OK;
+static size_t scalar_pool_bytes(uint32_t count) {
+    return sizeof(XrtScalarPool)+(size_t)count*sizeof(XrtScalarLane);
+}
+static void scalar_pool_destroy(XrtBillingOwner *billing, XrtScalarPool *pool) {
+    xr_mutex_lock(&pool->lock);
+    pool->closing=true;
+    xr_cond_broadcast(&pool->work);
+    xr_mutex_unlock(&pool->lock);
+    for (uint32_t i=0;i<pool->created;++i)
+        XR_CHECK(xr_thread_join(pool->lanes[i].thread,NULL)==0,"borrowed task arguments outlive their executors");
+    xr_cond_destroy(&pool->completion);
+    xr_cond_destroy(&pool->work);
+    xr_mutex_destroy(&pool->lock);
+    xrt_managed_metadata_free(billing,pool,scalar_pool_bytes(pool->capacity));
+}
+static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
+    if (s->scalar_pool) return XRT_MANAGED_OK;
+    uint32_t count=s->requested_workers;
+    if (count<2 || count>XR_MAX_WORKERS) return XRT_MANAGED_ARGUMENT;
     void *block=NULL;
-    XrtManagedStatus status=xrt_managed_metadata_allocate(s->billing,sizeof(XrtScalarWorker),&block);
+    XrtManagedStatus status=xrt_managed_metadata_allocate(s->billing,scalar_pool_bytes(count),&block);
     if (status!=XRT_MANAGED_OK) return status;
-    XrtScalarWorker *w=block;
-    *w=(XrtScalarWorker){0};
-    xr_mutex_init(&w->lock);
-    xr_cond_init(&w->wake);
-    if (!xr_thread_create(&w->thread,scalar_worker_main,w)) {
-        xr_cond_destroy(&w->wake);
-        xr_mutex_destroy(&w->lock);
-        xrt_managed_metadata_free(s->billing,w,sizeof(*w));
-        return XRT_MANAGED_OOM;
+    XrtScalarPool *pool=block;
+    *pool=(XrtScalarPool){.capacity=count};
+    xr_mutex_init(&pool->lock);
+    xr_cond_init(&pool->work);
+    xr_cond_init(&pool->completion);
+    for (uint32_t i=0;i<count;++i) {
+        XrtScalarJob *job=&pool->lanes[i].job;
+        job->next=pool->free;
+        pool->free=job;
     }
-    s->scalar_worker=w;
+    for (uint32_t i=1;i<count;++i) {
+        if (!xr_thread_create(&pool->lanes[pool->created].thread,scalar_worker_main,pool)) {
+            scalar_pool_destroy(s->billing,pool);
+            return XRT_MANAGED_OOM;
+        }
+        ++pool->created;
+    }
+    s->scalar_pool=pool;
     return XRT_MANAGED_OK;
 }
-
-static void scalar_worker_publish(XrtScalarWorker *w, XrtSingleTask *t) {
-    w->task=t;
-    xr_mutex_lock(&w->lock);
-    w->function=t->start.leaf;
-    w->count=t->argument_count;
-    w->arguments=(const int64_t *)(t+1);
-    w->state=SCALAR_POSTED;
-    xr_cond_signal(&w->wake);
-    xr_mutex_unlock(&w->lock);
+static void scalar_publish(XrtScalarPool *pool, XrtSingleTask *task) {
+    XrtScalarJob *job=pool->free;
+    pool->free=job->next;
+    ++pool->outstanding;
+    *job=(XrtScalarJob){.task=task,.function=task->start.leaf,
+        .arguments=(const int64_t *)(task+1),.count=task->argument_count};
+    xr_mutex_lock(&pool->lock);
+    job->previous=pool->newest;
+    if (pool->newest) pool->newest->next=job;
+    else pool->oldest=job;
+    pool->newest=job;
+    xr_cond_signal(&pool->work);
+    xr_mutex_unlock(&pool->lock);
 }
-
-/* Without a runnable owner task, either wait for the result or revisit timer
- * deadlines within one timer tick. Spurious wakeups are harmless. */
-static XrtSingleTask *scalar_worker_take(XrtScalarWorker *w, bool wait, bool timers, XrtTaskResult *result) {
-    if (!w || !w->task) return NULL;
-    xr_mutex_lock(&w->lock);
-    if (wait && w->state!=SCALAR_DONE) {
-        if (timers) (void)xr_cond_wait_for_ns(&w->wake,&w->lock,UINT64_C(1000000));
-        else while (w->state!=SCALAR_DONE) xr_cond_wait(&w->wake,&w->lock);
+/* Cancel wins against stealing under the same lock. Once an executor
+ * removes the job, ordinary cooperative scalar code runs to completion. */
+static void scalar_cancel_queued(XrtScalarPool *pool, XrtSingleTask *task) {
+    xr_mutex_lock(&pool->lock);
+    for (XrtScalarJob *job=pool->oldest;job;job=job->next) {
+        if (job->task!=task) continue;
+        scalar_unlink(pool,job);
+        task->cancel_delivered=true;
+        scalar_complete(pool,job,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,
+            .source_id=task->cancel_source,.cancel_scope=task->cancel_scope});
+        break;
     }
-    XrtSingleTask *t=NULL;
-    if (w->state==SCALAR_DONE) {
-        t=w->task;
-        w->task=NULL;
-        *result=w->result;
-        w->state=SCALAR_IDLE;
-    }
-    xr_mutex_unlock(&w->lock);
-    return t;
+    xr_mutex_unlock(&pool->lock);
 }
-
-static void scalar_worker_dispose(XrtSingleScheduler *s) {
-    XrtScalarWorker *w=s->scalar_worker;
-    if (!w) return;
-    xr_mutex_lock(&w->lock);
-    w->closing=true;
-    xr_cond_signal(&w->wake);
-    xr_mutex_unlock(&w->lock);
-    XR_CHECK(xr_thread_join(w->thread,NULL)==0,"all borrowed task arguments retire after their executor");
-    xr_cond_destroy(&w->wake);
-    xr_mutex_destroy(&w->lock);
-    xrt_managed_metadata_free(s->billing,w,sizeof(*w));
-    s->scalar_worker=NULL;
+static XrtSingleTask *scalar_reclaim(XrtScalarPool *pool, XrtScalarJob *job, XrtTaskResult *result) {
+    XrtSingleTask *task=job->task;
+    *result=job->result;
+    job->next=pool->free;
+    pool->free=job;
+    --pool->outstanding;
+    return task;
+}
+/* Reap in publication order. With no ready work on the scheduler, the
+ * owner can pop its deque or wait for a running job or timer deadline. */
+static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, XrtTaskResult *result) {
+    if (!pool || !pool->outstanding) return NULL;
+    xr_mutex_lock(&pool->lock);
+    while (idle && !pool->done_first && !pool->newest) {
+        if (timers) {
+            (void)xr_cond_wait_for_ns(&pool->completion,&pool->lock,UINT64_C(1000000));
+            break;
+        }
+        xr_cond_wait(&pool->completion,&pool->lock);
+    }
+    XrtScalarJob *job=pool->done_first;
+    if (job) {
+        pool->done_first=job->next;
+        if (!pool->done_first) pool->done_last=NULL;
+    } else if (idle && pool->newest) {
+        job=pool->newest;
+        scalar_unlink(pool,job);
+        xr_mutex_unlock(&pool->lock);
+        XrtTaskResult value=scalar_entry(job->function,job->arguments,job->count);
+        /* Publish under the same lock as thieves. Older completions settle
+         * first even when they occurred during the owner's execution. */
+        xr_mutex_lock(&pool->lock);
+        scalar_complete(pool,job,value);
+        job=pool->done_first;
+        pool->done_first=job->next;
+        if (!pool->done_first) pool->done_last=NULL;
+    }
+    xr_mutex_unlock(&pool->lock);
+    return job ? scalar_reclaim(pool,job,result) : NULL;
 }

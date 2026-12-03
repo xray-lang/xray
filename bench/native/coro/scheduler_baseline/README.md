@@ -127,12 +127,19 @@ can be adapted to this runnable type once its lifetime is explicit. Calling
 the current `run_one` concurrently would race the shared current task and
 intrusive state, even with a correct ready queue.
 
-The native scalar slice accepts `XRAY_WORKERS=2` and uses at most one
-additional thread for generated closed integer leaves. Each submitted job
-borrows the argument tail under its existing execution pin. The scheduler
-owner settles results, drives timers and retains its ordinary inline path
-when the worker request is absent or one. VM tasks and native tasks with
-external effects still run on the scheduler owner. Request the two-thread
-control with `product_compute.py --parallel-request 2 --samples 9 --output result.json`.
-Its observer records the distribution of all 64 actual entries. Task335's
-eight-worker scaling criterion requires an independent eight-thread observation.
+Native runs accept an explicit `XRAY_WORKERS` count up to the runtime limit
+of 64. A pool starts on demand when two independent runnable tasks exist and
+the head is a generated closed integer leaf. The scheduler transfers pinned
+scalar jobs to a mutex-protected deque. Pool threads steal the oldest jobs,
+and the owner can take the newest after exhausting its private ready queue.
+Both paths publish completion back to the owner. Busy or blocking operations,
+timers, cancellation of waiting tasks and managed value retirement still run
+on that owner. A queued stealable job can be withdrawn until an executor
+claims it. SINGLE retains the dedicated inline driving loop, and the VM
+continues to use its owner-thread activation stack.
+
+Use `product_compute.py --parallel-request 2 --samples 9 --output result.json`
+for the two-worker control. The default compares one against eight. The
+observer records the distribution of all 64 real task entries. The report
+only evaluates Task335's eight-worker CPU scaling criterion when the task
+and host observations qualify.
