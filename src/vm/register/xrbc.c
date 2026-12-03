@@ -127,6 +127,7 @@ typedef struct {
     size_t closure_scope_count, closure_scope_capacity;
     XrRbcValueRuntime *values;
     XrtValueImagePlans *plans;
+    bool worker_plans_ready;
     const XrtModuleLayout *layout;
     XrtManagedHeader **value_result;
     XrtFunction *function_result;
@@ -1106,9 +1107,9 @@ static void rbc_root_unwind_groups(void *context) {
 }
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
+    execution->stack.task_owner = execution;
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
-    if (!execution->stack.task_owner) execution->stack.task_owner = execution;
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_run, execution, &failure);
     rbc_drop_waits(&execution->stack);
@@ -1242,12 +1243,14 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source, XrtTaskId *empty) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    XrtManagedStatus status=rbc_value_publish_worker_plans(stack->task_owner->module,stack);
+    if (status != XRT_MANAGED_OK) return status;
     size_t count = access.count;
     if (count > (SIZE_MAX - sizeof(RbcTaskArguments)) / sizeof(RbcTaskArgument)) return XRT_MANAGED_OOM;
     size_t bytes = sizeof(RbcTaskArguments) + count * sizeof(RbcTaskArgument);
     void *block = NULL;
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(stack->scheduler->values, &billing);
+    status = xrt_native_values_prepare(stack->scheduler->values, &billing);
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing, bytes, &block);
     if (status != XRT_MANAGED_OK) return status;
     RbcTaskArguments *args = block;

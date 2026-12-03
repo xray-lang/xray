@@ -132,9 +132,27 @@ static XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module, XrRbcStack
     if (rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_OK;
     /* A sealed value image can be owned by code with no callable entries. */
     const XrRbcCodeOwner *code = xr_rbc_module_code_owner(module);
-    if (!code || !image || !image->type_count) return XRT_MANAGED_ARGUMENT;
-    return xrt_value_image_bind(stack->values->billing,image,
-        (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&rbc_value_plan_owner(stack)->plans);
+    if (!code || !image || !image->type_count || !stack->task_owner || rbc_value_plan_owner(stack)!=stack)
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing=NULL;
+    XrtManagedStatus status=xrt_native_values_prepare(&stack->task_owner->values,&billing);
+    if (status!=XRT_MANAGED_OK) return status;
+    return xrt_value_image_bind(billing,image,
+        (XrtManagedLease){(void *)code,xr_rbc_code_owner_retain,xr_rbc_code_owner_release},&stack->plans);
+}
+/* Publish once on the root before any guest worker can run. Workers only
+ * read the set, including when a worker is the first user of a nominal value. */
+static XrtManagedStatus rbc_value_publish_worker_plans(const XrRbcModule *module,XrRbcStack *stack) {
+    XrRbcStack *owner=rbc_value_plan_owner(stack);
+    if (owner->worker_plans_ready) return XRT_MANAGED_OK;
+    if (owner!=stack) return XRT_MANAGED_ARGUMENT;
+    const XrtValueImage *image=xr_rbc_module_value_image(module);
+    if (!owner->layout && image && image->type_count && xr_rbc_module_code_owner(module)) {
+        XrtManagedStatus status=rbc_value_plan_set(module,owner);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
+    owner->worker_plans_ready=true;
+    return XRT_MANAGED_OK;
 }
 /* The execution's plan of an image type: the module State's own plans when
  * the program has State, otherwise its image plans. Plans named in a sealed

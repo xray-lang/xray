@@ -1,4 +1,5 @@
 {
+  "task_local_worker_first_key": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "task_local_worker_key": {"exit": 0, "stdout": "replacement\ndefault\n1\n23\nsnapshot\n", "stderr": ""},
   "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "task_local_worker_shadow": {"source_error": ":8:5: error: Task arguments and captures must satisfy Sendable"},
