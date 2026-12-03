@@ -323,8 +323,9 @@ static void c_task_frame(LirC *c) {
         XrLirType type = f->values[id - 1].type;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
         XrLirTypeView shape;
-        bool inline_fields = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
-            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE);
+        bool inline_aggregate = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
+            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE ||
+             shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_NULLABLE);
         if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF && definition->operand_count) {
             const XrLirHomeEvent *event = c_callable_event(c, id);
             if (event && event->callable_transport == XR_LIR_CALLABLE_TRANSPORT_FRAME) {
@@ -333,7 +334,7 @@ static void c_task_frame(LirC *c) {
         }
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
-             inline_fields ||
+             inline_aggregate ||
              definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
         bool managed_leaf = c_task_managed_leaf(type) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
