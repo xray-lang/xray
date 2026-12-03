@@ -14,6 +14,19 @@ static bool source_discovery_name(SourcePreludeScan *scan,const char *name) {
     const char *subject = scan->kind == SOURCE_DISCOVER_PATH ? "Path" : "JSON";
     return name && source_text_same(scan->ctx,NULL,name,subject);
 }
+static bool source_destructure_shadows(SourcePreludeScan *scan, const XrDestructurePattern *pattern, unsigned depth) {
+    if (!pattern || !source_request_poll(scan->ctx, NULL)) return false;
+    if (depth >= 128) return source_fail(scan->ctx, NULL, XR_XIR_BUDGET, "binding discovery depth exhausted");
+    if (pattern->type == PATTERN_IDENTIFIER) return source_discovery_name(scan, pattern->as.identifier.name);
+    if (pattern->type != PATTERN_TUPLE && pattern->type != PATTERN_ARRAY) return false;
+    if (pattern->as.array.element_count < 0 || (pattern->as.array.element_count && !pattern->as.array.elements))
+        return source_fail(scan->ctx, NULL, XR_XIR_BAD_STRUCTURE, "binding discovery fields are missing");
+    for (int i = 0; i < pattern->as.array.element_count; ++i) {
+        if (source_destructure_shadows(scan, pattern->as.array.elements[i], depth + 1)) return true;
+        if (scan->ctx->diagnostic.status != XR_XIR_OK) break;
+    }
+    return false;
+}
 static bool source_discovery_shadow(SourcePreludeScan *scan,AstNode *node) {
     SourceContext *ctx=scan->ctx;
     const char *name=node->type==AST_CLASS_DECL?node->as.class_decl.name:
@@ -23,6 +36,8 @@ static bool source_discovery_shadow(SourcePreludeScan *scan,AstNode *node) {
         node->type==AST_TYPE_ALIAS?node->as.type_alias.name:
         node->type==AST_VAR_DECL||node->type==AST_CONST_DECL?node->as.var_decl.name:NULL;
     if(source_discovery_name(scan,name))return true;
+    if (scan->kind == SOURCE_DISCOVER_JSON && node->type == AST_DESTRUCTURE_DECL)
+        return source_destructure_shadows(scan, node->as.destructure_decl.pattern, 0);
     if(node->type==AST_IMPORT_STMT) {
         ImportStmtNode *import=&node->as.import_stmt;
         if(!import->member_count)return source_discovery_name(scan,import->alias);
@@ -32,6 +47,97 @@ static bool source_discovery_shadow(SourcePreludeScan *scan,AstNode *node) {
         }
     }
     return false;
+}
+static bool source_pattern_binding(AstNode *node);
+static bool source_match_shadows(SourcePreludeScan *scan, AstNode *pattern, unsigned depth) {
+    if (!pattern || !source_request_poll(scan->ctx, pattern)) return false;
+    if (depth >= 128) return source_fail(scan->ctx, pattern, XR_XIR_BUDGET, "pattern discovery depth exhausted");
+    if (source_pattern_binding(pattern)) return source_discovery_name(scan, pattern->as.pattern_literal.value->as.variable.name);
+    AstNode **fields = NULL;
+    int count = 0;
+    switch (pattern->type) {
+    case AST_PATTERN_TYPE: return source_discovery_name(scan, pattern->as.pattern_type.binding_name);
+    case AST_PATTERN_MULTI:
+        if (pattern->as.pattern_multi.count <= 0 || !pattern->as.pattern_multi.patterns)
+            return source_fail(scan->ctx, pattern, XR_XIR_BAD_STRUCTURE, "multi-pattern discovery fields are missing");
+        return source_match_shadows(scan, pattern->as.pattern_multi.patterns[0], depth + 1);
+    case AST_PATTERN_ARRAY:
+        if (source_discovery_name(scan, pattern->as.pattern_array.rest_name)) return true;
+        fields = pattern->as.pattern_array.patterns; count = pattern->as.pattern_array.count; break;
+    case AST_PATTERN_TUPLE: fields = pattern->as.pattern_tuple.patterns; count = pattern->as.pattern_tuple.count; break;
+    case AST_PATTERN_ADT: fields = pattern->as.pattern_adt.patterns; count = pattern->as.pattern_adt.count; break;
+    default: return false;
+    }
+    if (count < 0 || (count && !fields))
+        return source_fail(scan->ctx, pattern, XR_XIR_BAD_STRUCTURE, "pattern discovery fields are missing");
+    for (int i = 0; i < count; ++i) {
+        if (source_match_shadows(scan, fields[i], depth + 1)) return true;
+        if (scan->ctx->diagnostic.status != XR_XIR_OK) break;
+    }
+    return false;
+}
+/* Keep type annotations, initializers and default producers in their outer scope.
+ * Only omit children where the source binding is already in scope. */
+static bool source_json_scoped_children(SourcePreludeScan *scan, AstNode *node) {
+    AstNode view;
+    switch (node->type) {
+    case AST_FUNCTION_DECL: case AST_FUNCTION_EXPR: case AST_METHOD_DECL: {
+        bool method = node->type == AST_METHOD_DECL;
+        XrParamNode **params = method ? node->as.method_decl.params : node->as.function_decl.params;
+        int count = method ? node->as.method_decl.param_count : node->as.function_decl.param_count;
+        for (int i = 0; i < count; ++i) {
+            if (!source_request_poll(scan->ctx, node)) return false;
+            if (!source_discovery_name(scan, params[i]->name) && !source_destructure_shadows(scan, params[i]->pattern, 0)) continue;
+            view = *node;
+            if (method) {
+                view.as.method_decl.body = NULL;
+                view.as.method_decl.base_arg_count = 0;
+            } else view.as.function_decl.body = NULL;
+            node = &view;
+            break;
+        }
+        break;
+    }
+    case AST_FOR_IN_STMT: {
+        const ForInStmtNode *loop = &node->as.for_in_stmt;
+        if (source_discovery_name(scan, loop->item_name) || (loop->is_keyvalue && source_discovery_name(scan, loop->value_name))) {
+            view = *node; view.as.for_in_stmt.body = NULL; node = &view;
+        }
+        break;
+    }
+    case AST_FOR_STMT: {
+        AstNode *initializer = node->as.for_stmt.initializer;
+        if (initializer && source_discovery_shadow(scan, initializer)) return source_scoped_type_scan(initializer, scan);
+        break;
+    }
+    case AST_SELECT_CASE:
+        if (node->as.select_case.kind == XR_SELECT_RECV && source_discovery_name(scan, node->as.select_case.var_name)) {
+            view = *node;
+            view.as.select_case.body = NULL;
+            node = &view;
+        }
+        break;
+    case AST_MATCH_ARM:
+        if (source_match_shadows(scan, node->as.match_arm.pattern, 0)) return source_scoped_type_scan(node->as.match_arm.pattern, scan);
+        break;
+    case AST_TRY_CATCH: {
+        TryCatchNode *attempt = &node->as.try_catch;
+        if (!source_scoped_type_scan(attempt->try_body, scan)) return false;
+        view = *node;
+        view.as.try_catch.try_body = NULL;
+        view.as.try_catch.catch_count = 1;
+        for (int i = 0; i < attempt->catch_count && !scan->needed; ++i) {
+            if (!source_request_poll(scan->ctx, node)) return false;
+            XrCatchClause clause = *attempt->catch_clauses[i], *one = &clause;
+            if (source_discovery_name(scan, clause.var_name) || source_match_shadows(scan, clause.pattern, 0)) clause.body = NULL;
+            view.as.try_catch.catch_clauses = &one;
+            if (!xr_ast_for_each_child(&view, source_scoped_type_scan, scan)) return false;
+        }
+        return scan->ctx->diagnostic.status == XR_XIR_OK;
+    }
+    default: break;
+    }
+    return scan->ctx->diagnostic.status == XR_XIR_OK && xr_ast_for_each_child(node, source_scoped_type_scan, scan);
 }
 static bool source_scoped_type_scan(AstNode *node,void *pointer) {
     SourcePreludeScan *scan=pointer;if(!node||scan->needed)return true;
@@ -71,7 +177,11 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
         }
     }
     if(!source_prelude_signature(scan,node))return false;
-    ++scan->depth;bool valid=xr_ast_for_each_child(node,source_scoped_type_scan,scan);--scan->depth;
+    if (scan->needed) return true;
+    ++scan->depth;
+    bool valid = scan->kind == SOURCE_DISCOVER_JSON ? source_json_scoped_children(scan, node) :
+        xr_ast_for_each_child(node, source_scoped_type_scan, scan);
+    --scan->depth;
     return valid||source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"namespace or type discovery syntax is unknown");
 }
 static bool source_path_owner(SourceContext *ctx,uint32_t module,const char *logical) {

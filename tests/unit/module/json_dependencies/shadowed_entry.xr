@@ -1,0 +1,3 @@
+import {checkBindings} from "./lexical-string"
+print(JSON.isValid("null"))
+print(checkBindings())

@@ -222,6 +222,10 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_logical_source(XrModuleGr
     const XrModuleIdentityAuthority *authority, const char *logical_path,
     const char *source_path, const char *source, char **out_err);
 
+/* Include governed Source selected from the configured stdlib or its embedded copy. */
+XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGraph *g,
+    const char *owner, const char *logical, char **out_err);
+
 /* Select the exact canonical logical view from the actual owned Catalog.
  * A matching malformed/foreign binding fails without Source fallback. No match
  * publishes -1. Selection owns graph metadata but borrows the Catalog artifact.

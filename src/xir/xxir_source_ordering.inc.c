@@ -10,7 +10,6 @@
  *   Discovery only adds source; ordinary lookup and declaration proof grant authority.
  */
 #include "xxir_prelude_source.h"
-#include "../module/xstdlib_embedded.h"
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
@@ -203,8 +202,8 @@ static bool source_attach_json_owner(SourceContext *ctx, const unsigned *consume
     if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON namespace owner lookup failed");
     if (index < 0) {
         char *error = NULL;
-        status = xr_compile_module_graph_include_logical_source(ctx->graph, &authority, logical,
-            NULL, source, &error);
+        status = source ? xr_compile_module_graph_include_logical_source(ctx->graph, &authority, logical, NULL, source, &error) :
+            xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, logical, &error);
         if (status != XR_MODULE_OK) source_module_fail(ctx, NULL, status, error ? error : "JSON namespace source discovery failed");
         xr_compile_resources_free(error);
         if (status != XR_MODULE_OK) return false;
@@ -272,7 +271,7 @@ static bool source_json_discover(SourceContext *ctx) {
         XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority, logical, &canonical);
         if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON syntax identity failed");
         bool ok = source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_SYNTAX, -1, logical, canonical,
-            xr_get_embedded_stdlib_source(logical), &ctx->json_syntax_module);
+            NULL, &ctx->json_syntax_module);
         xr_compile_resources_free(canonical);
         if (!ok) return false;
     }

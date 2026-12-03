@@ -186,13 +186,8 @@ static bool select_stdlib_source(ModuleWork *work, XrModuleResolver *resolver,
     return work->status == XR_MODULE_OK;
 }
 
-static void resolve_stdlib_submodule(ModuleWork *work, XrModuleResolver *resolver, const char *specifier, XrModuleId *out) {
-    char name[256], logical[XR_PATH_MAX];
-    if (!stdlib_submodule_path(work, specifier + 4, name, sizeof(name))) {
-        module_status(work, XR_MODULE_INVALID);
-        return;
-    }
-    if (!module_format_buffer(work, logical, sizeof(logical), "%s.xr", specifier + 4)) return;
+static void resolve_stdlib_logical(ModuleWork *work, XrModuleResolver *resolver, const char *name,
+    const char *logical, XrModuleId *out) {
     char *root = NULL;
     if (resolver->config.stdlib_path && !realpath_into(work, resolver->config.stdlib_path, &root)) return;
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, name, root};
@@ -204,12 +199,36 @@ static void resolve_stdlib_submodule(ModuleWork *work, XrModuleResolver *resolve
         module_status(work, XR_MODULE_NOT_FOUND);
 }
 
+static void resolve_stdlib_submodule(ModuleWork *work, XrModuleResolver *resolver, const char *specifier, XrModuleId *out) {
+    char name[256], logical[XR_PATH_MAX];
+    if (!stdlib_submodule_path(work, specifier + 4, name, sizeof(name))) {
+        module_status(work, XR_MODULE_INVALID);
+        return;
+    }
+    if (!module_format_buffer(work, logical, sizeof(logical), "%s.xr", specifier + 4)) return;
+    resolve_stdlib_logical(work, resolver, name, logical, out);
+}
+
 static bool stdlib_owned_path(ModuleWork *work, const char *path, const char *owner) {
     size_t prefix = module_length(work, owner);
     size_t length = module_length(work, path);
     return work->status == XR_MODULE_OK && xr_module_identity_stdlib_source(owner, prefix, path, length);
 }
 
+XR_FUNC XrModuleStatus xr_compile_module_resolver_stdlib_source(XrModuleResolver *resolver,
+    const char *owner, const char *logical, XrModuleId *output) {
+    if (!resolver || !resolver->resources || !owner || !logical || !output) return XR_MODULE_INVALID;
+    resolver->resolution_started = true;
+    ModuleWork work = {resolver->resources, XR_MODULE_OK};
+    XrModuleId result = {0};
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, owner, NULL};
+    if (!module_authority(&work, &authority) || !stdlib_owned_path(&work, logical, owner))
+        module_status(&work, XR_MODULE_INVALID);
+    if (work.status == XR_MODULE_OK) resolve_stdlib_logical(&work, resolver, owner, logical, &result);
+    if (work.status == XR_MODULE_OK) *output = result;
+    else xr_compile_module_id_cleanup(&result);
+    return work.status;
+}
 static void checked_resource_select(ModuleWork *, XrModuleResolver *, const XrModuleIdentityAuthority *,
     char *, char *, XrModuleId *, bool *);
 

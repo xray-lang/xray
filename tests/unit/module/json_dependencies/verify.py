@@ -64,6 +64,17 @@ def main():
             run_case(args, work / (mode + "-foreign"), mode, root, fixtures / "foreign.xr", diagnostic=b"module graph build failed")
         public = args.source_root / "tests/unit/xir/json_isvalid/both_owners.xr"
         run_case(args, work / "public-catalog", "catalog", empty, public, expected=b"true\n")
+        lexical = disk / "json/lexical-string.xr"
+        with lexical.open("ab") as stream:
+            stream.write((fixtures / "shadowed_members.xr").read_bytes())
+        run_case(args, work / "lexical-bindings", "disk", disk, fixtures / "shadowed_entry.xr", expected=b"true\ntrue\n")
+        for kind, parameter in (("renamed", "other: string"), ("optional", 'text: string = "null"')):
+            provider = work / kind
+            (provider / "json").mkdir(parents=True)
+            (provider / "json/syntax.xr").write_text(
+                f"export fn jsonValid({parameter}) -> bool {{ return true }}\n", encoding="utf8")
+            run_case(args, work / (kind + "-check"), "disk", provider, fixtures / "public_signature.xr",
+                     diagnostic=b"JSON.isValid requires its exported string validator")
         run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"module not found")
         for name, diagnostic in (("bare", b"module not found"), ("private", b"module graph build failed")):
             fixture = fixtures / (name + ".xr")

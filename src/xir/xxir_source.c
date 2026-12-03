@@ -1527,10 +1527,24 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     if (!ctx->json_syntax_module || !source_json_member(ctx, member, "isValid")) return NULL;
     SourceName *target = source_json_declaration(ctx, ctx->json_syntax_module, "jsonValid");
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
-        const XrXirFunction *function = &ctx->functions[target->index];
+        uint32_t index = target->index;
+        const XrXirFunction *function = &ctx->functions[index];
         if (function->parameter_count == 1 && function->parameters[0] == XR_XIR_STRING &&
             function->result == XR_XIR_BOOL && function->error_type == XR_XIR_NEVER &&
-            !function->consume_parameter_count && !ctx->bodies[target->index].type_parameter_count) return target;
+            !function->consume_parameter_count && !ctx->generics[index].parameter_count &&
+            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+            const XrXirDefaultBinding *default_value = NULL;
+            XrHirSignatureInput signature = {.family=XR_HIR_CALL_FUNCTION, .function=index, .count=1};
+            XrHirCallDeclarationNames names = {0};
+            XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
+            if (status != XR_XIR_OK) {
+                source_fail(ctx, member, status, "JSON.isValid requires a named text parameter");
+                return NULL;
+            }
+            if (!source_default_binding_get(ctx, member, index, 0, &default_value)) return NULL;
+            if (!default_value && names.count == 1 && names.parameters && names.parameters[0].length == 4 &&
+                source_span_same(ctx, member, names.parameters[0].bytes, "text", 4)) return target;
+        }
     }
     source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.isValid requires its exported string validator");
     return NULL;
