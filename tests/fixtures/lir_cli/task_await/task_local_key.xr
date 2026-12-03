@@ -1,0 +1,12 @@
+fn initial(n: i64) -> string {
+    print(n)
+    return "key-${n}"
+}
+fn newKey() -> TaskLocal<string> { return TaskLocal<string>(initial(27)) }
+fn keep(key: TaskLocal<string>) -> TaskLocal<string> { return key }
+fn use(first: TaskLocal<string>, second: TaskLocal<string>) { print(42) }
+const first = newKey()
+const alias = keep(first)
+const second = newKey()
+use(first, alias)
+use(first, second)

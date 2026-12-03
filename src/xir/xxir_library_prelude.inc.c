@@ -141,15 +141,18 @@ static const XrXirBlock library_range_count_blocks[]={
     {57,1,0,0},
     {58,2,0,0},
 };
-static XrXirStatus library_range_body(const XrXirModule *module,
-    const XrXirFunction *body,bool init,XrXirType owner) {
-    const XrXirInstruction *expected=init?library_range_init_ops:library_range_count_ops;
-    const XrXirBlock *blocks=init?library_range_init_blocks:library_range_count_blocks;
-    uint32_t count=init?(uint32_t)(sizeof(library_range_init_ops)/sizeof(*expected)):
-        (uint32_t)(sizeof(library_range_count_ops)/sizeof(*expected));
-    uint32_t block_count=init?(uint32_t)(sizeof(library_range_init_blocks)/sizeof(*blocks)):
-        (uint32_t)(sizeof(library_range_count_blocks)/sizeof(*blocks));
-    if(body->instruction_count!=count || body->block_count!=block_count || body->operand_count!=(init?4u:0u))
+static const XrXirInstruction library_task_local_init_ops[]={
+    {XR_XIR_LOCAL_UNINIT,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},1,{0}},
+    {XR_XIR_LOCAL_WRITE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
+    {XR_XIR_LOCAL_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
+};
+static const XrXirBlock library_task_local_init_blocks[]={{0,5,0,0}};
+static XrXirStatus library_prelude_body(const XrXirModule *module,
+    const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
+    const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
+    if(body->instruction_count!=count || body->block_count!=block_count || body->operand_count!=operand_count)
         return XR_XIR_BAD_STRUCTURE;
     for(uint32_t b=0;b<block_count;++b) {
 
@@ -170,7 +173,7 @@ static XrXirStatus library_range_body(const XrXirModule *module,
     }
     for(uint32_t o=0;o<body->operand_count;++o) {
 
-        if(body->operands[o]!=12+o) return XR_XIR_BAD_STRUCTURE;
+        if(body->operands[o]!=first_operand+o) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
 }
@@ -195,9 +198,51 @@ static XrXirStatus library_range_function(const XrXirModule *module,
         owner->nominal.declaration!=declaration || owner->nominal.argument_count || owner->nominal.field_count!=4 ||
         (init && (body->parameters[0]!=XR_XIR_I64 || body->parameters[1]!=XR_XIR_I64 || body->parameters[2]!=XR_XIR_BOOL)) ||
         (!init && body->result!=XR_XIR_I64)) return XR_XIR_BAD_STRUCTURE;
-    status=library_range_body(module,body,init,owner_type);
+    if(init)
+        status=library_prelude_body(module,body,owner_type,library_range_init_ops,
+            sizeof(library_range_init_ops)/sizeof(*library_range_init_ops),library_range_init_blocks,1,12,4);
+    else
+        status=library_prelude_body(module,body,owner_type,library_range_count_ops,
+            sizeof(library_range_count_ops)/sizeof(*library_range_count_ops),library_range_count_blocks,
+            sizeof(library_range_count_blocks)/sizeof(*library_range_count_blocks),0,0);
     if(status==XR_XIR_OK) *seen|=role;
     return status;
+}
+static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *record) {
+    if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
+        record->flags!=(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE) || record->parent ||
+        record->parameter_count!=1 || !record->constraints ||
+        record->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || record->constraints[0].interface_count ||
+        record->variant_count || record->field_count!=1 || !record->fields ||
+        record->fields[0].type!=XR_XIR_TYPE_PARAMETER_BASE || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
+        return XR_XIR_BAD_STRUCTURE;
+    bool named=false;
+    XrXirStatus status=library_prelude_literal(record->fields[0].name,"_default",&named);
+    return status==XR_XIR_OK && !named?XR_XIR_BAD_STRUCTURE:status;
+}
+static XrXirStatus library_task_local_init(const XrXirModule *module,uint32_t function,uint32_t declaration) {
+    const XrXirFunctionIdentity *id=&module->declarations->functions[function];
+    const XrXirFunction *body=&module->functions[function];
+    if(!module->generics) return XR_XIR_BAD_STRUCTURE;
+    const XrXirGeneric *generic=&module->generics[function];
+    if(generic->parameter_count!=1 || !generic->constraints || generic->argument_count ||
+        xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_TYPE ||
+        generic->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || generic->constraints[0].interface_count)
+        return XR_XIR_BAD_STRUCTURE;
+    bool named=false;
+    XrXirStatus status=library_prelude_literal((XrXirLiteral){body->name,body->name_length},"init",&named);
+    if(status!=XR_XIR_OK) return status;
+    const XrXirTypeNode *owner=xr_xir_type_node(module->types,body->result);
+    if(!named || id->method_kind!=XR_XIR_CONSTRUCTOR || id->exported!=1 || id->member_access ||
+        id->promises!=XR_XIR_FUNCTION_NO_SUSPEND || id->cleanup_owner || id->test_role || id->test_timeout_milliseconds ||
+        id->capture_owner || id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER ||
+        body->parameter_count!=1 || body->parameters[0]!=XR_XIR_TYPE_PARAMETER_BASE || !owner ||
+        owner->kind!=XR_XIR_TYPE_NOMINAL || owner->parameter_span!=1 || owner->nominal.declaration!=declaration ||
+        owner->nominal.argument_count!=1 || owner->nominal.arguments[0]!=XR_XIR_TYPE_PARAMETER_BASE ||
+        owner->nominal.field_count!=1 || owner->nominal.fields[0]!=XR_XIR_TYPE_PARAMETER_BASE)
+        return XR_XIR_BAD_STRUCTURE;
+    return library_prelude_body(module,body,body->result,library_task_local_init_ops,
+        sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,3,1);
 }
 static XrXirStatus library_prelude_module(
     const XrXirModule *module,uint32_t ordinal,bool *output,XrCompileRequestControl *control) {
@@ -215,6 +260,7 @@ static XrXirStatus library_prelude_module(
         return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types->nominals; uint32_t owned=0;
     uint32_t seen[sizeof(xir_prelude_enums)/sizeof(*xir_prelude_enums)]={0},range=UINT32_MAX;
+    uint32_t task_local=UINT32_MAX;
     if (xir_prelude_source.enum_count!=sizeof(seen)/sizeof(*seen)) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i=0;i<table->count;++i) {
 
@@ -229,6 +275,13 @@ static XrXirStatus library_prelude_module(
             if(range!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             status=library_range_record(record);if(status!=XR_XIR_OK) return status;
             range=i;continue;
+        }
+        bool is_key=false;status=library_prelude_literal(record->name,"TaskLocal",&is_key);
+        if(status!=XR_XIR_OK) return status;
+        if(is_key) {
+            if(task_local!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+            status=library_task_local_record(record);if(status!=XR_XIR_OK) return status;
+            task_local=i;continue;
         }
         for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) {
             bool equal=false; status=library_prelude_literal(record->name,xir_prelude_source.enums[e].name,&equal);
@@ -269,7 +322,7 @@ static XrXirStatus library_prelude_module(
             begin+=count;
         }
     }
-    if (owned!=xir_prelude_source.enum_count+1 || range==UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+    if (owned!=xir_prelude_source.enum_count+2 || range==UINT32_MAX || task_local==UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) if (!seen[e]) return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementationTable *implementations=d->implementations;
     for (uint32_t i=0;implementations && i<implementations->count;++i) {
@@ -300,17 +353,21 @@ static XrXirStatus library_prelude_module(
 
         if (d->slots[s].module==ordinal) return XR_XIR_BAD_STRUCTURE;
     }
-    uint32_t range_methods=0;
+    uint32_t range_methods=0;bool key_init=false;
     for (uint32_t f=0;f<module->function_count;++f) {
 
         if (d->functions[f].module==ordinal && f!=view->initializer) {
             if (!d->functions[f].nominal_owner) continue;
-            if(d->functions[f].nominal_owner!=range+1) return XR_XIR_BAD_STRUCTURE;
-            status=library_range_function(module,f,range,&range_methods);
+            if(d->functions[f].nominal_owner==range+1)
+                status=library_range_function(module,f,range,&range_methods);
+            else if(d->functions[f].nominal_owner==task_local+1 && !key_init) {
+                status=library_task_local_init(module,f,task_local);
+                key_init=true;
+            } else return XR_XIR_BAD_STRUCTURE;
             if(status!=XR_XIR_OK) return status;
         }
     }
-    if(range_methods!=3) return XR_XIR_BAD_STRUCTURE;
+    if(range_methods!=3 || !key_init) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *initializer=&module->functions[view->initializer];
     if (initializer->parameter_count || initializer->result!=XR_XIR_UNIT ||
         initializer->block_count!=1 || initializer->instruction_count!=1 || initializer->operand_count ||

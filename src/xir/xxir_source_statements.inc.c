@@ -23,8 +23,20 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
         SourceValue value;
         if (!expression(ctx, key, &value)) return false;
-        if (value.type < XR_XIR_CONSTRUCTED_TYPE_BASE)
+        const SourceName *canonical = source_prelude_name(ctx, "TaskLocal");
+        const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, value.type);
+        if (!canonical || canonical->kind != SOURCE_NOMINAL || !type || type->kind != XR_XIR_TYPE_NOMINAL ||
+            type->nominal.declaration != canonical->index || type->nominal.argument_count != 1)
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide requires a TaskLocal key");
+        bool is_const = symbol && ((symbol->kind == SOURCE_SLOT && !ctx->slots[symbol->index].mutable) ||
+            (symbol->kind == SOURCE_LOCAL && symbol->declared_const));
+        if (!is_const)
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+        XrXirType element = type->nominal.arguments[0];
+        SourceValue provided;
+        if (!source_copy_type(ctx, block->bindings[i].value, element) ||
+            !source_plan_expression(ctx, block->bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))
+            return false;
     }
     return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "TaskLocal binding");
 }

@@ -108,12 +108,12 @@ static bool source_plan_collect_header(SourceContext *ctx,AstNode *node,SourceEx
         plan->binding=visible_name(ctx,node->as.new_expr.module_name ?
             node->as.new_expr.module_name : node->as.new_expr.class_name);
         if(!plan->binding && !node->as.new_expr.module_name &&
-            source_text_same(ctx,node,node->as.new_expr.class_name,"Range"))
+            source_prelude_class_name(ctx,node,node->as.new_expr.class_name))
             plan->binding=source_prelude_lookup(ctx,node->as.new_expr.class_name);
     } else if (node->type==AST_CALL_EXPR && node->as.call_expr.callee && node->as.call_expr.callee->type==AST_VARIABLE) {
         plan->binding=visible_name(ctx,node->as.call_expr.callee->as.variable.name);
-        if(!plan->binding && source_text_same(ctx,node,node->as.call_expr.callee->as.variable.name,"Range"))
-            plan->binding=source_prelude_lookup(ctx,"Range");
+        if(!plan->binding && source_prelude_class_name(ctx,node,node->as.call_expr.callee->as.variable.name))
+            plan->binding=source_prelude_lookup(ctx,node->as.call_expr.callee->as.variable.name);
         if (plan->binding && plan->binding->kind==SOURCE_FUNCTION && !ctx->generics[plan->binding->index].parameter_count) {
             plan->type_ready=true;plan->ground_type=ctx->functions[plan->binding->index].result;
         }

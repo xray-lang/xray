@@ -89,7 +89,7 @@ typedef struct SourceName {
     SourceKind kind;
     uint32_t index, module;
     XrXirType type;
-    bool mutable, construction;
+    bool mutable, construction, declared_const;
     bool direct_borrowed; /* Physical local SSA storage, never language immutability. */
     uint32_t declaration;
     bool inferred;
@@ -3278,6 +3278,7 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
         symbol->kind = p->source->kind; symbol->index = p->index; symbol->type = p->source->type;
         symbol->mutable = p->source->mutable; symbol->inferred = p->source->inferred;
         symbol->direct_borrowed = p->source->direct_borrowed;
+        symbol->declared_const = p->source->declared_const;
         symbol->declaration = p->source->declaration;
         if (symbol->kind == SOURCE_UNIT_LOCAL) {
             if(!source_hir_value_declared(ctx,node,symbol,(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}}))return false;

@@ -25,6 +25,9 @@ typedef struct SourcePreludeScan {
     unsigned json_owners;
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
+static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const char *name) {
+    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"TaskLocal");
+}
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
     if (scan->kind == SOURCE_DISCOVER_JSON) {
@@ -35,7 +38,7 @@ static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     }
     if(scan->kind == SOURCE_DISCOVER_PATH){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
     if (source_text_same(scan->ctx,NULL,name,"Atomic") || source_text_same(scan->ctx,NULL,name,"Channel") ||
-        source_text_same(scan->ctx,NULL,name,"Range") || source_text_same(scan->ctx,NULL,name,"Stringable") ||
+        source_prelude_class_name(scan->ctx,NULL,name) || source_text_same(scan->ctx,NULL,name,"Stringable") ||
         source_text_same(scan->ctx,NULL,name,"Task"))
         scan->needed=true;
     for (uint32_t e=0;e<xir_prelude_source.enum_count && !scan->needed;++e) {
@@ -144,7 +147,7 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     if (scan->depth==128) return source_fail(scan->ctx,node,XR_XIR_BUDGET,"native source discovery depth exhausted");
     if (node->type==AST_VARIABLE && !source_prelude_word(scan,node->as.variable.name)) return false;
     if (!source_prelude_signature(scan,node)) return false;
-    if ((node->type==AST_RANGE || node->type==AST_AWAIT_EXPR)) scan->needed=true;
+    if (node->type==AST_RANGE || node->type==AST_AWAIT_EXPR || node->type==AST_PROVIDE_BLOCK) scan->needed=true;
     if (node->type==AST_MEMBER_ACCESS &&
         (source_text_same(scan->ctx,node,node->as.member_access.name,"fromUtf8") ||
          source_text_same(scan->ctx,node,node->as.member_access.name,"split")))
@@ -348,7 +351,7 @@ static bool source_prelude_discover(SourceContext *ctx) {
 
 static SourceName *source_prelude_name(SourceContext *ctx,const char *name) {
     if (!ctx->prelude_module || !ctx->names || !name) return NULL;
-    bool known=source_text_same(ctx,NULL,name,"Range") || source_text_same(ctx,NULL,name,"Stringable");
+    bool known=source_prelude_class_name(ctx,NULL,name) || source_text_same(ctx,NULL,name,"Stringable");
     for (uint32_t e=0;e<xir_prelude_source.enum_count && !known;++e) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
         known=source_text_same(ctx,NULL,name,xir_prelude_source.enums[e].name);
@@ -373,6 +376,12 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
     bool owned=false;
     XrModuleStatus status=xr_compile_module_graph_owns_top_level_decl(ctx->graph,&ctx->graph->specs[ctx->module],symbol->node,&owned);
     if (status!=XR_MODULE_OK) return source_module_fail(ctx,symbol->node,status,"canonical prelude declaration lookup failed");
+    if(source_text_same(ctx,symbol->node,symbol->name,"TaskLocal")) {
+        if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
+            record->exported != 1 || symbol->node->as.class_decl.type_param_count != 1)
+            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical TaskLocal source owner is invalid");
+        return true;
+    }
     if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {
         if(!owned || symbol->node->type!=AST_CLASS_DECL || record->kind!=XR_XIR_NOMINAL_CLASS ||
             record->exported!=1 || symbol->node->as.class_decl.type_param_count)
