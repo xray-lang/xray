@@ -24,6 +24,21 @@ struct XrtTaskScope {
 };
 
 static void cancel_wait(XrtSingleScheduler *s, XrtSingleTask *task) {
+    if (task->state == TASK_PARKED) {
+        /* Revocation completes the private registration, which unparks the
+         * task; it is enqueued here only if that wakeup cannot happen. */
+        task->cancel_resume = true;
+        XrtTaskFrameDrop revoke = task->park_revoke;
+        void *context = task->park_context;
+        task->park_revoke = NULL;
+        task->park_context = NULL;
+        if (revoke) revoke(context);
+        if (task->state == TASK_PARKED) {
+            ++task->park_epoch;
+            enqueue(s,task);
+        }
+        return;
+    }
     XrtSingleTask *dependency = task->dependency;
     if (task->wait_previous) task->wait_previous->next = task->next;
     else dependency->waiting_first = task->next;
@@ -48,7 +63,7 @@ static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t 
     task->cancel_requested = true;
     task->cancel_source = source;
     task->cancel_scope = issuer;
-    if (task->state != TASK_WAITING || task->step.cancel_masked) return;
+    if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
     cancel_wait(s,task);
 }
 
