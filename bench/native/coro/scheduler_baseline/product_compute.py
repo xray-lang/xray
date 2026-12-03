@@ -8,6 +8,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -128,14 +129,21 @@ def main():
               "source_sha256":{p.name:digest(p) for p in (SOURCE,Path(__file__),HERE/"run.py",
                   HERE/"compute_capacity.py",HERE/"compute_workers.py")},"samples":[],"comparisons":{}}
     try:
-        with tempfile.TemporaryDirectory(prefix="xray-product-compute-") as tmp:
-            measure(args,Path(tmp),report)
+        # CMake embeds the absolute build executable and runtime archive paths.
+        # A Windows TEMP containing an 8.3 alias can differ from that identity.
+        with tempfile.TemporaryDirectory(prefix="cpu-", dir=args.build.resolve()) as tmp:
+            measure(args,Path(tmp).resolve(),report)
         report["status"]="measured"
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         report["status"]="failed"
         report["error"]=str(exc)
         if isinstance(exc,subprocess.CalledProcessError):
+            report["child_stdout"]=exc.stdout
             report["child_stderr"]=exc.stderr
+            if exc.stdout:
+                print(exc.stdout,file=sys.stderr)
+            if exc.stderr:
+                print(exc.stderr,file=sys.stderr)
         raise
     finally:
         args.output.parent.mkdir(parents=True,exist_ok=True)
