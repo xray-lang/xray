@@ -375,7 +375,8 @@ typedef struct ScopeChannelCall {
 static void scope_channel_send(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_task_checkpoint(call->source);
-    (void)xrt_native_channel_i64_send_begin(call->endpoint, call->value, call->wait, call->source);
+    (void)xrt_native_channel_i64_send_begin(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
+        call->source);
 }
 static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;

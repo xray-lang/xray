@@ -53,11 +53,12 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
     (void)args;
     Fixture *f = context;
     CHECK(!count);
+    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
     XrtChannelI64Wait wait = {0};
     if (id == 1) {
         CHECK(!f->stage);
-        if (f->park_send) (void)xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MAX, &wait, 1);
-        else (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &wait, 1);
+        if (f->park_send) (void)xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MAX, &wait, 1);
+        else (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &wait, 1);
         CHECK(wait.ready && wait.operation);
         Frame *frame = xrt_native_channel_i64_spill(sizeof(*frame), &wait, 1);
         frame->fixture = f; frame->wait = wait;
@@ -65,8 +66,8 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
         return (XrtTaskStep){.wait_for=wait.ready, .resume=continue_exchange, .frame=frame, .drop_frame=frame_drop};
     }
     CHECK(id == 2 && f->stage == 1);
-    XrtChannelI64Result outcome = f->park_send ? xrt_native_channel_i64_recv_begin(f->pair.receiver, &wait, 1) :
-        xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MIN, &wait, 1);
+    XrtChannelI64Result outcome = f->park_send ? xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &wait, 1) :
+        xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MIN, &wait, 1);
     CHECK(!outcome.tag && outcome.value == (f->park_send ? INT64_MAX : 0) && !wait.ready && !wait.operation);
     /* The ready promise enqueues the other task. It cannot run recursively. */
     CHECK(f->stage == 1);
@@ -93,7 +94,7 @@ typedef struct Attempt {
 } Attempt;
 static void start_send(void *context) {
     Attempt *a = context;
-    (void)xrt_native_channel_i64_send_begin(a->fixture->pair.sender, 17, &a->wait, 1);
+    (void)xrt_native_channel_i64_send_begin(xrt_native_task_scheduler(), a->fixture->pair.sender, 17, &a->wait, 1);
 }
 static void finish_wait(void *context) {
     Attempt *a = context;
@@ -118,22 +119,23 @@ static void expect_failure(XrtSynchronousRoot run, Attempt *a, bool panic, XrXir
 }
 static void terminal_cases(Fixture *f) {
     Attempt a = {.fixture=f};
+    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
     new_pair(f, 1);
     /* Both the scheduler and endpoint allocator refuse. Ready operations
      * must still transfer the full scalar without drawing a waiter. */
     xrt_billing_owner_fail_after(f->scheduler->billing, 0);
     xrt_billing_owner_fail_after(f->types->billing, 0);
-    XrtChannelI64Result r = xrt_native_channel_i64_send_begin(f->pair.sender, INT64_MIN, &a.wait, 1);
+    XrtChannelI64Result r = xrt_native_channel_i64_send_begin(tasks, f->pair.sender, INT64_MIN, &a.wait, 1);
     CHECK(!r.tag && !a.wait.ready);
-    r = xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(!r.tag && r.value == INT64_MIN && !a.wait.ready);
     xrt_billing_owner_fail_after(f->scheduler->billing, SIZE_MAX);
     xrt_billing_owner_fail_after(f->types->billing, SIZE_MAX);
-    (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
     r = xrt_native_channel_i64_finish(&a.wait, 1); CHECK(r.tag == 3 && !r.value);
-    r = xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
+    r = xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
     expect_failure(start_send, &a, true, XR_XIR_VALUE_OK);
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
@@ -146,7 +148,7 @@ static void terminal_cases(Fixture *f) {
     expect_failure(start_send, &a, false, XR_XIR_VALUE_CANCELLED);
     drop_pair(f);
     new_pair(f, 0);
-    (void)xrt_native_channel_i64_recv_begin(f->pair.receiver, &a.wait, 1);
+    (void)xrt_native_channel_i64_recv_begin(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready && xrt_channel_wait_cancel(a.wait.operation));
     CHECK(!xrt_channel_wait_cancel(a.wait.operation));
     expect_failure(finish_wait, &a, false, XR_XIR_VALUE_CANCELLED);

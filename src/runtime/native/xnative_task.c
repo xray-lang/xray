@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include "xnative_task.h"
+#include "xnative_task_record.h"
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
 #include "xnative_execution.h"
@@ -13,42 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PARKED, TASK_PROMISE, TASK_DONE } TaskState;
-typedef struct TaskStart {
-    XrtSingleWorker worker;
-    XrtNativeTaskWorker leaf;
-    XrtNativeTaskStart native;
-    XrtNativeTaskOwnedStart owned;
-    XrtTaskFrameDrop drop_context;
-    void *context;
-    uint32_t worker_id, source_id;
-} TaskStart;
-struct XrtSingleTask {
-    XrtSingleTask *hash_next, *next, *waiting_first, *waiting_last, *dependency, *wait_previous;
-    XrtTaskId id;
-    uint32_t owners, pins, argument_count;
-    TaskState state;
-    bool observed, started, cancel_requested, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
-    /* A private wakeup that arrived while its own step was still running. */
-    bool wake_pending;
-    uint32_t cancel_source, park_epoch;
-    XrtTaskFrameDrop park_revoke;
-    void *park_context;
-    XrtTaskId cancel_scope;
-    XrtTaskScope *scope;
-    /* A private event promise cannot also be a lexical GO member. */
-    union {
-        struct { XrtSingleTask *next, **link; } member;
-        struct { XrtTaskFrameDrop revoke; void *context; } promise;
-    } registration;
-    uint32_t name_length;
-    const char *name;
-    TaskStart start;
-    XrtTaskStep step;
-    XrtExecutionFailure failure;
-};
-_Static_assert(_Alignof(XrtSingleTask) >= _Alignof(int64_t),
-    "Copied task arguments follow the aligned task header");
 typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
@@ -96,13 +60,6 @@ static XrtManagedStatus grow(XrtSingleScheduler *s) {
     s->capacity=capacity;
     return XRT_MANAGED_OK;
 }
-static void enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
-    t->state=TASK_QUEUED;
-    t->next=NULL;
-    if (s->last) s->last->next=t;
-    else s->first=t;
-    s->last=t;
-}
 static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
     uint32_t count, XrtTaskId *empty) {
     if (!s || !empty || *empty || (count && !arguments))
@@ -126,7 +83,7 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
     s->buckets[slot]=t;
     ++s->live;
     if (event) t->state=TASK_PROMISE;
-    else enqueue(s,t);
+    else xrt_single_enqueue(s,t);
     *empty=t->id;
     return XRT_MANAGED_OK;
 }
@@ -210,7 +167,7 @@ XR_FUNC void xrt_single_report_shutdown(XrtSingleScheduler *s) {
         for (XrtSingleTask *t=s->buckets[b];t;t=t->hash_next) report_unobserved(s,t);
     raise_unobserved(s);
 }
-static void retire(XrtSingleScheduler *s,XrtSingleTask *t) {
+XR_FUNC void xrt_single_retire(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->owners || t->pins) return;
     report_unobserved(s,t);
     if (t->pins) return;
@@ -240,7 +197,7 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     if (!t->owners && t->state==TASK_PROMISE) {
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
-    } else retire(s,t);
+    } else xrt_single_retire(s,t);
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *s, XrtTaskId id) {
@@ -292,7 +249,7 @@ static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
     ++dep->pins;
     t->dependency=dep;
     if (dep->state==TASK_DONE) {
-        enqueue(s,t);
+        xrt_single_enqueue(s,t);
     } else {
         t->state=TASK_WAITING;
         ++s->suspensions;
@@ -304,66 +261,18 @@ static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
     }
     return XRT_MANAGED_OK;
 }
-static void clear_park(XrtSingleTask *t) {
-    t->wake_pending=false;
-    t->park_revoke=NULL;
-    t->park_context=NULL;
-}
 /* A private wakeup may already have fired while the step was registering. */
 static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (!t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
     if (t->wake_pending) {
-        clear_park(t);
-        enqueue(s,t);
+        xrt_single_clear_park(t);
+        xrt_single_enqueue(s,t);
         return XRT_MANAGED_OK;
     }
     t->state=TASK_PARKED;
     ++s->suspensions;
     if (t->cancel_requested && !t->cancel_delivered && !t->step.cancel_masked) cancel_wait(s,t);
     return XRT_MANAGED_OK;
-}
-XR_FUNC XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
-    XrtSinglePark *empty) {
-    if (!revoke || !empty || empty->task || empty->epoch) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status=prepare(s);
-    if (status!=XRT_MANAGED_OK) return status;
-    XrtSingleTask *t=s->current;
-    if (!t) {
-        s->root_woken=false;
-        *empty=(XrtSinglePark){.epoch=++s->root_epoch};
-        return XRT_MANAGED_OK;
-    }
-    if (t->state!=TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
-    if (t->pins==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
-    ++t->pins;
-    t->wake_pending=false;
-    t->park_revoke=revoke;
-    t->park_context=borrowed;
-    *empty=(XrtSinglePark){.task=t,.epoch=++t->park_epoch};
-    return XRT_MANAGED_OK;
-}
-XR_FUNC void xrt_single_unpark(XrtSingleScheduler *s, XrtSinglePark park) {
-    if (!s || s->disposing) return;
-    XrtSingleTask *t=park.task;
-    if (!t) {
-        if (park.epoch==s->root_epoch) s->root_woken=true;
-        return;
-    }
-    if (t->park_epoch!=park.epoch) return;
-    ++t->park_epoch;
-    if (t->state==TASK_PARKED) {
-        clear_park(t);
-        enqueue(s,t);
-    } else if (t->state==TASK_RUNNING) {
-        t->park_revoke=NULL;
-        t->park_context=NULL;
-        t->wake_pending=true;
-    }
-}
-XR_FUNC void xrt_single_park_drop(XrtSingleScheduler *s, XrtSinglePark park) {
-    if (!s || s->disposing || !park.task) return;
-    --park.task->pins;
-    retire(s,park.task);
 }
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->state=TASK_DONE;
@@ -372,12 +281,12 @@ static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     while (waiter) {
         XrtSingleTask *next=waiter->next;
         waiter->wait_previous=NULL;
-        enqueue(s,waiter);
+        xrt_single_enqueue(s,waiter);
         waiter=next;
     }
     t->waiting_first=t->waiting_last=NULL;
     --t->pins;
-    retire(s,t);
+    xrt_single_retire(s,t);
 }
 XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *s, XrtTaskId *empty) {
     return submit(s,(TaskStart){0},NULL,0,empty);
@@ -428,25 +337,26 @@ XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure
 
 /* A running step leaves the task's previous step and dependency in place, so
  * the driving loop's landing pad can settle a failed step from the task alone. */
-static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,XrtTaskStep next) {
+static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *next) {
     XrtSingleTask *previous_dependency=t->dependency;
-    XrtTaskStep previous=t->step;
+    void *previous_frame=t->step.frame;
+    XrtTaskFrameDrop previous_drop=t->step.drop_frame;
     t->dependency=NULL;
     t->cancel_resume=false;
-    t->step=next;
+    t->step=*next;
     drop_start_context(&t->start);
-    if (next.wait_for!=XRT_TASK_PARKED) clear_park(t);
-    if (next.wait_for==XRT_TASK_PARKED) s->fault=park_step(s,t);
-    else if (next.wait_for) s->fault=register_wait(s,t);
-    else if (next.resume || next.frame || next.drop_frame || (unsigned)next.result.kind>XRT_TASK_CANCELLED)
+    if (next->wait_for!=XRT_TASK_PARKED) xrt_single_clear_park(t);
+    if (next->wait_for==XRT_TASK_PARKED) s->fault=park_step(s,t);
+    else if (next->wait_for) s->fault=register_wait(s,t);
+    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_CANCELLED)
         s->fault=XRT_MANAGED_ARGUMENT;
-    if (previous.drop_frame && (previous.frame!=next.frame || previous.drop_frame!=next.drop_frame))
-        previous.drop_frame(previous.frame);
+    if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
+        previous_drop(previous_frame);
     if (previous_dependency) {
         --previous_dependency->pins;
-        retire(s,previous_dependency);
+        xrt_single_retire(s,previous_dependency);
     }
-    if (!next.wait_for && s->fault==XRT_MANAGED_OK) finish(s,t);
+    if (!next->wait_for && s->fault==XRT_MANAGED_OK) finish(s,t);
 }
 /* Steps run without a landing pad of their own; the driving loop holds one. */
 static void run_one(XrtSingleScheduler *s) {
@@ -464,7 +374,7 @@ static void run_one(XrtSingleScheduler *s) {
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
         next.result.failure=&t->failure;
     }
-    step_end(s,t,next);
+    step_end(s,t,&next);
 }
 /* A failure reached the driving loop's landing pad. The running task, if any,
  * takes it as its result and driving goes on; anything else leaves. */
@@ -476,23 +386,27 @@ static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     if (!t || failure->kind==XRT_FAILURE_TEMP) return false;
     t->failure=*failure;
     *failure=(XrtExecutionFailure){0};
-    step_end(s,t,(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
+    step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
     return true;
 }
 /* With root set, drive until the parked root is woken instead of a task. */
 static bool drive_done(const XrtSingleScheduler *s,const XrtSingleTask *until,bool root) {
     return root ? s->root_woken : until && until->state==TASK_DONE;
 }
+/* Kept out of the driving loop, whose common turn has no unobserved panic. */
+static XR_NOINLINE bool bound_here(const XrtSingleScheduler *s) {
+    return xrt_execution_tasks()==s;
+}
 static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
     while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
-        if (xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
+        if (s->timers && xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
         if (drive_done(s,until,root)) break;
         if (!s->first) {
-            if (xrt_single_timer_pending(s)) continue;
+            if (s->timers && xrt_single_timer_pending(s)) continue;
             break;
         }
         run_one(s);
-        if (s->unobserved && xrt_execution_tasks()==s) break;
+        if (s->unobserved && bound_here(s)) break;
     }
     return s->fault;
 }
@@ -539,7 +453,7 @@ XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *s,XrtTaskId id,Xrt
         *out=t->step.result;
     }
     --t->pins;
-    retire(s,t);
+    xrt_single_retire(s,t);
     return status;
 }
 XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *s) {
@@ -675,21 +589,23 @@ typedef struct RootLoop {
 /* Replace the root step, dropping its frame if next does not keep it, and
  * return the dependency it held. Destructors may release task handles; any
  * unobserved panic waits until ownership has been retired. */
-static void root_advance(RootLoop *r,XrtTaskStep next) {
+static void root_advance(RootLoop *r,const XrtTaskStep *next) {
     XrtSingleScheduler *s=r->scheduler;
-    XrtTaskStep step=r->step;
+    void *previous_frame=r->step.frame;
+    XrtTaskFrameDrop previous_drop=r->step.drop_frame;
+    XrtTaskId previous_wait=r->step.wait_for;
     bool retained=r->retained;
-    r->step=next;
+    r->step=*next;
     r->waiting=r->retained=false;
     s->driving=true;
-    if (step.drop_frame && (step.frame!=next.frame || step.drop_frame!=next.drop_frame))
-        step.drop_frame(step.frame);
-    if (retained) (void)xrt_single_release(s,step.wait_for);
+    if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
+        previous_drop(previous_frame);
+    if (retained) (void)xrt_single_release(s,previous_wait);
     s->driving=false;
 }
 static void root_fail(RootLoop *r,XrtManagedStatus status) {
     r->status=status;
-    root_advance(r,(XrtTaskStep){0});
+    root_advance(r,&(XrtTaskStep){0});
 }
 static void root_body(void *context) {
     RootLoop *r=context;
@@ -729,17 +645,17 @@ static void root_body(void *context) {
             if (xrt_execution_failure_copy(next.result.failure,&r->propagated)) r->propagate=true;
             else r->status=XRT_MANAGED_REFCOUNT;
             next.result.failure=NULL;
-            root_advance(r,next);
+            root_advance(r,&next);
             return;
         }
-        root_advance(r,next);
+        root_advance(r,&next);
         raise_unobserved(s);
     }
 }
 static bool root_caught(void *context,XrtExecutionFailure *failure) {
     RootLoop *r=context;
     if (task_caught(r->scheduler,failure)) return true;
-    root_advance(r,(XrtTaskStep){0});
+    root_advance(r,&(XrtTaskStep){0});
     return false;
 }
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {

@@ -139,6 +139,19 @@ typedef int ssize_t;
 #define XR_NO_SANITIZE(what)
 #endif  // Combined: noreturn + visibility
 
+/* Prefixes `return f(...);` where f has the caller's exact type: the call
+ * reuses the caller's frame, so a fast path whose slow cases only continue
+ * elsewhere needs no frame of its own. Without the attribute it is an
+ * ordinary call. */
+#if defined(__has_attribute)
+#if __has_attribute(musttail)
+#define XR_MUSTTAIL __attribute__((musttail))
+#endif
+#endif
+#ifndef XR_MUSTTAIL
+#define XR_MUSTTAIL
+#endif
+
 // Thread-local storage. _Thread_local is the C11 spelling and is
 // portable to every compiler we target. The MSVC fallback covers
 // older toolchains that predate C11 thread storage.

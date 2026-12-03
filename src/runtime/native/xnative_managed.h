@@ -75,9 +75,37 @@ typedef struct XrtMetadataPool {
     size_t bytes;
     uint32_t count;
 } XrtMetadataPool;
+/* xrt_managed_drop for a hot path: a positive count above one, held by this
+ * execution alone, is decremented in place. */
+static inline void xrt_managed_release(XrtManagedHeader *value) {
+    int32_t count = xr_signed_rc_read(&value->references);
+    if (XR_LIKELY(count > 1)) {
+        atomic_store_explicit(&value->references, count - 1, memory_order_relaxed);
+        return;
+    }
+    xrt_managed_drop(value);
+}
+/* Bounded so that a burst of simultaneous waits does not pin its peak
+ * metadata for the rest of the owner's life. */
+enum { XRT_METADATA_POOL_LIMIT = 64 };
 XR_FUNC XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *, XrtMetadataPool *, size_t bytes);
-XR_FUNC void *xrt_metadata_pool_pop(XrtMetadataPool *);
-XR_FUNC void xrt_metadata_pool_push(XrtBillingOwner *, XrtMetadataPool *, void *);
+static inline void *xrt_metadata_pool_pop(XrtMetadataPool *pool) {
+    void *block = pool->head;
+    if (block) {
+        pool->head = *(void **)block;
+        --pool->count;
+    }
+    return block;
+}
+static inline void xrt_metadata_pool_push(XrtBillingOwner *owner, XrtMetadataPool *pool, void *block) {
+    if (XR_UNLIKELY(pool->count >= XRT_METADATA_POOL_LIMIT)) {
+        xrt_managed_metadata_free(owner, block, pool->bytes);
+        return;
+    }
+    *(void **)block = pool->head;
+    pool->head = block;
+    ++pool->count;
+}
 XR_FUNC void xrt_metadata_pool_dispose(XrtBillingOwner *, XrtMetadataPool *);
 
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
