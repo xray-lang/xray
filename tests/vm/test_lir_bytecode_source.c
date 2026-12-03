@@ -1702,7 +1702,9 @@ static void constant_string_branch(const char *directory) {
 }
 
 #include "f64_text_source_cases.h"
+#include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--scalar-task-lifetime")) { scalar_execution_lifetime(); return 0; }
     if(argc==2&&!strcmp(argv[1],"--f64-vectors-rbc")) {
         f64_transport();f64_negation();f64_family();
         puts("Source F64 transport, negate, 3216 arithmetic and 676 relation witnesses passed");

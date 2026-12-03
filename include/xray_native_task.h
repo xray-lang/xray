@@ -141,6 +141,9 @@ XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t so
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference. */
 XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
+/* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
+ * It cannot suspend, fail, access runtime state or produce managed results. */
+XRAY_API XrtTaskId xrt_native_task_spawn_scalar(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
 /* Take ownership at the call boundary, including failure to enqueue. The start
  * callback borrows its context for the first turn. A parked continuation must

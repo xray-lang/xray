@@ -1,0 +1,26 @@
+import time
+
+fn recurrence(seed: i64, rounds: i64) -> i64 {
+    var value = seed
+    for (i in 0..rounds) {
+        value = value * 6364136223846793005 + 1442695040888963407
+    }
+    return value
+}
+
+fn trial(rounds: i64) {
+    var tasks: Array<Task<i64, Never>> = []
+    const start = time.nanos()
+    for (i in 0..64) {
+        tasks.push(go recurrence(i + 1, rounds))
+    }
+    const values = Task.all(tasks)
+    const elapsed = time.nanos() - start
+    var checksum: i64 = 0
+    for (value in values) { checksum += value }
+    print(len(values))
+    print(checksum)
+    print(elapsed)
+}
+
+trial(2000000)

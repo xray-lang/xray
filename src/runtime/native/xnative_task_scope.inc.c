@@ -63,6 +63,8 @@ static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t 
     task->cancel_requested = true;
     task->cancel_source = source;
     task->cancel_scope = issuer;
+    if (s->scalar_pool && task->state==TASK_RUNNING && task->isolated_scalar)
+        scalar_cancel_queued(s->scalar_pool,task);
     if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
     cancel_wait(s,task);
 }
@@ -338,7 +340,7 @@ XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWor
     XrtTaskId child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     XrtManagedStatus status = (!!leaf != !!step) ?
-        submit(scope->scheduler,start,arguments,count,&child) : XRT_MANAGED_ARGUMENT;
+        submit(scope->scheduler,start,arguments,count,&child,false) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) {
         xrt_native_scope_member(scope,child,source);
         return child;
