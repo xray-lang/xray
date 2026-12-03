@@ -1737,13 +1737,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
-            if (worker->parameter_count != 1 || worker->consume_parameter_count)
-                return lower_unsupported(c, "go worker argument type");
+            if (worker->consume_parameter_count) return lower_unsupported(c, "go worker argument type");
             uint32_t value = f->operands[op->args[0] + a];
             if (xr_lir_channel_endpoint(lower_type(c, worker->parameters[a])) &&
-                xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
+                xr_xir_operand_type(f, value) == worker->parameters[a] &&
+                (worker->parameter_count == 1 ||
+                 (worker->parameter_count == 2 && worker->parameters[1 - a] == XR_XIR_I64))) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
-            if (c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
+            if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
                 lower_array_element(c, worker->parameters[a]) != XR_LIR_I64 ||
                 argument->type != worker->parameters[a])
                 return lower_unsupported(c, "go worker argument type");

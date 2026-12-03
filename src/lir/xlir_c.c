@@ -1034,16 +1034,21 @@ static void c_locations(LirC *c) {
 }
 static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
-        bool state = c->view.parameter_count == 1 &&
-            c->view.parameter_types[0] == XR_LIR_STATE;
+        bool state = c->view.parameter_count == 1 && c->view.parameter_types[0] == XR_LIR_STATE;
+        int endpoint = xr_lir_endpoint_i64_parameter(c->view.parameter_count, c->view.parameter_types);
         c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s)%s\n",
-            c->function.id, state ? ", XrtModuleState *p0" :
+            c->function.id, endpoint >= 0 ? ", const XrtTaskEndpointI64Args *args" : state ? ", XrtModuleState *p0" :
                 c->view.parameter_count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
                 c->view.parameter_count ? ", const int64_t *args" : "",
             definition ? " {" : ";");
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n");
-            for (uint32_t p = 0; !state && p < c->view.parameter_count && !xr_lir_channel_endpoint(c->view.parameter_types[p]); ++p)
+            if (endpoint >= 0) {
+                c_format(c, "    XrtManagedHeader *p%d = args ? args->endpoint : NULL; (void)p%d;\n"
+                    "    int64_t p%d = args ? args->scalar : 0; (void)p%d;\n", endpoint, endpoint, 1 - endpoint, 1 - endpoint);
+            }
+            for (uint32_t p = 0; !state && endpoint < 0 && p < c->view.parameter_count &&
+                    !xr_lir_channel_endpoint(c->view.parameter_types[p]); ++p)
                 c_format(c, "    int64_t p%" PRIu32 " = args ? args[%" PRIu32 "] : 0; (void)p%" PRIu32 ";\n", p, p, p);
         }
         return;
@@ -1493,7 +1498,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
         if (v->operand_count) {
             c_text(c, ", ");
-            if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_STATE ||
+            const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
+            int endpoint = xr_lir_endpoint_i64_parameter(callee->parameter_count, callee->parameter_types);
+            if (endpoint >= 0) c_task_pair_arguments(c, v, (uint32_t)endpoint);
+            else if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_STATE ||
                 xr_lir_channel_endpoint(c_value_type(c, v->operands[0]))))
                 c_value(c, v->operands[0]);
             else c_task_arguments(c, v);
