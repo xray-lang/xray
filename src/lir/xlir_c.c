@@ -1165,7 +1165,7 @@ static bool c_deferred_literals(LirC *c) {
                 for (uint32_t a = 0; a < v.operand_count; ++a)
                     if (v.operands[a] <= c->view.value_count && deferred[v.operands[a]] &&
                         !(v.op == XR_LIR_STRING_HELD_APPEND && a == 1) && !(kept_key && a == 1) &&
-                        v.op != XR_LIR_STRING_DROP)
+                        !(v.op == XR_LIR_ASSERT_CONDITION && a == 1) && v.op != XR_LIR_STRING_DROP)
                         deferred[v.operands[a]] = 0;
                 for (uint32_t e = 0; e < v.edge_count; ++e)
                     for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)

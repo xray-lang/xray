@@ -402,7 +402,7 @@ static bool lir_home_borrows_literal_key(const XrLirModule *module, const XrLirI
 /* Managed owners and their last use stay in their defining block. Only
  * synchronous uses can borrow the execution's literal. A Map write retains
  * a new key itself before publication, just as when the caller owns a
- * separate reference. */
+ * separate reference, and a failing assertion retains its message. */
 static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values, size_t count) {
     enum { BORROW = 1, RELEASE = 2, OTHER = 4, LITERAL = 8 };
     uint8_t *uses = xr_calloc(count, sizeof(*uses));
@@ -433,7 +433,8 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
                 if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
-                    v.op == XR_LIR_STRING_HELD_APPEND || lir_home_borrows_literal_key(c->input, &v)))
+                    v.op == XR_LIR_STRING_HELD_APPEND || v.op == XR_LIR_ASSERT_CONDITION ||
+                    lir_home_borrows_literal_key(c->input, &v)))
                     uses[operand] |= BORROW;
                 else uses[operand] |= OTHER;
             }
