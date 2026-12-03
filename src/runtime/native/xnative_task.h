@@ -24,6 +24,7 @@ struct XrtSingleScheduler {
     XrtTaskScope *scopes;
     struct XrtTaskArrayDomain *task_arrays[3];
     struct XrtTaskRace *races;
+    struct XrtTaskAll *all_groups;
     uint32_t completions;
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;

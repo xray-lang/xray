@@ -219,8 +219,9 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", %u);\n", source);
-    } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST) {
-        c_text(c, "    { XrtTaskId task = 0; XrtManagedStatus status = xrt_native_task_first_checked((XrtManagedHeader *)");
+    } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {
+        c_format(c, "    { XrtTaskId task = 0; XrtManagedStatus status = xrt_native_task_%s_checked((XrtManagedHeader *)",
+            op == XR_LIR_ARRAY_OP_TASK_FIRST ? "first" : "all_i64");
         c_value(c,v->operands[0]);
         c_format(c,", %u, &task); if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); v%u = task; }\n",
             source,source,v->result);

@@ -187,6 +187,8 @@ XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *s, XrtTaskId id) 
     return XRT_MANAGED_OK;
 }
 static void finish(XrtSingleScheduler *, XrtSingleTask *);
+static void all_finished(XrtSingleScheduler *, XrtSingleTask *);
+static void all_cancel_observation(void *);
 static void race_finished(XrtSingleScheduler *, XrtSingleTask *);
 static void race_cancel_observation(void *);
 static void scope_member_finished(XrtSingleScheduler *, XrtSingleTask *);
@@ -199,8 +201,9 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
     --t->owners;
     if (!t->owners && t->state==TASK_PROMISE) {
-        if (t->registration.promise.revoke == race_cancel_observation)
-            race_cancel_observation(t->registration.promise.context);
+        if (t->registration.promise.revoke == race_cancel_observation ||
+            t->registration.promise.revoke == all_cancel_observation)
+            t->registration.promise.revoke(t->registration.promise.context);
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
     } else xrt_single_retire(s,t);
@@ -283,7 +286,10 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->state=TASK_DONE;
     t->completion_order=++s->completions;
-    if (s->races && !t->private_event) race_finished(s,t);
+    if (!t->private_event) {
+        if (s->races) race_finished(s,t);
+        if (s->all_groups) all_finished(s,t);
+    }
     if (t->scope) scope_member_finished(s,t);
     XrtSingleTask *waiter=t->waiting_first;
     while (waiter) {
@@ -506,12 +512,14 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 }
 #include "xnative_task_array.inc.c"
 #include "xnative_task_first.inc.c"
+#include "xnative_task_all.inc.c"
 
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
     s->disposing=true;
     task_array_detach(s);
     while (s->races) race_drop(s,&s->races);
+    while (s->all_groups) all_drop(s,&s->all_groups);
     xrt_single_timer_dispose(s);
     for (size_t b=0;b<s->capacity;++b) {
         XrtSingleTask *t=s->buckets[b];

@@ -30,6 +30,9 @@ XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *, uint32_t
  * the winning outcome. Pending inputs retain their original executor and scope. */
 XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *array,
     uint32_t source, XrtTaskId *empty);
+/* Collect the i64 values in input order, preserving duplicate rows. */
+XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *array,
+    uint32_t source, XrtTaskId *empty);
 #ifdef __cplusplus
 }
 #endif

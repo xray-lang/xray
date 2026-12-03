@@ -1,0 +1,10 @@
+fn fail(n: i64) -> i64 { return 1 / n }
+fn value(n: i64) -> i64 { return n }
+fn collect() {
+    const unrelated = go fail(0)
+    const a = go value(23)
+    const b = go value(73)
+    const values = Task.all([b,a,b])
+    for (v in values) { print(v) }
+}
+collect()

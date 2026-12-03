@@ -1,4 +1,9 @@
 {
+  "all_cancelled_input": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
+  "all_failed_input": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "all_failure_cleanup": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "all_integers": {"exit": 0, "stdout": "0\n17\n17\n9\n17\n1024\n357913600\n", "stderr": ""},
+  "all_unobserved_peer": {"exit": 1, "stdout": "73\n23\n73\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:4:11\n    panic at {source}:1:26\n[Uncaught Panic] E0420: division by zero\n"},
   "first_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
   "first_string": {"exit": 0, "stdout": "worker-29\nworker-29\nworker-29\n", "stderr": ""},
   "first_pending": {"exit": 0, "stdout": "17\n29\n", "stderr": ""},
