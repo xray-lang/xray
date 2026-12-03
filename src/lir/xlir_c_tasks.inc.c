@@ -947,15 +947,16 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_CHANNEL_SEND_GUARD) {
         ++c->task_pc;
-        c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_string_send_guard(", v->result);
+        const char *payload = c_value_type(c, v->operands[0]) == XR_LIR_SENDER_I64 ? "i64" : "string";
+        c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_%s_send_guard(", v->result, payload);
         c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
         c_format(c, ", &pending, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
         c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
         c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
         if (c->task_parks_frame) c_task_resume_homes(c, site);
         else c_task_restore_values(c, site);
-        c_format(c, "      v%u = xrt_native_channel_string_send_guard_resume(&frame->wait, dependency, "
-            "&xrl_send_failure, %u);\nxrl_channel_ready%u: ; }\n", v->result, site, c->task_pc);
+        c_format(c, "      v%u = xrt_native_channel_%s_send_guard_resume(&frame->wait, dependency, "
+            "&xrl_send_failure, %u);\nxrl_channel_ready%u: ; }\n", v->result, payload, site, c->task_pc);
         return;
     }
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {

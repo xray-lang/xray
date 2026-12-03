@@ -1,0 +1,17 @@
+fn send(tx: Sender<i64>) -> i64 {
+    defer { print("send-cleanup") }
+    tx.send(-7000000001)
+    return 9
+}
+fn close(tx: Sender<i64>) {
+    tx.close()
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(0)
+    const writer = go send(tx)
+    const closer = go close(tx)
+    print(await writer)
+    await closer
+    print(rx.isClosed())
+}
+run()

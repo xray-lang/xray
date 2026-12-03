@@ -1,0 +1,18 @@
+fn waiting(ready: Sender<i64>, data: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    ready.send(-7000000001)
+    data.send(7)
+    return 7
+}
+fn main() {
+    const (ready, started) = Channel<i64>(0)
+    const (data, receiver) = Channel<i64>(0)
+    var task = go waiting(ready, data)
+    print(started.recvOr(0))
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(task.poll()!.ordinal)
+    print("alive")
+    if (!receiver.isClosed()) { receiver.close() }
+}
+main()

@@ -497,6 +497,16 @@ XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wai
     ScopeChannelCall call = {.string=true, .wait=wait, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
 }
+XRAY_API bool xrt_native_channel_i64_send_guard(XrtManagedHeader *sender, int64_t value,
+    XrtChannelI64Wait *wait, XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.endpoint=sender, .value=value, .wait=wait, .source=source};
+    return channel_send_guard(scope_channel_send, &call, failure);
+}
+XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.wait=wait, .dependency=dependency, .source=source};
+    return channel_send_guard(scope_channel_resume, &call, failure);
+}
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
     if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
     if (failure.kind == XRT_SEND_CANCELLED)
