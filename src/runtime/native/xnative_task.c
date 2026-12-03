@@ -581,6 +581,22 @@ static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {
     t->next=NULL;
     return t;
 }
+
+/* Only the lease owner selects and pins a ready task for the pool. An
+ * in-flight host call lets an isolated leaf run without a second ready task. */
+static bool publish_ready_scalar(XrtSingleScheduler *s, bool host_blocked, bool timers) {
+    XrtSingleTask *first = s->first;
+    bool peer = first->next != NULL;
+    bool eligible = (first->isolated_scalar && (peer || host_blocked)) ||
+        (first->parallel_atomic && (peer || timers));
+    if (!eligible || first->cancel_requested || (s->scalar_pool && !s->scalar_pool->free)) return false;
+    XrtManagedStatus status = scalar_pool_prepare(s);
+    if (status != XRT_MANAGED_OK && host_blocked) return false;
+    s->fault = status;
+    if (status == XRT_MANAGED_OK) scalar_publish(s->scalar_pool, claim_ready(&s->first, &s->last));
+    return true;
+}
+
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     s->current=t;
 #if XR_SCHEDULER_TRACE
@@ -703,16 +719,11 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
         if (done) {
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
-            XrtSingleTask *first = s->first, *next = first->next;
-            /* The timer can supply work even when the Atomic task is the sole
-             * ready one. Its peer may depend on the owner reaching that wake. */
-            if ((!pool || pool->free) && !first->cancel_requested &&
-                ((next && first->isolated_scalar) || ((next || timers) && first->parallel_atomic))) {
-                s->fault=scalar_pool_prepare(s);
-                if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(&s->first,&s->last));
-            } else if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar) {
-                return blocking_drive_worker(s,until,root);
-            } else run_one(s,claim_ready(&s->first,&s->last));
+            if (!publish_ready_scalar(s,false,timers)) {
+                if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar)
+                    return blocking_drive_worker(s,until,root);
+                run_one(s,claim_ready(&s->first,&s->last));
+            }
         } else if (host_wait && blocking_pause(s,false)) continue;
         else if (working && timers) scalar_wait_for_worker(pool,true);
         else if (!working && !timers) break;

@@ -164,7 +164,11 @@ static void blocking_turn(void *context) {
         XrtTaskResult result = {0};
         XrtSingleTask *done = scalar_take(s->scalar_pool,false,&result);
         if (done) step_end(s,done,&(XrtTaskStep){.result=result});
-        else if (s->first) run_one(s,claim_ready(&s->first,&s->last));
+        else if (s->first) {
+            if (s->requested_workers < 2 || !s->blocking_pool->blocked || !s->first->isolated_scalar ||
+                !publish_ready_scalar(s,true,false))
+                run_one(s,claim_ready(&s->first,&s->last));
+        }
     }
     blocking_clear_turn_frames(s);
 }
