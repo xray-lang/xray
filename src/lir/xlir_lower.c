@@ -4226,7 +4226,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             xr_free(owners.types);
             xr_free(owners.values);
             xr_free(owners.forward);
-            if (!ok || (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i]))) return false;
+            if (!ok) return false;
+            if (f->array_values && f->array_values[result] != UINT32_MAX)
+                f->current[f->array_values[result]] = f->values[result];
+            if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
             continue;
         }
         if (lower_cleanup_receive_candidate(c, f->source, block->frontier, op)) {
@@ -4926,6 +4929,8 @@ static bool lower_guarded_discard_await(LowerFunction *f, uint32_t b, const XrXi
     xr_free(owners.forward);
     if (!ok || !lower_cleanup_block(f,b,term)) return false;
     XrLirInstruction resume = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.source=guard.source,.edge_count=1};
+    if (f->cell_count)
+        memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
     ok = lower_edge(f,b,term->targets[0],&resume.edges[0]) && lower_selected_edges(f,b,&resume) &&
         lower_managed_release_block(f,b,&resume) && lower_lexical_terminator(f,b,NULL) &&
         lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&resume));
