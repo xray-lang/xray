@@ -292,7 +292,7 @@ static bool xr_rbc_function_valid(const XrRbcFunction *function) {
             xr_rbc_array_ref_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT) return false;
     }
     for (uint32_t i = 0; function->register_kinds && i < function->register_count; ++i)
-        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_STRING ||
+        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_ARRAY_I64 ||
             (i < function->parameter_count &&
                 (function->register_kinds[i] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(function->register_kinds[i]) ||
                  function->register_kinds[i] == XR_RBC_CALL_WINDOW ||
@@ -475,7 +475,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcFunction *worker = &module->functions[index];
         if (worker->parameter_count > worker->register_count) return false;
         uint32_t count = rbc_worker_arguments(worker);
-        if (function->register_kinds[a] == XR_RBC_TASK_STRING || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
+        if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
             worker->capture_count || worker->state_capture || worker->cleanup_only ||
@@ -503,7 +503,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
                 return false;
         } else if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
             if (a || c != XR_RBC_AWAIT_UNIT) return false;
-        } else if (function->register_kinds[b] == XR_RBC_TASK_STRING) {
+        } else if ((function->register_kinds[b] == XR_RBC_TASK_STRING || function->register_kinds[b] == XR_RBC_TASK_ARRAY_I64)) {
             if (a || c != XR_RBC_AWAIT_STRING || !xr_rbc_module_code_owner(module)) return false;
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
@@ -1180,6 +1180,9 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
         if (child->pending->result_kind == XR_RBC_STRING) {
             done.result.kind = XRT_TASK_STRING;
             if (!xr_rbc_outcome_take_string(child->pending, &done.result.string)) status = XR_RBC_INVALID;
+        } else if (child->pending->result_kind == XR_RBC_ARRAY_I64) {
+            done.result.kind = XRT_TASK_ARRAY_I64;
+            if (!xr_rbc_outcome_take_array(child->pending, &done.result.managed)) status = XR_RBC_INVALID;
         } else memcpy(&done.result.value, &child->pending->value.bits, sizeof(done.result.value));
     }
     if (!dependency) rbc_task_drop(child);

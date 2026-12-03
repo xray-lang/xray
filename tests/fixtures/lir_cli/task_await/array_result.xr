@@ -1,0 +1,26 @@
+import time
+
+fn make(n: i64, delay: i64) -> Array<i64> {
+    const values = [n, n + 1]
+    time.sleep(delay)
+    return values
+}
+fn keep() -> Array<i64> {
+    const task = go make(7, 1)
+    var first = await task
+    first[0] = 99
+    first.push(10)
+    const second = await task
+    print(first[0])
+    print(len(first))
+    print(len(second))
+    return second
+}
+fn run() {
+    const saved = keep()
+    print(saved[0])
+    print(saved[1])
+    const direct = make(91, 1)
+    print(direct[0])
+}
+run()

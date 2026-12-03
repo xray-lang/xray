@@ -38,14 +38,17 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64
 } XrtTaskResultKind;
+static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
+    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64;
+}
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
-    /* A completing worker transfers one String owner to its task. Observing
+    /* A completing worker transfers one managed result owner to its task. Observing
      * the result borrows that owner while the task handle remains live. */
-    union { int64_t value; XrtManagedHeader *string; };
+    union { int64_t value; XrtManagedHeader *string; XrtManagedHeader *managed; };
     uint32_t source_id;
     /* Identity of the scope that issued a delivered cancellation, or zero. */
     XrtTaskId cancel_scope;
@@ -163,7 +166,9 @@ XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Direct-call completion transfers an owner. A result observed through an
  * await or a continuation's input is borrowed and must be copied. */
 XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_take_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 XRAY_API void xrt_native_task_copy_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_copy_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */

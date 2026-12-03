@@ -1,0 +1,17 @@
+import time
+
+fn pending(n: i64) -> Array<i64> {
+    const held = [n, n + 1]
+    time.sleep(60000)
+    return held
+}
+fn tick() -> i64 { return 1 }
+fn check() {
+    var work = go pending(8)
+    const marker = go tick()
+    print(await marker)
+    work.cancel()
+    const output = await work
+    print(output[0])
+}
+check()
