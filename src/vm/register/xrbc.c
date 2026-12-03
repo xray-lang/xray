@@ -19,6 +19,7 @@
 #include "lir/xlir_string.h"
 #include "lir/xlir_map.h"
 #include "base/xchecks.h"
+#include "shared/xr_atomic_order.h"
 #include "base/xmalloc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"

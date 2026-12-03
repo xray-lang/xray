@@ -216,7 +216,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->kind==XRT_VALUE_CELL) return rbc_value_cell(module,code,value,destination);
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
-        type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        type->kind==XRT_VALUE_ATOMIC_I64 || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
@@ -900,6 +900,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             ((prior >> 8) & 255u) != a.window) return false;
     }
     switch (a.operation) {
+    case XR_RBC_VALUE_ATOMIC_I64_NEW: case XR_RBC_VALUE_ATOMIC_I64_STORE: case XR_RBC_VALUE_ATOMIC_I64_LOAD: {
+        bool create = a.operation == XR_RBC_VALUE_ATOMIC_I64_NEW, store = a.operation == XR_RBC_VALUE_ATOMIC_I64_STORE;
+        uint32_t cell = create ? a.result : a.source;
+        if (!xr_atomic_i64_lock_free() || (create ? a.index != 0 : store ? !xr_atomic_write_order(a.index) : !xr_atomic_read_order(a.index)) ||
+            a.count || a.first || a.window || rbc_value_kind(module, code, cell) != XRT_VALUE_ATOMIC_I64 ||
+            !rbc_value_inline(module, code, cell, create)) return false;
+        uint32_t scalar = create ? a.source : store ? a.other : a.result;
+        return rbc_value_scalar(code, function, scalar, XR_RBC_BITS) &&
+            (store ? !a.result : !a.other);
+    }
     case XR_RBC_VALUE_CHANNEL_SELECT: return rbc_select_valid(module, code, function, a);
     case XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT: case XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT:
     case XR_RBC_VALUE_CHANNEL_SEND: case XR_RBC_VALUE_CHANNEL_RECV: case XR_RBC_VALUE_CHANNEL_RECV_OR:

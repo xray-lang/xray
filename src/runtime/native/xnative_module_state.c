@@ -11,6 +11,7 @@
  *   replacement is published before any previous owner can run its destructor.
  */
 #include "xnative_module_state.h"
+#include "xnative_values.h"
 #include "xnative_array_backing.h"
 #include "xnative_channel.h"
 #include "xnative_capture_backing.h"
@@ -193,6 +194,10 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
         } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
+        } else if (spec->kind == XRT_VALUE_ATOMIC_I64) {
+            XrtManagedHeader *owner;
+            memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_native_atomic_i64_matches(owner)) return XRT_MANAGED_ARGUMENT;
         } else if (xrt_value_kind_is_channel_endpoint(spec->kind)) {
             XrtManagedHeader *owner;
             memcpy(&owner, top->value, sizeof(owner));

@@ -1,0 +1,19 @@
+const published = Atomic(10)
+
+fn make(value: i64) -> Atomic<i64> { return Atomic(value) }
+fn write(target: Atomic<i64>, value: i64) { target.store(value, Ordering.Release) }
+fn read(target: Atomic<i64>) -> i64 { return target.load(Ordering.Acquire) }
+
+fn exercise() {
+    const independent = make(10)
+    const alias = published
+    write(alias, -11)
+    print(read(published))
+    print(read(independent))
+    independent.store(27, Ordering.Relaxed)
+    print(independent.load(Ordering.Relaxed))
+    alias.store(42, Ordering.SeqCst)
+    print(published.load(Ordering.SeqCst))
+    print(published.load())
+}
+exercise()

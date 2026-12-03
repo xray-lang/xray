@@ -2226,6 +2226,28 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
+    if (access.operation >= XR_RBC_VALUE_ATOMIC_I64_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_I64_STORE) {
+        if (access.operation == XR_RBC_VALUE_ATOMIC_I64_NEW) {
+            int64_t initial;
+            memcpy(&initial, &rbc_value_register(stack,activation,access.source)->bits, sizeof(initial));
+            xrt_native_atomic_i64_new(activation->frame, rbc_value_home(activation->code,access.result)->first_owner, initial, source);
+        } else {
+            RbcValueOrigin origin = rbc_value_origin(activation,access.source);
+            const XrtManagedHeader *cell = NULL;
+            XrtManagedStatus status = origin.activation ?
+                rbc_value_borrow_header(origin,rbc_value_home(origin.activation->code,origin.value),&cell) : XRT_MANAGED_ARGUMENT;
+            if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+            if (access.operation == XR_RBC_VALUE_ATOMIC_I64_LOAD)
+                rbc_value_register(stack,activation,access.result)->bits = (uint64_t)xrt_native_atomic_i64_load((XrtManagedHeader *)cell,access.index,source);
+            else {
+                int64_t value;
+                memcpy(&value, &rbc_value_register(stack,activation,access.other)->bits, sizeof(value));
+                xrt_native_atomic_i64_store((XrtManagedHeader *)cell,value,access.index,source);
+            }
+        }
+        stack->frames[stack->depth-1].pc=pc;
+        return XR_RBC_OK;
+    }
     if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||

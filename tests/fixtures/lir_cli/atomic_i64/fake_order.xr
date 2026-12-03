@@ -1,0 +1,6 @@
+enum Ordering { Acquire }
+fn probe() {
+    const cell = Atomic(0)
+    cell.load(Ordering.Acquire)
+}
+probe()

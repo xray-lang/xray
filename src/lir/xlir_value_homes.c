@@ -75,7 +75,7 @@ static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
             shape.kind == XR_LIR_TYPE_SUM ||
             xr_lir_cell_value_type(module,type,NULL);
     }
-    if (!plain && !xr_lir_channel_endpoint(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) &&
+    if (!plain && !xr_lir_channel_endpoint(type) && type != XR_LIR_ATOMIC_I64 && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) &&
         type != XR_LIR_SET_I64) return false;
     *key = (XrLirValueLayoutKey){type, 0, 0};
     if (type == XR_LIR_ARRAY) {
@@ -1373,7 +1373,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
  * endpoints and arrays of task handles also qualify for the native move. */
 static bool lir_home_direct_header_kind(XrtValueKind kind, bool native_rows) {
     return (kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64) ||
-        (native_rows && (xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_task_array(kind)));
+        (native_rows && (kind == XRT_VALUE_ATOMIC_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_task_array(kind)));
 }
 static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer, bool native_rows,
     size_t slots[3], size_t offsets[3]) {

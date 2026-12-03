@@ -1,0 +1,5 @@
+fn probe() {
+    const cell = Atomic(0)
+    cell.store(2, Ordering.Acquire)
+}
+probe()

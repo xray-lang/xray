@@ -12,6 +12,7 @@
  */
 #include "xnative_value_plan.h"
 #include "xray_native_task_array.h"
+#include "xnative_values.h"
 #include "xnative_channel.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
@@ -87,7 +88,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -126,7 +127,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
         nullable_array_kind(kind);
 }
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+    if (spec->kind == XRT_VALUE_ATOMIC_I64 || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
@@ -233,7 +234,8 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT &&
-        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind) &&
+        !xrt_value_spec_payloadless_sum(&element->view)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -631,6 +633,7 @@ static void class_finish(void *context) {
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
     if (xrt_value_kind_is_task_array(kind)) return xrt_task_array_matches(owner,kind);
+    if (kind == XRT_VALUE_ATOMIC_I64) return xrt_native_atomic_i64_matches(owner);
     if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);

@@ -1,0 +1,5 @@
+fn probe() {
+    const cell = Atomic(0)
+    cell.load(Ordering.AcquireRelease)
+}
+probe()
