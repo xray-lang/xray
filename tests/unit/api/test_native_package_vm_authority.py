@@ -32,6 +32,11 @@ int64_t fixture_double(int64_t value) {
 }
 '''
 
+MSVC_LEAF_C = b'''static int64_t fixture_double(int64_t value) {
+    return value < INT64_MIN / 2 || value > INT64_MAX / 2 ? value : value * 2;
+}
+'''
+
 
 def run(argv, env=None):
     return subprocess.run(argv, capture_output=True, encoding='utf-8', timeout=30, env=env)
@@ -180,7 +185,7 @@ def write_msvc_image(root, source, *, image_source=None):
 
 
 def check_msvc_image_admission(xray, root, entry):
-    image = write_msvc_image(root, NATIVE_C)
+    image = write_msvc_image(root, MSVC_LEAF_C)
     product = root / 'native-product.exe'
     environment = dict(os.environ, CL='/invalid-xray-option', _CL_='/invalid-xray-option',
                        LINK='/invalid-xray-option', INCLUDE=str(root), LIB=str(root))
@@ -201,11 +206,12 @@ def check_msvc_image_admission(xray, root, entry):
 
     image.write_bytes(image.read_bytes() + b'\x00')
     refused('package VM image could not be read at its authorized SHA-256')
-    write_msvc_image(root, NATIVE_C, image_source=NATIVE_C.replace(b'* 2', b'* 3'))
+    different = MSVC_LEAF_C.replace(b'/ 2', b'/ 3').replace(b'* 2', b'* 3')
+    write_msvc_image(root, MSVC_LEAF_C, image_source=different)
     refused('package VM image differs from the verified typed C build')
     header = root / 'undeclared.h'
     header.write_text('#define SCALE 2\n', encoding='utf-8')
-    undeclared = f'#include "{header.as_posix()}"\n'.encode() + NATIVE_C.replace(b'* 2', b'* SCALE')
+    undeclared = f'#include "{header.as_posix()}"\n'.encode() + MSVC_LEAF_C.replace(b'* 2', b'* SCALE')
     write_msvc_image(root, undeclared)
     refused('package VM compiler used undeclared inputs')
 
