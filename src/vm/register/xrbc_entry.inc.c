@@ -54,6 +54,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_LOADK: case XR_RBC_LOADI: case XR_RBC_RELOAD:
         writes = true;
         break;
+    case XR_RBC_SLEEP_GUARD:
     case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI:
     case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
     case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:
@@ -111,7 +112,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         break;
     }
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: writes = true; break;
-    case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
+    case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
     case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC: case XR_RBC_PRINT_LITERAL:
         break;
     default:
