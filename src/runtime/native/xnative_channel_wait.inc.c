@@ -27,7 +27,7 @@ static void wait_notify(XrtChannelWait *w) {
 }
 
 static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan, const void *message,
-    XrtChannelWake wake, XrtChannelWait **empty) {
+    XrtChannelWake wake, XrtChannelDeadlineState timer, XrtChannelWait **empty) {
     if (!end || !empty || *empty || plan != end->queue->element ||
         (!message && end->sender && end->queue->stride) ||
         ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
@@ -47,7 +47,8 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         return XRT_MANAGED_REFCOUNT;
     }
     w->wake = wake;
-    if (q->stride) {
+    bool failed = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK || timer == XRT_CHANNEL_DEADLINE_CANCELLED;
+    if (!failed && q->stride) {
         status = xrt_managed_metadata_allocate_aligned(q->billing, q->stride, q->alignment, &w->value);
         if (status == XRT_MANAGED_OK) {
             memset(w->value, 0, q->stride);
@@ -61,17 +62,20 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
 
     XrtChannelWait *notify = NULL;
     channel_lock(q);
-    status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL) :
+    if (failed) w->result = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK ? XRT_CHANNEL_BAD_CLOCK : XRT_CHANNEL_CANCELLED;
+    else status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL) :
         channel_recv_locked(q, w->value, &w->result, &notify, NULL);
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
-        if (w->result == XRT_CHANNEL_FULL || w->result == XRT_CHANNEL_EMPTY) {
+        bool blocked = w->result == XRT_CHANNEL_FULL || w->result == XRT_CHANNEL_EMPTY;
+        if (blocked && timer == XRT_CHANNEL_DEADLINE_WAITING) {
             ChannelWaitList *list = end->sender ? &q->senders : &q->receivers;
             w->state = WAIT_LINKED; w->prev = list->tail;
             if (list->tail) list->tail->next = w; else list->head = w;
             list->tail = w;
             wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, &notify);
         } else {
+            if (blocked) w->result = XRT_CHANNEL_TIMED_OUT;
             w->state = WAIT_DONE;
             if (w->result == XRT_CHANNEL_VALUE) w->owns_value = true;
             w->next = notify; notify = w;
@@ -87,12 +91,19 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
 XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const XrtValuePlan *plan,
     const void *message, XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(sender);
-    return end && end->sender ? wait_new(end, plan, message, wake, empty) : XRT_MANAGED_ARGUMENT;
+    return end && end->sender ? wait_new(end, plan, message, wake, XRT_CHANNEL_DEADLINE_WAITING, empty) : XRT_MANAGED_ARGUMENT;
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *plan,
     XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(receiver);
-    return end && !end->sender ? wait_new(end, plan, NULL, wake, empty) : XRT_MANAGED_ARGUMENT;
+    return end && !end->sender ? wait_new(end, plan, NULL, wake, XRT_CHANNEL_DEADLINE_WAITING, empty) : XRT_MANAGED_ARGUMENT;
+}
+XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *endpoint, bool send,
+    const XrtValuePlan *plan, const void *message, XrtChannelWake wake, XrtChannelDeadlineState timer,
+    XrtChannelWait **empty) {
+    ChannelEndpoint *end = channel_endpoint(endpoint);
+    if (!end || end->sender != send || (unsigned)timer > XRT_CHANNEL_DEADLINE_CANCELLED) return XRT_MANAGED_ARGUMENT;
+    return wait_new(end, plan, message, wake, timer, empty);
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValuePlan *plan,
     void *empty, bool *ready, XrtChannelResult *result) {
@@ -114,20 +125,25 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValue
     return status;
 }
 
-XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *w) {
-    if (!w) return false;
+XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *w, XrtChannelResult result) {
+    if (!w || (result != XRT_CHANNEL_CANCELLED && result != XRT_CHANNEL_TIMED_OUT &&
+        result != XRT_CHANNEL_BAD_CLOCK)) return false;
     ChannelEndpoint *end = w->endpoint;
     ChannelQueue *q = end->queue;
     XrtChannelWait *notify = NULL;
     channel_lock(q);
     if (w->state == WAIT_LINKED) {
         ChannelWaitList *list = w->watching ? &q->watchers : end->sender ? &q->senders : &q->receivers;
-        wait_finish_locked(list, w, XRT_CHANNEL_CANCELLED, &notify);
+        wait_finish_locked(list, w, result, &notify);
     }
     channel_unlock(q);
     bool cancelled = notify != NULL;
     wait_notify(notify);
     return cancelled;
+}
+
+XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *w) {
+    return xrt_channel_wait_finish(w, XRT_CHANNEL_CANCELLED);
 }
 
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *w) {

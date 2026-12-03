@@ -184,6 +184,20 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
     return status;
 }
 
+XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *s, uint64_t entropy,
+    XrtChannelDeadlineState state, XrtChannelWinner *winner) {
+    if (!s || !winner || s->fallback != XRT_CHANNEL_AFTER) return XRT_MANAGED_ARGUMENT;
+    if (s->has_foreign_winner || state == XRT_CHANNEL_DEADLINE_WAITING || state == XRT_CHANNEL_DEADLINE_DUE)
+        return xrt_channel_select_poll(s, entropy, state == XRT_CHANNEL_DEADLINE_DUE, winner);
+    if (s->done || (state != XRT_CHANNEL_DEADLINE_CANCELLED && state != XRT_CHANNEL_DEADLINE_BAD_CLOCK))
+        return XRT_MANAGED_ARGUMENT;
+    s->done = true;
+    *winner = (XrtChannelWinner){.choice = state == XRT_CHANNEL_DEADLINE_BAD_CLOCK ?
+        XRT_CHANNEL_CLOCK_FAILED : XRT_CHANNEL_STOPPED, .arm = UINT32_MAX,
+        .result = state == XRT_CHANNEL_DEADLINE_BAD_CLOCK ? XRT_CHANNEL_BAD_CLOCK : XRT_CHANNEL_CANCELLED};
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const XrtValuePlan *plan, void *empty) {
     if (!s || !s->done || s->has_foreign_winner || s->received == UINT32_MAX) return XRT_MANAGED_ARGUMENT;
     OwnedArm *arm = selection_arms(s) + s->received;
@@ -244,6 +258,9 @@ static void offer_delivery(XrtChannelWait *peer, XrtChannelResult result) {
     s->foreign_winner = (XrtChannelWinner){XRT_CHANNEL_SELECTED, peer->ordinal, result};
     s->done = true; s->has_foreign_winner = true;
 }
+XR_FUNC void xrt_channel_select_watch_wake(XrtChannelSelectWatch *watch) {
+    if (watch) watch_fire(watch);
+}
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *watch) {
     if (!watch) return;
     atomic_store_explicit(&watch->fired, true, memory_order_release);
@@ -251,8 +268,8 @@ XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *watch) {
     watch_release(watch);
 }
 
-XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtChannelWake wake,
-    XrtChannelSelectWatch **empty) {
+XR_FUNC XrtManagedStatus xrt_channel_select_watch_after(XrtChannelSelection *s, XrtChannelWake wake,
+    bool expired, XrtChannelSelectWatch **empty) {
     if (!s || s->done || !s->polled || !empty || *empty || !wake.ready ||
         ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
     uint32_t offers = 0;
@@ -315,7 +332,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtCha
     }
     ChannelEndpoint **order = selection_order(s);
     for (uint32_t i = 0; i < s->unique; ++i) channel_lock(order[i]->queue);
-    bool ready = s->fallback == XRT_CHANNEL_OTHERWISE, possible = false;
+    bool ready = expired || s->fallback == XRT_CHANNEL_OTHERWISE, possible = false;
     for (uint32_t i = 0; i < s->count; ++i) {
         ArmReadiness state = arm_readiness(selection_arms(s) + i, s);
         if (state == ARM_READY) ready = true;
@@ -335,4 +352,10 @@ XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtCha
     *empty = watch;
     if (ready) watch_fire(watch);
     return XRT_MANAGED_OK;
+}
+
+
+XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtChannelWake wake,
+    XrtChannelSelectWatch **empty) {
+    return xrt_channel_select_watch_after(s, wake, false, empty);
 }

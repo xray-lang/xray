@@ -14,7 +14,6 @@
 
 enum { LEVELS = 3, WIDTH = 1024, WORDS = WIDTH / 64, ADVANCE_BUDGET = 128 };
 #define TICK_NS UINT64_C(1000000)
-#define MAX_DELAY_MS INT64_C(86400000)
 
 struct XrtTimerWheel {
     XrtTimerEntry *slots[LEVELS * WIDTH];
@@ -116,7 +115,7 @@ XR_FUNC XrtManagedStatus xrt_single_timer_arm(XrtSingleScheduler *s, XrtTimerEnt
     int64_t ms, XrtTimerNotify notify, void *context, uint64_t *generation) {
     if (!s || s->disposing || !s->values || !entry || entry->wheel || !notify || !generation)
         return XRT_MANAGED_ARGUMENT;
-    if (ms < 0 || ms > MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
+    if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
     if (entry->generation == UINT64_MAX) return XRT_MANAGED_LIMIT;
     XrtTimerWheel *wheel = s->timers;
     uint64_t now = ms ? clock_read(s) : 0;
@@ -144,6 +143,18 @@ XR_FUNC XrtManagedStatus xrt_single_timer_arm(XrtSingleScheduler *s, XrtTimerEnt
     insert(wheel, entry); ++wheel->count;
     return XRT_MANAGED_OK;
 }
+XR_FUNC void xrt_single_timer_refresh(XrtSingleScheduler *s, XrtTimerEntry *entry) {
+    if (!s || !entry || !entry->wheel || entry->wheel != s->timers) return;
+    XrtTimerWheel *wheel = entry->wheel;
+    uint64_t now = clock_read(s);
+    if (!good_time(now, wheel->last_ns)) {
+        deliver(wheel, entry, XRT_TIMER_CLOCK_FAILED);
+    } else {
+        wheel->last_ns = now;
+        if (entry->deadline_ms <= now / TICK_NS) deliver(wheel, entry, XRT_TIMER_DUE);
+    }
+}
+
 XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *entry, uint64_t generation) {
     if (!entry || !entry->wheel || entry->generation != generation) return false;
     XrtTimerWheel *wheel = entry->wheel;

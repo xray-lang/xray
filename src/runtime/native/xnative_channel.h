@@ -59,10 +59,15 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const
     XrtChannelWake, XrtChannelWait **empty);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
     void *empty, bool *ready, XrtChannelResult *);
+typedef enum XrtChannelDeadlineState {
+    XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
+    XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
+} XrtChannelDeadlineState;
+
 /* Deadline operations attempt once on an already-due timer; bad clocks never
  * touch queued payloads. Pending waits park until an owner-domain event. */
 XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send,
-    const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelResult timer_state,
+    const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelDeadlineState timer_state,
     XrtChannelWait **empty);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
@@ -101,7 +106,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *, const XrtChan
 XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *, uint64_t entropy,
     bool due, XrtChannelWinner *);
 XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *, uint64_t entropy,
-    XrtChannelResult timer_state, XrtChannelWinner *);
+    XrtChannelDeadlineState timer_state, XrtChannelWinner *);
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
