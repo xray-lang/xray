@@ -10,16 +10,14 @@ from xraytest import proc
 
 
 def main():
-    binary, source, serial = (Path(value).resolve() for value in sys.argv[1:4])
-    compiler = sys.argv[4]
+    binary, source, gap, serial = (Path(value).resolve() for value in sys.argv[1:5])
+    compiler = sys.argv[5]
     environment = dict(os.environ, NO_COLOR="1")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
 
     with tempfile.TemporaryDirectory(prefix="xray-atomic-workers-") as directory:
         work = Path(directory)
-        c_file = work / "handshake.c"
-        native = work / ("handshake.exe" if os.name == "nt" else "handshake")
 
         def run(command, expected=None, **settings):
             result = proc.run(command, cwd=work, env=dict(environment, **settings), timeout=30)
@@ -27,13 +25,19 @@ def main():
             if expected is not None:
                 assert result.stdout == expected and not result.stderr, (result.argv, result.stdout, result.stderr)
 
-        run([binary, "build", "-c", source, "-o", c_file])
-        emitted = c_file.read_text(encoding="utf-8")
-        assert emitted.count("xrt_native_task_spawn_atomic_arguments(") == 2
-        assert emitted.count("xrt_native_task_spawn_arguments(") == 1
-        run([binary, "build", source, "-o", native, "--cc", compiler])
-        run([native], b"42\n2\n", XRAY_WORKERS="2")
-        run([native], b"1\n2\n", XRAY_WORKERS="1")
+        def check_native(fixture, parallel, single):
+            c_file = work / (fixture.stem + ".c")
+            native = work / (fixture.stem + (".exe" if os.name == "nt" else ""))
+            run([binary, "build", "-c", fixture, "-o", c_file])
+            emitted = c_file.read_text(encoding="utf-8")
+            assert emitted.count("xrt_native_task_spawn_atomic_arguments(") == 2
+            assert emitted.count("xrt_native_task_spawn_arguments(") == 1
+            run([binary, "build", fixture, "-o", native, "--cc", compiler])
+            run([native], parallel, XRAY_WORKERS="2")
+            run([native], single, XRAY_WORKERS="1")
+
+        check_native(source, b"42\n2\n", b"1\n2\n")
+        check_native(gap, b"7\n42\n", b"7\n1\n")
         run([binary, "run", serial], b"42\n", XRAY_WORKERS="2")
 
 

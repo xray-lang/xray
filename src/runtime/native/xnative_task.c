@@ -691,8 +691,10 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
             XrtSingleTask *first = s->first, *next = first->next;
+            /* The owner can dispatch the next ready task while a certified
+             * head runs in the pool. Leave the rest in FIFO order. */
             if ((!pool || pool->free) && next && !first->cancel_requested &&
-                (first->isolated_scalar || (first->parallel_atomic && next->parallel_atomic && !next->cancel_requested))) {
+                (first->isolated_scalar || first->parallel_atomic)) {
                 s->fault=scalar_pool_prepare(s);
                 if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(&s->first,&s->last));
             } else if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar) {
