@@ -20,7 +20,9 @@ typedef struct XrtScalarJob {
 } XrtScalarJob;
 typedef struct XrtScalarLane {
     xr_thread_t thread;
-    XrtScalarJob job;
+    /* Keep one job ready to steal while a prior job is running or awaiting
+     * owner settlement. Both live within the same bounded pool allocation. */
+    XrtScalarJob jobs[2];
 } XrtScalarLane;
 typedef struct XrtScalarPool {
     xr_mutex_t lock;
@@ -106,9 +108,11 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     xr_cond_init(&pool->work);
     xr_cond_init(&pool->completion);
     for (uint32_t i=0;i<count;++i) {
-        XrtScalarJob *job=&scalar_lanes(pool)[i].job;
-        job->next=pool->free;
-        pool->free=job;
+        XrtScalarLane *lane=&scalar_lanes(pool)[i];
+        for (size_t j=0;j<sizeof(lane->jobs)/sizeof(lane->jobs[0]);++j) {
+            lane->jobs[j].next=pool->free;
+            pool->free=&lane->jobs[j];
+        }
     }
     for (uint32_t i=1;i<count;++i) {
         if (!xr_thread_create(&scalar_lanes(pool)[pool->created].thread,scalar_worker_main,pool)) {
