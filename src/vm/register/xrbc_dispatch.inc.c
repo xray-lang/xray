@@ -463,8 +463,7 @@ XR_RBC_CASE(TASK_SPAWN) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtTaskId id = 0;
     rbc_task_status(rbc_value_publish_worker_plans(module,stack),XR_RBC_SOURCE());
-    rbc_task_status(xrt_single_spawn_at(stack->scheduler, xr_rbc_task_start,
-        stack->task_owner, worker, arguments, count, XR_RBC_SOURCE(), &id), XR_RBC_SOURCE());
+    rbc_task_status(rbc_submit_scalar_task(module,stack,worker,arguments,count,XR_RBC_SOURCE(),&id),XR_RBC_SOURCE());
     if (module->functions[worker].task_name_length)
         xrt_native_task_name(id, module->functions[worker].task_name, module->functions[worker].task_name_length);
     XR_RBC_REG(XR_RBC_A()) = id;
@@ -516,6 +515,41 @@ XR_RBC_CASE(SLEEP) {
         }
     }
     XR_RBC_NEXT();
+}
+XR_RBC_CASE(SLEEP_GUARD) {
+    uint32_t source = XR_RBC_SOURCE();
+    XrtSleepFailure failure = {0};
+    bool failed;
+    if (stack->guarded_wait) {
+        failed = xrt_native_sleep_guard_resume(&stack->sleep, stack->guarded_dependency, &failure, source);
+        stack->guarded_wait = stack->resuming_wait = false;
+        stack->guarded_dependency = (XrtTaskResult){0};
+    } else {
+        int64_t milliseconds;
+        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
+        failed = xrt_native_sleep_guard_begin(milliseconds, &stack->sleep, &failure,
+            rbc_task_cancel_masked(module, stack), source);
+        if (stack->sleep.ready) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->sleep.ready;
+            stack->task_wait_source = source;
+            stack->guarded_wait = true;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+    }
+    if (failed) {
+        size_t slot = frame->spill_base + (function->spill_count - XR_RBC_SLEEP_FAILURE_SLOTS);
+        memcpy(&stack->spills[slot], &failure, sizeof(failure));
+    }
+    XR_RBC_REG(XR_RBC_A()) = failed;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SLEEP_RAISE) {
+    XrtSleepFailure failure;
+    size_t slot = frame->spill_base + (function->spill_count - XR_RBC_SLEEP_FAILURE_SLOTS);
+    memcpy(&failure, &stack->spills[slot], sizeof(failure));
+    xrt_native_sleep_raise(failure);
 }
 XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
     XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());

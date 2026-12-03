@@ -465,13 +465,14 @@ static void cleanup_suffix_precedes_retirement(void) {
     }
 }
 
-static void channel_send_landing_requires_the_original_failure(void) {
-    enum { EXACT, REVERSED, SKIPPED_CLEANUP, EXTRA_EFFECT, WRONG_LOCATION };
-    for (unsigned fault = EXACT; fault <= WRONG_LOCATION; ++fault) {
+static void suspension_landing_requires_the_original_failure(bool sleep) {
+    enum { EXACT, REVERSED, SKIPPED_CLEANUP, EXTRA_EFFECT, WRONG_LOCATION, WRONG_OPERATION };
+    for (unsigned fault = EXACT; fault <= WRONG_OPERATION; ++fault) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirType types[] = {XR_LIR_SENDER_STRING, XR_LIR_STRING};
-        XrLirFunction owner = test_function(m,"send",types,2,XR_LIR_UNIT), cleanup = {0};
+        if (sleep) types[0]=XR_LIR_I64;
+        XrLirFunction owner = test_function(m,"wait",types,sleep ? 1 : 2,XR_LIR_UNIT), cleanup = {0};
         XrLirFunctionSpec spec = {.name="cleanup",.name_length=7,.result=XR_LIR_UNIT,.cleanup_owner=owner.id};
         OK(xr_lir_declare_function(m,&spec,&cleanup));
         OK(xr_lir_define_function(m,cleanup));
@@ -489,10 +490,10 @@ static void channel_send_landing_requires_the_original_failure(void) {
         OK(xr_lir_internal_cleanup_block(m,normal,cleanup.id,0,NULL,0));
         XrLirValue args[2], pending = {0};
         OK(xr_lir_function_parameter(m,owner,0,&args[0]));
-        OK(xr_lir_function_parameter(m,owner,1,&args[1]));
+        if (!sleep) OK(xr_lir_function_parameter(m,owner,1,&args[1]));
         XrLirSource site = {.path="send.xr",.path_length=7,.line=2,.column=3,.end_line=2,.end_column=3};
-        XrLirInstruction guard = {.op=XR_LIR_CHANNEL_SEND_GUARD,.type=XR_LIR_I1,
-            .operands=args,.operand_count=2,.source=site};
+        XrLirInstruction guard = {.op=sleep ? XR_LIR_SLEEP_GUARD : XR_LIR_CHANNEL_SEND_GUARD,.type=XR_LIR_I1,
+            .operands=args,.operand_count=sleep ? 1u : 2u,.source=site};
         OK(xr_lir_emit_value(m,check,&guard,&pending));
         XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&pending,.operand_count=1,
             .edges={{.target=fault == REVERSED ? normal : failed},{.target=fault == REVERSED ? failed : normal}},
@@ -507,7 +508,7 @@ static void channel_send_landing_requires_the_original_failure(void) {
             ++site.line;
             ++site.end_line;
         }
-        XrLirInstruction raise = {.op=XR_LIR_CHANNEL_SEND_RAISE,.type=XR_LIR_UNIT,.source=site};
+        XrLirInstruction raise = {.op=(sleep != (fault==WRONG_OPERATION)) ? XR_LIR_SLEEP_RAISE : XR_LIR_CHANNEL_SEND_RAISE,.type=XR_LIR_UNIT,.source=site};
         OK(xr_lir_set_terminator(m,failed,&raise));
         XrLirDiagnostic diagnostic = {0};
         CHECK(xr_lir_module_finish(m,&diagnostic) == (fault == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
@@ -2513,7 +2514,8 @@ int main(void) {
     cleanup_requires_a_registered_exit();
     cleanup_proves_transitive_calls();
     cleanup_suffix_precedes_retirement();
-    channel_send_landing_requires_the_original_failure();
+    suspension_landing_requires_the_original_failure(false);
+    suspension_landing_requires_the_original_failure(true);
     cleanup_invoke_checks_the_complete_callee();
     cleanup_invoke_accepts_a_guarded_divisor();
     directory_cleanup_requires_a_complete_exit();

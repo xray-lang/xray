@@ -1617,6 +1617,7 @@ static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, ui
 static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields[2]);
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_cleanup_lower.inc.c"
+#include "xlir_sleep_lower.inc.c"
 
 /* String and reference-class operands are borrowed by a checked call and
  * keep their caller owner, which the selected edges move or retire. */
@@ -1736,6 +1737,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (!cleanup_body && lower_cleanup_channel_send(c,f,block,op)) return true;
+    if (!cleanup_body && lower_sleep_frontier(f,frontier) &&
+        (op->op==XR_XIR_TIMER_AFTER_MS || lower_sleep_wrapper(c,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
         if (op->op == XR_XIR_GO || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
@@ -4063,6 +4066,16 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 return lower_unsupported(c,xr_xir_op_name(op->op));
             if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
             continue;
+        }
+        if (lower_sleep_frontier(f->source,block->frontier)) {
+            const XrXirFunction *wrapper=lower_sleep_wrapper(c,op);
+            if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS) {
+                XrLirValue ms={0};
+                if (wrapper ? !lower_guarded_sleep_call(f,b,op,wrapper) :
+                    (!lower_value(f,op->args[0],&ms) || !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
+                if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
+                continue;
+            }
         }
         if (lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;

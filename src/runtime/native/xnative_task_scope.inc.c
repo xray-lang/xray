@@ -63,6 +63,8 @@ static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t 
     task->cancel_requested = true;
     task->cancel_source = source;
     task->cancel_scope = issuer;
+    if (s->scalar_pool && task->state==TASK_RUNNING && task->isolated_scalar)
+        scalar_cancel_queued(s->scalar_pool,task);
     if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
     cancel_wait(s,task);
 }
@@ -332,13 +334,13 @@ XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *scope) {
     return frame;
 }
 
-XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
+static XrtTaskId scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, bool isolated_scalar) {
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskId child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     XrtManagedStatus status = (!!leaf != !!step) ?
-        submit(scope->scheduler,start,arguments,count,&child) : XRT_MANAGED_ARGUMENT;
+        submit(scope->scheduler,start,arguments,count,&child,isolated_scalar) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) {
         xrt_native_scope_member(scope,child,source);
         return child;
@@ -347,6 +349,16 @@ XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWor
     bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);
     XR_CHECK(!returned, "failed scope submission must produce a native failure");
     return 0;
+}
+
+XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
+    return scope_submit_worker(scope, leaf, step, arguments, count, source, false);
+}
+
+XRAY_API XrtTaskId xrt_native_scope_submit_scalar(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
+    const int64_t *arguments, uint32_t count, uint32_t source) {
+    return scope_submit_worker(scope, leaf, NULL, arguments, count, source, true);
 }
 
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *scope, void **frame, XrtTaskResult *result,

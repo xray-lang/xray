@@ -147,6 +147,7 @@ typedef struct {
     XrRbcArrayLocation *aggregate_operands;
     size_t aggregate_access_count, aggregate_access_capacity, aggregate_operand_count, aggregate_operand_capacity;
     RbcLirImmediate *immediates;
+    bool guarded_sleep;
     uint32_t spill_count, reference_spill_count, temporary_strings, temporary_bits, temporary_refs, temporary_maps;
     uint32_t temporary_arrays[XR_RBC_ARRAY_FAMILY_COUNT];
     bool typed_spills;
@@ -618,6 +619,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CHANNEL_SEND_TIMEOUT || i->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
         i->op == XR_LIR_CHANNEL_SEND_GUARD || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
+        i->op == XR_LIR_SLEEP_GUARD || i->op == XR_LIR_SLEEP_RAISE ||
         i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE ||
@@ -1503,6 +1505,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     case XR_LIR_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SLEEP, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SLEEP_GUARD:
+        c->guarded_sleep = true;
+        return rbc_lir_emit(c, XR_RBC_SLEEP_GUARD, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_SLEEP_RAISE:
+        return rbc_lir_emit(c, XR_RBC_SLEEP_RAISE, 0, 0, 0, 0);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND:
         return rbc_lir_emit(c, XR_RBC_TASK_BEGIN_CANCEL_UNWIND, result, 0, 0, 0);
     case XR_LIR_CHANNEL_SEND_RAISE:
@@ -2100,6 +2107,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     }
     if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
         !rbc_lir_cells_compact(c) || !rbc_lir_assign_replicas(c)) return false;
+    uint32_t failure_slots = c->guarded_sleep ? XR_RBC_SLEEP_FAILURE_SLOTS : 0;
+    if (c->spill_count > XR_RBC_SPILL_COUNT_MAX - failure_slots)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "sleep failure storage exceeds the spill bank");
     XrLirArrayShape array_result={0};
     if(c->view.result==XR_LIR_ARRAY && xr_lir_array_result_view(c->input,c->function,&array_result)!=XR_LIR_OK)
         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"cannot read owned Array result shape");
@@ -2122,7 +2132,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .result_kind=c->view.result == XR_LIR_SET_I64 ? XR_RBC_SET_I64 : c->view.result == XR_LIR_MAP_STRING_I64 ? XR_RBC_MAP_STRING_I64 : c->view.result == XR_LIR_STRING ? XR_RBC_STRING : c->view.result==XR_LIR_ARRAY ?
             xr_rbc_array_kind_at(rbc_lir_array_family(array_result.element)) :
             rbc_lir_callable_type(c->input, c->view.result) ? XR_RBC_FUNCTION : XR_RBC_BITS,
-        .spill_count=c->spill_count,.reference_spill_count=c->reference_spill_count,
+        .spill_count=c->spill_count + failure_slots,.reference_spill_count=c->reference_spill_count,
         .spill_parameter_count=c->spill_parameter_count,
         .aggregate_values=c->aggregate_values, .aggregate_value_count=c->aggregate_value_count,
         .aggregate_size=c->aggregate_size, .aggregate_accesses=c->aggregate_accesses,

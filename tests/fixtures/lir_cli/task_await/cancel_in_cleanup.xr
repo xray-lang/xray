@@ -1,4 +1,12 @@
-fn child(n: i64) -> i64 { return n + 1 }
+import time
+const entered = Atomic(false)
+const released = Atomic(false)
+
+fn child(n: i64) -> i64 {
+    entered.store(true)
+    while (!released.load()) { time.sleep(1) }
+    return n + 1
+}
 fn worker(n: i64) -> i64 {
     defer {
         print(1)
@@ -8,13 +16,13 @@ fn worker(n: i64) -> i64 {
     }
     return n + 3
 }
-fn marker() -> i64 { return 2 }
 fn example() {
     var task = go worker(6)
-    const started = go marker()
-    print(await started)
+    while (!entered.load()) { time.sleep(1) }
+    print(2)
     task.cancel()
     print(3)
+    released.store(true)
     print(await task)
 }
 example()

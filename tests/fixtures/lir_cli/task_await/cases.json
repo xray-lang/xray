@@ -1,4 +1,12 @@
 {
+  "guarded_sleep_nested_cleanup_task": {"lowering_error": ":7:4: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_unobserved_cleanup_task": {"lowering_error": ":6:4: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_await_failing_cleanup": {"lowering_error": ":5:4: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_await_cleanup": {"exit": 1, "stdout": "cleanup\nchild\n42\nrestored\n3\n", "stderr": "[Uncaught Cancellation] at {source}:24:1-24:1\n"},
+  "guarded_sleep_captures": {"exit": 0, "stdout": "cleanup\n0\ntrue\n", "stderr": ""},
+  "guarded_sleep_cancel": {"exit": 0, "stdout": "child-cleanup\n3\n3\nalive\n", "stderr": ""},
+  "guarded_sleep_wake": {"exit": 0, "stdout": "-1\nrestored\n0\nrestored\n1\nrestored\n", "stderr": ""},
+  "guarded_sleep_mask": {"exit": 0, "stdout": "1\nmasked\n3\n3\n", "stderr": ""},
   "task_local_worker_first_key": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "task_local_worker_key": {"exit": 0, "stdout": "replacement\ndefault\n1\n23\nsnapshot\n", "stderr": ""},
   "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},
@@ -32,6 +40,7 @@
   "all_cancelled_input": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
   "all_failed_input": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "all_failure_cleanup": {"exit": 1, "stdout": "17\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "scalar_workers": {"exit": 0, "stdout": "17\n261\n423\n21\n17\n261\n", "stderr": ""},
   "all_integers": {"exit": 0, "stdout": "0\n17\n17\n9\n17\n1024\n357913600\n", "stderr": ""},
   "all_unobserved_peer": {"exit": 1, "stdout": "73\n23\n73\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:4:11\n    panic at {source}:1:26\n[Uncaught Panic] E0420: division by zero\n"},
   "first_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
@@ -105,5 +114,5 @@
   "cancel_after_send": {"exit": 0, "stdout": "1\n2\n41\n4\n", "stderr": ""},
   "cancel_after_send_check": {"exit": 1, "stdout": "1\n2\n41\n4\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n"},
   "cancel_in_cleanup": {"exit": 0, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": ""},
-  "cancel_after_cleanup": {"exit": 1, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": "[Uncaught Cancellation] at {source}:24:5-24:5\n"}
+  "cancel_after_cleanup": {"exit": 1, "stdout": "1\n2\n3\n7\n4\n9\n", "stderr": "[Uncaught Cancellation] at {source}:30:5-30:5\n"}
 }

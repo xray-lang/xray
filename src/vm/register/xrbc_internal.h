@@ -13,8 +13,13 @@
 #include "xray_native_array.h"
 #include "xray_native_function.h"
 #include "xray_native_state.h"
+#include "xray_native_task.h"
 #include "base/xchecks.h"
 #include <string.h>
+
+/* Only functions with a guarded sleep reserve these trailing scalar spills.
+ * A nested cleanup call has its own spill base and cannot overwrite a failure. */
+enum { XR_RBC_SLEEP_FAILURE_SLOTS = (sizeof(XrtSleepFailure) + sizeof(uint64_t) - 1) / sizeof(uint64_t) };
 
 typedef struct XrRbcNativeShape {
     /* The result is at A. Arguments follow it, ending with the source ID. */

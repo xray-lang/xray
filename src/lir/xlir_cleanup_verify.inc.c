@@ -199,7 +199,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 xr_lir_channel_endpoint(f->values[call->operands[0] - 1].type)) || (call->op == XR_LIR_TASK_RELEASE && i &&
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
                 continue;
-            } else if (call->op == XR_LIR_CHANNEL_SEND_GUARD && *frontier && !f->cleanup_owner) {
+            } else if ((call->op == XR_LIR_CHANNEL_SEND_GUARD || call->op == XR_LIR_SLEEP_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
@@ -778,22 +778,22 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (from && !lir_cleanup_registration(m, owner, from)) return false;
         for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
             const XrLirInstructionView *probe = &block->instructions[i].view;
-            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && probe->op != XR_LIR_CHANNEL_SEND_GUARD) continue;
+            if (probe->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && probe->op != XR_LIR_CHANNEL_SEND_GUARD && probe->op != XR_LIR_SLEEP_GUARD) continue;
             if (i + 2 != block->instruction_count || term->op != XR_LIR_CONDBR ||
                 term->operands[0] != probe->result || term->edges[0].target == term->edges[1].target ||
                 lir_terminator(f,term->edges[0].target - 1)->op !=
-                    (probe->op == XR_LIR_CHANNEL_SEND_GUARD ? XR_LIR_CHANNEL_SEND_RAISE : XR_LIR_TASK_RAISE_CANCEL)) return false;
+                    (probe->op == XR_LIR_SLEEP_GUARD ? XR_LIR_SLEEP_RAISE : probe->op == XR_LIR_CHANNEL_SEND_GUARD ? XR_LIR_CHANNEL_SEND_RAISE : XR_LIR_TASK_RAISE_CANCEL)) return false;
         }
-        if (term->op == XR_LIR_TASK_RAISE_CANCEL || term->op == XR_LIR_CHANNEL_SEND_RAISE) {
+        if (term->op == XR_LIR_SLEEP_RAISE || term->op == XR_LIR_TASK_RAISE_CANCEL || term->op == XR_LIR_CHANNEL_SEND_RAISE) {
             if (!lir_cleanup_one_predecessor(g,b)) return false;
             const XrLirBlockData *check = &f->blocks[g->predecessors[g->offsets[b]]];
             if (check->instruction_count < 2) return false;
             const XrLirInstructionView *probe = &check->instructions[check->instruction_count - 2].view;
             const XrLirInstructionView *branch = &check->instructions[check->instruction_count - 1].view;
-            if (probe->op != (term->op == XR_LIR_CHANNEL_SEND_RAISE ? XR_LIR_CHANNEL_SEND_GUARD : XR_LIR_TASK_BEGIN_CANCEL_UNWIND) || branch->op != XR_LIR_CONDBR ||
+            if (probe->op != (term->op == XR_LIR_SLEEP_RAISE ? XR_LIR_SLEEP_GUARD : term->op == XR_LIR_CHANNEL_SEND_RAISE ? XR_LIR_CHANNEL_SEND_GUARD : XR_LIR_TASK_BEGIN_CANCEL_UNWIND) || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
-            if (term->op == XR_LIR_CHANNEL_SEND_RAISE) {
+            if (term->op == XR_LIR_CHANNEL_SEND_RAISE || term->op == XR_LIR_SLEEP_RAISE) {
                 if (!lir_cleanup_same_source(&branch->source, &probe->source)) return false;
                 for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                     const XrLirInstructionView *op = &block->instructions[i].view;
@@ -867,7 +867,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
                 !(f->cleanup_owner && !from && (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT)) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
-                term->op != XR_LIR_ARITHMETIC_PANIC && term->op != XR_LIR_CHANNEL_SEND_RAISE && term->op != XR_LIR_TASK_RAISE_CANCEL) {
+                term->op != XR_LIR_ARITHMETIC_PANIC && term->op != XR_LIR_SLEEP_RAISE && term->op != XR_LIR_CHANNEL_SEND_RAISE && term->op != XR_LIR_TASK_RAISE_CANCEL) {
                 return false;
             }
         }
@@ -983,7 +983,8 @@ typedef struct LirCleanupCallProof {
 
 /* The indexed states memoize call targets. The same workspace provides a bounded DFS
  * stack: only a previously unseen function may be pushed. A backedge needs a panic landing. */
-static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool masked, LirCleanupCallProof *proofs) {
+static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool masked, bool allow_spawn,
+    LirCleanupCallProof *proofs) {
     enum { ACTIVE = 1, SAFE };
     if (proofs[id - 1].state[masked]) return proofs[id - 1].state[masked] == SAFE;
     uint32_t depth = 1;
@@ -1004,6 +1005,7 @@ static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool ma
             continue;
         }
         const XrLirInstructionView *op = &f->blocks->instructions[frame->next++].view;
+        if (op->op == XR_LIR_GO && !allow_spawn) return false;
         if (op->op == XR_LIR_TASK_CHECK_CANCELLED && masked) continue;
         if (op->op != XR_LIR_CALL || m->functions[op->callee - 1].kind != XR_LIR_FUNCTION_DEFINITION) {
             if (!lir_cleanup_nopanic(m, f, op)) return false;
@@ -1014,6 +1016,30 @@ static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool ma
         if (child == ACTIVE) return false;
         proofs[depth].function = op->callee;
         proofs[depth++].next = 0;
+    }
+    return true;
+}
+
+/* A propagated child failure needs arbitration against the saved exit reason.
+ * A private child whose body cannot panic can be awaited during this unwind. */
+static bool lir_cleanup_private_children(const XrLirModule *m, const XrLirFunctionData *cleanup,
+    LirCleanupCallProof *proofs) {
+    for (uint32_t b = 0; b < cleanup->block_count; ++b) {
+        const XrLirBlockData *block = &cleanup->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            if (op->op == XR_LIR_GO || (op->op == XR_LIR_CALL &&
+                    m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION)) {
+                if (!lir_cleanup_ordinary_safe(m, op->callee, op->op == XR_LIR_CALL, false, proofs)) return false;
+            }
+            if (op->op == XR_LIR_TASK_AWAIT) {
+                const XrLirInstructionView *spawn = xr_lir_internal_value_definition(cleanup, op->operands[0]);
+                if (!spawn || spawn->op != XR_LIR_GO) return false;
+            } else if (op->op != XR_LIR_TASK_RELEASE && op->op != XR_LIR_TASK_WAIT_RESULT) {
+                for (uint32_t a = 0; a < op->operand_count; ++a)
+                    if (xr_lir_task_type(cleanup->values[op->operands[a] - 1].type)) return false;
+            }
+        }
     }
     return true;
 }
@@ -1035,7 +1061,7 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
                 if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->cleanup_owner) continue;
                 if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
                 if (!proofs) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
-                else if (!lir_cleanup_ordinary_safe(m, op->callee, masked, proofs))
+                else if (!lir_cleanup_ordinary_safe(m, op->callee, masked, true, proofs))
                     status = xr_lir_internal_error(d, "ordinary call with active cleanup needs a panic-free body", n + 1,
                         b + 1, i + 1, &op->source);
                 if (status != XR_LIR_OK) break;
@@ -1049,6 +1075,7 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
 static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnostic *d) {
     enum { UNKNOWN, SAFE_LEAF, NOT_SAFE };
     uint8_t *proofs = NULL, *task_roles = NULL;
+    LirCleanupCallProof *child_proofs = NULL;
     XrLirStatus status = lir_cleanup_ordinary_calls(m, d);
     if (status != XR_LIR_OK) return status;
     for (uint32_t f = 0; f < m->function_count; ++f) {
@@ -1071,6 +1098,19 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                     continue;
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, f + 1, call->callee);
                 bool final_exit = term->op == XR_LIR_RET || term->op == XR_LIR_TASK_RAISE_CANCEL;
+                if (term->op == XR_LIR_SLEEP_RAISE) {
+                    if (!child_proofs) child_proofs = xr_calloc(m->function_count, sizeof(*child_proofs));
+                    if (!child_proofs) {
+                        status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup child proof allocation failed");
+                        break;
+                    }
+                    if (!lir_cleanup_private_children(m, &m->functions[call->callee - 1], child_proofs)) {
+                        status = xr_lir_internal_error(d, "awaited cleanup task may replace the saved timer failure",
+                            f + 1, b + 1, i + 1, &call->source);
+                        break;
+                    }
+                    final_exit = true;
+                }
                 if (term->op == XR_LIR_BR) {
                     const XrLirBlockData *next = &body->blocks[term->edges[0].target - 1];
                     final_exit = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
@@ -1084,7 +1124,10 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
             if (status != XR_LIR_OK) break;
             if (term->op != XR_LIR_INVOKE || !lir_cleanup_frontier(body, b + 1)) continue;
             if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
-            if (!proofs) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
+            if (!proofs) {
+                status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
+                break;
+            }
             uint8_t *proof = &proofs[term->callee - 1];
             if (*proof == UNKNOWN) *proof = lir_cleanup_direct_leaf(m, term->callee, task_roles) ? SAFE_LEAF : NOT_SAFE;
             if (*proof != SAFE_LEAF) {
@@ -1094,6 +1137,7 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
             }
         }
     }
+    xr_free(child_proofs);
     xr_free(task_roles);
     xr_free(proofs);
     return status;

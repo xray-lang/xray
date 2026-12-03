@@ -55,6 +55,22 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+/* Sleep failures carry the original scalar value, clock or panic details. */
+typedef struct XrtSleepFailure {
+    uint32_t kind, source, code, scope, close_source;
+    uint64_t primary, secondary;
+} XrtSleepFailure;
+XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
+XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
+/* Retain every changed parameter before detaching the active homes. On failure
+ * the caller still owns its original activation and can run lexical cleanups. */
+typedef struct XrtSleepCapture { XrtManagedHeader *previous, *next; } XrtSleepCapture;
+struct XrtManagedRoot;
+XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *, XrtSleepFailure *, struct XrtManagedRoot *,
+    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const XrtSleepCapture *, size_t, uint32_t source);
+_Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure failure);
+
 /* Encode an unsigned return in the scalar step payload without narrowing an
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
@@ -114,6 +130,9 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
+/* Only verified closed scalar workers may execute on another worker. */
+XRAY_API XrtTaskId xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
+    const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
@@ -125,6 +144,9 @@ XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t so
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference. */
 XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
+/* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
+ * It cannot suspend, fail, access runtime state or produce managed results. */
+XRAY_API XrtTaskId xrt_native_task_spawn_scalar(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
 /* Take ownership at the call boundary, including failure to enqueue. The start
  * callback borrows its context for the first turn. A parked continuation must

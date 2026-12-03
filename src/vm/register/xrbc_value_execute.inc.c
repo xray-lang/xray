@@ -2119,12 +2119,12 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
         bool failed;
         bool text = kind == XRT_VALUE_SENDER_STRING;
-        if (stack->guarded_send_wait) {
-            failed = text ? xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->send_dependency,
+        if (stack->guarded_wait) {
+            failed = text ? xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->guarded_dependency,
                 &activation->send_failure, source) : xrt_native_channel_i64_send_guard_resume(&stack->channel_wait,
-                stack->send_dependency, &activation->send_failure, source);
-            stack->guarded_send_wait = stack->resuming_wait = false;
-            stack->send_dependency = (XrtTaskResult){0};
+                stack->guarded_dependency, &activation->send_failure, source);
+            stack->guarded_wait = stack->resuming_wait = false;
+            stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             if (text) {
                 const XrtStringBacking *value = NULL;
@@ -2140,7 +2140,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
                 stack->scheduler = xrt_execution_tasks();
                 stack->task_wait = stack->channel_wait.ready;
                 stack->task_wait_source = source;
-                stack->guarded_send_wait = true;
+                stack->guarded_wait = true;
                 return XRT_MANAGED_OK;
             }
         }

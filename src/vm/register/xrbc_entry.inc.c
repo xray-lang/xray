@@ -16,6 +16,7 @@
 typedef struct {
     uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
     uint8_t count;
+    bool isolated_scalar;
 } XrRbcEntry;
 
 typedef struct {
@@ -54,6 +55,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_LOADK: case XR_RBC_LOADI: case XR_RBC_RELOAD:
         writes = true;
         break;
+    case XR_RBC_SLEEP_GUARD:
     case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI:
     case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
     case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:
@@ -111,7 +113,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         break;
     }
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: writes = true; break;
-    case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
+    case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
     case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC: case XR_RBC_PRINT_LITERAL:
         break;
     default:
@@ -121,7 +123,24 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     if (writes) state->defined[a] = state->stamp;
 }
 
+/* Only authenticated scalar code whose complete instruction stream can run
+ * without runtime state, a fault, allocation or suspension may leave the
+ * scheduler owner. Unseal, call, value, spill and cleanup paths keep their
+ * ordinary activation and dynamic admission rules. */
+static bool rbc_private_scalar_op(XrRbcOp op) {
+    switch (op) {
+    case XR_RBC_MOV: case XR_RBC_LOADK: case XR_RBC_LOADI:
+    case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL: case XR_RBC_NEG:
+    case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI:
+    case XR_RBC_AND: case XR_RBC_OR: case XR_RBC_XOR:
+    case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ: case XR_RBC_LTU: case XR_RBC_LEU:
+    case XR_RBC_LTI: case XR_RBC_LEI: case XR_RBC_GTI: case XR_RBC_GEI: case XR_RBC_EQI:
+    case XR_RBC_ZEXT: case XR_RBC_SEXT: case XR_RBC_JMP: case XR_RBC_RET: return true;
+    default: return false;
+    }
+}
 static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
+    const XrRbcCodeOwner *sealed=xr_rbc_module_code_owner(module);
     size_t maximum = 0;
     for (size_t f = 0; f < module->function_count; ++f)
         if (maximum < module->functions[f].code_count) maximum = module->functions[f].code_count;
@@ -129,11 +148,18 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
     if (!targets) return false;
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
+        bool scalar=sealed && !xr_rbc_module_value_code(module,(uint32_t)f) && function->result_kind==XR_RBC_BITS &&
+            !function->unit_result && !function->cleanup_only && !function->capture_count && !function->state_capture &&
+            !function->cell_count && !function->spill_count && !function->environment_count &&
+            !function->aggregate_parameter_count && !function->aggregate_result_type;
+        for (uint32_t r=0;scalar && function->register_kinds && r<function->register_count;++r)
+            if (function->register_kinds[r]!=XR_RBC_BITS) scalar=false;
         XrRbcEntryState state = {.parameters = function->parameter_count};
         memset(targets, 0, function->code_count);
         targets[0] = 1;
         for (size_t pc = 0; pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
+            if (scalar && !rbc_private_scalar_op((XrRbcOp)op)) scalar=false;
             if (op == XR_RBC_JMP) {
                 uint32_t bits = word >> 8;
                 int32_t offset = bits <= XR_RBC_JUMP_MAX ? (int32_t)bits : (int32_t)bits - 16777216;
@@ -149,6 +175,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
             if (targets[pc]) state.stamp = pc + 1;
             xr_rbc_entry_instruction(module, function, function->code[pc], &state);
         }
+        entries[f].isolated_scalar=scalar;
         entries[f].count = 0;
         for (uint32_t r = function->parameter_count; r < function->register_count; ++r)
             if (state.clear[r]) entries[f].registers[entries[f].count++] = (uint8_t)r;

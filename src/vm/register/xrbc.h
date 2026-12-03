@@ -145,7 +145,9 @@
     X(TASK_CHECK_CANCELLED, NONE) \
     X(TASK_BEGIN_CANCEL_UNWIND, A) \
     X(TASK_RAISE_CANCEL, NONE) \
-    X(CHANNEL_SEND_RAISE, NONE)
+    X(CHANNEL_SEND_RAISE, NONE) \
+    X(SLEEP_GUARD, AB) \
+    X(SLEEP_RAISE, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -253,7 +255,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL || op == XR_RBC_CHANNEL_SEND_RAISE;
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
+        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {

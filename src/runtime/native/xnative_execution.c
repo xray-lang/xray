@@ -22,6 +22,7 @@
 #include "xray_native_string_value.h"
 #include "xray_native_pod.h"
 #include "base/xchecks.h"
+#include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -30,6 +31,7 @@
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
 #include <setjmp.h>
+#include <stdlib.h>
 
 /* Every task step enters a recovery target. POSIX setjmp may save the signal
  * mask, which costs two system calls per step on macOS. Recovery never jumps
@@ -542,7 +544,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
         root(context);
-        if (tasks->first) {
+        if (xrt_single_has_runnable(tasks)) {
             XrtManagedStatus drained=xrt_single_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
         }
@@ -565,7 +567,17 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
 
 static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
-    XrtSingleScheduler tasks = {.values=strings,.sources=map};
+#if defined(_MSC_VER)
+    char setting[32];
+    size_t length=0;
+    const char *workers=getenv_s(&length,setting,sizeof(setting),"XRAY_WORKERS")==0 && length ? setting : NULL;
+#else
+    const char *workers=getenv("XRAY_WORKERS");
+#endif
+    char *end=NULL;
+    long requested=workers ? strtol(workers,&end,10) : 0;
+    XrtSingleScheduler tasks = {.values=strings,.sources=map,
+        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1};
     return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 
