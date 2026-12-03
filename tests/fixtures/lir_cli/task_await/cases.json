@@ -1,4 +1,5 @@
 {
+  "string_result_unsigned_callback": {"exit": 0, "stdout": "9223372036854775812\n0\ntask-2\n", "stderr": ""},
   "stored_unsigned": {"exit": 0, "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n", "stderr": ""},
   "callable_entry_results": {"exit": 0, "stdout": "7\n9\n11\n", "stderr": ""},
   "stored_callback": {"exit": 0, "stdout": "6234450000\n225\n24691\n", "stderr": ""},

@@ -1,0 +1,33 @@
+import time
+fn claim() -> i64 {
+    const flag = Atomic(false)
+    flag.toggle()
+    if (flag.load()) { return 2 }
+    return 1
+}
+fn unsigned(bias: u64) -> fn(u64) -> u64 {
+    return fn(n: u64) -> u64 {
+        if (n == 4) { time.sleep(1) }
+        return n + bias
+    }
+}
+fn label(id: i64) -> string {
+    time.sleep(1)
+    return "task-${id}"
+}
+fn compute() -> u64 {
+    const transform = unsigned(9223372036854775808)
+    return transform(4)
+}
+fn transmit(tx: Sender<string>, id: i64) {
+    const task = go label(id)
+    const text = await task
+    print(compute())
+    print(tx.sendTimeout(text, 10000).ordinal)
+}
+fn run(id: i64) {
+    const (tx, rx) = Channel<string>(1)
+    transmit(tx, id)
+    print(match(rx.recvTimeout(10000)) { Recv.Value { value } => value, _ => "missing" })
+}
+run(claim())
