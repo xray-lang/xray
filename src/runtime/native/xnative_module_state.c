@@ -486,7 +486,7 @@ XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, 
     state->busy = false;
     return status;
 }
-XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *state, uint32_t first,
+XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *state, uint32_t first,
     const void *values, size_t value_size) {
     XrtManagedHeader *owners[2];
     if (!state || state->busy || !values || value_size != sizeof(owners) ||
@@ -495,7 +495,9 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *
     uint32_t module = state->layout->view.slots[first].module;
     if (state->modules[module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
     memcpy(owners, values, sizeof(owners));
-    const XrtValueKind kinds[] = {XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64};
+    bool text = module_slot_type(state, first)->spec.kind == XRT_VALUE_SENDER_STRING;
+    const XrtValueKind kinds[] = {text ? XRT_VALUE_SENDER_STRING : XRT_VALUE_SENDER_I64,
+        text ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_RECEIVER_I64};
     for (uint32_t n = 0; n < 2; ++n) {
         const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
         if (slot->module != module || slot->flags || state->flags[first + n] ||
@@ -514,6 +516,12 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *
     }
     state->remaining[module] -= 2;
     return XRT_MANAGED_OK;
+}
+XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *state, uint32_t first,
+    const void *values, size_t value_size) {
+    if (!state || first >= state->layout->view.slot_count || module_slot_type(state, first)->spec.kind != XRT_VALUE_SENDER_I64)
+        return XRT_MANAGED_ARGUMENT;
+    return xrt_module_initialize_channel_pair(state, first, values, value_size);
 }
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {
     if (!state || state->busy || !out || *out || slot >= state->layout->view.slot_count ||

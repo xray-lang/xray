@@ -1209,7 +1209,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         const XrLirValueHome *home = rbc_value_home(activation->code,access.other);
         const XrtValueImageType *type = &activation->image->types[home->type - 1];
         if (type->owned_count)
-            return xrt_module_initialize_channel_i64_pair(operand->state, access.index, payload.address, payload.size);
+            return xrt_module_initialize_channel_pair(operand->state, access.index, payload.address, payload.size);
         return xrt_module_initialize_i64_group(operand->state,access.index,(uint32_t)type->field_count,
             payload.address,payload.size);
     }
@@ -2044,7 +2044,11 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     if (access.operation==XR_RBC_VALUE_CHANNEL_NEW) {
         int64_t capacity;
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
-        xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
+        const XrtValueImageType *pair=&activation->image->types[result->type-1];
+        uint32_t sender=activation->image->slots[pair->first_field].type;
+        if (activation->image->types[sender-1].kind==XRT_VALUE_SENDER_STRING)
+            xrt_native_channel_string_new(activation->frame,result->first_owner,capacity,source);
+        else xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
         return XRT_MANAGED_OK;
     }
     RbcValueOrigin origin=rbc_value_origin(activation,access.source);
@@ -2081,7 +2085,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         return XRT_MANAGED_OK;
     default: break;
     }
-    /* The admitted sum is plain data. Resolve its complete destination before
+    /* Resolve the complete destination, including managed variant storage, before
      * the queue operation commits so no later allocation can lose a message. */
     const XrtValueImageType *sum=&activation->image->types[result->type-1];
     RbcValuePayload out={0};
@@ -2118,6 +2122,18 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         if (!rbc_channel_i64_block(stack,endpoint,false,&number,&outcome,source)) return XRT_MANAGED_OK;
         if (outcome!=XRT_CHANNEL_VALUE && outcome!=XRT_CHANNEL_CLOSED) return XRT_MANAGED_ARGUMENT;
         tag=outcome==XRT_CHANNEL_VALUE ? 0u : 3u;
+    } else if (rbc_value_kind(module,activation->code,access.source)==XRT_VALUE_RECEIVER_STRING) {
+        XrtManagedHeader *message=NULL;
+        tag=xrt_native_channel_string_try_recv(endpoint,&message,source);
+        memset(out.address,0,sum->size);
+        out.address[sum->sum_tag]=(uint8_t)tag;
+        if (!tag) memcpy(out.address+activation->image->slots[sum->first_field].offset,&message,sizeof(message));
+        return XRT_MANAGED_OK;
+    } else if (rbc_value_kind(module,activation->code,access.source)==XRT_VALUE_SENDER_STRING) {
+        const XrtStringBacking *message=NULL;
+        status=rbc_value_string_borrow(activation,access.other,&message);
+        if (status!=XRT_MANAGED_OK) return status;
+        tag=xrt_native_channel_string_try_send(endpoint,(XrtManagedHeader *)message,source);
     } else if (receive)
         tag=xrt_native_channel_i64_try_recv(endpoint,&number,source);
     else {

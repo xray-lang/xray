@@ -85,7 +85,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
         *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS;
-        if ((unsigned)type->kind > XRT_VALUE_ARRAY_TASK_UNIT || type->throws > 1 || type->dynamic_owners > 1 ||
+        if ((unsigned)type->kind > XRT_VALUE_RECEIVER_STRING || type->throws > 1 || type->dynamic_owners > 1 ||
             !image_span(type->first_owned, type->owned_count, image->owned_count) ||
             !image_span(type->first_field, type->field_count, image->slot_count) ||
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||
