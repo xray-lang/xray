@@ -139,16 +139,24 @@ static void c_value_header_move(LirC *c, const XrLirValueHomes *homes, const XrL
      * an external input or a self-authenticating descriptor. Every row's
      * source, destination and staging slot is distinct, so the rows publish
      * one after another exactly like the staged transaction would. */
+    /* The frame was laid out from this function's static owner table, so
+     * each slot's owner_offset is the table row checked here at emission. */
     c_text(c, "    if (!scalars && locations && locations->frame == frame && locations->payload == payload &&\n");
-    c_format(c, "        locations->slots && locations->busy && locations->slot_count == %zu && !*locations->busy", homes->frame.slot_count);
+    c_format(c, "        locations->slots && locations->busy && locations->owned_offsets == xrl_owners_%" PRIu32
+        " &&\n        locations->slot_count == %zu && !*locations->busy", homes->source_function, homes->frame.slot_count);
     for (size_t row = 0; row < edge->count && c_request_poll(c); ++row) {
         XrLirHomeTransfer transfer = homes->transfers[edge->first + row];
         const XrLirValueHome *from = &homes->values[transfer.source], *to = &homes->values[transfer.target];
         size_t slots[] = {from->first_owner, to->first_owner, to->temporary_first_owner};
         size_t offsets[] = {from->offset, to->offset, to->temporary_offset};
-        for (size_t n = 0; n < 3; ++n)
-            c_format(c, " &&\n        locations->slots[%zu].owner_offset == %zu && !locations->slots[%zu].pending.value &&\n"
-                "        !locations->slots[%zu].pending.allocation_bytes", slots[n], offsets[n], slots[n], slots[n]);
+        for (size_t n = 0; n < 3; ++n) {
+            if (!homes->frame.owned_offsets || slots[n] >= homes->frame.slot_count ||
+                homes->frame.owned_offsets[slots[n]] != offsets[n]) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "direct Header edge row is not its frame table's owner"); return;
+            }
+            c_format(c, " &&\n        !locations->slots[%zu].pending.value && !locations->slots[%zu].pending.allocation_bytes",
+                slots[n], slots[n]);
+        }
         c_format(c, " &&\n        !*(XrtManagedHeader **)((unsigned char *)payload + %zu) &&\n"
             "        !*(XrtManagedHeader **)((unsigned char *)payload + %zu)", offsets[1], offsets[2]);
     }

@@ -37,6 +37,10 @@ typedef struct XrtManagedFrameLocations {
      * every other holder of this view reads it. */
     bool *busy;
     size_t slot_count;
+    /* The owner offset table the slots were laid out from. Equality with a
+     * table of static storage duration proves the slots' owner_offset rows;
+     * it proves nothing about any other table. */
+    const size_t *owned_offsets;
 } XrtManagedFrameLocations;
 
 /* These handles come only from their constructors. A Root is exclusively
