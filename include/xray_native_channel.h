@@ -41,6 +41,41 @@ XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
  * into it. On failure the registration is revoked before unwinding. */
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, uint32_t source_id);
 
+/* Arms and their original indices stay in source order. A fallback wins at
+ * index count. A received value is present only on a successful receive.
+ * A parked token owns its selection and the original absolute deadline. */
+typedef enum XrtChannelI64ArmKind {
+    XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED
+} XrtChannelI64ArmKind;
+typedef enum XrtChannelI64Fallback {
+    XRT_SELECT_I64_WAIT, XRT_SELECT_I64_DEFAULT, XRT_SELECT_I64_AFTER
+} XrtChannelI64Fallback;
+typedef struct XrtChannelI64SelectArm {
+    XrtChannelI64ArmKind kind;
+    XrtManagedHeader *endpoint;
+    int64_t value;
+} XrtChannelI64SelectArm;
+typedef struct XrtChannelI64SelectResult { uint32_t arm; bool received; int64_t value; } XrtChannelI64SelectResult;
+typedef struct XrtChannelI64Select {
+    struct XrtChannelSelection *selection;
+    struct XrtChannelDeadline *deadline;
+    struct XrtChannelSelectWatch *watch;
+    XrtTaskId ready;
+    uint32_t count;
+} XrtChannelI64Select;
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *,
+    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
+/* Large sites fill a billed table without putting it on the C stack.
+ * begin_owned consumes a table from arms_new, including on a guest unwind.
+ * Use arms_drop if evaluation of an input fails before begin_owned. */
+XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source_id);
+XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *, uint32_t count);
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *,
+    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChannelI64Select *, uint32_t source_id);
+XRAY_API void xrt_native_channel_i64_select_drop(XrtChannelI64Select *);
+XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *, uint32_t source_id);
+
 XRAY_API int64_t xrt_native_channel_capacity(XrtManagedHeader *, uint32_t source_id);
 XRAY_API bool xrt_native_channel_is_closed(XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_channel_close(XrtManagedHeader *, uint32_t source_id);

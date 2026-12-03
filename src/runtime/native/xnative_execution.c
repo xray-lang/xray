@@ -1021,7 +1021,7 @@ XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32
 XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && (code == 420 || code == 421 || code == 422 || code == 431 ||
-        code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED) && source_id <= binding->map.count,
+        code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK) && source_id <= binding->map.count,
         "Typed panic requires an active execution, admitted code and source id");
     if (binding->target) {
         binding->failure->kind = XRT_FAILURE_TYPED_PANIC;
@@ -1049,6 +1049,9 @@ static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClo
         longjmp(*binding->target, 1);
     }
     xrt_clock_exit(&binding->map, failure);
+}
+XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id) {
+    clock_failure(3, source_id, XRT_CLOCK_READ_FAILED);
 }
 static int64_t clock_read(uint32_t kind, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;

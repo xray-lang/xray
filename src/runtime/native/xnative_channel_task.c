@@ -5,6 +5,7 @@
  */
 #include "xnative_channel_task.h"
 #include "base/xchecks.h"
+#include "os/os_random.h"
 #include "xray_native_channel.h"
 #include "xray_native_values.h"
 #include "xnative_execution.h"
@@ -295,3 +296,5 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
     }
     return frame;
 }
+
+#include "xnative_channel_i64_select.inc.c"

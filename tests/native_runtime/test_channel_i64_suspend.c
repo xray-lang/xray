@@ -194,11 +194,84 @@ static void dropped_and_rollback(Fixture *f) {
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
     drop_pair(f);
 }
+typedef struct SelectAttempt {
+    XrtChannelI64Select token;
+    XrtChannelI64SelectArm arms[9];
+    uint32_t count;
+    XrtChannelI64Fallback fallback;
+    int64_t delay;
+} SelectAttempt;
+
+static void start_select(void *context) {
+    SelectAttempt *a = context;
+    (void)xrt_native_channel_i64_select_begin(a->arms, a->count, a->fallback, a->delay, &a->token, 1);
+}
+static void spill_select(void *context) {
+    SelectAttempt *a = context;
+    (void)xrt_native_channel_i64_select_spill(sizeof(Frame), &a->token, 1);
+}
+static void facade_select_cases(Fixture *f) {
+    new_pair(f, 0);
+    SelectAttempt a = {.count=1, .fallback=XRT_SELECT_I64_DEFAULT};
+    a.arms[0] = (XrtChannelI64SelectArm){.kind=XRT_SELECT_I64_RECEIVE, .endpoint=f->pair.receiver};
+    XrtChannelI64SelectResult r = xrt_native_channel_i64_select_begin(a.arms, 1, a.fallback, 0, &a.token, 1);
+    CHECK(r.arm == 1 && !r.received && !a.token.selection);
+    a.fallback = XRT_SELECT_I64_AFTER;
+    r = xrt_native_channel_i64_select_begin(a.arms, 1, a.fallback, 0, &a.token, 1);
+    CHECK(r.arm == 1 && !r.received && !a.token.ready && !xrt_single_timer_pending(f->scheduler));
+    a.delay = 60000;
+    start_select(&a);
+    CHECK(a.token.ready && a.token.deadline);
+    XrtChannelI64SelectArm send = {.kind=XRT_SELECT_I64_SEND, .endpoint=f->pair.sender, .value=INT64_MIN};
+    XrtChannelI64Select other = {0};
+    r = xrt_native_channel_i64_select_begin(&send, 1, XRT_SELECT_I64_WAIT, 0, &other, 1);
+    CHECK(!r.arm && !r.received && !other.ready);
+    r = xrt_native_channel_i64_select_resume(&a.token, 1);
+    CHECK(!r.arm && r.received && r.value == INT64_MIN && !a.token.ready);
+    CHECK(!xrt_single_timer_pending(f->scheduler));
+
+    /* Nine identical arms force dynamic scratch; fail every allocation of a
+     * timed, pending selection and ensure that no registration survives. */
+    a.count = 9;
+    for (uint32_t i = 1; i < a.count; ++i) a.arms[i] = a.arms[0];
+    XrtBillingOwner *owner = f->scheduler->billing;
+    XrtBillingStats before = xrt_billing_owner_stats(owner);
+    bool succeeded = false;
+    for (size_t n = 0; n < 128 && !succeeded; ++n) {
+        XrtExecutionFailure failure = {0};
+        xrt_billing_owner_fail_after(owner, n);
+        succeeded = xrt_execution_task_guard(start_select, &a, &failure);
+        xrt_billing_owner_fail_after(owner, SIZE_MAX);
+        if (succeeded) {
+            CHECK(a.token.ready && a.token.deadline);
+            xrt_billing_owner_fail_after(owner, 0);
+            CHECK(!xrt_execution_task_guard(spill_select, &a, &failure));
+            xrt_billing_owner_fail_after(owner, SIZE_MAX);
+        }
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!a.token.selection && !a.token.ready && !xrt_single_timer_pending(f->scheduler));
+        CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == 1);
+        check_usage(owner, before);
+    }
+    CHECK(succeeded);
+    OK(xrt_channel_close(f->pair.sender));
+    a.count = 1;
+    a.fallback = XRT_SELECT_I64_WAIT;
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(start_select, &a, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == XR_ERR_CORO_DEADLOCK);
+    xrt_execution_failure_drop(&failure);
+    a.arms[0].kind = XRT_SELECT_I64_CLOSED;
+    r = xrt_native_channel_i64_select_begin(a.arms, 1, a.fallback, 0, &a.token, 1);
+    CHECK(!r.arm && !r.received && !a.token.selection);
+    drop_pair(f);
+}
 static void execution_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks();
     rendezvous(f, false); rendezvous(f, true);
-    terminal_cases(f); dropped_and_rollback(f);
+    terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f);
 }
 void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     Fixture fixture = {.types=types, .element=element};
