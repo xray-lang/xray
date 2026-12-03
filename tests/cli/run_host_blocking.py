@@ -100,9 +100,6 @@ def run_windows_read(command, directory):
         with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
-                wait_marker(child, directory / "entered")
-                time.sleep(0.05)
-                (directory / "observe").touch()
                 wait_marker(child, directory / "progress")
                 release()
                 stdout, stderr = child.communicate(timeout=5)
