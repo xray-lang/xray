@@ -5,7 +5,12 @@
  */
 #include "xnative_channel.h"
 #include "xnative_task.h"
+#include "xnative_execution.h"
+#include "xnative_value.h"
+#include "xray_native_runtime.h"
+#include "xray_native_values.h"
 #include "base/xchecks.h"
+#include "shared/xerror_codes.h"
 #include "shared/xr_channel_buffer.h"
 #include "shared/xr_hash_core.h"
 #include <limits.h>
@@ -121,7 +126,8 @@ static const XrtRuntimeTypeSpec channel_end_spec = {
 };
 
 static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
-    return xrt_managed_layout_matches_static(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
+    return xrt_managed_layout_known(header, &channel_end_spec) ||
+        xrt_managed_layout_matches_static(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
@@ -327,6 +333,42 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
         *result = q->sender_closed || q->receiver_closed ? XRT_CHANNEL_CLOSED : XRT_CHANNEL_EMPTY;
     }
     if (*result == XRT_CHANNEL_VALUE) wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, notify);
+    return XRT_MANAGED_OK;
+}
+
+/* The common i64 cases, decided exactly as the general operations decide
+ * them: a plain peer (not a select offer) first in line gives or takes the
+ * eight bytes, and an open queue with no peer and no room or no row blocks.
+ * Every other case goes through the general operation. */
+static XrtManagedStatus channel_i64_locked(ChannelQueue *q, bool sending, int64_t *value,
+    XrtChannelResult *result, XrtChannelWait **notify) {
+    bool open = !q->sender_closed && !q->receiver_closed;
+    if (sending) {
+        XrtChannelWait *peer = q->receivers.head;
+        if (!open || (peer && peer->offer)) return channel_send_locked(q, value, result, notify, NULL);
+        if (!peer) {
+            if (q->ring.count != q->ring.capacity) return channel_send_locked(q, value, result, notify, NULL);
+            *result = XRT_CHANNEL_FULL;
+            return XRT_MANAGED_OK;
+        }
+        memcpy(peer->value, value, sizeof(int64_t));
+        peer->owns_value = true;
+        wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_VALUE, notify);
+        *result = XRT_CHANNEL_SENT;
+    } else {
+        XrtChannelWait *peer = q->senders.head;
+        if (q->ring.count || (peer && peer->offer)) return channel_recv_locked(q, value, result, notify, NULL);
+        if (!peer) {
+            *result = open ? XRT_CHANNEL_EMPTY : XRT_CHANNEL_CLOSED;
+            return XRT_MANAGED_OK;
+        }
+        memcpy(value, peer->value, sizeof(int64_t));
+        memset(peer->value, 0, sizeof(int64_t));
+        peer->owns_value = false;
+        wait_finish_locked(&q->senders, peer, XRT_CHANNEL_SENT, notify);
+        *result = XRT_CHANNEL_VALUE;
+    }
+    if (q->watchers.head) wait_complete_all_locked(&q->watchers, XRT_CHANNEL_EMPTY, notify);
     return XRT_MANAGED_OK;
 }
 

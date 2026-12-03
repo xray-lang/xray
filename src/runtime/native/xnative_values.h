@@ -20,6 +20,9 @@
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* The managed Root of an explicitly known value root. It answers exactly as
+ * xrt_native_managed_root does for the bound root, without the lookup. */
+XR_FUNC XrtManagedRoot *xrt_value_root_managed(XrtValueRoot *, uint32_t source_id);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */

@@ -72,18 +72,23 @@ typedef enum XrtChannelDeadlineState {
 XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send,
     const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelDeadlineState timer_state,
     XrtChannelWait **empty);
+/* Take the outcome of a completed held operation and recycle its waiter in
+ * one pass; completion already unlinked it, so no lock is taken. Returns
+ * false, changing nothing, for any other waiter or state. */
+XR_FUNC bool xrt_channel_i64_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
+/* The scheduler a held waiter parks on, or NULL for any other waiter. */
+XR_FUNC struct XrtSingleScheduler *xrt_channel_held_scheduler(const XrtChannelWait *);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
     bool *sending, XrtChannelResult *);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
-/* Blocking i64 operation of the running task, or of the root when no task
- * runs. One locked attempt either completes it or parks the caller on a held
- * waiter from the scheduler's pool; once the pool has grown, parking neither
- * allocates nor bills. On park *empty receives the waiter and the result is
- * FULL or EMPTY. After the wakeup take the outcome with take_i64, then drop. */
-XR_FUNC XrtManagedStatus xrt_channel_i64_block(struct XrtSingleScheduler *, XrtManagedHeader *endpoint,
-    bool sending, int64_t *value, XrtChannelWait **empty, XrtChannelResult *);
+/* Terminal semantics shared by generated C and the register VM: a send on a
+ * closed transmitter panics, loss of the receiving side cancels the task. */
+XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(bool sending, XrtChannelResult, int64_t value, uint32_t source_id);
+/* Take a parked operation's result and drop its token. A timed take reports
+ * Timeout and Closed as regular outcomes. */
+XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtChannelI64Wait *, bool timed, uint32_t source_id);
 /* The native begin without its cancellation checkpoint, for the register VM,
  * which decides cancellation from its own mask before each operation. */
 XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,

@@ -31,14 +31,6 @@ struct XrtRuntimeTypePlan {
     XrtRuntimeTypeSpec spec;
     size_t owned_tail_length_offset;
 };
-struct XrtManagedOps {
-    _Atomic(int32_t) references;
-    XrtBillingOwner *billing;
-    XrtRuntimeTypePlan *plan;
-    XrtManagedOps *next;
-    /* The last static layout this descriptor's immutable plan matched. */
-    _Atomic(const XrtRuntimeTypeSpec *) verified;
-};
 
 static void billing_lock(XrtBillingOwner *owner) {
     while (atomic_exchange_explicit(&owner->lock, true, memory_order_acquire)) {}
