@@ -38,6 +38,14 @@ struct XrtTaskStep {
     void *frame;
     XrtTaskFrameDrop drop_frame;
 };
+/* A generated caller frame begins with this header. Its resume callback
+ * receives the callee's result, including cancellation and panic. The frame
+ * destructor releases captured owners and frees the frame. */
+typedef struct XrtTaskCaller {
+    struct XrtTaskCaller *next;
+    XrtTaskResume resume;
+    XrtTaskFrameDrop drop;
+} XrtTaskCaller;
 typedef XrtTaskResult (*XrtNativeTaskWorker)(const int64_t *arguments, uint32_t argument_count);
 typedef XrtTaskStep (*XrtNativeTaskStart)(const int64_t *arguments, uint32_t argument_count);
 
@@ -59,6 +67,11 @@ XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
  * stored execution failure with its original payload and source location. */
 XRAY_API void *xrt_native_task_frame_allocate(size_t size, uint32_t source_id);
 XRAY_API void xrt_native_task_frame_free(void *frame);
+/* Consume the callee's pending step. Allocate the caller frame only here.
+ * The caller finishes populating its captures before returning the step.
+ * Failure drops the supplied callee and all of its delayed frames. */
+XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
+    XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);

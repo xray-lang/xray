@@ -293,6 +293,21 @@ XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id,
     finish(s,t);
     return XRT_MANAGED_OK;
 }
+static XrtTaskResult task_failure_result(const XrtExecutionFailure *failure) {
+    bool cancelled = failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED;
+    XrtTaskResult result = {.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC, .failure=failure};
+    if (failure->kind == XRT_FAILURE_TYPED_PANIC || failure->kind == XRT_FAILURE_NULL_UNWRAP) {
+        result.value = failure->detail.panic.code;
+        result.source_id = failure->detail.panic.source_id;
+    } else if (failure->kind == XRT_FAILURE_MESSAGE_PANIC) {
+        result.value = failure->detail.message.code;
+        result.source_id = failure->detail.message.source_id;
+    } else if (failure->kind == XRT_FAILURE_VALUE) {
+        result.source_id = failure->detail.value.source_id;
+    }
+    return result;
+}
+
 static XrtManagedStatus run_one(XrtSingleScheduler *s) {
     XrtSingleTask *t=s->first;
     s->first=t->next;
@@ -308,17 +323,7 @@ static XrtManagedStatus run_one(XrtSingleScheduler *s) {
         /* A failed host rollback has a single receiver on the execution
          * binding; it must leave this execution with that receiver intact. */
         if (t->failure.kind==XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&t->failure);
-        bool cancelled=t->failure.kind==XRT_FAILURE_VALUE && t->failure.detail.value.status==XR_XIR_VALUE_CANCELLED;
-        next=(XrtTaskStep){.result={.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC,.failure=&t->failure}};
-        if (t->failure.kind==XRT_FAILURE_TYPED_PANIC || t->failure.kind==XRT_FAILURE_NULL_UNWRAP) {
-            next.result.value=t->failure.detail.panic.code;
-            next.result.source_id=t->failure.detail.panic.source_id;
-        } else if (t->failure.kind==XRT_FAILURE_MESSAGE_PANIC) {
-            next.result.value=t->failure.detail.message.code;
-            next.result.source_id=t->failure.detail.message.source_id;
-        } else if (t->failure.kind==XRT_FAILURE_VALUE) {
-            next.result.source_id=t->failure.detail.value.source_id;
-        }
+        next = (XrtTaskStep){.result=task_failure_result(&t->failure)};
     } else if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
@@ -510,3 +515,5 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
     xrt_native_task_check_result(step.result,source);
     return step.result;
 }
+
+#include "xnative_task_call.inc.c"

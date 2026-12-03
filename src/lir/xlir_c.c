@@ -43,7 +43,7 @@ typedef struct LirCConstructedType {
 } LirCConstructedType;
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
-    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u };
+    LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -59,7 +59,8 @@ typedef struct LirC {
     uint32_t *closure;
     uint32_t closure_count;
     uint8_t *seen, *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
-    struct LirCTaskLive { uint32_t first, last, birth_epoch; bool spilled; } *task_live;
+    uint32_t task_pc;
+    struct LirCTaskLive { uint32_t birth, last; bool spilled; } *task_live;
     bool tasks;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
@@ -985,7 +986,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!c_task_points(v.op) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1425,11 +1426,16 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
-    if (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) {
-        bool forward = c_task_step(c, c->function.id);
-        c_text(c, "    ");
-        if (forward) c_text(c, "return ");
-        else {
+    if (c_task_call_site(c, v)) {
+        bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
+        uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+        if (c->task_live) {
+            ++c->task_pc;
+            c_text(c, "    { XrtTaskStep child = ");
+        } else if (forward) {
+            c_text(c, "    return ");
+        } else {
+            c_text(c, "    ");
             if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
             else c_text(c, "(void)");
             c_text(c, "xrt_native_task_drive_step(");
@@ -1441,7 +1447,26 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_value(c, v->operands[0]);
             else c_task_arguments(c, v);
         }
-        c_text(c, forward ? ");\n" : "), 0).value;\n");
+        if (!c->task_live) {
+            if (forward) c_text(c, ");\n");
+            else c_format(c, "), %" PRIu32 ").value;\n", site);
+            return;
+        }
+        c_text(c, ");\n      if (child.wait_for) {\n        void *next = NULL;\n");
+        c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
+            ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
+            c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
+        const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
+        for (uint32_t id = 1; id <= body->value_count; ++id)
+            if (c_task_spilled(c, id, c->task_pc) && body->values[id - 1].type == XR_LIR_TASK_I64)
+                c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
+        c_text(c, "        frame = next;\n");
+        c_task_save(c, site);
+        c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
+        c_format(c, "    xrt_native_task_check_result(dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
+        c_task_restore(c, site);
+        c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+        if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
         return;
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
