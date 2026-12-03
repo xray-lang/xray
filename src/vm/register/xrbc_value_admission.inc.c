@@ -222,6 +222,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
 }
 static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     XrtValueKind kind=rbc_value_kind(module,code,value);
+    if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
     if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
     return xrt_value_kind_is_channel_endpoint(kind) && rbc_value_inline(module,code,value,false);
 }

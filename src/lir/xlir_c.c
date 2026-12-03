@@ -1097,11 +1097,11 @@ static void c_signature(LirC *c, bool definition) {
         if (definition) {
             c_text(c, "    (void)saved; (void)dependency;\n");
             for (uint32_t p = 0; !state && p < c->view.parameter_count; ++p) {
-                bool endpoint = xr_lir_channel_endpoint(c->view.parameter_types[p]);
-                if (endpoint && !mixed) continue; /* sole endpoint already has a typed parameter */
+                bool owner = xr_lir_channel_endpoint(c->view.parameter_types[p]) || c->view.parameter_types[p] == XR_LIR_STRING;
+                if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
-                    endpoint ? "XrtManagedHeader *" : "int64_t", p, p,
-                    mixed ? (endpoint ? ".as.endpoint" : ".as.scalar") : "", endpoint ? "NULL" : "0", p);
+                    owner ? "XrtManagedHeader *" : "int64_t", p, p,
+                    mixed ? (owner ? ".as.managed" : ".as.scalar") : "", owner ? "NULL" : "0", p);
             }
         }
         return;

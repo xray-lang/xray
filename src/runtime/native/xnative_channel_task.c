@@ -272,10 +272,20 @@ static void drop_task_arguments(void *context) {
     XrtTaskArgument *values = context;
     ChannelTaskArguments *owner = (ChannelTaskArguments *)values - 1;
     for (uint32_t i = 0; i < owner->initialized; ++i)
-        if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.endpoint);
+        if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.managed);
     xrt_managed_metadata_free(owner->billing,owner,owner->bytes);
 }
 
+static bool task_managed_argument_matches(XrtTaskArgument value) {
+    switch (value.kind) {
+    case XRT_TASK_ARGUMENT_SENDER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_I64);
+    case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
+    case XRT_TASK_ARGUMENT_SENDER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_STRING);
+    case XRT_TASK_ARGUMENT_RECEIVER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_STRING);
+    case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);
+    default: return false;
+    }
+}
 XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *borrowed, uint32_t count, uint32_t source) {
     if (!worker || !count || !borrowed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
@@ -293,11 +303,8 @@ XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worke
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
         if (value.kind != XRT_TASK_ARGUMENT_I64) {
-            if ((value.kind != XRT_TASK_ARGUMENT_SENDER_I64 && value.kind != XRT_TASK_ARGUMENT_RECEIVER_I64) ||
-                !xrt_channel_endpoint_matches(value.as.endpoint,
-                    value.kind == XRT_TASK_ARGUMENT_SENDER_I64 ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64))
-                status = XRT_MANAGED_ARGUMENT;
-            else if (!xrt_managed_retain(value.as.endpoint)) status = XRT_MANAGED_REFCOUNT;
+            if (!task_managed_argument_matches(value)) status = XRT_MANAGED_ARGUMENT;
+            else if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status,source);
