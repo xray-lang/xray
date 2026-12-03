@@ -2097,17 +2097,24 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     }
     case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
         bool failed;
+        bool text = kind == XRT_VALUE_SENDER_STRING;
         if (stack->guarded_send_wait) {
-            failed = xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->send_dependency,
-                &activation->send_failure, source);
+            failed = text ? xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->send_dependency,
+                &activation->send_failure, source) : xrt_native_channel_i64_send_guard_resume(&stack->channel_wait,
+                stack->send_dependency, &activation->send_failure, source);
             stack->guarded_send_wait = stack->resuming_wait = false;
             stack->send_dependency = (XrtTaskResult){0};
         } else {
-            const XrtStringBacking *value = NULL;
-            status = rbc_value_string_borrow(activation, access.other, &value);
-            if (status != XRT_MANAGED_OK) return status;
-            failed = xrt_native_channel_string_send_guard(endpoint, (XrtManagedHeader *)value,
-                &stack->channel_wait, &activation->send_failure, source);
+            if (text) {
+                const XrtStringBacking *value = NULL;
+                status = rbc_value_string_borrow(activation, access.other, &value);
+                if (status != XRT_MANAGED_OK) return status;
+                failed = xrt_native_channel_string_send_guard(endpoint, (XrtManagedHeader *)value,
+                    &stack->channel_wait, &activation->send_failure, source);
+            } else {
+                int64_t value = xr_rbc_signed(rbc_value_register(stack,activation,access.other)->bits);
+                failed = xrt_native_channel_i64_send_guard(endpoint,value,&stack->channel_wait,&activation->send_failure,source);
+            }
             if (stack->channel_wait.ready) {
                 stack->scheduler = xrt_execution_tasks();
                 stack->task_wait = stack->channel_wait.ready;
