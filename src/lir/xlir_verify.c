@@ -222,7 +222,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
-        case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
+        case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
+            ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
             bool send = v->op == XR_LIR_CHANNEL_TRY_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
@@ -232,7 +233,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;
             bool text = a == XR_LIR_SENDER_STRING || a == XR_LIR_RECEIVER_STRING;
-            if (text && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV) return false;
+            if (text && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) return false;
             XrLirType element = text ? XR_LIR_STRING : XR_LIR_I64;
             if ((send ? a != (text ? XR_LIR_SENDER_STRING : XR_LIR_SENDER_I64) || b != element :
                 a != (text ? XR_LIR_RECEIVER_STRING : XR_LIR_RECEIVER_I64)) ||

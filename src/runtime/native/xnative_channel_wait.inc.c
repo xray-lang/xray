@@ -251,6 +251,16 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *w, int64_t *v
     *sending = end->sender;
     return xrt_channel_wait_take(w, end->queue->element, value, ready, result);
 }
+XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *w, XrtManagedHeader **empty,
+    bool *ready, bool *sending, XrtChannelResult *result) {
+    if (!w || w->held || !empty || *empty || !sending) return XRT_MANAGED_ARGUMENT;
+    ChannelEndpoint *end = w->endpoint;
+    *sending = end->sender;
+    const XrtValuePlan *element = xrt_channel_endpoint_string_plan(&end->header,
+        end->sender ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING);
+    return xrt_channel_wait_take(w, element, empty, ready, result);
+}
+
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *w, XrtChannelResult result) {
     if (!w || (result != XRT_CHANNEL_CANCELLED && result != XRT_CHANNEL_TIMED_OUT &&
         result != XRT_CHANNEL_BAD_CLOCK)) return false;

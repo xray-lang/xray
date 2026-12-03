@@ -2038,6 +2038,20 @@ static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack
     }
     return XRT_MANAGED_OK;
 }
+static bool rbc_channel_string_block(XrRbcStack *stack, XrtManagedHeader *endpoint, bool send,
+    XrtManagedHeader *value, XrtChannelStringResult *answer, uint32_t source) {
+    if (stack->channel_wait.ready) *answer=xrt_native_channel_string_finish(&stack->channel_wait,source);
+    else {
+        *answer=xrt_channel_string_begin(xrt_execution_tasks(),endpoint,send,value,&stack->channel_wait,source);
+        if (stack->channel_wait.ready) {
+            stack->scheduler=xrt_execution_tasks();
+            stack->task_wait=stack->channel_wait.ready;
+            stack->task_wait_source=source;
+            return false;
+        }
+    }
+    return true;
+}
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
@@ -2057,6 +2071,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     XrtManagedStatus status=rbc_value_borrow_header(origin,rbc_value_home(origin.activation->code,origin.value),&borrowed);
     if (status!=XRT_MANAGED_OK) return status;
     XrtManagedHeader *endpoint=(XrtManagedHeader *)borrowed;
+    XrtValueKind kind=rbc_value_kind(module,activation->code,access.source);
     switch (access.operation) {
     case XR_RBC_VALUE_CHANNEL_RECV_OR: {
         int64_t value = 0;
@@ -2067,6 +2082,15 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         return XRT_MANAGED_OK;
     }
     case XR_RBC_VALUE_CHANNEL_SEND: {
+        if (kind==XRT_VALUE_SENDER_STRING) {
+            const XrtStringBacking *value=NULL;
+            status=rbc_value_string_borrow(activation,access.other,&value);
+            if (status!=XRT_MANAGED_OK) return status;
+            XrtChannelStringResult answer;
+            if (!rbc_channel_string_block(stack,endpoint,true,(XrtManagedHeader *)value,&answer,source)) return XRT_MANAGED_OK;
+            rbc_value_register(stack,activation,access.result)->bits=0;
+            return XRT_MANAGED_OK;
+        }
         int64_t value;
         memcpy(&value,&rbc_value_register(stack,activation,access.other)->bits,sizeof(value));
         XrtChannelResult outcome;
@@ -2117,19 +2141,21 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         }
         tag=answer.tag;
         number=answer.value;
+    } else if (kind==XRT_VALUE_RECEIVER_STRING) {
+        XrtChannelStringResult answer={0};
+        if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
+            if (!rbc_channel_string_block(stack,endpoint,false,NULL,&answer,source)) return XRT_MANAGED_OK;
+        } else answer.tag=xrt_native_channel_string_try_recv(endpoint,&answer.value,source);
+        memset(out.address,0,sum->size);
+        out.address[sum->sum_tag]=(uint8_t)answer.tag;
+        if (!answer.tag) memcpy(out.address+activation->image->slots[sum->first_field].offset,&answer.value,sizeof(answer.value));
+        return XRT_MANAGED_OK;
     } else if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
         XrtChannelResult outcome;
         if (!rbc_channel_i64_block(stack,endpoint,false,&number,&outcome,source)) return XRT_MANAGED_OK;
         if (outcome!=XRT_CHANNEL_VALUE && outcome!=XRT_CHANNEL_CLOSED) return XRT_MANAGED_ARGUMENT;
         tag=outcome==XRT_CHANNEL_VALUE ? 0u : 3u;
-    } else if (rbc_value_kind(module,activation->code,access.source)==XRT_VALUE_RECEIVER_STRING) {
-        XrtManagedHeader *message=NULL;
-        tag=xrt_native_channel_string_try_recv(endpoint,&message,source);
-        memset(out.address,0,sum->size);
-        out.address[sum->sum_tag]=(uint8_t)tag;
-        if (!tag) memcpy(out.address+activation->image->slots[sum->first_field].offset,&message,sizeof(message));
-        return XRT_MANAGED_OK;
-    } else if (rbc_value_kind(module,activation->code,access.source)==XRT_VALUE_SENDER_STRING) {
+    } else if (kind==XRT_VALUE_SENDER_STRING) {
         const XrtStringBacking *message=NULL;
         status=rbc_value_string_borrow(activation,access.other,&message);
         if (status!=XRT_MANAGED_OK) return status;
