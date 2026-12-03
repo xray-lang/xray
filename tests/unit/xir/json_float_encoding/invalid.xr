@@ -1,0 +1,28 @@
+import {jsonFiniteFloatToken} from "./json/float-encoding"
+
+// This ordinary caller keeps an absent value distinct from a failed number.
+enum TestEncodeError { NonFiniteNumber }
+
+fn tokenOrNullValue(value: f64?) -> string? {
+    if (value == null) { return "null" }
+    return jsonFiniteFloatToken(value!)
+}
+
+fn encodeContainer(value: f64) throws(TestEncodeError) -> string {
+    const absent = tokenOrNullValue(null)!
+    const token = tokenOrNullValue(value)
+    if (token == null) { throw TestEncodeError.NonFiniteNumber }
+    return "[" + absent + "," + token! + "]"
+}
+
+fn observe(value: f64) {
+    try { print(encodeContainer(value)) }
+    catch (e: TestEncodeError) { print(e == TestEncodeError.NonFiniteNumber) }
+}
+
+fn divide(a: f64, b: f64) -> f64 { return a / b }
+print(tokenOrNullValue(null)!)
+observe(-0.0)
+observe(divide(0.0, 0.0))
+observe(divide(1.0, 0.0))
+observe(divide(-1.0, 0.0))

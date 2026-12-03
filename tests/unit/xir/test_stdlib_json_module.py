@@ -6,7 +6,9 @@ import sys
 import tempfile
 
 
-BINARY, SOURCE_ROOT, FIXTURES = (Path(arg).resolve() for arg in sys.argv[1:])
+BINARY, SOURCE_ROOT, *SUITES = (Path(arg).resolve() for arg in sys.argv[1:])
+if not SUITES:
+    raise SystemExit("expected at least one JSON fixture directory")
 sys.path.insert(0, str(SOURCE_ROOT / "tests/lib"))
 from xraytest import proc
 
@@ -22,13 +24,13 @@ def run(args, cwd):
     return result.stdout
 
 
-def main():
+def check_fixtures(fixtures):
     with tempfile.TemporaryDirectory(prefix="xray-json-module-") as temporary:
         work = Path(temporary)
         shutil.copytree(SOURCE_ROOT / "stdlib/json", work / "json")
         for case in ("valid", "invalid"):
-            source = Path(shutil.copyfile(FIXTURES / f"{case}.xr", work / f"{case}.xr"))
-            expected = (FIXTURES / f"{case}.out").read_text(encoding="utf-8").encode("utf-8")
+            source = Path(shutil.copyfile(fixtures / f"{case}.xr", work / f"{case}.xr"))
+            expected = (fixtures / f"{case}.out").read_text(encoding="utf-8").encode("utf-8")
             vm = run([BINARY, "run", source], work)
             image = work / (f"{case}.exe" if sys.platform == "win32" else case)
             run([BINARY, "build", "--native", source, "-o", image], work)
@@ -38,7 +40,7 @@ def main():
                     f"{case}: expected {expected!r}, VM produced {vm!r}, native produced {native!r}"
                 )
             print(f"{case}: VM and native matched {len(expected)} bytes")
-        wrong_type = FIXTURES / "wrong_type.xr"
+        wrong_type = fixtures / "wrong_type.xr"
         if wrong_type.is_file():
             source = Path(shutil.copyfile(wrong_type, work / wrong_type.name))
             image = work / "wrong_type.exe"
@@ -51,4 +53,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    for fixtures in SUITES:
+        check_fixtures(fixtures)
