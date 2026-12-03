@@ -5,6 +5,7 @@
  */
 #include "xnative_task.h"
 #include "base/xmax_align.h"
+#include "base/xchecks.h"
 #include "xnative_execution.h"
 #include "xray_native_values.h"
 #include <inttypes.h>
@@ -28,6 +29,8 @@ struct XrtSingleTask {
     uint32_t owners, pins, argument_count;
     TaskState state;
     bool observed;
+    uint32_t name_length;
+    const char *name;
     TaskStart start;
     XrtTaskStep step;
     XrtExecutionFailure failure;
@@ -145,6 +148,15 @@ static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     size_t bytes=sizeof(*t)+(size_t)t->argument_count*sizeof(int64_t);
     xrt_managed_metadata_free(s->billing,t,bytes);
 }
+static void report_task_source(const XrtSingleScheduler *s, uint32_t source, const char *prefix) {
+    if (!s->sources || !source || source > s->sources->count) return;
+    const XrtSourceLocation *loc = &s->sources->locations[source - 1];
+    (void)xrt_io_write(2, prefix, strlen(prefix));
+    xrt_diagnostic_write_escaped(loc->path, loc->path_length);
+    char point[32];
+    int size = snprintf(point, sizeof(point), ":%" PRIu32 ":%" PRIu32, loc->line, loc->column);
+    if (size > 0 && (size_t)size < sizeof(point)) (void)xrt_io_write(2, point, (size_t)size);
+}
 /* An unobserved panic belongs to the root execution. Hold its original
  * failure until a safe scheduler boundary, outside any worker landing pad. */
 static void report_unobserved(XrtSingleScheduler *s,XrtSingleTask *t) {
@@ -154,17 +166,17 @@ static void report_unobserved(XrtSingleScheduler *s,XrtSingleTask *t) {
     t->observed=true;
     char message[144];
     const char *kind=r.kind==XRT_TASK_PANIC ? "Panic" : "Error";
-    int length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32
+    int length;
+    if (t->name_length) {
+        length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32 " (",kind,t->id);
+        if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
+        xrt_diagnostic_write_escaped(t->name,t->name_length);
+        length=snprintf(message,sizeof(message),"), result %" PRId64,r.value);
+    } else length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32
         ", worker %" PRIu32 ", result %" PRId64,kind,t->id,t->start.worker_id,r.value);
     if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
-    uint32_t source=t->start.source_id;
-    if (s->sources && source && source<=s->sources->count) {
-        const XrtSourceLocation *loc=&s->sources->locations[source-1];
-        (void)xrt_io_write(2," at ",4);
-        (void)xrt_io_write(2,loc->path,loc->path_length);
-        length=snprintf(message,sizeof(message),":%" PRIu32 ":%" PRIu32,loc->line,loc->column);
-        if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
-    }
+    report_task_source(s,t->start.source_id," at ");
+    if (t->name_length && r.kind == XRT_TASK_PANIC) report_task_source(s,r.source_id,"\n    panic at ");
     (void)xrt_io_write(2,"\n",1);
     if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
         ++t->pins;
@@ -444,6 +456,13 @@ XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, v
     XrtTaskId id=0;
     check_status(xrt_single_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,&id),source);
     return id;
+}
+XRAY_API void xrt_native_task_name(XrtTaskId id, const char *bytes, uint32_t length) {
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtSingleTask *task = scheduler ? scheduler->last : NULL;
+    XR_CHECK(task && task->id == id && bytes && length, "name belongs to the just-enqueued worker");
+    task->name = bytes;
+    task->name_length = length;
 }
 XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
     check_status(xrt_single_retain(xrt_execution_tasks(),id),source);

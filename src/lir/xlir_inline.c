@@ -277,6 +277,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
     for (uint32_t f = 0; f < c->count; ++f) {
         const XrLirFunctionView *v = &c->info[f + 1].view;
         XrLirFunctionSpec spec = {.name = v->name, .name_length = v->name_length,
+            .task_name_offset=v->task_name_offset, .task_name_length=v->task_name_length,
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,

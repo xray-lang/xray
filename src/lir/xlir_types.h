@@ -180,6 +180,15 @@ XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirTyp
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
+/* Return the source ordinal of the single managed argument in the small
+ * worker packet. All other signatures keep their existing transport. */
+static inline int xr_lir_endpoint_i64_parameter(uint32_t count, const XrLirType *types) {
+    if (count != 2) return -1;
+    if (xr_lir_channel_endpoint(types[0]) && types[1] == XR_LIR_I64) return 0;
+    if (types[0] == XR_LIR_I64 && xr_lir_channel_endpoint(types[1])) return 1;
+    return -1;
+}
+
 typedef enum XrLirChannelArm {
     XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED
 } XrLirChannelArm;

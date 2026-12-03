@@ -14,6 +14,17 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+/* A positive sleep owns its timer and one ready promise until finish or
+ * unwind. A zero duration completes inline and leaves the token empty. */
+typedef struct XrtSleepWait {
+    struct XrtSleepOperation *operation;
+    XrtTaskId ready;
+} XrtSleepWait;
+XRAY_API void xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
+XRAY_API void xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
+XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
+XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
+
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED
 } XrtTaskResultKind;
@@ -60,6 +71,17 @@ XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t 
  * own any captured values it needs after that callback returns. */
 XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void *context,
     XrtTaskFrameDrop, uint32_t source_id);
+/* The callback borrows a snapshot containing one retained channel endpoint
+ * and one copied scalar. A suspended worker saves its own live arguments. */
+typedef struct XrtTaskEndpointI64Args {
+    struct XrtManagedHeader *endpoint;
+    int64_t scalar;
+} XrtTaskEndpointI64Args;
+XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart,
+    const XrtTaskEndpointI64Args *borrowed, uint32_t source_id);
+/* Name the just-enqueued task before any other scheduler operation. The
+ * static C bytes or immutable bytecode metadata live for the execution. */
+XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.

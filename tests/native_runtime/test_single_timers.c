@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_execution.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -98,7 +99,78 @@ static void failures_and_shutdown(XrtSingleScheduler *s, Clock *clock) {
     xrt_single_dispose(s);
     CHECK(o.calls == 4 && o.event == XRT_TIMER_SHUTDOWN && !e.wheel);
 }
+static void start_sleep(void *context) {
+    xrt_native_sleep_begin(8, context, 1);
+}
+static void finish_sleep(void *context) {
+    xrt_native_sleep_finish(context, 1);
+}
+static void spill_sleep(void *context) {
+    (void)xrt_native_sleep_spill(64, context, 1);
+}
+static void sleep_contract(void *context) {
+    Clock *clock = context;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    OK(xrt_single_timer_clock(scheduler, (XrtTimerClock){read_time, sleep_time, clock}));
+    XrtSleepWait token = {0};
+    xrt_native_sleep_begin(0, &token, 1);
+    CHECK(!token.ready && !token.operation && !clock->reads && !scheduler->live);
+    uint64_t start = clock->now;
+    start_sleep(&token);
+    CHECK(token.ready && xrt_single_timer_pending(scheduler));
+    XrtTaskResult result = {0};
+    OK(xrt_single_await(scheduler, token.ready, &result));
+    finish_sleep(&token);
+    CHECK(!token.ready && !scheduler->live && clock->now == start + 8 * MS);
+
+    XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
+    bool succeeded = false;
+    for (size_t n = 0; n < 8 && !succeeded; ++n) {
+        XrtExecutionFailure failure = {0};
+        xrt_billing_owner_fail_after(scheduler->billing, n);
+        succeeded = xrt_execution_task_guard(start_sleep, &token, &failure);
+        xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+        if (succeeded) {
+            xrt_billing_owner_fail_after(scheduler->billing, 0);
+            CHECK(!xrt_execution_task_guard(spill_sleep, &token, &failure));
+            xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+        }
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        xrt_execution_failure_drop(&failure);
+        XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
+        CHECK(!scheduler->live && !token.ready && !xrt_single_timer_pending(scheduler));
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    CHECK(succeeded);
+    start_sleep(&token);
+    clock->stopped = true;
+    OK(xrt_single_await(scheduler, token.ready, &result));
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(finish_sleep, &token, &failure));
+    CHECK(!token.ready && failure.kind == XRT_FAILURE_HOST_CLOCK && failure.detail.clock.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    clock->stopped = false;
+    start_sleep(&token);
+    xrt_single_timer_dispose(scheduler);
+    CHECK(!xrt_execution_task_guard(finish_sleep, &token, &failure));
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
+    xrt_execution_failure_drop(&failure);
+    clock->now = 0;
+    CHECK(!xrt_execution_task_guard(start_sleep, &token, &failure));
+    CHECK(!token.ready && !scheduler->live && failure.kind == XRT_FAILURE_HOST_CLOCK);
+    xrt_execution_failure_drop(&failure);
+}
+static void sleep_contract_test(void) {
+    XrtSourceLocation source = {.path="sleep.xr", .path_length=8, .line=1, .column=1};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
+    Clock clock = {.now=10 * MS};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(locations, &failure, sleep_contract, &clock) == XRT_EXECUTION_COMPLETED);
+    xrt_locations_release(locations);
+}
 int main(void) {
+    sleep_contract_test();
     XrtBillingOwner *billing = NULL;
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
     XrtBillingStats initial = xrt_billing_owner_stats(billing);

@@ -1,0 +1,5 @@
+enum WorkerError { Failed }
+fn worker() throws(WorkerError) { throw WorkerError.Failed }
+fn run() {
+    (go worker())
+}

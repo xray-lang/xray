@@ -391,6 +391,8 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
 
 static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpec *spec) {
     if (!spec || !spec->name || !spec->name_length || spec->name_length == SIZE_MAX ||
+        spec->task_name_offset > spec->name_length ||
+        spec->task_name_length > spec->name_length - spec->task_name_offset ||
         memchr(spec->name, 0, spec->name_length) ||
         !lir_types_valid(m, spec->parameters, spec->parameter_count) ||
         !xr_lir_internal_type_valid(m, spec->result, true) || spec->result == XR_LIR_I64_CELL || spec->result == XR_LIR_I64_REF ||
@@ -456,6 +458,8 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     memcpy(f->name, spec->name, spec->name_length);
     f->name[spec->name_length] = 0;
     f->name_length = spec->name_length;
+    f->task_name_offset = spec->task_name_offset;
+    f->task_name_length = spec->task_name_length;
     f->parameter_count = spec->parameter_count;
     f->result = spec->result;
     f->error = spec->error;
@@ -1028,7 +1032,7 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->kind,        f->extern_kind,
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
                                 f->initializer_module, f->cleanup_owner,
-                                f->consumed_parameters, f->consumed_parameter_count};
+                                f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset, f->task_name_length};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

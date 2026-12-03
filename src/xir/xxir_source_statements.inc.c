@@ -47,8 +47,24 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     case AST_DESTRUCTURE_DECL: return source_destructure_binding(ctx,node,top);
     case AST_DESTRUCTURE_ASSIGN: return source_tuple_assignment(ctx,node);
     case AST_EXPR_STMT: {
-        if(top && node==ctx->repl_tail)return source_repl_result(ctx,node);
         SourceValue value; AstNode *expr=node->as.expr_stmt;
+        AstNode *operand = expr;
+        for (uint32_t depth = ctx->depth; operand->type == AST_GROUPING; ++depth) {
+            if (depth >= 128) return source_fail(ctx,operand,XR_XIR_BUDGET,"expression statement grouping depth exhausted");
+            operand = operand->as.grouping;
+        }
+        bool spawn = operand->type == AST_GO_EXPR && operand->as.go_expr.spawn_kind == XR_SPAWN_COROUTINE;
+        bool discarded = spawn && operand->as.go_expr.explicit_discard;
+        if (top && node == ctx->repl_tail && !discarded) return source_repl_result(ctx,node);
+        if (spawn) {
+            if (!expression(ctx,expr,&value)) return false;
+            const XrXirTypeNode *task = xr_xir_type_node(&ctx->types,value.type);
+            if (!discarded && !(ctx->task_scope && ctx->task_scope->function == ctx->function) &&
+                task && task->kind == XR_XIR_TYPE_TASK && task->result != XR_XIR_NEVER)
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+                    "go task may return an error. Bind and await it, use scope, or explicitly discard with '_ = go'");
+            return true;
+        }
         if(expr->type==AST_TRY_EXPR&&expr->as.try_expr.operand&&expr->as.try_expr.operand->type==AST_SCOPE_BLOCK)
             return source_task_scope(ctx,expr->as.try_expr.operand,true);
         bool appended = false;

@@ -443,6 +443,8 @@ XR_RBC_CASE(TASK_SPAWN) {
     XrtTaskId id = 0;
     rbc_task_status(xrt_single_spawn_at(stack->scheduler, xr_rbc_task_start,
         stack->task_owner, worker, arguments, count, XR_RBC_SOURCE(), &id), XR_RBC_SOURCE());
+    if (module->functions[worker].task_name_length)
+        xrt_native_task_name(id, module->functions[worker].task_name, module->functions[worker].task_name_length);
     XR_RBC_REG(XR_RBC_A()) = id;
     XR_RBC_NEXT();
 }
@@ -460,6 +462,23 @@ XR_RBC_CASE(TASK_AWAIT) {
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SLEEP) {
+    uint32_t source = XR_RBC_SOURCE();
+    if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
+    else {
+        int64_t milliseconds;
+        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
+        xrt_native_sleep_begin(milliseconds, &stack->sleep, source);
+        if (stack->sleep.ready) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->sleep.ready;
+            stack->task_wait_source = source;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+    }
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_RELEASE) {

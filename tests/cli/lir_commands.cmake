@@ -1,3 +1,9 @@
+add_test(NAME test_cli_task_discard_types
+    COMMAND $<TARGET_FILE:xray> check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_discard_types.xr)
+add_test(NAME test_cli_task_discard_format
+    COMMAND $<TARGET_FILE:xray> fmt --check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/task_discard_types.xr)
+set_tests_properties(test_cli_task_discard_types test_cli_task_discard_format PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")
+
 add_test(NAME test_cli_channel_endpoint_types
     COMMAND $<TARGET_FILE:xray> check ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/channel_endpoints.xr)
 set_tests_properties(test_cli_channel_endpoint_types PROPERTIES TIMEOUT 30 LABELS "cli;frontend;checked")
@@ -496,6 +502,13 @@ add_test(NAME test_lir_cli_channel_select
         --fixtures tests/fixtures/lir_cli/channel_select --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-channel-select)
 set_tests_properties(test_lir_cli_channel_select PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
+add_test(NAME test_lir_cli_time_sleep
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/time_sleep --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-time-sleep)
+set_tests_properties(test_lir_cli_time_sleep PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

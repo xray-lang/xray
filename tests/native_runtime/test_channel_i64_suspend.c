@@ -267,11 +267,54 @@ static void facade_select_cases(Fixture *f) {
     CHECK(!r.arm && !r.received && !a.token.selection);
     drop_pair(f);
 }
+typedef struct PairSpawn {
+    XrtTaskEndpointI64Args borrowed;
+    XrtTaskId child;
+} PairSpawn;
+static XrtTaskStep send_pair_value(void *context) {
+    const XrtTaskEndpointI64Args *pair = context;
+    CHECK(xrt_native_channel_i64_try_send(pair->endpoint, pair->scalar, 1) == 0);
+    return (XrtTaskStep){.result={.value=pair->scalar}};
+}
+static void spawn_pair(void *context) {
+    PairSpawn *attempt = context;
+    attempt->child = xrt_native_task_spawn_endpoint_i64(send_pair_value, &attempt->borrowed, 1);
+}
+static void worker_argument_cases(Fixture *f) {
+    new_pair(f, 1);
+    XrtBillingOwner *owner = f->scheduler->billing;
+    XrtBillingStats before = xrt_billing_owner_stats(owner);
+    PairSpawn attempt = {.borrowed={.endpoint=f->pair.sender, .scalar=INT64_MIN}};
+    for (size_t n = 0; n < 8 && !attempt.child; ++n) {
+        XrtExecutionFailure failure = {0};
+        xrt_billing_owner_fail_after(owner, n);
+        bool submitted = xrt_execution_task_guard(spawn_pair, &attempt, &failure);
+        xrt_billing_owner_fail_after(owner, SIZE_MAX);
+        if (!submitted) {
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+            xrt_execution_failure_drop(&failure);
+            check_usage(owner, before);
+        }
+    }
+    CHECK(attempt.child);
+    attempt.borrowed = (XrtTaskEndpointI64Args){0};
+    xrt_managed_drop(f->pair.sender);
+    f->pair.sender = NULL;
+    XrtTaskResult outcome = {0};
+    OK(xrt_single_await(f->scheduler, attempt.child, &outcome));
+    CHECK(outcome.kind == XRT_TASK_VALUE && outcome.value == INT64_MIN);
+    OK(xrt_single_release(f->scheduler, attempt.child));
+    int64_t result = 0;
+    CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &result, 1) == 0 && result == INT64_MIN);
+    CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &result, 1) == 3);
+    check_usage(owner, before);
+    drop_pair(f);
+}
 static void execution_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks();
     rendezvous(f, false); rendezvous(f, true);
-    terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f);
+    terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f); worker_argument_cases(f);
 }
 void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     Fixture fixture = {.types=types, .element=element};
