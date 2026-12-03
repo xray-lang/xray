@@ -6,6 +6,8 @@
  *
  * pause.c - Shared blocking syscall for a paired scheduler benchmark
  */
+#define _POSIX_C_SOURCE 200809L
+
 #include <errno.h>
 #include <stdint.h>
 #include <time.h>
