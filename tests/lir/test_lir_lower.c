@@ -1700,8 +1700,8 @@ static void test_role_inventory(const char *fixtures) {
 
 static void task_scope_raw_ownership(void) {
     XrLirLowered output = lower_text("fn child(){}\n"
-        "fn run(){scope {go child()}; scope {go child()}}\nrun()");
-    XrLirInstructionView *members[2] = {NULL, NULL}, *joins[2] = {NULL, NULL};
+        "fn run(n:i64){scope {go child()}; scope {for(i in 0..n){go child()}}}\nrun(2)");
+    XrLirInstructionView *members[2] = {NULL, NULL}, *joins[2] = {NULL, NULL}, *loop_release = NULL;
     unsigned spawned = 0, joined = 0;
     for (uint32_t i = 0; i < output.module->function_count; ++i) {
         XrLirFunctionData *f = &output.module->functions[i];
@@ -1710,6 +1710,7 @@ static void task_scope_raw_ownership(void) {
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 XrLirInstructionView *v = &block->instructions[n].view;
                 if (v->op == XR_LIR_SCOPED_GO) { CHECK(spawned < 2); members[spawned++] = v; }
+                if (v->op == XR_LIR_TASK_RELEASE && spawned == 2) loop_release = v;
                 if (v->op == XR_LIR_SCOPE_JOIN) { CHECK(joined < 2); joins[joined++] = v; }
             }
         }
@@ -1720,6 +1721,10 @@ static void task_scope_raw_ownership(void) {
     members[1]->operands = members[0]->operands;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
     members[1]->operands = own;
+    CHECK(loop_release && loop_release->operands[0] == members[1]->result);
+    loop_release->op = XR_LIR_TASK_CANCEL;
+    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
+    loop_release->op = XR_LIR_TASK_RELEASE;
     XrLirInstructionView join = *joins[1];
     joins[1]->operands = joins[0]->operands;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
@@ -1827,8 +1832,8 @@ static void cold_task_scope(void) {
     rejected("fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", false,
         "task scope with nested cleanup registration");
     rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", false, "task scope with an early exit");
-    rejected("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", false,
-        "task scope with non-linear body control flow");
+    XrLirLowered conditional = lower_text("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)");
+    xr_lir_lowered_free(&conditional);
     rejected("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
         "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "non-Never error bound");
 }

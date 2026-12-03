@@ -1,0 +1,16 @@
+const total = Atomic(0)
+const workers = Atomic(0)
+fn run(count: i64) {
+    scope {
+        for (i in 0..count) {
+            go fn() {
+                workers.add(1)
+                for (j in 0..100) { total.add(1) }
+            }()
+        }
+    }
+    print(workers.load())
+    print(total.load())
+}
+run(0)
+run(100)

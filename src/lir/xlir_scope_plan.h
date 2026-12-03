@@ -10,6 +10,15 @@ typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
 } XrLirScopePlan;
 
+/* A direct spawn carries its actual worker and operands. The source reference
+ * for an immediately invoked capture-free literal can therefore be redundant. */
+static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
+    const XrXirFunction *f, const XrXirInstruction *op) {
+    return op->op == XR_XIR_FUNCTION_REF && !op->args[1] &&
+        op + 1 < f->instructions + block->first + block->count &&
+        op[1].op == XR_XIR_SCOPED_GO && op[1].immediate == op->immediate;
+}
+
 /* Source emits a body block followed by a separate join block. The group's
  * synthetic defer remains active on both successors. Read existing ordinals
  * directly so that cold Checked and warm specializations have one contract. */
@@ -37,7 +46,6 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
             const XrXirInstruction *op = &f->instructions[part->first + n];
             if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
             if (op->op == XR_XIR_SCOPED_GO) {
-                if (b != body) return "task scope with non-linear body control flow";
                 if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
                 ++plan.member_count;
                 continue;
@@ -52,6 +60,9 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 continue;
             }
             switch (op->op) {
+            case XR_XIR_FUNCTION_REF:
+                additional_body |= !xr_lir_scope_worker_reference(part, f, op);
+                break;
             case XR_XIR_SLOT_LOAD:
                 additional_body |= !xr_xir_type_is_sender(m->types,op->type) &&
                     !xr_xir_type_is_receiver(m->types,op->type);
