@@ -433,3 +433,23 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
 }
 
 #include "xnative_channel_i64_select.inc.c"
+
+typedef struct ScopeArgumentSubmission {
+    XrtNativeTaskOwnedStart worker;
+    const XrtTaskArgument *arguments;
+    uint32_t count, source;
+    XrtTaskId child;
+} ScopeArgumentSubmission;
+
+static void scope_spawn_arguments(void *context) {
+    ScopeArgumentSubmission *call = context;
+    call->child = xrt_native_task_spawn_arguments(call->worker,call->arguments,call->count,call->source);
+}
+
+XRAY_API XrtTaskId xrt_native_scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
+    const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
+    ScopeArgumentSubmission call = {worker,arguments,count,source,0};
+    if (!xrt_native_scope_guard(scope,scope_spawn_arguments,&call)) return 0;
+    xrt_native_scope_member(scope,call.child,source);
+    return call.child;
+}

@@ -173,7 +173,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 if (!lir_cleanup_retirement(call->op)) return false;
                 phase = RETIREMENT;
             } else if (*frontier && !f->cleanup_owner && (call->op == XR_LIR_SCOPE_BEGIN ||
-                call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_TASK_RELEASE && i &&
+                call->op == XR_LIR_SCOPED_GO || (call->op == XR_LIR_VALUE_DROP &&
+                xr_lir_channel_endpoint(f->values[call->operands[0] - 1].type)) || (call->op == XR_LIR_TASK_RELEASE && i &&
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&

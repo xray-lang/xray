@@ -84,6 +84,9 @@ typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
  * in that block also return 0. Poll transfers the reserved frame only when
  * pending. Finish drops the scope before delivering its original failure. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+/* A guarded operation transfers its first abrupt exit to the lexical group.
+ * Its caller releases the live body bindings before polling the drain. */
+XRAY_API bool xrt_native_scope_guard(XrtTaskScope *, void (*operation)(void *), void *context);
 XRAY_API XrtTaskId xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
@@ -116,6 +119,8 @@ typedef struct XrtTaskArgument {
 /* The worker borrows an ordered snapshot of count tagged arguments for its
  * first turn. Every endpoint occurrence retains one reference, including
  * repeated handles. A parked worker saves any still-live values itself. */
+XRAY_API XrtTaskId xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskId xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 /* Name the just-enqueued task before any other scheduler operation. The

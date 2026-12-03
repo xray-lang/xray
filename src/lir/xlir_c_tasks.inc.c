@@ -520,6 +520,14 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         XrLirInstructionView worker = *v;
         ++worker.operands;
         --worker.operand_count;
+        const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+        if (xr_lir_task_mixed_parameters(target->parameter_count,target->parameter_types)) {
+            c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
+                v->result,group,v->callee);
+            c_task_mixed_arguments(c,&worker,target->parameter_types);
+            c_format(c,", %" PRIu32 ", %" PRIu32 ");\n",worker.operand_count,site);
+            return;
+        }
         c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit(v%" PRIu32 ", ", v->result, group);
         if (v->bits == XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
         else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);

@@ -13,7 +13,8 @@ static bool lir_scope_body(const XrLirModule *m, const XrLirFunctionData *f, uin
     uint32_t members = 0;
     for (uint32_t i = 1; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op == XR_LIR_CONST) continue;
+        if (v->op == XR_LIR_CONST || (v->op == XR_LIR_VALUE_DROP &&
+            xr_lir_channel_endpoint(f->values[v->operands[0] - 1].type))) continue;
         if (v->op != XR_LIR_SCOPED_GO || v->operands[0] != group) return false;
         const XrLirInstructionView *release = &block->instructions[++i].view;
         if (release->op != XR_LIR_TASK_RELEASE || release->operands[0] != v->result) return false;

@@ -598,7 +598,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
     }
-    if (v->op == XR_LIR_SCOPED_GO) {
+    if (v->op == XR_LIR_SCOPED_GO && !xr_lir_task_mixed_parameters(v->operand_count - 1,
+        c->request->module->functions[v->callee - 1].parameter_types)) {
         for (uint32_t a = 1; a < v->operand_count; ++a) {
             if (c_value_type(c, v->operands[a]) == XR_LIR_I64) continue;
             c_error(c, XR_LIR_C_UNSUPPORTED, "native scope member requires scalar arguments");
