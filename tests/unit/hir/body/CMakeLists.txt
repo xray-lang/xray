@@ -26,6 +26,9 @@ add_test(NAME hir_tuple_source_control COMMAND test_hir_tuple_control "${CMAKE_C
 set_tests_properties(hir_tuple_source_control PROPERTIES TIMEOUT 120 LABELS "unit;hir;types;source;ctfe;ownership;resources")
 add_test(NAME hir_nominal_source_control COMMAND test_hir_nominal_control "${CMAKE_CURRENT_SOURCE_DIR}/nominal_contracts.xr")
 set_tests_properties(hir_nominal_source_control PROPERTIES TIMEOUT 120 LABELS "unit;hir;types;source;ctfe;ownership;resources")
+add_test(NAME test_nullable_struct_field COMMAND ${XRAY_PYTHON} -B -X utf8
+    "${PROJECT_SOURCE_DIR}/tests/unit/xir/nullable_field/verify.py" "$<TARGET_FILE:xray>" "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_nullable_struct_field PROPERTIES TIMEOUT 120 LABELS "unit;hir;vm;native")
 set_tests_properties(hir_body PROPERTIES FIXTURES_SETUP hir_body_inputs WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 

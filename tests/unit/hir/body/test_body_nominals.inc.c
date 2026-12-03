@@ -135,7 +135,66 @@ static void nominal_retired_identity(void) {
     CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
     xr_compile_resources_release(resources);CHECK(!physical_live && !physical_bytes);
 }
+/* Missing nullable fields carry individual producer identities, even when their
+ * result types and their emitted instructions are identical. */
+static void nullable_field_producers(void) {
+    XrCompileResources *resources = NULL;
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirCompileContext compile = {.resources=resources, .limits=xr_xir_compile_default_limits()};
+    XrXirType record = XR_XIR_CONSTRUCTED_TYPE_BASE, nullable = record + 1;
+    XrXirNominalField fields[] = {{{"a",1}, nullable,0}, {{"b",1}, nullable,0}, {{"c",1}, nullable,0}};
+    XrXirNominalDeclaration nominal = {.module={"m",1}, .name={"Record",6}, .fields=fields,
+        .field_count=3, .kind=XR_XIR_NOMINAL_STRUCT};
+    XrXirNominalTable table = {.declarations=&nominal, .count=1};
+    XrXirTypeNode nodes[] = {{.kind=XR_XIR_TYPE_NOMINAL, .nominal={.declaration=0}},
+                             {.kind=XR_XIR_TYPE_NULLABLE, .element=XR_XIR_I64}};
+    XrXirTypes types = {.nodes=nodes, .count=2, .nominals=&table};
+    XrXirInstruction ops[] = {{.op=XR_XIR_NULLABLE_NONE, .type=nullable}, {.op=XR_XIR_NULLABLE_NONE, .type=nullable}};
+    XrXirFunction function = {.result=XR_XIR_UNIT, .instructions=ops, .instruction_count=2}, *functions=&function;
+    XrXirFunctionIdentity identity = {0}, *identities=&identity;
+    XrXirSourceModule module = {.name="m", .name_length=1}, *modules=&module;
+    XrXirGeneric generic = {0}, *generics=&generic;
+    uint32_t count=1, origins[]={0,0,23}, relocation[]={0,1};
+    XrHirBodyDeclarations declarations = {.functions=&functions, .identities=&identities,
+        .function_count=&count, .module_count=&count};
+    XrHirBody *body = NULL;
+    CHECK(xr_hir_body_new(resources,&types,&body)==XR_XIR_OK);
+    CHECK(xr_hir_body_declarations(body,&declarations)==XR_XIR_OK);
+    CHECK(xr_hir_body_nominal_modules(body,&modules,&generics)==XR_XIR_OK);
+    XrHirNominalDeclarationInput declaration={.types=&types,.source_declaration=10,.field_initializers=origins};
+    CHECK(xr_hir_body_nominal_declare(body,&declaration,NULL,NULL)==XR_XIR_OK);
+    XrHirNominalShape shape={0}; XrHirBodyScope scope={0};
+    CHECK(xr_hir_body_nominal_receive(body,&types,record,NULL,&shape,NULL)==XR_XIR_OK);
+    CHECK(xr_hir_body_scope(body,scope,(XrHirBodyOrigin){0},NULL,&scope)==XR_XIR_OK);
+    XrHirNominalPool pool={.compile=&compile,.types=&types,.resolve=nominal_resolve};
+    XrHirNominalUseInput input={.pool=&pool,.shape=shape,.scope=scope,.type=record,.field=2};
+    XrHirNominalAction action={0};
+    CHECK(xr_hir_body_nominal_helper(body,&input,NULL,&action,NULL)==XR_XIR_BAD_STRUCTURE);
+    input.field=0;
+    CHECK(xr_hir_body_nominal_helper(body,&input,NULL,&action,NULL)==XR_XIR_OK && action.operation==XR_XIR_NULLABLE_NONE);
+    XrHirBodyAction typed={0};
+    CHECK(xr_hir_body_consume(body,action.use,&typed)==XR_XIR_OK);
+    CHECK(xr_hir_body_emit(body,action.use,nullable,0)==XR_XIR_OK);
+    XrHirBodyProjection projection={.function=0,.instruction=1,.type=nullable,.operation=XR_XIR_NULLABLE_NONE,
+        .has_instruction=true,.has_value=true,.source_value_map=relocation,.source_value_count=2};
+    CHECK(xr_hir_body_project(body,action.use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    projection.instruction=0;
+    CHECK(xr_hir_body_project(body,action.use,&projection,NULL,NULL)==XR_XIR_OK);
+    XrHirNominalPlan plan={0};
+    XrHirNominalPlanInput literal={.shape=shape,.scope=scope,.kind=XR_HIR_NOMINAL_STRUCT_LITERAL};
+    CHECK(xr_hir_body_nominal_begin(body,&literal,NULL,&plan,NULL)==XR_XIR_OK);
+    XrHirNominalValue value={.type=nullable,.value=0,.producer=action.use};
+    CHECK(xr_hir_body_nominal_supply(body,plan,&pool,1,value,NULL)==XR_XIR_BAD_STRUCTURE);
+    value.value=1;
+    CHECK(xr_hir_body_nominal_supply(body,plan,&pool,0,value,NULL)==XR_XIR_BAD_STRUCTURE);
+    value.value=0;
+    CHECK(xr_hir_body_nominal_supply(body,plan,&pool,0,value,NULL)==XR_XIR_OK);
+    xr_hir_body_end(body); xr_hir_body_free(body); xr_compile_resources_release(resources);
+    CHECK(!physical_live && !physical_bytes);
+}
 static void nominal_receivers(void) {
+    nullable_field_producers();
     nominal_retired_identity();
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
