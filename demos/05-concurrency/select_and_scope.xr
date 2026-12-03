@@ -9,9 +9,9 @@ import time
 const (send1, recv1) = Channel<string>(1)
 const (send2, recv2) = Channel<string>(1)
 
-fn sendDelayed(ch: Sender<string>, msg: string, delay: i64) {
-    time.sleep(delay)
-    ch.send(msg)
+fn publishAfter(trigger: Receiver<i64>, out: Sender<string>) {
+    trigger.recv()
+    out.send("from ch2")
 }
 
 fn printFirst(first: Receiver<string>, second: Receiver<string>) {
@@ -23,12 +23,16 @@ fn printFirst(first: Receiver<string>, second: Receiver<string>) {
 }
 
 fn waitForMessages() {
-    const first = "from ch1"
-    const second = "from ch2"
-    scope {
-        go sendDelayed(send1, first, 50)
-        go sendDelayed(send2, second, 100)
-        go printFirst(recv1, recv2)
+    const (next, trigger) = Channel<i64>(1)
+    const second = go publishAfter(trigger, send2)
+    // The first input is ready. Release the second producer after selection.
+    send1.send("from ch1")
+    printFirst(recv1, recv2)
+    next.send(1)
+    await second
+    match (recv2.recv()) {
+        Recv.Value { value: message } => { assert(message == "from ch2") },
+        _ => { assert(false) },
     }
 }
 
@@ -50,18 +54,24 @@ processFile()
 // === scope: structured concurrency ===
 // scope {} waits for ALL goroutines inside to finish before continuing
 print("\n--- scope demo ---")
-fn taskA() {
+fn taskA(done: Sender<i64>) {
     time.sleep(30)
     print("  task A done")
+    done.send(1)
 }
-fn taskB() {
+fn taskB(afterA: Receiver<i64>) {
     time.sleep(10)
+    afterA.recv()
     print("  task B done")
 }
-scope {
-    go taskA()
-    go taskB()
+fn runTasks() {
+    const (done, afterA) = Channel<i64>(1)
+    scope {
+        go taskA(done)
+        go taskB(afterA)
+    }
 }
+runTasks()
 print("all tasks in scope completed")
 
 // === Practical: parallel data processing ===
