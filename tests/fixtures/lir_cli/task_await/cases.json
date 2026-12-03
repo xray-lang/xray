@@ -1,4 +1,11 @@
 {
+  "task_local_key": {"exit": 0, "stdout": "27\n27\n42\n42\n", "stderr": ""},
+  "task_local_wrong_default": {"source_error": ":1:28: error: expression cannot satisfy its declared type"},
+  "task_local_nonsendable": {"source_error": ":5:13: error: type argument does not prove the declared constraint"},
+  "provide_captured_key": {"source_error": ":3:41: error: expression cannot satisfy its declared type"},
+  "provide_shadow_key": {"source_error": ":6:9: error: provide requires a TaskLocal key"},
+  "provide_parameter_key": {"source_error": ":2:13: error: provide key must be a const TaskLocal binding"},
+  "provide_wrong_value": {"source_error": ":3:35: error: expression cannot satisfy its declared type"},
   "provide_identifier": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "provide_mutable": {"source_error": ":3:13: error: provide key must be a const TaskLocal binding"},
   "provide_scalar": {"source_error": ":2:9: error: provide requires a TaskLocal key"},

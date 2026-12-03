@@ -331,6 +331,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/types/rune.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
+            ${CMAKE_SOURCE_DIR}/stdlib/prelude/task_local.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/range.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/stringable.xr
     COMMENT "projecting governed native value declarations"
