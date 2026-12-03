@@ -231,6 +231,36 @@ static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return (XrtTaskResult){.kind=XRT_TASK_STRING, .string=owned};
 }
+static void string_task_array_owners(void *context) {
+    (void)context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root,3,&frame) == XRT_MANAGED_OK);
+    XrtTaskId id = xrt_native_task_spawn(complete_string,NULL,0,1);
+    XrtTaskId ids[] = {id,0};
+    CHECK(xrt_native_task_array_create_checked(frame,0,XRT_VALUE_ARRAY_TASK_STRING,ids,2) == XRT_MANAGED_ARGUMENT);
+    ids[1] = id;
+    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_STRING,ids,2,1);
+    xrt_native_task_array_create(frame,1,XRT_VALUE_ARRAY_TASK_I64,NULL,0,1);
+    xrt_native_task_array_create(frame,2,XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1);
+    const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_TASK_STRING, XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT};
+    XrtManagedHeader *rows[3] = {0};
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(xrt_managed_slot_borrow(frame,i,&rows[i]) == XRT_MANAGED_OK);
+        for (size_t j = 0; j < 3; ++j) CHECK(xrt_task_array_matches(rows[i],kinds[j]) == (i == j));
+    }
+    xrt_native_task_release(id,1);
+    XrtTaskId first = xrt_native_task_array_get(rows[0],0,1), second = xrt_native_task_array_get(rows[0],1,1);
+    CHECK(first == second && first == id);
+    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
+    XrtTaskResult a = xrt_native_task_await(first,1), b = xrt_native_task_await(second,1);
+    CHECK(a.kind == XRT_TASK_STRING && b.kind == XRT_TASK_STRING && a.string && a.string == b.string);
+    CHECK(xrt_managed_retain(a.string));
+    xrt_native_task_release(first,1);
+    xrt_native_task_release(second,1);
+    CHECK(xrt_execution_tasks()->live == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
+    xrt_managed_drop(a.string);
+}
 typedef struct StringObserver {
     XrtTaskId *producer;
     XrtManagedHeader *copy;
@@ -336,6 +366,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     XrtManagedHeader *array=NULL;
+    CHECK(xrt_run_embedded(locations,&failure,string_task_array_owners,NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);

@@ -28,7 +28,8 @@
 #include "xlir_callable_facts.h"
 #include "xlir_slice_facts.h"
 
-enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + 2 };
+enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
+    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and RANDOM_BYTES rows. */
 enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 2 };
@@ -144,7 +145,7 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_ref_random_bytes, array_u8_timing_equal;
     bool needs_array_timing_equal;
-    bool task_array_families[2];
+    bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
     char *failure_path;

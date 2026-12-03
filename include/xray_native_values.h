@@ -333,6 +333,16 @@ XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, 
  * real Cell/Env owner alive for the complete descriptor lifetime. */
 XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *, uint32_t source_id);
 
+/* Binary64 travels as IEEE bits; reads, exchange and CAS preserve NaN payloads and signed zeros. */
+XRAY_API void xrt_native_atomic_f64_new(XrtManagedFrame *, size_t, uint64_t bits, uint32_t source_id);
+XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
+XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
+XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
+/* Try one add/sub CAS against *observed. A mismatch updates it to the next input
+ * and checks pending cancellation. Only a successful attempt modifies the cell. */
+XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand, bool subtract,
+    uint32_t ordering, uint32_t source_id);
+
 XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *, size_t slot, bool value, uint32_t source_id);
 XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *, bool value, uint32_t ordering, uint32_t source_id);

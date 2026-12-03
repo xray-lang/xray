@@ -1,0 +1,13 @@
+import time
+
+fn fragile(n: i64) -> string {
+    time.sleep(1)
+    return "value-${8 / n}"
+}
+fn run() {
+    var tasks: Array<Task<string, Never>> = []
+    tasks.push(go fragile(2))
+    tasks.push(go fragile(0))
+    for (handle in tasks) { print(await handle) }
+}
+run()

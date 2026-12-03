@@ -273,6 +273,7 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
 static XrLirType lower_type(const Lower *c, XrXirType type) {
     XrXirType atomic = xr_xir_atomic_element(c->source->types, type);
     if (atomic == XR_XIR_I64) return XR_LIR_ATOMIC_I64;
+    if (atomic == XR_XIR_F64) return XR_LIR_ATOMIC_F64;
     if (atomic == XR_XIR_BOOL) return XR_LIR_ATOMIC_BOOL;
     XrLirType handle = lower_task_type(c, type);
     if (handle) return handle;
@@ -661,9 +662,10 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_task = lower_array_element(c, type);
-    if (array_task == XR_LIR_TASK_STRING) return lower_unsupported(c, "Array of String-result tasks");
-    if (array_task == XR_LIR_TASK_I64 || array_task == XR_LIR_TASK_UNIT)
-        c->module->task_array_families[array_task == XR_LIR_TASK_UNIT] = true;
+    if (xr_lir_task_type(array_task)) {
+        uint32_t family = xr_lir_internal_array_family(array_task);
+        c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
+    }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
@@ -1232,7 +1234,7 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && !lower_channel_slot_pair(c, first, count)) {
+                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && payload != XR_XIR_F64 && !lower_channel_slot_pair(c, first, count)) {
                     good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }

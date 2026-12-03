@@ -419,8 +419,8 @@ static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCod
         XrtModuleSlotSpec slot = state->slots[access.index + n];
         XrtValueImageSlot field = image->slots[type->first_field + n];
         XrtValueKind kind = rbc_image_value_kind(image,field.type);
-        if (!pair && kind != XRT_VALUE_I64 && kind != XRT_VALUE_BOOL) return false;
-        size_t width = pair ? sizeof(XrtManagedHeader *) : kind == XRT_VALUE_I64 ? sizeof(int64_t) : 1;
+        if (!pair && kind != XRT_VALUE_I64 && kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64) return false;
+        size_t width = pair ? sizeof(XrtManagedHeader *) : kind == XRT_VALUE_BOOL ? 1 : sizeof(uint64_t);
         if (offset > SIZE_MAX - (width - 1)) return false;
         offset = (offset + width - 1) & ~(width - 1);
         if (alignment < width) alignment = width;
@@ -920,7 +920,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             !image->slots || tuple->first_field > image->slot_count || image->slot_count - tuple->first_field < 2) return false;
         const XrtValueImageSlot *fields = image->slots + tuple->first_field;
         size_t payload = kind == XRT_VALUE_ATOMIC_BOOL ? 1 : sizeof(int64_t);
-        return rbc_image_value_kind(image,fields[0].type) == (kind == XRT_VALUE_ATOMIC_BOOL ? XRT_VALUE_BOOL : XRT_VALUE_I64) &&
+        return rbc_image_value_kind(image,fields[0].type) == (kind == XRT_VALUE_ATOMIC_BOOL ? XRT_VALUE_BOOL :
+                kind == XRT_VALUE_ATOMIC_F64 ? XRT_VALUE_F64 : XRT_VALUE_I64) &&
             rbc_image_value_kind(image,fields[1].type) == XRT_VALUE_BOOL && fields[0].offset == 0 &&
             fields[1].offset == payload && fields[1].offset < tuple->size;
     }
@@ -931,6 +932,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_SWAP:
         return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window &&
             (rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_I64 ||
+                rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_F64 ||
                 (a.operation == XR_RBC_VALUE_ATOMIC_SWAP && rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_BOOL)) &&
             rbc_value_inline(module,code,a.source,false) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&

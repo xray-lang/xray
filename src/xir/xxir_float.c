@@ -10,48 +10,16 @@
  *   A finite value is a signed integer significand times a power of two.
  */
 #include "xxir_float.h"
-#include "../shared/xr_ieee_core.h"
+#include "../shared/xr_ieee_add.h"
 #include "../shared/xr_float_to_decimal.h"
 
-static uint64_t float_round_right(uint64_t value, unsigned shift) {
-    if (!shift) return value;
-    if (shift > 64) return 0;
-    if (shift == 64) return value > (UINT64_C(1) << 63);
-    uint64_t whole = value >> shift;
-    uint64_t tail = value & ((UINT64_C(1) << shift) - 1);
-    uint64_t half = UINT64_C(1) << (shift - 1);
-    return whole + (tail > half || (tail == half && (whole & 1)));
-}
-static uint64_t float_pack(const XrIeeeFormat *format, XrIeeeParts parts) {
-    uint64_t sign = parts.negative ? format->sign : 0;
-    if (parts.nan) return format->nan;
-    if (parts.infinite) return sign | format->infinity;
-    if (!parts.significand) return sign;
-    int high = 0;
-    for (uint64_t rest = parts.significand >> 1; rest; rest >>= 1) ++high;
-    int exponent = parts.exponent + high;
-    uint64_t rounded;
-    if (exponent < 1 - format->bias) {
-        int shift = 1 - format->bias - (int) format->fraction - parts.exponent;
-        rounded = shift > 0 ? float_round_right(parts.significand, (unsigned) shift) :
-            parts.significand << (unsigned) -shift;
-        return sign | rounded;
-    }
-    int shift = high - (int) format->fraction;
-    rounded = shift > 0 ? float_round_right(parts.significand, (unsigned) shift) :
-        parts.significand << (unsigned) -shift;
-    if (rounded == (UINT64_C(1) << (format->fraction + 1))) { rounded >>= 1; ++exponent; }
-    if (exponent > format->bias) return sign | format->infinity;
-    uint64_t fraction = rounded & ((UINT64_C(1) << format->fraction) - 1);
-    return sign | ((uint64_t) (exponent + format->bias) << format->fraction) | fraction;
-}
 XrXirNumericStatus xr_xir_float_convert(uint32_t source_bits, uint32_t target_bits,
     uint64_t input, uint64_t *output) {
     if (!output) return XR_XIR_NUMERIC_BAD_ARGUMENT;
     *output = 0;
     XrIeeeFormat target; XrIeeeParts parts;
     if (!xr_ieee_format(target_bits, &target) || !xr_ieee_decode(source_bits, input, &parts)) return XR_XIR_NUMERIC_BAD_ARGUMENT;
-    *output = float_pack(&target, parts); return XR_XIR_NUMERIC_OK;
+    *output = xr_ieee_pack(&target, parts); return XR_XIR_NUMERIC_OK;
 }
 XrXirNumericStatus xr_xir_integer_to_float(XrXirIntegerFormat source,
     uint32_t target_bits, int64_t input, uint64_t *output) {
@@ -62,7 +30,7 @@ XrXirNumericStatus xr_xir_integer_to_float(XrXirIntegerFormat source,
         return XR_XIR_NUMERIC_BAD_ARGUMENT;
     bool negative = source.is_signed && validated < 0;
     uint64_t magnitude = negative ? UINT64_C(0) - (uint64_t) validated : (uint64_t) validated;
-    *output = float_pack(&target, (XrIeeeParts) {magnitude, 0, negative, false, false});
+    *output = xr_ieee_pack(&target, (XrIeeeParts) {magnitude, 0, negative, false, false});
     return XR_XIR_NUMERIC_OK;
 }
 XrXirNumericStatus xr_xir_float_to_integer(uint32_t source_bits,

@@ -1,6 +1,7 @@
 {
   "identity": {"exit": 0, "stdout": "-11\n10\n27\n42\n42\n", "stderr": ""},
   "borrowed_return": {"exit": 0, "stdout": "84\n7\n", "stderr": ""},
+  "f64": {"exit": 0, "stdout": "rate: 1.5\n-0.0\n1e-323\n-0.0\nf64 CAS ok=true was=1.0 now=7.0\n", "stderr": ""},
   "bool_cas": {"exit": 0, "stdout": "40 bool CAS cases\n", "stderr": ""},
   "module_cas": {"exit": 0, "stdout": "CAS ok=true was=42 now=99\nCAS ok=false was=99 now=99\nflag before: false\ntoggle old=false now=true\nflag ok=false was=true now=true\nflag ok=true was=true now=true\nsigned ok=true was=-9223372036854775808 now=9223372036854775807\n", "stderr": ""},
   "rmw": {"exit": 0, "stdout": "15\n12\n12\n112\n0\n7\n9223372036854775807\n-9223372036854775808\n-9223372036854775808\n9223372036854775807\n", "stderr": ""},

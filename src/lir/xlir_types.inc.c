@@ -957,7 +957,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR:
             layout.size = 8; layout.alignment = 8; break;
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
-        case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
+        case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
         case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
         case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
             layout.size = 8; layout.alignment = 8; layout.managed = true; break;

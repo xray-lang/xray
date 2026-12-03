@@ -479,7 +479,7 @@ static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uin
         uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
         XrtValueKind kind = module_slot_type(state, slot)->spec.kind;
         if (spec->module != module || state->flags[slot] != required ||
-            (kind != XRT_VALUE_I64 && (i64_only || kind != XRT_VALUE_BOOL))) return XRT_MANAGED_ARGUMENT;
+            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64)))) return XRT_MANAGED_ARGUMENT;
         if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
         if (bytes > value_size || spec->size > value_size - bytes ||
             (kind == XRT_VALUE_BOOL && ((const unsigned char *)values)[bytes] > 1)) return XRT_MANAGED_ARGUMENT;
