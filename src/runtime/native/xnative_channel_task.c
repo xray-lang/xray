@@ -469,6 +469,41 @@ static void scope_channel_resume(void *context) {
     if (call->string) (void)xrt_native_channel_string_finish(call->wait, call->source);
     else (void)xrt_native_channel_i64_finish(call->wait, call->source);
 }
+/* The channel and scheduler settle ownership before any lexical cleanup.
+ * Transport only guest panic and cancellation through this landing. */
+static bool channel_send_guard(void (*operation)(void *), ScopeChannelCall *call, XrtChannelSendFailure *out) {
+    if (!out) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, call->source);
+    *out = (XrtChannelSendFailure){0};
+    XrtExecutionFailure failure = {0};
+    if (xrt_execution_task_guard(operation, call, &failure)) return false;
+    xrt_native_channel_i64_wait_drop(call->wait);
+    if (failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == XR_ERR_CORO_CHANNEL_CLOSED) {
+        *out = (XrtChannelSendFailure){.kind=XRT_SEND_CLOSED, .source=failure.detail.panic.source_id};
+    } else if (failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED) {
+        *out = (XrtChannelSendFailure){.kind=XRT_SEND_CANCELLED, .source=failure.detail.value.source_id,
+            .cancel_scope=failure.detail.value.cancel_scope};
+    } else {
+        xrt_execution_rethrow_take(&failure);
+    }
+    return true;
+}
+XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, XrtManagedHeader *value,
+    XrtChannelI64Wait *wait, XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.endpoint=sender, .string=true, .text=value, .wait=wait, .source=source};
+    return channel_send_guard(scope_channel_send, &call, failure);
+}
+XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.string=true, .wait=wait, .dependency=dependency, .source=source};
+    return channel_send_guard(scope_channel_resume, &call, failure);
+}
+_Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
+    if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
+    if (failure.kind == XRT_SEND_CANCELLED)
+        xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+            .source_id=failure.source, .cancel_scope=failure.cancel_scope});
+    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, failure.source);
+}
 static void scope_channel_close(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_channel_close(call->endpoint, call->source);

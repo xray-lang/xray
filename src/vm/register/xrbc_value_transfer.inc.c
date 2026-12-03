@@ -187,7 +187,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_value_flow_read(state, code, code->arguments[access.first + p], &incoming)) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT: case XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT:
-    case XR_RBC_VALUE_CHANNEL_SEND: case XR_RBC_VALUE_CHANNEL_RECV: case XR_RBC_VALUE_CHANNEL_RECV_OR:
+    case XR_RBC_VALUE_CHANNEL_SEND_GUARD: case XR_RBC_VALUE_CHANNEL_SEND: case XR_RBC_VALUE_CHANNEL_RECV: case XR_RBC_VALUE_CHANNEL_RECV_OR:
     case XR_RBC_VALUE_ATOMIC_TOGGLE: case XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE:
     case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_SWAP:
     case XR_RBC_VALUE_ATOMIC_NEW: case XR_RBC_VALUE_ATOMIC_LOAD: case XR_RBC_VALUE_ATOMIC_STORE:

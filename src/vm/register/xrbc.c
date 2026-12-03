@@ -106,6 +106,8 @@ typedef struct {
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
+    bool guarded_send_wait;
+    XrtTaskResult send_dependency;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -512,7 +514,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
-    case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
+    case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND:
         if (!xr_rbc_module_code_owner(module) || a >= registers || b || c || rbc_register_kind(function,a) != XR_RBC_BITS) return false;
         break;
@@ -1082,6 +1084,7 @@ static void rbc_root_complete_waits(void *context) {
         XrtTaskResult completed = {0};
         rbc_task_status(xrt_single_await(execution->stack.scheduler,
             execution->stack.task_wait, &completed), execution->stack.task_wait_source);
+        if (execution->stack.guarded_send_wait) execution->stack.send_dependency = completed;
         xr_rbc_dispatch_task(execution);
     } while (execution->pending->status == XR_RBC_OK && execution->stack.task_wait);
 }
@@ -1140,7 +1143,8 @@ static void rbc_worker_dispatch(void *context) {
         rbc_scope_unwind(child);
         return;
     }
-    if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
+    if (child->stack.guarded_send_wait && dispatch->dependency) child->stack.send_dependency = *dispatch->dependency;
+    else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
         rbc_deliver_cancel(&child->stack, *dispatch->dependency, child->stack.task_wait_source);
     child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait;
     if (!child->consumed) {

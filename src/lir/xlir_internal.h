@@ -320,6 +320,10 @@ XR_FUNC bool xr_lir_internal_callable_persistent(const XrLirModule *, const XrLi
 /* The constructor receives facts from the same scope-verification pass. This
  * is not an alternate admission path or a caller-selectable trust flag. */
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *, XrLirDiagnostic *);
+/* Current block ownership before adding a synthetic successor. The destination
+ * has one zeroed entry per SSA value and receives one for each live owner. */
+XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *, const XrLirFunctionData *,
+    const XrLirBlockData *, uint32_t *owners);
 XR_FUNC void xr_lir_internal_block_multiplicity_free(uint8_t *);
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_array_layout_family(const XrLirModule *, XrLirType);

@@ -415,6 +415,56 @@ static void cleanup_suffix_precedes_retirement(void) {
     }
 }
 
+static void channel_send_landing_requires_the_original_failure(void) {
+    enum { EXACT, REVERSED, SKIPPED_CLEANUP, EXTRA_EFFECT, WRONG_LOCATION };
+    for (unsigned fault = EXACT; fault <= WRONG_LOCATION; ++fault) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType types[] = {XR_LIR_SENDER_STRING, XR_LIR_STRING};
+        XrLirFunction owner = test_function(m,"send",types,2,XR_LIR_UNIT), cleanup = {0};
+        XrLirFunctionSpec spec = {.name="cleanup",.name_length=7,.result=XR_LIR_UNIT,.cleanup_owner=owner.id};
+        OK(xr_lir_declare_function(m,&spec,&cleanup));
+        OK(xr_lir_define_function(m,cleanup));
+        XrLirBlock body = test_block(m,cleanup,NULL,0);
+        OK(xr_lir_set_entry(m,cleanup,body));
+        test_return(m,body,(XrLirValue){0});
+
+        XrLirBlock entry = test_block(m,owner,NULL,0), check = test_block(m,owner,NULL,0);
+        XrLirBlock failed = test_block(m,owner,NULL,0), normal = test_block(m,owner,NULL,0);
+        OK(xr_lir_set_entry(m,owner,entry));
+        OK(xr_lir_internal_cleanup_block(m,entry,0,cleanup.id,NULL,0));
+        test_branch(m,entry,check,NULL,0);
+        OK(xr_lir_internal_cleanup_block(m,check,cleanup.id,0,NULL,0));
+        OK(xr_lir_internal_cleanup_block(m,failed,cleanup.id,0,NULL,0));
+        OK(xr_lir_internal_cleanup_block(m,normal,cleanup.id,0,NULL,0));
+        XrLirValue args[2], pending = {0};
+        OK(xr_lir_function_parameter(m,owner,0,&args[0]));
+        OK(xr_lir_function_parameter(m,owner,1,&args[1]));
+        XrLirSource site = {.path="send.xr",.path_length=7,.line=2,.column=3,.end_line=2,.end_column=3};
+        XrLirInstruction guard = {.op=XR_LIR_CHANNEL_SEND_GUARD,.type=XR_LIR_I1,
+            .operands=args,.operand_count=2,.source=site};
+        OK(xr_lir_emit_value(m,check,&guard,&pending));
+        XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&pending,.operand_count=1,
+            .edges={{.target=fault == REVERSED ? normal : failed},{.target=fault == REVERSED ? failed : normal}},
+            .edge_count=2,.source=site};
+        OK(xr_lir_set_terminator(m,check,&branch));
+        XrLirInstruction call = {.op=XR_LIR_CALL,.callee=cleanup,.type=XR_LIR_UNIT};
+        OK(xr_lir_emit_effect(m,normal,&call));
+        test_return(m,normal,(XrLirValue){0});
+        if (fault == EXTRA_EFFECT) (void)test_constant(m,failed,XR_LIR_I64,17);
+        if (fault != SKIPPED_CLEANUP) OK(xr_lir_emit_effect(m,failed,&call));
+        if (fault == WRONG_LOCATION) {
+            ++site.line;
+            ++site.end_line;
+        }
+        XrLirInstruction raise = {.op=XR_LIR_CHANNEL_SEND_RAISE,.type=XR_LIR_UNIT,.source=site};
+        OK(xr_lir_set_terminator(m,failed,&raise));
+        XrLirDiagnostic diagnostic = {0};
+        CHECK(xr_lir_module_finish(m,&diagnostic) == (fault == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void cleanup_invoke_checks_the_complete_callee(void) {
     enum { EXACT, DIVIDE_IN_CALLEE, EFFECT_ON_FAILURE, CATCH, REPLACED_CATCH, REPEATED_CATCH_ERROR, MODE_COUNT };
     for (unsigned mode = EXACT; mode < MODE_COUNT; ++mode) {
@@ -2412,6 +2462,7 @@ int main(void) {
     error_union_widening();
     cleanup_requires_a_registered_exit();
     cleanup_suffix_precedes_retirement();
+    channel_send_landing_requires_the_original_failure();
     cleanup_invoke_checks_the_complete_callee();
     cleanup_invoke_accepts_a_guarded_divisor();
     directory_cleanup_requires_a_complete_exit();

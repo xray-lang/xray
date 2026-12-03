@@ -38,6 +38,18 @@ typedef struct XrtChannelI64Result {
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
     XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
+/* A lexical cleanup landing retains the precise reason before running guest
+ * cleanups. Both terminal reasons are scalar and own no managed values. */
+typedef enum XrtChannelSendFailureKind { XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED } XrtChannelSendFailureKind;
+typedef struct XrtChannelSendFailure {
+    XrtChannelSendFailureKind kind;
+    uint32_t source, cancel_scope;
+} XrtChannelSendFailure;
+XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, XrtManagedHeader *value,
+    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_send_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelSendFailure *failure, uint32_t source);
+_Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);

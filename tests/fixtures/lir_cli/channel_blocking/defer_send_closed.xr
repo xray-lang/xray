@@ -1,0 +1,21 @@
+fn send(tx: Sender<string>) -> i64 {
+    defer { print("outer") }
+    defer { print("inner") }
+    print("sending")
+    tx.send("owned payload")
+    return 9
+}
+fn close(end: Sender<string>) -> i64 {
+    print("closing")
+    end.close()
+    return 7
+}
+fn main() {
+    const (tx, rx) = Channel<string>(0)
+    const writer = go send(tx)
+    const closer = go close(tx)
+    print(await writer)
+    print(await closer)
+    print(rx.isClosed())
+}
+main()
