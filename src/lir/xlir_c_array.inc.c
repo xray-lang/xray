@@ -129,7 +129,11 @@ static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t 
     c_text(c,"    { const XrtArrayBacking *array = (const XrtArrayBacking *)");
     c_value(c,v->operands[0]); c_text(c,";\n    const int64_t index = ");
     c_value(c,v->operands[1]); c_text(c,";\n");
-    c_text(c,"    if (array && array->length <= array->capacity && index >= 0 && (uint64_t)index < array->length) {\n");
+    /* An unsigned comparison against a valid signed extent rejects negative
+     * and oversized indices together. Any unrepresentable or malformed extent
+     * keeps the receiver's original slow path and error ordering. */
+    c_text(c,"    const size_t extent = array && array->length <= array->capacity && array->length <= INT64_MAX ? array->length : 0;\n"
+        "    if ((uint64_t)index < extent) {\n");
     c_format(c,"        memcpy(&v%" PRIu32 ", array->elements + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n",
         v->result,v->result,v->result);
     c_text(c,"    } else { XrtArrayItem item = {0};\n");

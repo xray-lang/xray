@@ -228,8 +228,9 @@ def run_case(args, name, answer, work, run):
     text = generated.read_text(encoding='ascii')
     assert '({' not in text
     if name in ('i64', 'u8', 'u64', 'phi-i64', 'phi-u8', 'phi-u64'):
-        reads = re.findall(r'if \(array && array->length <= array->capacity && index >= 0 && '
-                           r'\(uint64_t\)index < array->length\) \{(.*?)\n    \} else \{', text, re.DOTALL)
+        reads = re.findall(r'const size_t extent = array && array->length <= array->capacity && '
+                           r'array->length <= INT64_MAX \? array->length : 0;\s+if '
+                           r'\(\(uint64_t\)index < extent\) \{(.*?)\n    \} else \{', text, re.DOTALL)
         assert reads and all('xrt_' not in body for body in reads), name
     if name in ('string', 'phi-string'):
         assert 'xrt_native_array_string_read_copy(' in text, name
