@@ -45,7 +45,7 @@ typedef struct HirBodyUse {
     uint32_t nominal_count,nominal_variant,nominal_field,nominal_function;
     uint32_t nominal_result,nominal_call;
     XrXirOp nominal_call_operation;
-    bool nominal_construct,nominal_helper,nominal_get,nominal_has_result,nominal_has_call,nominal_emitted;
+    bool nominal_construct,nominal_helper,nominal_field_none,nominal_get,nominal_has_result,nominal_has_call,nominal_emitted;
     bool initializes,index_group;
     bool has_second_operand,has_immediate;
     uint32_t second_operand;
@@ -263,7 +263,7 @@ XR_FUNC XrXirStatus xr_hir_body_emit(XrHirBody *body,XrHirBodyUse handle,XrXirTy
     if(!body||body->ended||handle.owner!=body||handle.index>=body->count)return XR_XIR_BAD_STRUCTURE;
     HirBodyUse *use=&body->uses[handle.index];
     if(!use->consumed||use->retired||use->projected||use->action.target!=type)return XR_XIR_BAD_STRUCTURE;
-    if(use->nominal_helper || use->nominal_get) {
+    if(use->nominal_helper || use->nominal_field_none || use->nominal_get) {
         if (use->nominal_emitted)
             return XR_XIR_BAD_STRUCTURE;
         use->nominal_emitted = true;

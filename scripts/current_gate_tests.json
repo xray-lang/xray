@@ -79,6 +79,7 @@
     "test_lir_cli_literal_uses",
     "test_lir_cli_array_capacity",
     "test_lir_cli_struct_align",
+    "test_nullable_struct_field",
     "test_lir_cli_top_const_narrow",
     "test_lir_cli_host_method_import",
     "test_cli_method_import_visibility",

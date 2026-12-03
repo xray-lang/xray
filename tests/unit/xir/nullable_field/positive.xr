@@ -1,0 +1,16 @@
+struct Profile { name: string; email: string? }
+struct Field<T> { item: T? }
+struct Defaulted { value: string? = "declared" }
+struct Bound<T> { value: T }
+const empty = Profile{name: "Ada"}
+const present = Profile{name: "Lin", email: "lin@example.com"}
+const generic = Field<string>{}
+const defaulted = Defaulted{}
+const bound = Bound<string?>{}
+const overridden = Defaulted{value: null}
+print(empty.email == null)
+print(present.email!)
+print(generic.item == null)
+print(bound.value == null)
+print(defaulted.value!)
+print(overridden.value == null)

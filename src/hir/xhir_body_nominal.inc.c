@@ -594,12 +594,32 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_helper(XrHirBody *body,const XrHirNomina
     XrHirNominalDefaults defaults={0};if(!xr_hir_body_nominal_defaults(body,info.declaration,&defaults)||input->field>=defaults.count)return XR_XIR_BAD_STRUCTURE;
     uint32_t function=defaults.fields[input->field];
     uint32_t owner=((HirBodyScope *)body->scopes.items)[input->scope.index].nominal_owner;
-    if(!function||(owner!=info.declaration+1&&(info.fields[input->field].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))))
+    if(owner!=info.declaration+1&&(info.fields[input->field].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))
         return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"omitted field requires an accessible declaration default");
     XrHirNominalField field={0};XrXirStatus status=xr_hir_body_nominal_field(body,input->shape,input->pool,input->field,&field,reason);
     if (status != XR_XIR_OK)
         return status;
-    return body_nominal_helper_use(body, input, function, field.type, control, out, reason);
+    if (function) return body_nominal_helper_use(body, input, function, field.type, control, out, reason);
+    const HirBodyNominalDeclaration *declaration =
+        &((HirBodyNominalDeclaration *)body->nominal_declarations.items)[info.declaration];
+    if (declaration->field_origins[input->field] ||
+        (declaration->foreign_fields && declaration->foreign_fields[input->field])) return XR_XIR_BAD_STRUCTURE;
+    if (info.kind != XR_XIR_NOMINAL_STRUCT || !xr_xir_type_is_nullable(body->types, field.type))
+        return body_nominal_failure(reason, XR_XIR_BAD_TYPE, "omitted field requires an accessible declaration default");
+
+    /* A missing nullable field produces None at its instantiated field type.
+     * Bind that exact producer to the field just like a declaration default. */
+    XrHirNominalUseInput missing = *input;
+    missing.type = field.type;
+    status = xr_hir_body_nominal_default(body, &missing, control, out, reason);
+    if (status != XR_XIR_OK) return status;
+    HirBodyUse *row = &body->uses[out->use.index];
+    row->nominal = input->shape;
+    row->nominal_field = input->field;
+    row->nominal_field_none = true;
+    out->shape = input->shape;
+    out->field = input->field;
+    return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_hir_body_nominal_default(XrHirBody *body,const XrHirNominalUseInput *input,
     XrCompileRequestControl *control,XrHirNominalAction *out,const char **reason) {
@@ -720,7 +740,8 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_supply(XrHirBody *body,XrHirNominalPlan 
     if(!row.present[field]) {
         if(value.producer.owner!=body||value.producer.index>=body->count)return XR_XIR_BAD_STRUCTURE;
         HirBodyUse producer=body->uses[value.producer.index];XrHirNominalInfo expected={0},actual={0};
-        if(!producer.nominal_helper||!producer.consumed||!producer.nominal_emitted||!producer.nominal_has_call||producer.action.target!=value.type||
+        bool declared = producer.nominal_helper && producer.nominal_has_call;
+        if((!declared && !producer.nominal_field_none)||!producer.consumed||!producer.nominal_emitted||producer.action.target!=value.type||
             (value.type!=XR_XIR_UNIT&&(!producer.nominal_has_result||producer.nominal_result!=value.value))||
             !xr_hir_body_nominal_info(body,producer.nominal,&actual)||!xr_hir_body_nominal_info(body,row.input.shape,&expected)||
             actual.type!=expected.type||producer.nominal_field!=row.begin+field||producer.origin.function!=row.input.origin.function||
@@ -768,7 +789,15 @@ static XrXirStatus body_nominal_project(const XrHirBody *body,const HirBodyUse *
     if(projection->instruction>=function.instruction_count||!function.instructions)return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction actual=function.instructions[projection->instruction];
     if(actual.type!=row->action.target)return XR_XIR_BAD_STRUCTURE;
-    if(row->nominal_helper) {
+    if (row->nominal_field_none) {
+        if (actual.op != XR_XIR_NULLABLE_NONE || actual.immediate || actual.args[0] || actual.args[1] ||
+            !row->nominal_has_result || !projection->has_value || projection->has_call ||
+            projection->source_value != row->nominal_result || !projection->source_value_map ||
+            row->nominal_result >= projection->source_value_count ||
+            projection->source_value_map[row->nominal_result] != projection->value ||
+            projection->value < function.parameter_count ||
+            projection->value - function.parameter_count != projection->instruction) return XR_XIR_BAD_STRUCTURE;
+    } else if(row->nominal_helper) {
         if(!row->nominal_has_call||row->nominal_call>=projection->source_value_count||!projection->source_value_map)return XR_XIR_BAD_STRUCTURE;
         uint32_t anchor=projection->source_value_map[row->nominal_call];
         if(anchor<function.parameter_count||anchor-function.parameter_count>=function.instruction_count)return XR_XIR_BAD_STRUCTURE;

@@ -1,0 +1,3 @@
+struct Profile { name: string; private email: string? }
+const profile = Profile{name: "Ada"}
+print(profile.name)
