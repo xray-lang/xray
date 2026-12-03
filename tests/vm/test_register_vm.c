@@ -117,6 +117,33 @@ static void test_task_group_words(void) {
     reject_prepare(&fixture.module, 0, &bits, 1); /* caller cannot forge a group capability */
 }
 
+static void test_loop_task_group_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint32_t code[11];
+    XrRbcRegisterKind kinds[] = {XR_RBC_TASK_GROUP, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW};
+    fixture.functions[0] = (XrRbcFunction){.code=code, .code_count=11, .register_count=4,
+        .register_kinds=kinds, .register_kind_count=4};
+    immediate(code, 0, XR_RBC_LOADI, 2, 0);
+    emit(code, 1, XR_RBC_SCOPE_BEGIN, 0, 0, 0);
+    emit(code, 2, XR_RBC_MOV, 3, 2, 0);
+    immediate(code, 3, XR_RBC_TASK_SPAWN, 1, 1);
+    emit(code, 4, XR_RBC_SCOPE_MEMBER, 0, 1, 0);
+    emit(code, 5, XR_RBC_TASK_RELEASE, 1, 0, 0);
+    CHECK(xr_rbc_encode(code + 6, (XrRbcOperands){XR_RBC_ADDI, 2, 2, 0, 1}));
+    immediate(code, 7, XR_RBC_LTI, 2, 3);
+    CHECK(xr_rbc_jump(code + 8, 8, 2, 11));
+    emit(code, 9, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    emit(code, 10, XR_RBC_RET, 2, 0, 0);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 3);
+
+    CHECK(xr_rbc_jump(code + 8, 8, 1, 11)); /* A backedge cannot overwrite its still-live group. */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    CHECK(xr_rbc_jump(code + 8, 8, 10, 11)); /* One branch would return without joining. */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
 static void test_sleep_word(void) {
     TaskWordFixture fixture;
     make_task_words(&fixture, true);
@@ -1762,6 +1789,7 @@ int main(int argc, char **argv) {
     test_task_words();
     test_sleep_word();
     test_task_group_words();
+    test_loop_task_group_words();
     test_unit_task_words();
     test_worker_wait_chain();
     test_arithmetic();

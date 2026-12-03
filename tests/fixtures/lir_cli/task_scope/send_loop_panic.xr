@@ -1,0 +1,36 @@
+import time
+
+fn marker() -> i64 { return 77 }
+
+fn finishCleanup() {
+    defer {
+        print(71)
+        const task = go marker()
+        print(await task)
+    }
+}
+
+fn receive(rx: Receiver<i64>) {
+    print(10)
+    match (rx.recv()) {
+        Recv.Value { value: n } => print(n),
+        _ => print(-1),
+    }
+    finishCleanup()
+    // The pending scope cancellation must prevent this day-long wait.
+    time.sleep(86400000)
+    print(-2)
+}
+
+fn owner() {
+    const (tx, rx) = Channel<i64>(0)
+    scope {
+        go receive(rx)
+        for (i in 0..3) {
+            tx.send(i + 41)
+            tx.close()
+        }
+    }
+    print(-3)
+}
+owner()
