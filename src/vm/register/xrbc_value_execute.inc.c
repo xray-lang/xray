@@ -2226,7 +2226,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation >= XR_RBC_VALUE_ATOMIC_I64_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_I64_STORE) {
+    if (access.operation >= XR_RBC_VALUE_ATOMIC_I64_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_I64_SWAP) {
         if (access.operation == XR_RBC_VALUE_ATOMIC_I64_NEW) {
             int64_t initial;
             memcpy(&initial, &rbc_value_register(stack,activation,access.source)->bits, sizeof(initial));
@@ -2242,7 +2242,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             else {
                 int64_t value;
                 memcpy(&value, &rbc_value_register(stack,activation,access.other)->bits, sizeof(value));
-                xrt_native_atomic_i64_store((XrtManagedHeader *)cell,value,access.index,source);
+                if (access.operation == XR_RBC_VALUE_ATOMIC_I64_STORE)
+                    xrt_native_atomic_i64_store((XrtManagedHeader *)cell,value,access.index,source);
+                else {
+                    XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_I64_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
+                        access.operation == XR_RBC_VALUE_ATOMIC_I64_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
+                    int64_t previous = xrt_native_atomic_i64_rmw((XrtManagedHeader *)cell,value,op,access.index,source);
+                    if (access.result) rbc_value_register(stack,activation,access.result)->bits = (uint64_t)previous;
+                }
             }
         }
         stack->frames[stack->depth-1].pc=pc;

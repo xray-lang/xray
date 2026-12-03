@@ -223,6 +223,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
+        case XR_LIR_ATOMIC_I64_FETCH_ADD: case XR_LIR_ATOMIC_I64_FETCH_SUB: case XR_LIR_ATOMIC_I64_SWAP:
+            return a == XR_LIR_ATOMIC_I64 && b == XR_LIR_I64 && v->bits <= XR_ORDER_SEQ_CST &&
+                (v->type == XR_LIR_I64 || (v->op != XR_LIR_ATOMIC_I64_SWAP && v->type == XR_LIR_UNIT));
         case XR_LIR_ATOMIC_I64_NEW: return !v->bits && a == XR_LIR_I64 && v->type == XR_LIR_ATOMIC_I64;
         case XR_LIR_ATOMIC_I64_LOAD: return xr_atomic_read_order(v->bits) && a == XR_LIR_ATOMIC_I64 && v->type == XR_LIR_I64;
         case XR_LIR_ATOMIC_I64_STORE: return xr_atomic_write_order(v->bits) && a == XR_LIR_ATOMIC_I64 && b == XR_LIR_I64 && v->type == XR_LIR_UNIT;
@@ -816,7 +819,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                    : equality ? v->predicate != XR_LIR_EQ && v->predicate != XR_LIR_NE
                               : v->predicate != XR_LIR_PREDICATE_NONE)
         goto invalid;
-    if (v->op != XR_LIR_ATOMIC_I64_LOAD && v->op != XR_LIR_ATOMIC_I64_STORE &&
+    if (!xr_lir_atomic_i64_op(v->op) &&
         v->op != XR_LIR_CONST && v->op != XR_LIR_LITERAL_ADDR &&
         v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&

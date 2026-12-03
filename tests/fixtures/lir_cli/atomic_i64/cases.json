@@ -1,6 +1,7 @@
 {
   "identity": {"exit": 0, "stdout": "-11\n10\n27\n42\n42\n", "stderr": ""},
   "borrowed_return": {"exit": 0, "stdout": "84\n7\n", "stderr": ""},
+  "rmw": {"exit": 0, "stdout": "15\n12\n12\n112\n0\n7\n9223372036854775807\n-9223372036854775808\n-9223372036854775808\n9223372036854775807\n", "stderr": ""},
   "loop": {"exit": 0, "stdout": "500500\n", "stderr": ""},
   "load_release": {"source_error": ":1:4: error: constructed XIR failed checking at function 2 block 0 instruction 4 (status 3)"},
   "store_acquire": {"source_error": ":1:4: error: constructed XIR failed checking at function 2 block 0 instruction 5 (status 3)"},

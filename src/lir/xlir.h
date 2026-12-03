@@ -132,6 +132,10 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
+
+static inline bool xr_lir_atomic_i64_op(XrLirOp op) {
+    return op >= XR_LIR_ATOMIC_I64_NEW && op <= XR_LIR_ATOMIC_I64_SWAP;
+}
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,
     XR_LIR_EQ,

@@ -65,3 +65,21 @@ XRAY_API void xrt_native_atomic_i64_store(XrtManagedHeader *owner, int64_t value
     NativeAtomicI64 *cell = (NativeAtomicI64 *)owner;
     atomic_store_explicit(&cell->bits, (uint64_t)value, xr_atomic_success_order(order));
 }
+
+XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t operand, XrtAtomicI64Rmw op,
+    uint32_t order, uint32_t source) {
+    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_i64_matches(owner))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeAtomicI64 *cell = (NativeAtomicI64 *)owner;
+    memory_order ordering = xr_atomic_success_order(order);
+    uint64_t previous;
+    switch (op) {
+    case XRT_ATOMIC_I64_ADD: previous = atomic_fetch_add_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    case XRT_ATOMIC_I64_SUB: previous = atomic_fetch_sub_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    case XRT_ATOMIC_I64_EXCHANGE: previous = atomic_exchange_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    }
+    int64_t value;
+    memcpy(&value, &previous, sizeof(value));
+    return value;
+}

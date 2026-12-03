@@ -551,6 +551,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .index=(uint32_t)i->bits, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         break;
+    case XR_LIR_ATOMIC_I64_FETCH_ADD: access.operation=XR_RBC_VALUE_ATOMIC_I64_FETCH_ADD; access.index=(uint32_t)i->bits; break;
+    case XR_LIR_ATOMIC_I64_FETCH_SUB: access.operation=XR_RBC_VALUE_ATOMIC_I64_FETCH_SUB; access.index=(uint32_t)i->bits; break;
+    case XR_LIR_ATOMIC_I64_SWAP: access.operation=XR_RBC_VALUE_ATOMIC_I64_SWAP; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_I64_NEW: access.operation=XR_RBC_VALUE_ATOMIC_I64_NEW; break;
     case XR_LIR_ATOMIC_I64_LOAD: access.operation=XR_RBC_VALUE_ATOMIC_I64_LOAD; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_I64_STORE: access.operation=XR_RBC_VALUE_ATOMIC_I64_STORE; access.index=(uint32_t)i->bits; break;

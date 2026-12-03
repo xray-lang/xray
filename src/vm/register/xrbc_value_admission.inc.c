@@ -900,6 +900,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             ((prior >> 8) & 255u) != a.window) return false;
     }
     switch (a.operation) {
+    case XR_RBC_VALUE_ATOMIC_I64_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_I64_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_I64_SWAP:
+        return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window &&
+            rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_I64 && rbc_value_inline(module,code,a.source,false) &&
+            rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
+            (a.result ? rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : a.operation != XR_RBC_VALUE_ATOMIC_I64_SWAP);
     case XR_RBC_VALUE_ATOMIC_I64_NEW: case XR_RBC_VALUE_ATOMIC_I64_STORE: case XR_RBC_VALUE_ATOMIC_I64_LOAD: {
         bool create = a.operation == XR_RBC_VALUE_ATOMIC_I64_NEW, store = a.operation == XR_RBC_VALUE_ATOMIC_I64_STORE;
         uint32_t cell = create ? a.result : a.source;
