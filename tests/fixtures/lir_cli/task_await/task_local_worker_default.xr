@@ -1,0 +1,13 @@
+import time
+
+fn observe(key: TaskLocal<i64>, amount: i64) {
+    time.sleep(1)
+    print(key.get() + amount)
+}
+
+fn launch() {
+    const key = TaskLocal<i64>(41)
+    go observe(key, 1)
+}
+
+launch()

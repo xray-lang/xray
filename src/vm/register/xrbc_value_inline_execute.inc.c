@@ -249,7 +249,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     if (class_new || class_field || class_push || class_write || scalar_write || string_write) {
         XrtManagedStatus status=rbc_value_plan_set(module,stack);
         if (status==XRT_MANAGED_OK) status=stack->layout ? xrt_module_layout_class(stack->layout,home->type,&binding) :
-            xrt_value_image_class(stack->values->plans,home->type,&binding);
+            xrt_value_image_class(rbc_value_plan_owner(stack)->plans,home->type,&binding);
         if (status!=XRT_MANAGED_OK) return status;
         type=&activation->image->types[type->element-1];
         if (!class_new) {
