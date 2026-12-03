@@ -1034,9 +1034,20 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult 
     }
     xrt_execution_rethrow_take(&failure);
 }
-XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t milliseconds, uint32_t source) {
+XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t milliseconds, uint32_t source,
+    void *fresh_frame, XrtTaskFrameDrop drop) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
     XrtTaskId observation = 0;
-    check_status(xrt_single_task_timeout(xrt_execution_tasks(),input,milliseconds,source,&observation),source);
+    XrtManagedStatus status = xrt_single_task_timeout(s,input,milliseconds,source,&observation);
+    if (status != XRT_MANAGED_OK && s && fresh_frame && drop) {
+        /* Before the first successful return the native activation owns its
+         * frame. Retire it without replacing the registration failure. */
+        bool driving = s->driving;
+        s->driving = true;
+        drop(fresh_frame);
+        s->driving = driving;
+    }
+    check_status(status,source);
     return observation;
 }
 

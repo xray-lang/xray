@@ -618,6 +618,7 @@ static const char *c_task_owner_kind(XrLirType type) {
     if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY_I64";
     return type == XR_LIR_STRING ? "XRT_TASK_STRING" : NULL;
 }
+#include "../xir/xxir_prelude_identity.h"
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
@@ -874,7 +875,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
         case XR_LIR_SCOPE_OPEN_STATUS:
         case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
-        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE:
+        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
@@ -900,7 +901,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
             if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD ||
-                v->op == XR_LIR_SCOPE_JOIN || (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD)) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+                v->op == XR_LIR_TASK_TIMEOUT_UNIT || v->op == XR_LIR_SCOPE_JOIN ||
+                v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
                 else ++c->location_count;
@@ -1366,7 +1368,7 @@ static void c_declarations(LirC *c) {
     c_format(c, "    (void)&v%" PRIu32 ";\n", c->scratch);
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
-    if (c->view.error) {
+    if (c->view.error && !c_task_step(c,c->function.id)) {
         if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result))
             c_text(c,"    (void)xrl_success;\n");
         c_text(c,"    (void)xrl_error;\n");
@@ -1600,6 +1602,18 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
+    if (c_task_step(c,v->callee) && c_timeout_initializer(c,v->callee)) {
+        c_text(c,"    "); c_value(c,failure.parameters[0]);
+        c_format(c," = (%s){0};\n",c_type(c,callee.error));
+        c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
+        if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
+        c_format(c,"), %u).value;\n        if (xrl_status == 0) {\n",source);
+        c_edge(c,&v->edges[0],1,source,0);
+        c_text(c,"        }\n");
+        c_edge(c,&v->edges[1],2,source,1);
+        c_text(c,"    }\n");
+        return;
+    }
     /* The callee writes one output. Initialize the private receivers because
      * C compilers cannot correlate the volatile status with those writes. */
     if (callee.result != XR_LIR_UNIT && !owned)
@@ -1962,6 +1976,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
         if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+        return;
+    }
+    if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c,c->function.id) && c_timeout_initializer(c,c->function.id)) {
+        c_values_leave(c,0);
+        c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=1}};\n");
         return;
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {

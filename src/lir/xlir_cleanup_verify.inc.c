@@ -1033,7 +1033,8 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
     for (uint32_t b = 0; b < body->block_count; ++b)
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
-            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) return true;
+            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_TIMEOUT_UNIT) return true;
         }
     return false;
 }

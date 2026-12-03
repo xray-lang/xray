@@ -246,6 +246,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_atomic_read_order(v->bits) && xr_lir_atomic_handle(a) && v->type == xr_lir_atomic_payload(a);
         case XR_LIR_ATOMIC_STORE:
             return xr_atomic_write_order(v->bits) && xr_lir_atomic_handle(a) && b == xr_lir_atomic_payload(a) && v->type == XR_LIR_UNIT;
+        case XR_LIR_TASK_TIMEOUT_UNIT: return a == XR_LIR_TASK_UNIT && b == XR_LIR_I64 && v->type == XR_LIR_I1;
         case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHECKED_CHANNEL_FIELD: {
             const XrLirRecordField *fields = NULL;
@@ -1273,6 +1274,9 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (terminal != (i == block->instruction_count - 1))
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
+            if (v->op == XR_LIR_TASK_TIMEOUT_UNIT && (f->cleanup_owner || (block->cleanup && block->cleanup->frontier)))
+                return xr_lir_internal_error(d, "Task.timeout requires an ordinary activation without active cleanup",
+                                             index + 1, b + 1, i + 1, &v->source);
             if ((v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL ||
                  v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE ||
                  v->op == XR_LIR_SCOPE_DRAIN_SLEEP || v->op == XR_LIR_SCOPE_RAISE_DRAINED ||
@@ -1770,7 +1774,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
                     v->op == XR_LIR_TASK_AWAIT_RAISE;
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
-                    v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD &&
+                    v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && v->op != XR_LIR_TASK_TIMEOUT_UNIT &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
                     array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
                     v->op != XR_LIR_CHECKED_TASK_AGGREGATE))

@@ -8,6 +8,8 @@
   "closed_results": {"exit": 0, "stdout": "3\n3\nalive\n", "stderr": ""},
   "timeout_success": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "timeout_unit": {"exit": 0, "stdout": "unit\n", "stderr": ""},
+  "timeout_unit_uncaught": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Timeout.Timeout\n"},
+  "timeout_unit_caught": {"exit": 0, "stdout": "expired\n", "stderr": ""},
   "timeout_error": {"exit": 0, "stdout": "business-error\n", "stderr": ""},
   "timeout_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation]\n"},
   "timeout_expired": {"exit": 0, "stdout": "child-cleanup\ntimeout\n3\nalive\n", "stderr": ""},

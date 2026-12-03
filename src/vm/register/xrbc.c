@@ -99,7 +99,7 @@ typedef struct {
 typedef struct {
     XrRbcExecution *task_owner;
     XrtSingleScheduler *scheduler;
-    XrtTaskId task_wait;
+    XrtTaskId task_wait, timeout_wait;
     uint32_t task_wait_source;
     bool await_result;
     XrtChannelI64Wait channel_wait;
@@ -534,6 +534,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_TASK_TIMEOUT_UNIT:
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && a < registers && b < registers && c < registers &&
+            rbc_register_kind(function,a) == XR_RBC_BITS && rbc_register_kind(function,b) == XR_RBC_TASK_UNIT &&
+            rbc_register_kind(function,c) == XR_RBC_BITS;
     case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
         return xr_rbc_module_code_owner(module) && a < registers && b < registers && !c &&
             rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b));
@@ -740,6 +744,10 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
+    if (stack->timeout_wait) {
+        (void)xrt_single_unwind_release(stack->scheduler,stack->timeout_wait);
+        stack->timeout_wait = 0;
+    }
 }
 static void rbc_deliver_cancel(XrRbcStack *stack, XrtTaskResult cancelled, uint32_t source) {
     rbc_drop_waits(stack);

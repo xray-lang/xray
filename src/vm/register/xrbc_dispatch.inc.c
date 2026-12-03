@@ -568,6 +568,28 @@ XR_RBC_CASE(TASK_AWAIT) {
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
+    uint32_t source = XR_RBC_SOURCE();
+    rbc_cancel_point(module,stack,source);
+    if (!stack->timeout_wait) {
+        int64_t milliseconds;
+        memcpy(&milliseconds,&XR_RBC_REG(XR_RBC_C()),sizeof(milliseconds));
+        stack->timeout_wait = xrt_native_task_timeout_start((XrtTaskId)XR_RBC_REG(XR_RBC_B()),milliseconds,source,NULL,NULL);
+    }
+    XrtTaskResult result = {0};
+    bool ready = false;
+    rbc_task_status(xrt_single_poll(stack->scheduler,stack->timeout_wait,&ready,&result),source);
+    if (!ready) {
+        stack->task_wait = stack->timeout_wait;
+        stack->task_wait_source = source;
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    XrtTaskId observation = stack->timeout_wait;
+    stack->timeout_wait = 0;
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_task_timeout_unit_finish(observation,result,source);
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
     uint32_t source = XR_RBC_SOURCE();
     XrtTaskId task = (XrtTaskId)XR_RBC_REG(XR_RBC_B());

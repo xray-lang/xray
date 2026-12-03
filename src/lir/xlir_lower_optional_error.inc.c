@@ -81,7 +81,7 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
         return NULL;
     }
     const XrXirInstruction *call=&f->instructions[marker->immediate];
-    return call->op==XR_XIR_INVOKE && call->targets[1]==block ? call : NULL;
+    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_TASK_TIMEOUT) && call->targets[1] == block ? call : NULL;
 }
 
 static bool lower_optional_result_join(const XrXirFunction *f,uint32_t block,
