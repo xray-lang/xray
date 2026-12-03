@@ -4,5 +4,7 @@
   "buffered_drain": {"exit": 0, "stdout": "0\n-42\n3\n", "stderr": ""},
   "sender_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "receiver_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:2:5-2:5\n"},
-  "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""}
+  "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""},
+  "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
+  "recv_or": {"exit": 0, "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n", "stderr": ""}
 }

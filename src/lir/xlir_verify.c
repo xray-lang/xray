@@ -221,6 +221,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
+        case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_SEND: return a == XR_LIR_SENDER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
             bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;

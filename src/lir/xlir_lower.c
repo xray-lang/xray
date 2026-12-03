@@ -837,7 +837,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CALL:
         case XR_XIR_GO:
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
-        case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_SELECT:
+        case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
@@ -3009,6 +3009,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
     case XR_XIR_CHANNEL_SEND: channel = XR_LIR_CHANNEL_SEND; break;
     case XR_XIR_CHANNEL_RECV: channel = XR_LIR_CHANNEL_RECV; break;
+    case XR_XIR_CHANNEL_RECV_OR: channel = XR_LIR_CHANNEL_RECV_OR; break;
     case XR_XIR_CHANNEL_TRY_SEND: channel = XR_LIR_CHANNEL_TRY_SEND; break;
     case XR_XIR_CHANNEL_TRY_RECV: channel = XR_LIR_CHANNEL_TRY_RECV; break;
     case XR_XIR_CHANNEL_CAPACITY: channel = XR_LIR_CHANNEL_CAPACITY; break;
@@ -3018,10 +3019,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (channel) {
         XrLirValue args[2];
-        bool send = channel == XR_LIR_CHANNEL_TRY_SEND || channel == XR_LIR_CHANNEL_SEND;
-        const uint32_t *inputs = send ? &f->source->operands[op->args[0]] : op->args;
-        uint32_t count = send ? 2 : 1;
-        if (send && op->args[1] != count) return lower_unsupported(c, "non-i64 channel message");
+        bool pair = channel == XR_LIR_CHANNEL_TRY_SEND || channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV_OR;
+        const uint32_t *inputs = pair ? &f->source->operands[op->args[0]] : op->args;
+        uint32_t count = pair ? 2 : 1;
+        if (pair && op->args[1] != count) return lower_unsupported(c, "non-i64 channel argument");
         for (uint32_t n = 0; n < count; ++n)
             if (!lower_value(f, inputs[n], &args[n])) return false;
         if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f->source, inputs[0]))))

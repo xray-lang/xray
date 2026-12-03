@@ -12,7 +12,7 @@ static bool c_task_step(const LirC *c, uint32_t id) {
 }
 
 static bool c_channel_wait(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV;
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
 
 static bool c_task_points(XrLirOp op) {
@@ -163,6 +163,7 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
                 }
                 if (v->result) c_task_live_operand(current, v->result, false);
                 if (c_task_boundary(c, v)) {
+                    if (v->op == XR_LIR_CHANNEL_RECV_OR) c_task_live_operand(current, v->operands[1], true);
                     --pc;
                     memcpy(c->task_spills + (size_t)pc * width, current, width);
                 }
@@ -220,6 +221,7 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_CHANNEL_SELECT) select = true;
             if (v->op == XR_LIR_SLEEP) sleep = true;
             if (c_task_boundary(c, v)) ++epoch;
+            if (v->op == XR_LIR_CHANNEL_RECV_OR) c_task_use(c, v->operands[1], epoch);
             if (v->result) c->task_live[v->result].birth = epoch;
             for (uint32_t e = 0; e < v->edge_count; ++e) {
                 if (v->edge_count != 1 || v->edges[e].target != b + 2) branched = true;
@@ -467,7 +469,11 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_task_restore(c, site);
     c_format(c, "      answer = xrt_native_channel_i64_finish(&frame->wait, %" PRIu32 ");\n"
         "xrl_channel_ready%" PRIu32 ": ;\n", site, c->task_pc);
-    if (send) c_format(c, "      v%" PRIu32 " = answer.value;\n", v->result);
+    if (v->op == XR_LIR_CHANNEL_RECV_OR) {
+        c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
+        c_value(c, v->operands[1]);
+        c_text(c, " : answer.value;\n");
+    } else if (send) c_format(c, "      v%" PRIu32 " = answer.value;\n", v->result);
     else c_format(c, "      v%" PRIu32 " = (%s){0};\n      v%" PRIu32 ".tag = (uint8_t)answer.tag;\n"
         "      v%" PRIu32 ".payload.variant0.f0 = answer.value;\n", v->result, c_type(c, v->type), v->result, v->result);
     c_text(c, "    }\n");

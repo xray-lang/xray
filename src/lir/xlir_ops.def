@@ -228,3 +228,4 @@ XR_LIR_OP(CHANNEL_RECV, "channel_recv", 1)
  * selects the source arm, and subsequent nullable fields carry received data. */
 XR_LIR_OP(CHANNEL_SELECT, "channel_select", -1)
 XR_LIR_OP(SLEEP, "sleep", 1)
+XR_LIR_OP(CHANNEL_RECV_OR, "channel_recv_or", 2)
