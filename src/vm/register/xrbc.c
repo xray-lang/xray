@@ -701,8 +701,7 @@ static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
     if (stack->channel_wait.ready) {
         result = xrt_native_channel_i64_finish(&stack->channel_wait, source);
     } else {
-        result = send ? xrt_native_channel_i64_send_begin(endpoint, *value, &stack->channel_wait, source) :
-            xrt_native_channel_i64_recv_begin(endpoint, &stack->channel_wait, source);
+        result = xrt_channel_i64_begin(endpoint, send, send ? *value : 0, &stack->channel_wait, source);
         if (stack->channel_wait.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->channel_wait.ready;

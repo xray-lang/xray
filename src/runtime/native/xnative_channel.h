@@ -6,6 +6,7 @@
 #ifndef XNATIVE_CHANNEL_H
 #define XNATIVE_CHANNEL_H
 #include "xnative_value_plan.h"
+#include "xray_native_channel.h"
 
 struct XrtSingleScheduler;
 
@@ -83,6 +84,10 @@ XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
  * FULL or EMPTY. After the wakeup take the outcome with take_i64, then drop. */
 XR_FUNC XrtManagedStatus xrt_channel_i64_block(struct XrtSingleScheduler *, XrtManagedHeader *endpoint,
     bool sending, int64_t *value, XrtChannelWait **empty, XrtChannelResult *);
+/* The native begin without its cancellation checkpoint, for the register VM,
+ * which decides cancellation from its own mask before each operation. */
+XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
+    XrtChannelI64Wait *empty, uint32_t source_id);
 
 typedef enum XrtChannelArmKind {
     XRT_CHANNEL_ARM_RECEIVE, XRT_CHANNEL_ARM_SEND, XRT_CHANNEL_ARM_CLOSED
