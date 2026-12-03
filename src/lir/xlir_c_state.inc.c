@@ -82,7 +82,18 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
         if (shape.payload >= XR_LIR_TYPE_COUNT &&
             (xr_lir_inline_aggregate_type(c->request->module, shape.payload) || c_callable_type(c,shape.payload,NULL) ||
              xr_lir_class_payload(c->request->module, shape.payload, NULL))) {
-            bool owned = c->homes && c->homes->values[v->result].owner_count;
+            const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
+            if (home && home->value_home) {
+                c_values_ensure(c,source);
+                c_format(c,"    xrt_native_value_drop(&xrl_value_image, UINT32_C(%u), (unsigned char *)xrl_payload + %zu, UINT32_C(%u));\n",
+                    home->type,home->offset,source);
+                c_text(c,"    xrt_module_require(xrt_module_copy(");
+                c_value(c,reference);
+                c_format(c,", (unsigned char *)xrl_payload + %zu)",home->offset);
+                c_state_require_end(c,source);
+                return;
+            }
+            bool owned = home && home->owner_count;
             /* Frame acquisition can call a provider that changes State. Take
              * the checked borrow only after that allocation has completed. */
             if (owned) c_values_ensure(c, source);
@@ -144,7 +155,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
         bool pair = xr_lir_channel_pair(c->request->module, type);
         c_text(c, pair ? "    xrt_module_require(xrt_module_initialize_channel_pair(" :
-            "    xrt_module_require(xrt_module_initialize_i64_group(");
+            "    xrt_module_require(xrt_module_initialize_scalar_group(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
         if (!pair) c_format(c, ", UINT32_C(%" PRIu32 ")", count);

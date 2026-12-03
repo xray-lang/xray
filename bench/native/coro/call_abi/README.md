@@ -67,4 +67,25 @@ The report includes the checked offsets, all fresh-process samples, SHA-256
 identities and the median of the four per-layout Xray/Go and Xray/C ratios.
 Measurements use each program's own monotonic clock around the recursion.
 The host workflow archives this JSON, including ratios over the target.
-Stored callable and rare indirect loop measurements above still use C models.
+The rare indirect loop also has a product measurement. Run `product_rare.py` with the same options as `product_stored.py`. The program builds a seeded 65,536-element array before timing, resumes a real sleep during its cold scan, and checks the complete unsigned sum after 1,024 hot scans. The VM correctness run uses two hot scans.
+
+## Product stored callable
+
+`product_stored.xr` creates a closure capturing two integers and passes it to
+the same sum loop for both runs. Its cold call sleeps at index 1 and returns
+37038 after resuming. The timed run creates a fresh closure before starting
+the clock and completes 200 million indirect calls. The negative clock value
+keeps the sleep branch reachable to the compiler. VM verification uses the
+same program with 100,000 hot calls so every child command has a 30-second
+limit. Both the normal native executable and the four measured native layouts
+check the full-size sum. The separate observer requires one cold sleep, a
+caller spill, and zero hot sleep, caller, or ordinary frame allocations.
+
+```sh
+python3 bench/native/coro/call_abi/product_stored.py --cc clang --output product-stored.json
+```
+
+The three-host workflow archives all samples and the four measured loop
+offsets. The JSON `performance_gate` reports whether the median Xray/C ratio
+meets the 1.15 limit and the 1.05 target. A measured ratio over the limit
+remains available in the workflow artifacts.

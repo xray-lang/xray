@@ -75,7 +75,7 @@ typedef struct XrtValueEntrySpec {
  * owners sit at fixed offsets. A plan whose owners depend on a sum tag sets
  * dynamic_owners instead; its owned_count is zero and only the walk finds
  * its owners. The producer supplies the flag and validation recomputes it.
- * Only a sum is dynamic today; every other aggregate rejects a dynamic child. */
+ * A Nullable inherits its child's dynamic walk, guarded by its presence tag. */
 typedef struct XrtValuePlanSpec {
     XrtValueKind kind;
     size_t size, alignment, count;
@@ -168,6 +168,8 @@ static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) 
         !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
         xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
 }
+/* Read the tag width of an admitted sum plan from its aligned storage. */
+XR_FUNC uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *, const unsigned char *);
 /* The caller supplies a bound payloadless sum plan and its complete bytes. */
 XR_FUNC bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *, const void *);
 /* The walk recurses once per nested dynamic sum; deeper plans are rejected. */

@@ -37,8 +37,14 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_F64,
     XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64,
     XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT,
-    XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING
+    XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING,
+    XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
+    XRT_VALUE_ARRAY_TASK_STRING,
+    XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR
 } XrtValueKind;
+static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
+    return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
+}
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
     return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ||
         kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
@@ -60,7 +66,7 @@ static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) || kind == XRT_VALUE_ARRAY_F64;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT;
+    return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;
 }
 static inline int xrt_value_kind_is_array(XrtValueKind kind) {
     return xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;

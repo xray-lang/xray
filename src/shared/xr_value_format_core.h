@@ -145,6 +145,15 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_label(XrValueFormatSink sink, const
         (!color || xr_value_format_text(sink, "\033[0m"));
 }
 
+XR_VALUE_FORMAT_FUNCTION const char *xr_value_format_panic_message(uint32_t code) {
+    return code == 420u ? "division by zero" :
+                        code == 421u ? "modulo by zero" :
+                        code == 422u ? "numeric conversion is out of range" :
+                        code == XR_ERR_CORO_DEADLOCK ? "no select arm can become ready" :
+                        code == XR_ERR_CORO_CHANNEL_CLOSED ? "cannot send on a closed channel" :
+                        code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG : "uncaught panic";
+}
+
 /* Borrow the message while its panic owner is alive; preserve every byte. */
 XR_VALUE_FORMAT_FUNCTION int xr_value_format_panic(XrValueFormatSink sink, uint32_t code,
                                                    int has_bounds, int64_t index, uint64_t length,
@@ -164,12 +173,7 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_panic(XrValueFormatSink sink, uint3
         return size >= 0 && (size_t)size < sizeof(prefix) &&
                xr_value_format_write(sink, prefix, (size_t)size);
     }
-    const char *cause = code == 420u ? "division by zero" :
-                        code == 421u ? "modulo by zero" :
-                        code == 422u ? "numeric conversion is out of range" :
-                        code == XR_ERR_CORO_DEADLOCK ? "no select arm can become ready" :
-                        code == XR_ERR_CORO_CHANNEL_CLOSED ? "cannot send on a closed channel" :
-                        code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG : "uncaught panic";
+    const char *cause = xr_value_format_panic_message(code);
     return xr_value_format_text(sink, cause) && xr_value_format_text(sink, "\n");
 }
 

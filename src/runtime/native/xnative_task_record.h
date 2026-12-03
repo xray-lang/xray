@@ -16,7 +16,7 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 
-typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PARKED, TASK_PROMISE, TASK_DONE } TaskState;
+typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE } TaskState;
 typedef struct TaskStart {
     XrtSingleWorker worker;
     XrtNativeTaskWorker leaf;
@@ -27,7 +27,9 @@ typedef struct TaskStart {
     uint32_t worker_id, source_id;
 } TaskStart;
 struct XrtSingleTask {
-    XrtSingleTask *hash_next, *next, *waiting_first, *waiting_last, *dependency, *wait_previous;
+    XrtSingleTask *hash_next, *waiting_first, *waiting_last, *dependency, *wait_previous;
+    /* Terminal tasks have left every ready and dependency queue. */
+    union { XrtSingleTask *next; uint32_t completion_order; };
     XrtTaskId id;
     uint32_t owners, pins, argument_count;
     TaskState state;

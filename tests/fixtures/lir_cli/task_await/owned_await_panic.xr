@@ -1,0 +1,16 @@
+import time
+fn offset(bias: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return bias + x }
+}
+fn divide(n: i64) -> i64 {
+    time.sleep(1)
+    return 12 / n
+}
+fn example() {
+    const add = offset(2)
+    const child = go divide(0)
+    print(add(1))
+    const n = await child
+    print(add(n))
+}
+example()

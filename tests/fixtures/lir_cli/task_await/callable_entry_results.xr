@@ -1,0 +1,15 @@
+import time
+
+fn delayed() { time.sleep(1); print(7) }
+fn ready() { print(9) }
+fn callUnit(callback: fn()) { callback() }
+
+fn recurse(n: i64) -> i64 {
+    if (n <= 0) { time.sleep(1); return 1 }
+    return recurse(n - 1) + 1
+}
+fn callValue(callback: fn(i64) -> i64) -> i64 { return callback(10) }
+
+callUnit(delayed)
+callUnit(ready)
+print(callValue(recurse))

@@ -120,6 +120,34 @@ static inline bool xr_xir_op_is_atomic(XrXirOp op) {
 static inline bool xr_xir_op_is_channel(XrXirOp op) {
     return op>=XR_XIR_CHANNEL_NEW && op<=XR_XIR_CHANNEL_RECV_TIMEOUT;
 }
+/* Only already-proved SSA constructors expose a known ordinal. Parameters and
+ * arbitrary arithmetic/immediates remain dynamic; the runtime checks them. */
+static inline XrXirStatus xr_xir_atomic_known_ordering(const XrXirFunction *function,
+    const XrXirTypes *types, XrXirType nullable, uint32_t value, int *ordinal) {
+    XrXirType expected = nullable;
+    *ordinal = -1;
+    for (uint32_t steps = 0; steps < function->instruction_count; ++steps) {
+
+        if (value < function->parameter_count) return XR_XIR_OK;
+        uint32_t index = value - function->parameter_count;
+        if (index >= function->instruction_count) return XR_XIR_BAD_VALUE;
+        const XrXirInstruction *in = &function->instructions[index];
+        if (in->type != expected) return XR_XIR_OK;
+        if (in->op == XR_XIR_COPY || in->op == XR_XIR_SCALAR_COPY || in->op == XR_XIR_OWNED_RETAIN) {
+            value = in->args[0];continue;
+        }
+        if (expected == nullable && in->op == XR_XIR_NULLABLE_NONE) {
+            *ordinal = 4;return XR_XIR_OK;
+        }
+        if (expected == nullable && in->op == XR_XIR_NULLABLE_SOME) {
+            expected = xr_xir_nullable_element(types, nullable);value = in->args[0];continue;
+        }
+        if (expected != nullable && in->op == XR_XIR_ENUM_NEW && !in->args[1] &&
+            in->immediate >= 0 && in->immediate < 5) *ordinal = (int)in->immediate;
+        return XR_XIR_OK;
+    }
+    return XR_XIR_OK;
+}
 static inline uint32_t xr_xir_atomic_required_operands(XrXirOp op) {
     if (op == XR_XIR_ATOMIC_COMPARE_EXCHANGE) return 3;
     if (op == XR_XIR_ATOMIC_STORE || (op >= XR_XIR_ATOMIC_ADD && op <= XR_XIR_ATOMIC_SWAP)) return 2;

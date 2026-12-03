@@ -1,0 +1,26 @@
+import time
+
+fn sleeper() {
+    print(1)
+    time.sleep(86400000)
+}
+fn marker() -> i64 { return 2 }
+fn delayed(bias: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        var task = go sleeper()
+        const started = go marker()
+        print(await started)
+        task.cancel()
+        print(x + bias)
+        await task
+        return 99
+    }
+}
+fn twice(callback: fn(i64) -> i64) -> i64 {
+    return callback(1) + callback(2)
+}
+fn example() {
+    const callback = delayed(40)
+    print(twice(callback))
+}
+example()

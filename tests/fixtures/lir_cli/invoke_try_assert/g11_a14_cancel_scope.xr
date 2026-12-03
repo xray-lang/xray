@@ -1,0 +1,1 @@
+try scope { var task=go fn(){}(); task.cancel() }

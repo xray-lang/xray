@@ -1,0 +1,171 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xnative_values_atomic.inc.c - Shared lock-free atomic scalar cells
+ */
+#include "shared/xr_ieee_add.h"
+#include "xray_native_task.h"
+
+typedef struct NativeAtomicCell {
+    XrtManagedHeader header;
+    XrtValueKind kind;
+    _Atomic(uint64_t) bits;
+} NativeAtomicCell;
+
+_Static_assert(_Alignof(NativeAtomicCell) >= _Alignof(_Atomic(uint64_t)) &&
+    offsetof(NativeAtomicCell, bits) % _Alignof(_Atomic(uint64_t)) == 0,
+    "managed atomic cell must preserve the provider's payload alignment");
+
+/* The distinct lifecycle function identifies this scalar object layout when
+ * a value crosses an untyped managed frame or module slot. */
+static void atomic_cell_drop(XrtManagedHeader *owner, void *context) {
+    (void)owner;
+    (void)context;
+}
+static void atomic_cell_finish(void *context) {
+    (void)context;
+}
+
+static const XrtRuntimeTypeSpec atomic_cell_spec = {
+    .fixed_size = sizeof(NativeAtomicCell), .alignment = _Alignof(NativeAtomicCell),
+    .capacity_offset = SIZE_MAX, .drop_payload = atomic_cell_drop
+};
+
+XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    return xrt_value_kind_is_atomic(kind) && xrt_managed_layout_matches_static(owner, &atomic_cell_spec) &&
+        ((const NativeAtomicCell *)owner)->kind == kind;
+}
+typedef struct AtomicInitial {
+    XrtValueKind kind;
+    uint64_t bits;
+} AtomicInitial;
+
+static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *context) {
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    const AtomicInitial *initial = context;
+    cell->kind = initial->kind;
+    atomic_init(&cell->bits, initial->bits);
+    /* Providers may guarantee lock freedom only for particular addresses. */
+    return atomic_is_lock_free(&cell->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
+static void native_atomic_new(XrtManagedFrame *frame, size_t slot, AtomicInitial initial, uint32_t source) {
+    struct XrtNativeValues *values = native_values(source);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!values->atomic_cell_ops) {
+        XrtRuntimeTypePlan *plan = NULL;
+        status = xrt_runtime_type_plan_new(values->billing, &atomic_cell_spec, &plan);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_managed_ops_bind(values->billing, plan, &values->atomic_cell_ops);
+        if (plan) xrt_runtime_type_plan_drop(plan);
+    }
+    XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_slot_construct(frame, slot, values->atomic_cell_ops, sizeof(NativeAtomicCell), &init);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API void xrt_native_atomic_i64_new(XrtManagedFrame *frame, size_t slot, int64_t value, uint32_t source) {
+    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
+}
+XRAY_API void xrt_native_atomic_f64_new(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
+    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
+}
+XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
+    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_load_explicit(&((NativeAtomicCell *)owner)->bits,xr_atomic_success_order(order));
+}
+XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *owner, uint64_t bits, uint32_t order, uint32_t source) {
+    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    atomic_store_explicit(&((NativeAtomicCell *)owner)->bits,bits,xr_atomic_success_order(order));
+}
+XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *owner, uint64_t bits, uint32_t order, uint32_t source) {
+    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_exchange_explicit(&((NativeAtomicCell *)owner)->bits,bits,xr_atomic_success_order(order));
+}
+XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *observed, uint64_t operand,
+    bool subtract, uint32_t order, uint32_t source) {
+    if (!observed || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XrIeeeFormat format;
+    XrIeeeParts left, right;
+    xr_ieee_format(64,&format);
+    xr_ieee_decode(64,*observed,&left);
+    xr_ieee_decode(64,operand,&right);
+    uint64_t desired = xr_ieee_add_parts(&format,left,right,subtract);
+    if (atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,observed,desired,
+        xr_atomic_success_order(order),xr_atomic_failure_order(order))) return true;
+    xrt_native_task_checkpoint(source);
+    return false;
+}
+XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *frame, size_t slot, bool value, uint32_t source) {
+    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
+}
+XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
+    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    uint64_t bits = atomic_load_explicit(&cell->bits, xr_atomic_success_order(order));
+    int64_t value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+XRAY_API void xrt_native_atomic_i64_store(XrtManagedHeader *owner, int64_t value, uint32_t order, uint32_t source) {
+    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    atomic_store_explicit(&cell->bits, (uint64_t)value, xr_atomic_success_order(order));
+}
+
+XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t operand, XrtAtomicI64Rmw op,
+    uint32_t order, uint32_t source) {
+    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    memory_order ordering = xr_atomic_success_order(order);
+    uint64_t previous;
+    switch (op) {
+    case XRT_ATOMIC_I64_ADD: previous = atomic_fetch_add_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    case XRT_ATOMIC_I64_SUB: previous = atomic_fetch_sub_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    case XRT_ATOMIC_I64_EXCHANGE: previous = atomic_exchange_explicit(&cell->bits,(uint64_t)operand,ordering); break;
+    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    }
+    int64_t value;
+    memcpy(&value, &previous, sizeof(value));
+    return value;
+}
+
+XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
+    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_load_explicit(&((NativeAtomicCell *)owner)->bits,xr_atomic_success_order(order)) != 0;
+}
+XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
+    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    atomic_store_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order));
+}
+XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
+    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_exchange_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order)) != 0;
+}
+XRAY_API bool xrt_native_atomic_bool_toggle(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
+    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_fetch_xor_explicit(&((NativeAtomicCell *)owner)->bits,UINT64_C(1),xr_atomic_success_order(order)) != 0;
+}
+XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *owner, XrtValueKind kind, uint64_t *expected,
+    uint64_t desired, uint32_t order, uint32_t source) {
+    if (!expected || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,kind) ||
+        (kind == XRT_VALUE_ATOMIC_BOOL && (*expected > 1 || desired > 1)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,expected,desired,
+        xr_atomic_success_order(order),xr_atomic_failure_order(order));
+}

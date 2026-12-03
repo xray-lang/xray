@@ -22,7 +22,11 @@ struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved, *current;
     XrtTaskScope *scopes;
-    struct XrtTaskArrayDomain *task_arrays[2];
+    struct XrtTaskArrayDomain *task_arrays[3];
+    XrtManagedOps *failure_snapshot_ops;
+    struct XrtTaskRace *races;
+    struct XrtTaskAll *all_groups;
+    uint32_t completions;
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
     XrtManagedStatus fault;
@@ -69,6 +73,13 @@ typedef struct XrtSinglePark {
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *, XrtTaskId, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_single_poll(XrtSingleScheduler *, XrtTaskId, bool *ready, XrtTaskResult *output);
+/* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
+ * preserve the complete native failure and any message or error it owns. */
+XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtSingleScheduler *, XrtTaskResult, XrtManagedHeader **empty);
+XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
+XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *, XrtTaskId, const XrtValueImage *,
+    uint32_t optional, const XrtValuePlan *, void *destination);
 XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTaskResult *output);
 XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);

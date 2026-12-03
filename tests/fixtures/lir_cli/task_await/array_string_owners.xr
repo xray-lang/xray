@@ -1,0 +1,37 @@
+import time
+
+fn message(id: i64) -> string {
+    time.sleep(id)
+    return "result-${id}"
+}
+fn readTwice(rows: Array<Task<string, Never>>, at: i64, prefix: string) {
+    const saved = rows[at]
+    const first = await saved
+    const second = await rows[at]
+    print("${prefix}: ${first}/${second}")
+}
+fn pendingAfterArrayDrop() {
+    var handles: Array<Task<string, Never>> = []
+    handles.push(go message(3))
+    const saved = handles[0]
+    handles = []
+    print(await saved)
+    print(await saved)
+}
+fn example() {
+    const first = go message(1)
+    var tasks: Array<Task<string, Never>> = [first, first]
+    const snapshot = tasks
+    tasks.push(go message(2))
+    print(len(snapshot))
+    print(len(tasks))
+    readTwice(tasks, 2, "live-${len(tasks)}")
+    const last = tasks[2]
+    tasks = []
+    print(await last)
+    print(await last)
+    for (task in snapshot) { print(await task) }
+    readTwice(snapshot, 1, "old-${len(snapshot)}")
+}
+example()
+pendingAfterArrayDrop()

@@ -12,7 +12,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Array<Task<T,Never>> for i64 and Unit owns one execution-local task reference for every
+/* Array<Task<T,Never>> for i64, Unit and String owns one execution-local task reference for every
  * initialized row. Inputs are borrowed for the operation. Reads return an
  * independent owner, even when several rows refer to the same task. */
 XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *, XrtValueKind);
@@ -26,6 +26,13 @@ XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *fram
     size_t temporary, XrtTaskId item, uint32_t source);
 XRAY_API XrtTaskId xrt_native_task_array_get(const XrtManagedHeader *, int64_t index, uint32_t source);
 XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *, uint32_t source);
+/* Begin observation of a nonempty homogeneous set. The returned handle owns
+ * the winning outcome. Pending inputs retain their original executor and scope. */
+XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *array,
+    uint32_t source, XrtTaskId *empty);
+/* Collect the i64 values in input order, preserving duplicate rows. */
+XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *array,
+    uint32_t source, XrtTaskId *empty);
 #ifdef __cplusplus
 }
 #endif

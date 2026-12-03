@@ -14,6 +14,13 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+struct XrtManagedFrame;
+XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
+XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
+    uint32_t source_id);
+struct XrtValueImage;
+XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
+    uint32_t optional_type, void *destination, uint32_t source_id);
 /* The task scheduler of the execution running on this thread. A task never
  * moves to another scheduler, so a step may keep it across suspensions and
  * pass it to the operations that park the running task. */
@@ -31,18 +38,28 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64
 } XrtTaskResultKind;
+static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
+    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64;
+}
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
-    int64_t value;
+    /* A completing worker transfers one managed result owner to its task. Observing
+     * the result borrows that owner while the task handle remains live. */
+    union { int64_t value; XrtManagedHeader *string; XrtManagedHeader *managed; };
     uint32_t source_id;
     /* Identity of the scope that issued a delivered cancellation, or zero. */
     XrtTaskId cancel_scope;
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
+/* Encode an unsigned return in the scalar step payload without narrowing an
+ * out-of-range value. Conversion back to uint64_t recovers the same number. */
+static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
+    return value <= INT64_MAX ? (int64_t)value : -1 - (int64_t)(UINT64_MAX - value);
+}
 typedef struct XrtTaskScope XrtTaskScope;
 typedef enum XrtScopeExit {
     XRT_SCOPE_NORMAL, XRT_SCOPE_TRANSFER, XRT_SCOPE_PARENT_CANCEL, XRT_SCOPE_MEMBER_CANCEL
@@ -69,6 +86,9 @@ struct XrtTaskStep {
     XrtTaskFrameDrop drop_frame;
     /* The pending operation is a cleanup or implicit join cancellation barrier. */
     bool cancel_masked;
+    /* Wake on the dependency's completion. A cancellation of the waiter still
+     * reaches the continuation as cancellation. */
+    bool completion_only;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame
@@ -143,6 +163,12 @@ XRAY_API void xrt_native_task_name(XrtTaskId, const char *bytes, uint32_t length
 XRAY_API void xrt_native_task_cancel(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_retain(XrtTaskId, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskId, uint32_t source_id);
+/* Direct-call completion transfers an owner. A result observed through an
+ * await or a continuation's input is borrowed and must be copied. */
+XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_take_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_copy_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+XRAY_API void xrt_native_task_copy_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */
@@ -153,6 +179,7 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
  * Failure drops the supplied callee and all of its delayed frames. */
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
+XRAY_API bool xrt_native_task_is_ready(XrtTaskId, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskId, XrtTaskResult *output, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);

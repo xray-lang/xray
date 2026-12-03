@@ -1,0 +1,13 @@
+import time
+
+fn child(i: i64) {
+    if (i == 1) { assert(false, "member ${i}") }
+    time.sleep(86400000)
+    print(-1)
+}
+
+fn run() {
+    scope { for (i in 0..3) { go child(i) } }
+    print(-2)
+}
+run()

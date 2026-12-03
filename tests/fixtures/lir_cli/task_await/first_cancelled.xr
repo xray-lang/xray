@@ -1,0 +1,14 @@
+import time
+fn value(n: i64) -> i64 {
+    time.sleep(86400000)
+    print(999)
+    return n
+}
+fn race() {
+    const a = go value(17)
+    var b = go value(29)
+    b.cancel()
+    print(Task.first([a, b]))
+    print(999)
+}
+race()

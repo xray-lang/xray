@@ -88,7 +88,7 @@ static bool lir_state_instruction_types(const XrLirModule *m, const XrLirFunctio
         for (uint32_t n = 0; n < count; ++n) {
             const XrLirStateSlot *slot = &m->state_layout.slots[v->bits + n];
             if (slot->module != module || slot->payload != fields[n].type ||
-                (channel_pair ? slot->mutable : slot->payload != XR_LIR_I64)) return false;
+                (channel_pair ? slot->mutable : (slot->payload != XR_LIR_I64 && slot->payload != XR_LIR_I1 && slot->payload != XR_LIR_F64))) return false;
         }
         return true;
     }

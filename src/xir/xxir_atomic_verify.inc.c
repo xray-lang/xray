@@ -9,6 +9,8 @@
  * KEY CONCEPT:
  *   Runtime capability never substitutes for constraints, visibility or SSA proof.
  */
+#include "shared/xr_atomic_order.h"
+
 static XrXirStatus atomic_result(const XrXirTypes *types, const XrXirInstruction *op,
     XrXirType element) {
     if (op->op == XR_XIR_ATOMIC_NEW) return XR_XIR_OK;
@@ -21,34 +23,6 @@ static XrXirStatus atomic_result(const XrXirTypes *types, const XrXirInstruction
             !tuple->parameters || tuple->parameters[0].mode || tuple->parameters[1].mode ||
             tuple->parameters[0].type != element || tuple->parameters[1].type != XR_XIR_BOOL)
             return XR_XIR_BAD_TYPE;
-    }
-    return XR_XIR_OK;
-}
-/* Only already-proved SSA constructors expose a known ordinal. Parameters and
- * arbitrary arithmetic/immediates remain dynamic; the runtime checks them. */
-static XrXirStatus atomic_known_ordering(const XrXirFunction *function,
-    const XrXirTypes *types, XrXirType nullable, uint32_t value, int *ordinal) {
-    XrXirType expected = nullable;
-    *ordinal = -1;
-    for (uint32_t steps = 0; steps < function->instruction_count; ++steps) {
-
-        if (value < function->parameter_count) return XR_XIR_OK;
-        uint32_t index = value - function->parameter_count;
-        if (index >= function->instruction_count) return XR_XIR_BAD_VALUE;
-        const XrXirInstruction *in = &function->instructions[index];
-        if (in->type != expected) return XR_XIR_OK;
-        if (in->op == XR_XIR_COPY || in->op == XR_XIR_SCALAR_COPY || in->op == XR_XIR_OWNED_RETAIN) {
-            value = in->args[0];continue;
-        }
-        if (expected == nullable && in->op == XR_XIR_NULLABLE_NONE) {
-            *ordinal = 4;return XR_XIR_OK;
-        }
-        if (expected == nullable && in->op == XR_XIR_NULLABLE_SOME) {
-            expected = xr_xir_nullable_element(types, nullable);value = in->args[0];continue;
-        }
-        if (expected != nullable && in->op == XR_XIR_ENUM_NEW && !in->args[1] &&
-            in->immediate >= 0 && in->immediate < 5) *ordinal = (int)in->immediate;
-        return XR_XIR_OK;
     }
     return XR_XIR_OK;
 }
@@ -95,11 +69,11 @@ static XrXirStatus atomic_uses(const Graph *graph, const XrXirFunction *function
     }
     if (count > required && (op->op == XR_XIR_ATOMIC_LOAD || op->op == XR_XIR_ATOMIC_STORE)) {
         int ordinal = -1;
-        status = atomic_known_ordering(function, types, ordering,
+        status = xr_xir_atomic_known_ordering(function, types, ordering,
             function->operands[op->args[0] + required], &ordinal);
         if (status != XR_XIR_OK) return status;
-        if ((op->op == XR_XIR_ATOMIC_LOAD && (ordinal == 2 || ordinal == 3)) ||
-            (op->op == XR_XIR_ATOMIC_STORE && (ordinal == 1 || ordinal == 3))) return XR_XIR_BAD_TYPE;
+        if ((op->op == XR_XIR_ATOMIC_LOAD && ordinal >= 0 && !xr_atomic_read_order((unsigned)ordinal)) ||
+            (op->op == XR_XIR_ATOMIC_STORE && ordinal >= 0 && !xr_atomic_write_order((unsigned)ordinal))) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }

@@ -1,4 +1,4 @@
-/* Untimed frame witness for a separately compiled copy of product_fib.xr. */
+/* Untimed frame witness for a separate build of the generated Xray call kernel. */
 #include "xray_native_task.h"
 #include "xray_native_runtime.h"
 #include <stdio.h>

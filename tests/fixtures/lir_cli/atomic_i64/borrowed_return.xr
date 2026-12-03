@@ -1,0 +1,15 @@
+fn buildCell(n: i64) -> Atomic<i64> {
+    const source = Atomic(n)
+    const alias = source
+    return alias
+}
+fn relay(cell: Atomic<i64>) -> Atomic<i64> { return cell }
+fn run() {
+    const a = buildCell(21)
+    const b = relay(a)
+    const c = buildCell(7)
+    b.store(84, Ordering.Release)
+    print(a.load(Ordering.Acquire))
+    print(c.load(Ordering.Relaxed))
+}
+run()

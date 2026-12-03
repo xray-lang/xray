@@ -1,0 +1,25 @@
+import time
+
+fn slow(n: i64) -> i64 {
+    time.sleep(10)
+    return n
+}
+fn observe(n: i64) -> i64 {
+    var t = go slow(n)
+    print(1)
+    const observed = t.awaitResult()
+    print(99)
+    return n
+}
+fn marker() -> i64 { return 2 }
+fn main() {
+    var waiter = go observe(8)
+    const mark = go marker()
+    print(await mark)
+    waiter.cancel()
+    match (waiter.awaitResult()) {
+        TaskResult.Cancelled => print(3),
+        _ => print(88),
+    }
+}
+main()

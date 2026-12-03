@@ -68,7 +68,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     /* Arrays are keyed by their admitted element shape in the separate family
      * bitmap; the bare Array tag cannot name a receiving value layout. */
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
-    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type==XR_LIR_STRING ||
+    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
         xr_lir_map_element(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
@@ -89,7 +89,7 @@ static void c_values_prepare(LirC *c) {
         c_error(c,XR_LIR_C_OVERFLOW,"C value root inventory overflows"); return;
     }
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, type_count + arrays + function_count, 1, &flags))) return;
-    uint8_t *needed = flags; bool projected = c->state || c->arrays || c->maps || c->sets;
+    uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps || c->sets;
     uint8_t *environments = needed + type_count + arrays;
     for (uint32_t slot = 0; slot < c->state_layout.slot_count && c_request_poll(c); ++slot) {
         XrLirType payload = c->state_layout.slots[slot].payload;
@@ -265,7 +265,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
 static void c_values_declarations(LirC *c) {
-    if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_text(c, "    (void)xrl_result;\n");
+    if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
     /* Borrowed literals never touch the Frame, so a function may declare
      * one that this code never enters or projects. */
@@ -450,7 +450,7 @@ static void c_values_helpers(LirC *c) {
             if (!returns) c_value_landing(c, c->homes);
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
-        if (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)) c_value_returns(c, c->homes);
+        if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
@@ -510,7 +510,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         c_text(c, "};\n");
         c_format(c, "    XrtPlacePublication scalar_publication = {xrl_scalars_%" PRIu32 "_%" PRIu32 "_%" PRIu32 ", &values};\n", c->function.id, c->block, selected);
     }
-    c_format(c, "    XrtManagedStatus status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
+    c_format(c, "    XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
         c->function.id, c->block, selected, scalars && !private_scalars ? "&scalar_publication" : "NULL");
     if (home->direct_header_rows) c_text(c, ", &xrl_frame_locations");
     for (size_t a = 0; a < home->count && c_request_poll(c); ++a) {
@@ -525,7 +525,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         if (c->homes->values[transfer.target].owner_count) continue;
         c_text(c, ", &"); c_value(c, transfer.target); c_text(c, ", &"); c_value(c, transfer.source);
     }
-    c_text(c, ");\n    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
+    c_text(c, ");\n    if (edge_status != XRT_MANAGED_OK) xrt_native_managed_failure(edge_status, ");
     if (source) c_format(c, "UINT32_C(%" PRIu32 ")", source);
     else c_text(c, "0");
     c_text(c, ");\n");
@@ -542,6 +542,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     if (scoped) c_text(c, "    }\n");
     c_loop_reads_edge(c, edge->target);
     c_held_entry(c, edge, &target, offset);
+    if (offset) c_awaited_owner(c, &target, source);
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }

@@ -1,0 +1,31 @@
+var stored: PanicInfo? = null
+
+fn crash(n: i64) -> i64 {
+    assert(false, "failed-${n}-界")
+    return n
+}
+fn store(result: TaskResult<i64, Never>) {
+    match (result) {
+        TaskResult.Panic { info } => { stored = info; print(info.code) },
+        _ => print(-1),
+    }
+}
+fn replace(n: i64) {
+    var child = go crash(n)
+    store(child.awaitResult())
+}
+fn show(info: PanicInfo?) {
+    if (info == null) { print("none"); return }
+    print(info!.message)
+}
+fn example() {
+    show(stored)
+    replace(3)
+    const first = stored
+    replace(8)
+    show(stored)
+    stored = null
+    show(first)
+    show(stored)
+}
+example()

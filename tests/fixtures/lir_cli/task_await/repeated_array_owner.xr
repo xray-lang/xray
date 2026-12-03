@@ -1,0 +1,10 @@
+fn worker() -> i64 { return 7 }
+fn example(count: i64) {
+    const jobs = [go worker()]
+    for (i in 0..count) {
+        const saved = jobs[0]
+        print(await saved)
+        print(await saved)
+    }
+}
+example(2)

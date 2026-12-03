@@ -40,7 +40,8 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input);
 
 static XrtTaskStep task_call_park(TaskCallChain *chain) {
     return (XrtTaskStep){.wait_for=chain->inner.wait_for, .resume=task_call_resume,
-        .frame=chain, .drop_frame=task_call_drop, .cancel_masked=chain->inner.cancel_masked};
+        .frame=chain, .drop_frame=task_call_drop, .cancel_masked=chain->inner.cancel_masked,
+        .completion_only=chain->inner.completion_only};
 }
 
 /* A resumed activation may enter another call which itself parks. Splice that
@@ -63,12 +64,14 @@ static XrtTaskStep task_call_wait(TaskCallChain *chain, XrtTaskStep next) {
 
 static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
     TaskCallChain *chain = context;
+    bool owns_input = false;
     for (;;) {
         /* Keep this frame on the chain until the callback returns or throws.
          * An execution-level teardown can still release every owner. */
         TaskReturn call = {.current=chain->inner, .input=input};
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
+        if (owns_input) xrt_managed_drop(input.managed);
         if (!returned && failure.kind == XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&failure);
         if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
         else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
@@ -88,6 +91,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         caller->next = NULL;
         chain->inner = (XrtTaskStep){.resume=caller->resume, .frame=caller, .drop_frame=caller->drop, .cancel_masked=caller->cancel_masked};
         input = call.next.result;
+        owns_input = xrt_task_managed_kind(input.kind);
     }
 }
 

@@ -86,9 +86,10 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
             type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_array(type->spec.kind) ||
-            xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS || xrt_value_spec_payloadless_sum(&type->spec);
+            xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
+            type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_PANIC_INFO || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
-        if (xrt_value_kind_has_fields(type->spec.kind)) {
+        if (xrt_value_kind_has_fields(type->spec.kind) || type->spec.kind == XRT_VALUE_SUM) {
             for (uint32_t f = 0; f < raw->field_count; ++f)
                 module_type_child(type, &layout->types[image->slots[raw->first_field + f].type - 1]);
         } else if (type->spec.kind == XRT_VALUE_NULLABLE)
@@ -109,6 +110,7 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
             slot->size > layout->view.payload_size - slot->offset) return XRT_MANAGED_ARGUMENT;
         end += slot->size;
         ++layout->slot_counts[slot->module];
+        if (type->spec.dynamic_owners && type->spec.size > layout->dynamic_size) layout->dynamic_size = type->spec.size;
         if (type->spec.size > layout->scratch_size) layout->scratch_size = type->spec.size;
         if (type->spec.owned_count > layout->max_leaves) layout->max_leaves = type->spec.owned_count;
         if (type->depth > layout->depth) layout->depth = type->depth;

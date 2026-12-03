@@ -1,0 +1,17 @@
+fn child(n: i64) -> i64 { return n }
+fn slow() -> i64 {
+    defer {
+        print(17)
+        const cleanup = go child(23)
+        print(await cleanup)
+    }
+    return 13
+}
+fn fail(n: i64) -> i64 { return 1 / n }
+fn collect() {
+    const slowTask = go slow()
+    const bad = go fail(0)
+    const values = Task.all([slowTask,bad])
+    print(len(values))
+}
+collect()

@@ -1,0 +1,4 @@
+enum Failure { Bad }
+fn fail() throws(Failure){throw Failure.Bad}
+fn relay(){try { fail() } catch panic {}}
+relay()

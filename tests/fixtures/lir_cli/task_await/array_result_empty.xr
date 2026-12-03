@@ -1,0 +1,10 @@
+fn empty() -> Array<i64> { return [] }
+fn run() {
+    const task = go empty()
+    var first = await task
+    first.push(14)
+    const second = await task
+    print(len(second))
+    print(first[0])
+}
+run()

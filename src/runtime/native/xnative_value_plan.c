@@ -12,6 +12,7 @@
  */
 #include "xnative_value_plan.h"
 #include "xray_native_task_array.h"
+#include "xnative_values.h"
 #include "xnative_channel.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
@@ -31,7 +32,7 @@ struct XrtValuePlan {
     _Atomic(int32_t) references;
     bool checked_leaf_owners;
     bool class_payload_only;
-    /* Nesting of dynamic sums below and including this plan; zero when static. */
+    /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
     size_t allocation_bytes, dependency_count;
@@ -87,7 +88,8 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    return xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+        kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -126,7 +128,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
         nullable_array_kind(kind);
 }
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+    if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
@@ -232,12 +234,13 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     XrtValueKind kind = element->view.kind;
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
-        kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT &&
-        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
+        kind != XRT_VALUE_PANIC_INFO && !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
-        spec->owned_count != element->view.owned_count) return false;
+        spec->owned_count != element->view.owned_count || spec->dynamic_owners != element->view.dynamic_owners ||
+        (spec->dynamic_owners && element->owner_depth >= XRT_VALUE_OWNER_DEPTH_LIMIT)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i)
         if (spec->owned_offsets[i] != spec->nullable.payload_offset + element->view.owned_offsets[i]) return false;
     return true;
@@ -375,7 +378,8 @@ static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
 static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
-        ((spec->dynamic_owners || spec->json_scalar) && spec->kind != XRT_VALUE_SUM) ||
+        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE) ||
+        (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -478,7 +482,8 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
-    plan->owner_depth = spec->dynamic_owners ? sum_owner_depth(spec) : 0;
+    plan->owner_depth = !spec->dynamic_owners ? 0 : spec->kind == XRT_VALUE_NULLABLE ?
+        spec->nullable.element->owner_depth + 1 : sum_owner_depth(spec);
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
@@ -631,6 +636,7 @@ static void class_finish(void *context) {
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
     if (xrt_value_kind_is_task_array(kind)) return xrt_task_array_matches(owner,kind);
+    if (xrt_value_kind_is_atomic(kind)) return xrt_native_atomic_matches(owner,kind);
     if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
@@ -968,7 +974,7 @@ static void payload_clear(void *payload, size_t offset) {
     XrtManagedHeader *empty = NULL;
     memcpy((unsigned char *)payload + offset, &empty, sizeof(empty));
 }
-static uint32_t sum_tag(const XrtValuePlanSpec *view, const unsigned char *payload) {
+XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsigned char *payload) {
     const unsigned char *bytes = payload + view->sum.tag_offset;
     uint16_t wide = 0;
     uint32_t widest = 0;
@@ -984,7 +990,11 @@ static uint32_t sum_tag(const XrtValuePlanSpec *view, const unsigned char *paylo
 static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload) {
     const XrtValuePlanSpec *view = &plan->view;
     if (!view->dynamic_owners) return true;
-    uint32_t tag = sum_tag(view, payload);
+    if (view->kind == XRT_VALUE_NULLABLE) {
+        uint8_t present = payload[view->nullable.tag_offset];
+        return !present || (present == 1 && owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset));
+    }
+    uint32_t tag = xrt_value_sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
@@ -1004,7 +1014,10 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
         }
         return true;
     }
-    XrtValueSumVariantSpec variant = view->sum.variants[sum_tag(view, payload)];
+    if (view->kind == XRT_VALUE_NULLABLE)
+        return !payload[view->nullable.tag_offset] ||
+            owner_walk(view->nullable.element, payload + view->nullable.payload_offset, visit, context);
+    XrtValueSumVariantSpec variant = view->sum.variants[xrt_value_sum_tag(view, payload)];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
         if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;

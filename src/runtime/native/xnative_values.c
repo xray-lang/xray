@@ -10,6 +10,7 @@
  *   Publish each context owner before the next fallible operation. The enclosing
  *   execution drains the same storage on normal return and longjmp recovery.
  */
+#include "xnative_task.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
@@ -35,6 +36,7 @@
 #include "xnative_module_state.h"
 #include "base/xmalloc.h"
 #include "base/xchecks.h"
+#include "shared/xr_atomic_order.h"
 #include <string.h>
 
 typedef struct NativeEnvironmentImage {
@@ -62,6 +64,7 @@ struct XrtNativeValues {
     size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
     XrtBackingTypes backings;
     XrtChannelTypes channels;
+    XrtManagedOps *atomic_cell_ops;
     XrtValuePlan *channel_i64, *channel_string;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
@@ -674,6 +677,50 @@ static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t t
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+static const XrtTaskResult *native_observed_panic(const XrtManagedHeader *owner, uint32_t source) {
+    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
+    if (!result || result->kind != XRT_TASK_PANIC) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (result->failure) {
+        switch (result->failure->kind) {
+        case XRT_FAILURE_TYPED_PANIC: case XRT_FAILURE_NULL_UNWRAP:
+        case XRT_FAILURE_MESSAGE_PANIC: case XRT_FAILURE_TRY_ASSERT:
+            break;
+        default:
+            /* A host execution failure has no language-level PanicInfo fields. */
+            xrt_native_task_check_result(*result, source);
+        }
+    }
+    return result;
+}
+XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *owner, uint32_t source) {
+    const XrtTaskResult *result = native_observed_panic(owner, source);
+    return result->failure && result->failure->kind == XRT_FAILURE_TRY_ASSERT ? XR_ERR_TRY_ASSERT_FAILED : result->value;
+}
+XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *owner, XrtManagedFrame *frame, size_t slot,
+    uint32_t source) {
+    const XrtTaskResult *result = native_observed_panic(owner, source);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (result->failure && result->failure->kind == XRT_FAILURE_MESSAGE_PANIC) {
+        status = xrt_backing_slot_copy(frame, slot, result->failure->detail.message.message);
+    } else if (result->failure && result->failure->kind == XRT_FAILURE_TRY_ASSERT) {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+        if (status == XRT_MANAGED_OK) status = xrt_try_assert_message_create(frame, slot, types, result->failure->detail.assertion);
+    } else {
+        const char *message = result->value == XR_ERR_NULL_UNWRAP ? "cannot unwrap a null value" :
+            result->value == XR_ERR_KEY_NOT_FOUND ? "map key not found" : xr_value_format_panic_message((uint32_t)result->value);
+        xrt_native_string_create(frame, slot, message, strlen(message), source);
+    }
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_task_poll_into(XrtTaskId task, const XrtValueImage *image,
+    uint32_t optional, void *destination, uint32_t source_id) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(image, optional, &plan);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_single_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 enum { NATIVE_VALUE_HOMES_INLINE = 16 };
 static XrtManagedStatus native_value_homes(const XrtManagedFrameSpec *spec, const XrtValueImage *image,
@@ -1361,6 +1408,7 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
     native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
 }
 
+#include "xnative_values_atomic.inc.c"
 #include "xnative_values_channel.inc.c"
 
 static void native_values_retire_managed(struct XrtNativeValues *values) {
@@ -1389,6 +1437,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
         if (code.context) code.drop(code.context);
     }
     xrt_channel_types_drop(&values->channels);
+    xrt_managed_ops_drop(values->atomic_cell_ops);
+    values->atomic_cell_ops = NULL;
     xrt_value_plan_drop(values->channel_i64);
     values->channel_i64 = NULL;
     xrt_value_plan_drop(values->channel_string);

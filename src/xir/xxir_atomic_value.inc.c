@@ -6,6 +6,8 @@
  *
  * xxir_atomic_value.inc.c - Owned atomic cells with precommit failure barriers
  */
+#include "shared/xr_atomic_order.h"
+
 static bool atomic_cell_capable(XirAtomic *cell) {
     return atomic_is_lock_free(&cell->object.references) && atomic_is_lock_free(&cell->bits);
 }
@@ -88,23 +90,10 @@ static XrXirRunStatus atomic_ordering(const XrXirValue *value, XrXirAtomicOperat
         if (some && xr_xir_enum_variant(payload, ordinal) != XR_XIR_VALUE_OK)
             return XR_XIR_RUN_ATOMIC_ARGUMENT;
     }
-    if (*ordinal > 4 || (operation == XR_XIR_ATOMIC_OPERATION_LOAD && (*ordinal == 2 || *ordinal == 3)) ||
-        (operation == XR_XIR_ATOMIC_OPERATION_STORE && (*ordinal == 1 || *ordinal == 3)) ||
+    if (*ordinal > 4 || (operation == XR_XIR_ATOMIC_OPERATION_LOAD && !xr_atomic_read_order(*ordinal)) ||
+        (operation == XR_XIR_ATOMIC_OPERATION_STORE && !xr_atomic_write_order(*ordinal)) ||
         (operation == XR_XIR_ATOMIC_OPERATION_TO_STRING && value)) return XR_XIR_RUN_ATOMIC_ARGUMENT;
     return XR_XIR_RUN_OK;
-}
-static memory_order atomic_success_order(uint32_t ordinal) {
-    switch (ordinal) {
-    case 0: return memory_order_relaxed;
-    case 1: return memory_order_acquire;
-    case 2: return memory_order_release;
-    case 3: return memory_order_acq_rel;
-    default: return memory_order_seq_cst;
-    }
-}
-static memory_order atomic_failure_order(uint32_t ordinal) {
-    return ordinal == 2 ? memory_order_relaxed : ordinal == 3 ? memory_order_acquire :
-        atomic_success_order(ordinal);
 }
 static uint32_t atomic_operand_count(XrXirAtomicOperation operation) {
     return operation == XR_XIR_ATOMIC_OPERATION_COMPARE_EXCHANGE ? 2 :
@@ -175,7 +164,7 @@ static XrXirAtomicOutcome atomic_attempt(XrXirAtomicProgress *progress,
     if (result.status != XR_XIR_RUN_OK) {
         xr_xir_value_drop(&prepared); return result;
     }
-    memory_order order = atomic_success_order(progress->ordering);
+    memory_order order = xr_atomic_success_order(progress->ordering);
     uint64_t previous = 0, operand = progress->operands[0];
     XrXirAtomicOperation operation = progress->operation;
     if (operation == XR_XIR_ATOMIC_OPERATION_LOAD || operation == XR_XIR_ATOMIC_OPERATION_TO_STRING)
@@ -186,7 +175,7 @@ static XrXirAtomicOutcome atomic_attempt(XrXirAtomicProgress *progress,
     else if (operation == XR_XIR_ATOMIC_OPERATION_COMPARE_EXCHANGE) {
         previous = operand;
         bool exchanged = atomic_compare_exchange_strong_explicit(&cell->bits, &previous,
-            progress->operands[1], order, atomic_failure_order(progress->ordering));
+            progress->operands[1], order, xr_atomic_failure_order(progress->ordering));
         atomic_tuple_publish(&prepared, previous, exchanged, output);
         progress->phase = 2; return result;
     } else if (cell->element == XR_XIR_F64) {
@@ -203,7 +192,7 @@ static XrXirAtomicOutcome atomic_attempt(XrXirAtomicProgress *progress,
         previous = progress->observed;
         if (!atomic_work(admission, 1)) return atomic_outcome(XR_XIR_RUN_STEP_LIMIT);
         if (!atomic_compare_exchange_strong_explicit(&cell->bits, &progress->observed, desired,
-            order, atomic_failure_order(progress->ordering))) {
+            order, xr_atomic_failure_order(progress->ordering))) {
             result.continuing = true; return result;
         }
     } else {

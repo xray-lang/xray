@@ -129,7 +129,11 @@ static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t 
     c_text(c,"    { const XrtArrayBacking *array = (const XrtArrayBacking *)");
     c_value(c,v->operands[0]); c_text(c,";\n    const int64_t index = ");
     c_value(c,v->operands[1]); c_text(c,";\n");
-    c_text(c,"    if (array && array->length <= array->capacity && index >= 0 && (uint64_t)index < array->length) {\n");
+    /* An unsigned comparison against a valid signed extent rejects negative
+     * and oversized indices together. Any unrepresentable or malformed extent
+     * keeps the receiver's original slow path and error ordering. */
+    c_text(c,"    const size_t extent = array && array->length <= array->capacity && array->length <= INT64_MAX ? array->length : 0;\n"
+        "    if ((uint64_t)index < extent) {\n");
     c_format(c,"        memcpy(&v%" PRIu32 ", array->elements + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n",
         v->result,v->result,v->result);
     c_text(c,"    } else { XrtArrayItem item = {0};\n");
@@ -197,6 +201,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_task_array_create(xrl_frame, %zu, %s, ",
             c->homes->values[v->result].temporary_first_owner,
+            element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
             element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
         if (v->operand_count) {
             c_text(c, "(const XrtTaskId[]){");
@@ -218,6 +223,12 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", %u);\n", source);
+    } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {
+        c_format(c, "    { XrtTaskId task = 0; XrtManagedStatus status = xrt_native_task_%s_checked((XrtManagedHeader *)",
+            op == XR_LIR_ARRAY_OP_TASK_FIRST ? "first" : "all_i64");
+        c_value(c,v->operands[0]);
+        c_format(c,", %u, &task); if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); v%u = task; }\n",
+            source,source,v->result);
     } else if (op == XR_LIR_ARRAY_OP_GET || op == XR_LIR_ARRAY_OP_LEN) {
         c_format(c, "    v%u = xrt_native_task_array_%s(", v->result,
             op == XR_LIR_ARRAY_OP_GET ? "get" : "length");
