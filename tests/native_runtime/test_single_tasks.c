@@ -415,6 +415,12 @@ int main(int argc,char **argv) {
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
         XrtSourceMap map={.locations=&loc,.count=1};
+        if (!strcmp(argv[1],"--blocking-scaled-growth")) {
+            xrt_run_standalone(&map,scaled_blocking_growth,NULL);
+            printf("scaled blocking growth: %u blocked calls, %u concurrent executor threads\n",
+                (unsigned)BLOCKING_SCALED_WAITERS,(unsigned)BLOCKING_SCALED_EXECUTORS);
+            return 0;
+        }
         if (!strcmp(argv[1],"--blocking-exhaustion")) {
             BlockingProbeMode exhausted_limit = BLOCKING_EXHAUSTION;
             xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit);

@@ -185,6 +185,134 @@ static void nested_blocking_handoff(void *context) {
     xr_mutex_destroy(&probe.lock);
 }
 
+enum {
+    BLOCKING_SCALED_INITIAL = 64,
+    BLOCKING_SCALED_INCREMENT = 64,
+    BLOCKING_SCALED_MAXIMUM = 256,
+    BLOCKING_SCALED_WAITERS = BLOCKING_SCALED_INITIAL + 1,
+    BLOCKING_SCALED_EXECUTORS = BLOCKING_SCALED_WAITERS + 1
+};
+
+static const uint64_t blocking_scaled_stalled_ns = UINT64_C(100000000);
+
+typedef struct BlockingScaledProbe {
+    XrtSingleScheduler *scheduler;
+    xr_mutex_t lock;
+    xr_cond_t change;
+    uint64_t threads[BLOCKING_SCALED_EXECUTORS];
+    uint64_t last_call_start;
+    unsigned waiting, returned;
+    bool release_driver, driver_returned;
+} BlockingScaledProbe;
+
+static void blocking_scaled_wait_for_change(BlockingScaledProbe *probe, uint64_t start) {
+    uint64_t now = xr_time_monotonic_ns();
+    CHECK(start && now >= start && now - start < blocking_probe_deadline_ns);
+    (void)xr_cond_wait_for_ns(&probe->change, &probe->lock, blocking_probe_deadline_ns - (now - start));
+}
+
+static void blocking_scaled_release(BlockingScaledProbe *probe) {
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    while (probe->waiting < BLOCKING_SCALED_WAITERS) blocking_scaled_wait_for_change(probe, start);
+    CHECK(probe->waiting == BLOCKING_SCALED_WAITERS && !probe->returned);
+    CHECK(probe->last_call_start && start >= probe->last_call_start &&
+        start - probe->last_call_start >= blocking_scaled_stalled_ns);
+    for (unsigned i = 0; i < BLOCKING_SCALED_EXECUTORS; ++i) {
+        CHECK(probe->threads[i]);
+        for (unsigned j = 0; j < i; ++j) CHECK(probe->threads[i] != probe->threads[j]);
+    }
+    xr_mutex_unlock(&probe->lock);
+
+    /* The opt-in probe keeps the peak stable for an external OS thread count. */
+    xr_thread_sleep_ms(100);
+    xr_mutex_lock(&probe->lock);
+    probe->release_driver = true;
+    xr_cond_broadcast(&probe->change);
+    xr_mutex_unlock(&probe->lock);
+}
+
+static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    BlockingScaledProbe *probe = context;
+    CHECK(!count && role < BLOCKING_SCALED_EXECUTORS && xrt_execution_tasks() == probe->scheduler);
+    uint64_t thread = xr_thread_current_id();
+    xr_mutex_lock(&probe->lock);
+    CHECK(!probe->threads[role]);
+    probe->threads[role] = thread;
+    xr_mutex_unlock(&probe->lock);
+
+    if (role == BLOCKING_SCALED_WAITERS) {
+        blocking_scaled_release(probe);
+        return (XrtTaskStep){.result.value=(int64_t)role + 1};
+    }
+
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    XrtManagedHeader *owned = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
+
+    uint64_t start = xr_time_monotonic_ns();
+    if (role == BLOCKING_SCALED_INITIAL) {
+        xr_mutex_lock(&probe->lock);
+        probe->last_call_start = start;
+        xr_mutex_unlock(&probe->lock);
+    }
+    XrtBlockingCall call = {.operation="probe_mutual_wait",.source_id=1};
+    xrt_blocking_enter(&call);
+    CHECK(call.pool);
+    xr_mutex_lock(&probe->lock);
+    if (++probe->waiting == BLOCKING_SCALED_WAITERS) xr_cond_broadcast(&probe->change);
+    const bool *released = role == 0 ? &probe->release_driver : &probe->driver_returned;
+    while (!*released) blocking_scaled_wait_for_change(probe, start);
+    --probe->waiting;
+    xr_mutex_unlock(&probe->lock);
+    xrt_blocking_leave(&call);
+    xrt_blocking_rethrow();
+    CHECK(!call.pool && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
+
+    XrtManagedHeader *kept = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &kept) == XRT_MANAGED_OK && kept == owned);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    xr_mutex_lock(&probe->lock);
+    ++probe->returned;
+    if (role == 0) {
+        CHECK(probe->returned == 1 && probe->waiting == BLOCKING_SCALED_WAITERS - 1);
+        probe->driver_returned = true;
+        xr_cond_broadcast(&probe->change);
+    }
+    xr_mutex_unlock(&probe->lock);
+    return (XrtTaskStep){.result.value=(int64_t)role + 1};
+}
+
+static void scaled_blocking_growth(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    scheduler->blocking_limits = (XrtBlockingLimits){.initial=BLOCKING_SCALED_INITIAL,
+        .increment=BLOCKING_SCALED_INCREMENT,.maximum=BLOCKING_SCALED_MAXIMUM,
+        .stalled_ns=blocking_scaled_stalled_ns,.exhausted_ns=blocking_probe_deadline_ns};
+    BlockingScaledProbe probe = {.scheduler=scheduler};
+    XrtTaskId tasks[BLOCKING_SCALED_EXECUTORS] = {0};
+    xr_mutex_init(&probe.lock);
+    xr_cond_init(&probe.change);
+    uint64_t driver = xr_thread_current_id();
+    for (uint32_t role = 0; role < BLOCKING_SCALED_EXECUTORS; ++role)
+        CHECK(xrt_single_spawn(scheduler, blocking_scaled_task, &probe, role, NULL, 0, &tasks[role]) == XRT_MANAGED_OK);
+    for (uint32_t role = 0; role < BLOCKING_SCALED_EXECUTORS; ++role) {
+        XrtTaskResult result = {0};
+        CHECK(xrt_single_await(scheduler, tasks[role], &result) == XRT_MANAGED_OK);
+        CHECK(result.kind == XRT_TASK_VALUE && result.value == (int64_t)role + 1);
+        CHECK(xrt_single_release(scheduler, tasks[role]) == XRT_MANAGED_OK);
+    }
+    CHECK(probe.threads[0] == driver && !probe.waiting && probe.returned == BLOCKING_SCALED_WAITERS);
+    CHECK(!scheduler->live && !scheduler->frames && !xrt_single_has_runnable(scheduler));
+    xr_cond_destroy(&probe.change);
+    xr_mutex_destroy(&probe.lock);
+}
+
 static void blocking_without_work(void *unused) {
     (void)unused;
     XrtBlockingCall call = {0};
