@@ -514,6 +514,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         uint32_t result_type = rbc_result_value_type(code);
         if (access.operation==XR_RBC_VALUE_RETURN_ERROR) {
             if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
+            for (uint32_t r = 0; r < state->function->register_count; ++r)
+                if (state->state[r] == RBC_TASK_OWNED) return false;
         } else if (rbc_callable_home_type(xr_rbc_module_value_image(state->module), result_type)) {
             if (!rbc_value_exact_home(state->module, code, access.source, result_type, false)) return false;
         } else if (rbc_value_slice(state->module,code,access.source)) {

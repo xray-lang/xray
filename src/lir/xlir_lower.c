@@ -4905,8 +4905,9 @@ static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) 
 
 /* Each persistent constructor appends one distinct owner in reverse postorder.
  * Carry the length of this ordered prefix over real edges. Joins and backedges
- * must agree on the entire prefix, and every return must see all constructors
- * that will be released there. A loop without constructors preserves its input. */
+ * must agree on the entire prefix. A normal return retires the full sequence,
+ * while a typed error exit retires the prefix it reached. A loop without
+ * constructors preserves its input. */
 static bool lower_local_task_owners(LowerFunction *f) {
     const XrXirFunction *body = f->source;
     if (!lower_array_task_lifetimes(f)) return false;
@@ -4931,7 +4932,8 @@ static bool lower_local_task_owners(LowerFunction *f) {
         if (!term) { good = false; break; }
         if (term->op != XR_XIR_RETURN && term->op != XR_XIR_JUMP && term->op != XR_XIR_BRANCH &&
             term->op != XR_XIR_TASK_AWAIT && term->op != XR_XIR_TASK_AWAIT_RESULT && term->op != XR_XIR_SCOPE_JOIN &&
-            term->op != XR_XIR_CLEANUP_REGISTER && term->op != XR_XIR_CLEANUP_LEAVE) {
+            term->op != XR_XIR_CLEANUP_REGISTER && term->op != XR_XIR_CLEANUP_LEAVE &&
+            term->op != XR_XIR_INVOKE && term->op != XR_XIR_THROW) {
             good = lower_unsupported(f->owner, "task owner across an exceptional exit"); break;
         }
         for (uint32_t i = 0; i < block->count; ++i) {
@@ -4940,7 +4942,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
             current = ++constructed;
         }
         uint32_t count = lower_edge_count(f->owner, term);
-        if (!count) {
+        if (term->op == XR_XIR_RETURN) {
             if (return_state && return_state != current) good = false;
             return_state = current;
         }
@@ -5089,6 +5091,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             instruction.operand_count = 1;
         }
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
+        if (op == XR_LIR_RETURN_ERROR && !lower_guard_release_tasks(f,b,f->blocks[b],instruction.source,0)) return false;
         good = lower_value(f,term->args[0],&value);
         XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_type(c,lower_error_bound(c,c->function)) : XR_LIR_TYPE_INVALID;
         if (good && bound && lower_value_type(f,value) != bound) {
