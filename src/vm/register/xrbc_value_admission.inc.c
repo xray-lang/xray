@@ -1030,6 +1030,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && !rbc_value_function(module,code,a.result,false) && !rbc_value_cell(module,code,a.result,false) &&
             rbc_value_owner(module,code,a.result,true) && rbc_value_owner(module,code,a.source,false) &&
             rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type && (a.operation == XR_RBC_VALUE_COPY || !rbc_value_home(code,a.source)->parameter);
+    case XR_RBC_VALUE_TASK_LOCAL_POP:
+        return owned && !a.source && !a.other && !a.result && !a.index;
+    case XR_RBC_VALUE_TASK_LOCAL_LOOKUP: case XR_RBC_VALUE_TASK_LOCAL_PUSH: {
+        bool lookup = a.operation == XR_RBC_VALUE_TASK_LOCAL_LOOKUP;
+        uint32_t peer = lookup ? a.result : a.other;
+        if (!owned || a.index || (lookup ? a.other : a.result) ||
+            rbc_value_kind(module, code, a.source) != XRT_VALUE_CLASS ||
+            !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, peer, lookup))
+            return false;
+        uint32_t type = rbc_value_home(code, a.source)->type;
+        return rbc_value_home(code, peer)->type == type && !xr_rbc_module_value_image(module)->types[type - 1].class_storage;
+    }
     case XR_RBC_VALUE_CLASS_ADOPT: {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         const XrLirValueHome *destination=rbc_value_home(code,a.result),*from=rbc_value_home(code,a.source);

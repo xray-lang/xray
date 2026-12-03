@@ -21,7 +21,8 @@ static bool c_channel_checked(XrLirOp op) {
 }
 
 static bool c_task_points(XrLirOp op) {
-    return op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
+    return op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
+        op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
         op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
@@ -939,6 +940,28 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_TASK_LOCAL_LOOKUP) {
+        c_text(c, "    { XrtManagedHeader *bound = xrt_native_task_local_lookup(");
+        c_value(c, v->operands[0]);
+        c_text(c, ");\n");
+        c_values_replace_begin(c, v->result, site);
+        c_text(c, "&bound");
+        c_values_replace_end(c, site);
+        c_text(c, "    }\n");
+        return;
+    }
+    if (v->op == XR_LIR_TASK_LOCAL_PUSH) {
+        c_text(c, "    xrt_native_task_local_push(");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+        return;
+    }
+    if (v->op == XR_LIR_TASK_LOCAL_POP) {
+        c_format(c, "    xrt_native_task_local_pop(UINT32_C(%" PRIu32 "));\n", site);
+        return;
+    }
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {
         c_scope_send(c,v,c_current_group(c),site);
         return;
