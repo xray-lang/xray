@@ -109,6 +109,12 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
  * either the resumed frame leaves or the detached owner is discarded. */
 XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty);
+/* Generated continuations detach at a leaf wait, between complete
+ * instructions: every construction token is created and settled inside one
+ * runtime call, so none can be outstanding there. Park is suspend for that
+ * boundary; debug builds still scan and abort on an outstanding token. */
+XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **empty);
 XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
     XrtManagedFrameLocations *empty);
 XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);

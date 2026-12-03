@@ -441,22 +441,37 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *root
     if (status == XRT_MANAGED_OK) *output = frame_locations(frame);
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtManagedFrame *frame,
-    XrtManagedFrame **empty) {
-    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
-        !root_begin(root)) return XRT_MANAGED_ARGUMENT;
-    for (size_t i = 0; i < frame->slot_count; ++i) {
-        const XrtManagedPending *pending = &frame_slots(frame)[i].pending;
-        if (pending->value || pending->allocation_bytes) {
-            root->busy = false;
-            return XRT_MANAGED_ARGUMENT;
-        }
-    }
+static bool frame_tokens_outstanding(XrtManagedFrame *frame) {
+    uintptr_t outstanding = 0;
+    const XrtManagedSlot *slots = frame_slots(frame);
+    for (size_t i = 0; i < frame->slot_count; ++i)
+        outstanding |= (uintptr_t)slots[i].pending.value | (uintptr_t)slots[i].pending.allocation_bytes;
+    return outstanding != 0;
+}
+static void frame_detach(XrtManagedRoot *root, XrtManagedFrame *frame, XrtManagedFrame **empty) {
     root->top = frame->previous;
     frame->root = NULL;
     frame->previous = NULL;
     *empty = frame;
     root->busy = false;
+}
+XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *root, XrtManagedFrame *frame,
+    XrtManagedFrame **empty) {
+    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
+        !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    XR_DCHECK(!frame_tokens_outstanding(frame), "a leaf wait parks a frame without construction tokens");
+    frame_detach(root, frame, empty);
+    return XRT_MANAGED_OK;
+}
+XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtManagedFrame *frame,
+    XrtManagedFrame **empty) {
+    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
+        !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (frame_tokens_outstanding(frame)) {
+        root->busy = false;
+        return XRT_MANAGED_ARGUMENT;
+    }
+    frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *root, XrtManagedFrame **owned,
