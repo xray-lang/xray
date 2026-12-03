@@ -1395,10 +1395,27 @@ static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
     }
 }
 
+typedef struct XrRbcHostedRoot {
+    XrRbcExecution *execution;
+    XrtHostLoop loop;
+    XrtSynchronousRoot run_host;
+    void *context;
+} XrRbcHostedRoot;
+
+static void rbc_hosted_root(void *context) {
+    const XrRbcHostedRoot *host = context;
+    xr_rbc_root(host->execution);
+    if (host->execution->pending->status != XR_RBC_OK) return;
+    xrt_main_install(&host->loop);
+    host->run_host(host->context);
+    xrt_main_uninstall();
+}
+
 typedef struct XrRbcRunHooks {
     const XrtHostExecutionControl *control;
     const XrtTestRetirementHook *retirement;
     XrtMetadataCloser test_close;
+    XrRbcHostedRoot *host;
     bool receives_temp, process_owned;
 } XrRbcRunHooks;
 
@@ -1413,6 +1430,9 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
+    } else if (hooks.host) {
+        status = xrt_run_embedded_owned(outcome->locations, &outcome->failure, rbc_hosted_root, hooks.host,
+            &execution->values);
     } else status = hooks.receives_temp ?
         xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, &outcome->temp) :
@@ -1458,6 +1478,13 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution) {
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
     const XrtHostExecutionControl *control) {
     return rbc_execution_run(execution, (XrRbcRunHooks){.control=control});
+}
+
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *execution, const XrtHostLoop *loop,
+    XrtSynchronousRoot run_host, void *context) {
+    if (!loop || !loop->post || !loop->quit || !run_host) return NULL;
+    XrRbcHostedRoot host = {.execution=execution,.loop=*loop,.run_host=run_host,.context=context};
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *execution) {

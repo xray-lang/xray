@@ -126,6 +126,12 @@ XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *, XrLirCOutput *, XrLirC
 /* Emit the same typed root with a process main that discards its result. The
  * complete translation unit passes W1-W4 before publication. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
+/* Emit a loadable C entry without a process main. Its ordinary result type
+ * is also the result of xray_lir_entry_hosted(const XrtHostLoop *,
+ * XrtSynchronousRoot, void *). The hosted entry invokes the program root,
+ * enters the caller's loop while guest tasks and state are live, and
+ * uninstalls before the normal runtime drain. Both entries pass W1-W4. */
+XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
 /* Private test file. The caller selects authorized roles from the same plan.
  * Emission owns a single initializer and a table of typed action callbacks. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrLirFunction *actions,
