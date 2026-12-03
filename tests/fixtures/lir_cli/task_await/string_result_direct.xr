@@ -1,0 +1,12 @@
+import time
+fn child(n: i64) -> string {
+    time.sleep(n)
+    return "ret-${n}"
+}
+fn both() {
+    const task = go child(2)
+    print(child(0))
+    print(child(1))
+    print(await task)
+}
+both()

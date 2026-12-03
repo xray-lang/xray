@@ -35,6 +35,7 @@
 #include "xnative_module_state.h"
 #include "base/xmalloc.h"
 #include "base/xchecks.h"
+#include "shared/xr_atomic_order.h"
 #include <string.h>
 
 typedef struct NativeEnvironmentImage {
@@ -62,6 +63,7 @@ struct XrtNativeValues {
     size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
     XrtBackingTypes backings;
     XrtChannelTypes channels;
+    XrtManagedOps *atomic_i64_ops;
     XrtValuePlan *channel_i64, *channel_string;
     NativeEnvironmentImage *images;
     NativeEnvironmentType *environments;
@@ -1361,6 +1363,7 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
     native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
 }
 
+#include "xnative_values_atomic.inc.c"
 #include "xnative_values_channel.inc.c"
 
 static void native_values_retire_managed(struct XrtNativeValues *values) {
@@ -1389,6 +1392,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
         if (code.context) code.drop(code.context);
     }
     xrt_channel_types_drop(&values->channels);
+    xrt_managed_ops_drop(values->atomic_i64_ops);
+    values->atomic_i64_ops = NULL;
     xrt_value_plan_drop(values->channel_i64);
     values->channel_i64 = NULL;
     xrt_value_plan_drop(values->channel_string);

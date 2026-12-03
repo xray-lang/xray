@@ -1,0 +1,16 @@
+fn echo(x: string) -> string { return x }
+fn literal() -> string { return "literal" }
+
+fn example() {
+    var input = "value"
+    input += "-one"
+    const a = go echo(input)
+    const b = go literal()
+    input += "-two"
+    print(await b)
+    print(await a)
+    print(await a)
+    print(input)
+}
+
+example()

@@ -54,4 +54,5 @@ XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 /* Generated C borrows the executing image until the String is published. */
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
+XR_FUNC bool xrt_native_atomic_i64_matches(const XrtManagedHeader *);
 #endif // XNATIVE_VALUES_H

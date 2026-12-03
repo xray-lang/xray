@@ -1,0 +1,20 @@
+const counter = Atomic(0)
+
+fn run() {
+    counter.store(10)
+    counter.add(5, Ordering.Relaxed)
+    print(counter.load())
+    counter.sub(3, Ordering.Release)
+    print(counter.load())
+    print(counter.fetchAdd(100, Ordering.Acquire))
+    print(counter.swap(0, Ordering.AcquireRelease))
+    print(counter.fetchSub(-7, Ordering.SeqCst))
+    print(counter.load())
+
+    counter.store(9223372036854775807)
+    print(counter.fetchAdd(1))
+    print(counter.load())
+    print(counter.fetchSub(1))
+    print(counter.load())
+}
+run()

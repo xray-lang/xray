@@ -18,6 +18,7 @@
 #include "xlir_ownership.h"
 #include "xlir_cell.h"
 #include "../base/xchecks.h"
+#include "shared/xr_atomic_order.h"
 #include "../base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +27,7 @@
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "task_string"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -222,6 +223,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
+        case XR_LIR_ATOMIC_I64_FETCH_ADD: case XR_LIR_ATOMIC_I64_FETCH_SUB: case XR_LIR_ATOMIC_I64_SWAP:
+            return a == XR_LIR_ATOMIC_I64 && b == XR_LIR_I64 && v->bits <= XR_ORDER_SEQ_CST &&
+                (v->type == XR_LIR_I64 || (v->op != XR_LIR_ATOMIC_I64_SWAP && v->type == XR_LIR_UNIT));
+        case XR_LIR_ATOMIC_I64_NEW: return !v->bits && a == XR_LIR_I64 && v->type == XR_LIR_ATOMIC_I64;
+        case XR_LIR_ATOMIC_I64_LOAD: return xr_atomic_read_order(v->bits) && a == XR_LIR_ATOMIC_I64 && v->type == XR_LIR_I64;
+        case XR_LIR_ATOMIC_I64_STORE: return xr_atomic_write_order(v->bits) && a == XR_LIR_ATOMIC_I64 && b == XR_LIR_I64 && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR: return a == XR_LIR_RECEIVER_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
@@ -235,7 +242,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;
             bool text = a == XR_LIR_SENDER_STRING || a == XR_LIR_RECEIVER_STRING;
-            if (text && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) return false;
             XrLirType element = text ? XR_LIR_STRING : XR_LIR_I64;
             XrLirType endpoint = send ? (text ? XR_LIR_SENDER_STRING : XR_LIR_SENDER_I64) :
                 (text ? XR_LIR_RECEIVER_STRING : XR_LIR_RECEIVER_I64);
@@ -249,7 +255,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == a && (a == XR_LIR_ATOMIC_I64 || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_CLASS_ADOPT: {
             XrLirTypeView target;
             return v->operand_count == 1 && xr_lir_type_view(m, v->type, &target) == XR_LIR_OK &&
@@ -265,7 +271,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target.kind == XR_LIR_TYPE_CLASS;
         }
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == XR_LIR_UNIT && (a == XR_LIR_ATOMIC_I64 || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&
@@ -671,7 +677,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             if (!target->parameter_count || !target->parameters ||
                 edge->argument_count != target->parameter_count - 1) return false;
             uint32_t produced = target->parameters[0];
-            if (!produced || produced > f->value_count || f->values[produced - 1].type != XR_LIR_I64) return false;
+            if (!produced || produced > f->value_count || f->values[produced - 1].type != v->type) return false;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + 1];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
@@ -812,7 +818,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                    : equality ? v->predicate != XR_LIR_EQ && v->predicate != XR_LIR_NE
                               : v->predicate != XR_LIR_PREDICATE_NONE)
         goto invalid;
-    if (v->op != XR_LIR_CONST && v->op != XR_LIR_LITERAL_ADDR &&
+    if (!xr_lir_atomic_i64_op(v->op) &&
+        v->op != XR_LIR_CONST && v->op != XR_LIR_LITERAL_ADDR &&
         v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
@@ -936,7 +943,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_type(task) || v->type != (XrLirType)(task == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64)) goto invalid;
+        if (!xr_lir_task_type(task) || v->type != xr_lir_task_payload(task)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
@@ -967,7 +974,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
-            worker->test_error_boundary || worker->error || worker->result != (XrLirType)(v->type == XR_LIR_TASK_UNIT ? XR_LIR_UNIT : XR_LIR_I64) ||
+            worker->test_error_boundary || worker->error || worker->result != xr_lir_task_payload(v->type) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];

@@ -1,0 +1,10 @@
+fn exercise() {
+    var sum: i64 = 0
+    for (i in 0..1000) {
+        const cell = Atomic(i)
+        cell.store(i + 1)
+        sum = sum + cell.load()
+    }
+    print(sum)
+}
+exercise()

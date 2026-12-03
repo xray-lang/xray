@@ -333,6 +333,15 @@ XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, 
  * real Cell/Env owner alive for the complete descriptor lifetime. */
 XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *, uint32_t source_id);
 
+typedef enum XrtAtomicI64Rmw {
+    XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_SUB, XRT_ATOMIC_I64_EXCHANGE
+} XrtAtomicI64Rmw;
+XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *, int64_t operand, XrtAtomicI64Rmw,
+    uint32_t ordering, uint32_t source_id);
+XRAY_API void xrt_native_atomic_i64_new(XrtManagedFrame *, size_t slot, int64_t value, uint32_t source_id);
+XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
+XRAY_API void xrt_native_atomic_i64_store(XrtManagedHeader *, int64_t value, uint32_t ordering, uint32_t source_id);
+
 #ifdef __cplusplus
 }
 #endif

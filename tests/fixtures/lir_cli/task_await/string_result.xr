@@ -1,0 +1,14 @@
+import time
+
+fn slowTask(name: string, delay: i64) -> string {
+    time.sleep(delay)
+    return "${name} done after ${delay}ms"
+}
+fn example() {
+    const fast = go slowTask("fast", 1)
+    const slow = go slowTask("slow", 2)
+    print(await fast)
+    print(await slow)
+    print(await fast)
+}
+example()

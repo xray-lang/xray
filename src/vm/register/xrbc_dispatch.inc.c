@@ -482,6 +482,14 @@ XR_RBC_CASE(TASK_AWAIT) {
         return XR_RBC_OK;
     }
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
+    if (XR_RBC_C() == 2) {
+        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+        if (!activation || activation->depth != stack->depth || activation->awaited_string ||
+            value.kind != XRT_TASK_STRING || !value.string) return XR_RBC_INVALID;
+        if (!xrt_managed_retain(value.string)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        activation->awaited_string = value.string;
+        XR_RBC_NEXT();
+    }
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
