@@ -235,8 +235,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             bool text = a == XR_LIR_SENDER_STRING || a == XR_LIR_RECEIVER_STRING;
             if (text && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) return false;
             XrLirType element = text ? XR_LIR_STRING : XR_LIR_I64;
-            if ((send ? a != (text ? XR_LIR_SENDER_STRING : XR_LIR_SENDER_I64) || b != element :
-                a != (text ? XR_LIR_RECEIVER_STRING : XR_LIR_RECEIVER_I64)) ||
+            XrLirType endpoint = send ? (text ? XR_LIR_SENDER_STRING : XR_LIR_SENDER_I64) :
+                (text ? XR_LIR_RECEIVER_STRING : XR_LIR_RECEIVER_I64);
+            if (a != endpoint || (send && b != element) ||
                 !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
             return send || (fields[0].type == element && variants[0].field_count == 1);
