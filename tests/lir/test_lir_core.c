@@ -2318,8 +2318,57 @@ static void task_owner_protocol(void) {
     }
 }
 
+static void task_owner_branches(void) {
+    enum { RELEASE_AND_JOIN, RELEASE_AND_RETURN, RELEASE_AND_REPEAT, DISAGREE_AT_JOIN, LIVE_BACKEDGE };
+    for (unsigned variant = RELEASE_AND_JOIN; variant <= LIVE_BACKEDGE; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction worker = test_function(m, "worker", NULL, 0, XR_LIR_I64);
+        XrLirBlock body = test_block(m, worker, NULL, 0);
+        OK(xr_lir_set_entry(m, worker, body));
+        test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
+
+        XrLirType flag = XR_LIR_I1;
+        XrLirFunction root = test_function(m, "branch", &flag, 1, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, root, NULL, 0);
+        XrLirBlock producer = test_block(m, root, NULL, 0);
+        XrLirBlock yes = test_block(m, root, NULL, 0), no = test_block(m, root, NULL, 0);
+        OK(xr_lir_set_entry(m, root, entry));
+        test_branch(m, entry, producer, NULL, 0);
+        XrLirValue task, condition;
+        OK(xr_lir_function_parameter(m, root, 0, &condition));
+        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+        OK(xr_lir_emit_value(m, producer, &spawn, &task));
+        XrLirInstruction choose = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition,
+            .operand_count=1, .edges={{.target=yes}, {.target=no}}, .edge_count=2};
+        OK(xr_lir_set_terminator(m, producer, &choose));
+
+        XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
+        OK(xr_lir_emit_effect(m, yes, &release));
+        if (variant != DISAGREE_AT_JOIN && variant != LIVE_BACKEDGE)
+            OK(xr_lir_emit_effect(m, no, &release));
+        if (variant == RELEASE_AND_JOIN || variant == DISAGREE_AT_JOIN) {
+            XrLirBlock join = test_block(m, root, NULL, 0);
+            test_branch(m, yes, join, NULL, 0);
+            test_branch(m, no, join, NULL, 0);
+            test_return(m, join, (XrLirValue){0});
+        } else {
+            test_return(m, yes, (XrLirValue){0});
+            if (variant == RELEASE_AND_RETURN) test_return(m, no, (XrLirValue){0});
+            else test_branch(m, no, producer, NULL, 0);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant == DISAGREE_AT_JOIN || variant == LIVE_BACKEDGE) {
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "incoming task owners disagree at join"));
+        } else CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     task_owner_protocol();
+    task_owner_branches();
     range_catalog_receivers();
     callable_type_owners();
     callable_type_rejections();

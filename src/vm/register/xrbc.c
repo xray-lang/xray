@@ -23,6 +23,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
 #include "xray_native_channel.h"
+#include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
 #include "runtime/native/xnative_class_array.h"
@@ -88,6 +89,8 @@ typedef struct {
     XrRbcExecution *task_owner;
     XrtSingleScheduler *scheduler;
     XrtTaskId task_wait;
+    uint32_t task_wait_source;
+    XrtChannelI64Wait channel_wait;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -616,6 +619,32 @@ static XrRbcRegister *xr_rbc_cell(XrRbcStack *stack, const XrRbcModule *module,
 #include "xrbc_aggregate_execute.inc.c"
 #include "xrbc_aggregate_call.inc.c"
 #include "xrbc_owned_function.inc.c"
+/* A pending channel operation owns the endpoint and queued message until
+ * this same bytecode word resumes. Keep only the token in the activation:
+ * a result register or typed value home may move between VM calls. */
+static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
+    bool send, int64_t *value, XrtChannelResult *outcome, uint32_t source) {
+    XrtChannelI64Result result;
+    if (stack->channel_wait.ready) {
+        result = xrt_native_channel_i64_finish(&stack->channel_wait, source);
+    } else {
+        result = send ? xrt_native_channel_i64_send_begin(endpoint, *value, &stack->channel_wait, source) :
+            xrt_native_channel_i64_recv_begin(endpoint, &stack->channel_wait, source);
+        if (stack->channel_wait.ready) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->channel_wait.ready;
+            stack->task_wait_source = source;
+            return false;
+        }
+    }
+    if (send) *outcome = XRT_CHANNEL_SENT;
+    else if (result.tag == 0) {
+        *outcome = XRT_CHANNEL_VALUE;
+        *value = result.value;
+    } else *outcome = XRT_CHANNEL_CLOSED;
+    return true;
+}
+
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, uint32_t worker, XrtValueKind kind, const XrtManagedHeader *,
     uint32_t source, XrtTaskId *empty);
 #include "xrbc_value_execute.inc.c"
@@ -933,20 +962,31 @@ static void xr_rbc_dispatch_task(void *context) {
         execution->pending->locations, &execution->pending->value, execution->entries);
 }
 
+static void rbc_root_complete_waits(void *context) {
+    XrRbcExecution *execution = context;
+    do {
+        XrtTaskResult completed = {0};
+        rbc_task_status(xrt_single_await(execution->stack.scheduler,
+            execution->stack.task_wait, &completed), execution->stack.task_wait_source);
+        xr_rbc_dispatch_task(execution);
+    } while (execution->pending->status == XR_RBC_OK && execution->stack.task_wait);
+}
+
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
     if (!execution->stack.task_owner) execution->stack.task_owner = execution;
-    do {
-        xr_rbc_dispatch_task(execution);
-        if (execution->pending->status != XR_RBC_OK || !execution->stack.task_wait) return;
-        XrtTaskResult completed = {0};
-        rbc_task_status(xrt_single_await(execution->stack.scheduler,
-            execution->stack.task_wait, &completed), 0);
-        /* The parked VM activation owns its existing registers. Redispatch the
-         * await word to observe the published result and its original location. */
-    } while (true);
+    xr_rbc_dispatch_task(execution);
+    if (execution->pending->status != XR_RBC_OK || !execution->stack.task_wait) return;
+
+    /* The embedded boundary destroys its scheduler before returning to the
+     * VM. Revoke any root registration while that scheduler is still live,
+     * including when a failed drive unwinds without re-entering the word. */
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(rbc_root_complete_waits, execution, &failure);
+    xrt_native_channel_i64_wait_drop(&execution->stack.channel_wait);
+    if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
 static void rbc_task_drop(void *frame) {
@@ -1057,6 +1097,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, uint32_t worker
 }
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {
+    xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xr_rbc_values_free(stack);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);

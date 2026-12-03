@@ -177,6 +177,7 @@ typedef struct LowerFunction {
     const XrXirFunction *source;
     XrLirFunction function;
     bool local_tasks;
+    uint32_t task_prefix;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     XrLirBlock *blocks, *exits;
     XrLirBlock active_entry;
@@ -834,6 +835,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CALL:
         case XR_XIR_GO:
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
+        case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
@@ -1726,14 +1728,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
-            if (worker->parameter_count != 1 || worker->consume_parameter_count ||
-                c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
+            if (worker->parameter_count != 1 || worker->consume_parameter_count)
                 return lower_unsupported(c, "go worker argument type");
             uint32_t value = f->operands[op->args[0] + a];
             if (xr_lir_channel_endpoint(lower_type(c, worker->parameters[a])) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
-            if (!argument || argument->op != XR_XIR_COPY ||
+            if (c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
                 lower_array_element(c, worker->parameters[a]) != XR_LIR_I64 ||
                 argument->type != worker->parameters[a])
                 return lower_unsupported(c, "go worker argument type");
@@ -2613,11 +2614,11 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
     return crossing;
 }
 
-/* In the admitted linear task body the immediately preceding block dominates
+/* In the linear entry prefix the immediately preceding block dominates
  * its successor. A read of a scalar local or task binding can retain that SSA
  * identity across await; the continuation spills it only when it is live. */
 static bool lower_task_local(const LowerFunction *f, uint32_t block, uint32_t cell) {
-    return f->local_tasks && f->next[block] && (f->cell_types[cell] == XR_LIR_TASK_I64 ||
+    return f->next[block] && f->next[block] < f->task_prefix && (f->cell_types[cell] == XR_LIR_TASK_I64 ||
         lir_pod_scalar(f->cell_types[cell]) < XR_POD_SCALAR_COUNT);
 }
 
@@ -2966,6 +2967,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     XrLirOp channel = XR_LIR_OP_INVALID;
     switch (op->op) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
+    case XR_XIR_CHANNEL_SEND: channel = XR_LIR_CHANNEL_SEND; break;
+    case XR_XIR_CHANNEL_RECV: channel = XR_LIR_CHANNEL_RECV; break;
     case XR_XIR_CHANNEL_TRY_SEND: channel = XR_LIR_CHANNEL_TRY_SEND; break;
     case XR_XIR_CHANNEL_TRY_RECV: channel = XR_LIR_CHANNEL_TRY_RECV; break;
     case XR_XIR_CHANNEL_CAPACITY: channel = XR_LIR_CHANNEL_CAPACITY; break;
@@ -2975,7 +2978,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (channel) {
         XrLirValue args[2];
-        bool send = channel == XR_LIR_CHANNEL_TRY_SEND;
+        bool send = channel == XR_LIR_CHANNEL_TRY_SEND || channel == XR_LIR_CHANNEL_SEND;
         const uint32_t *inputs = send ? &f->source->operands[op->args[0]] : op->args;
         uint32_t count = send ? 2 : 1;
         if (send && op->args[1] != count) return lower_unsupported(c, "non-i64 channel message");
@@ -4188,21 +4191,36 @@ static bool lower_directory_loop_exit(LowerFunction *f, uint32_t b, const XrLirI
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guard));
 }
 
-/* A straight-line local spawn has one owner from publication to the final
- * return. SSA reads of an immutable local and repeated awaits borrow it. */
+/* Owners published along the common entry prefix dominate every normal
+ * return. Branches and loops after the last spawn may borrow these owners,
+ * provided no edge re-enters their construction. */
 static bool lower_local_task_owners(LowerFunction *f) {
-    for (uint32_t i = 0; i < f->source->instruction_count; ++i)
-        f->local_tasks |= f->source->instructions[i].op == XR_XIR_GO;
+    const XrXirFunction *source = f->source;
+    for (uint32_t i = 0; i < source->instruction_count; ++i)
+        f->local_tasks |= source->instructions[i].op == XR_XIR_GO;
     if (!f->local_tasks) return true;
+    uint32_t prefix = f->ordered;
+    uint32_t required = 0;
     for (uint32_t n = 0; n < f->ordered; ++n) {
         uint32_t b = f->order[n];
-        const XrXirInstruction *term = lower_term(f->owner, f->source, b);
+        XrXirBlock block = source->blocks[b];
+        for (uint32_t i = 0; i < block.count; ++i)
+            if (source->instructions[block.first + i].op == XR_XIR_GO) required = n + 1;
+        const XrXirInstruction *term = lower_term(f->owner, source, b);
         if (!term) return false;
-        if (n + 1 == f->ordered && term->op == XR_XIR_RETURN) continue;
-        if (n + 1 == f->ordered || (term->op != XR_XIR_JUMP && term->op != XR_XIR_TASK_AWAIT) ||
-            term->targets[0] != f->order[n + 1])
-            return lower_unsupported(f->owner, "task owner across branching or cyclic control flow");
+        if (term->op == XR_XIR_RETURN) continue;
+        if (term->op != XR_XIR_JUMP && term->op != XR_XIR_TASK_AWAIT && term->op != XR_XIR_BRANCH)
+            return lower_unsupported(f->owner, "task owner across an exceptional exit");
+        uint32_t count = lower_edge_count(f->owner, term);
+        if (count != 1 && n + 1 < prefix) prefix = n + 1;
+        for (uint32_t e = 0; e < count; ++e) {
+            uint32_t target = f->next[term->targets[e]];
+            if (target <= n && target < prefix) prefix = target;
+        }
     }
+    if (required > prefix)
+        return lower_unsupported(f->owner, "conditional or repeated task owner construction");
+    f->task_prefix = prefix;
     return true;
 }
 

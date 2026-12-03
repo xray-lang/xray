@@ -1971,6 +1971,15 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     if (status!=XRT_MANAGED_OK) return status;
     XrtManagedHeader *endpoint=(XrtManagedHeader *)borrowed;
     switch (access.operation) {
+    case XR_RBC_VALUE_CHANNEL_SEND: {
+        int64_t value;
+        memcpy(&value,&rbc_value_register(stack,activation,access.other)->bits,sizeof(value));
+        XrtChannelResult outcome;
+        if (!rbc_channel_i64_block(stack,endpoint,true,&value,&outcome,source)) return XRT_MANAGED_OK;
+        if (outcome!=XRT_CHANNEL_SENT) return XRT_MANAGED_ARGUMENT;
+        rbc_value_register(stack,activation,access.result)->bits=0;
+        return XRT_MANAGED_OK;
+    }
     case XR_RBC_VALUE_CHANNEL_CLOSE:
         xrt_native_channel_close(endpoint,source); return XRT_MANAGED_OK;
     case XR_RBC_VALUE_CHANNEL_CAPACITY:
@@ -1989,7 +1998,13 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     if (status!=XRT_MANAGED_OK) return status;
     int64_t number=0;
     uint32_t tag;
-    if (access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV)
+    bool receive=access.operation==XR_RBC_VALUE_CHANNEL_RECV || access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV;
+    if (access.operation==XR_RBC_VALUE_CHANNEL_RECV) {
+        XrtChannelResult outcome;
+        if (!rbc_channel_i64_block(stack,endpoint,false,&number,&outcome,source)) return XRT_MANAGED_OK;
+        if (outcome!=XRT_CHANNEL_VALUE && outcome!=XRT_CHANNEL_CLOSED) return XRT_MANAGED_ARGUMENT;
+        tag=outcome==XRT_CHANNEL_VALUE ? 0u : 3u;
+    } else if (receive)
         tag=xrt_native_channel_i64_try_recv(endpoint,&number,source);
     else {
         memcpy(&number,&rbc_value_register(stack,activation,access.other)->bits,sizeof(number));
@@ -1997,7 +2012,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     }
     memset(out.address,0,sum->size);
     out.address[sum->sum_tag]=(uint8_t)tag;
-    if (access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV && !tag)
+    if (receive && !tag)
         memcpy(out.address+activation->image->slots[sum->first_field].offset,&number,sizeof(number));
     return XRT_MANAGED_OK;
 }
@@ -2051,10 +2066,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_CLOSE) {
+    if (access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV) {
         XrtManagedStatus status=rbc_channel_step(module,stack,activation,access,source);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-        stack->frames[stack->depth-1].pc=pc;
+        stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
