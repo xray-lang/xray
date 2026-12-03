@@ -9,15 +9,16 @@
 
 static unsigned sends, receives, pending, spills, finishes, ordinary_frames;
 
-static XrtChannelI64Result observed_send(XrtManagedHeader *endpoint, int64_t value,
+static XrtChannelI64Result observed_send(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint, int64_t value,
     XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_send_begin(endpoint, value, wait, source);
+    XrtChannelI64Result result = xrt_native_channel_i64_send_begin(tasks, endpoint, value, wait, source);
     ++sends;
     if (wait->ready) ++pending;
     return result;
 }
-static XrtChannelI64Result observed_recv(XrtManagedHeader *endpoint, XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(endpoint, wait, source);
+static XrtChannelI64Result observed_recv(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint,
+    XrtChannelI64Wait *wait, uint32_t source) {
+    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(tasks, endpoint, wait, source);
     ++receives;
     if (wait->ready) ++pending;
     return result;
@@ -31,9 +32,9 @@ static XrtChannelI64Result observed_finish(XrtChannelI64Wait *wait, uint32_t sou
     return xrt_native_channel_i64_finish(wait, source);
 }
 static XrtChannelI64Result observed_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtManagedFrame **parked, XrtManagedRoot **root, XrtManagedFrameLocations *homes, uint32_t source) {
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
     ++finishes;
-    return xrt_native_channel_i64_resume(wait, dependency, parked, root, homes, source);
+    return xrt_native_channel_i64_resume(wait, dependency, root, parked, homes, source);
 }
 static void *observed_frame(size_t size, uint32_t source) {
     ++ordinary_frames;

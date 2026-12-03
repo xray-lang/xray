@@ -14,6 +14,11 @@ extern "C" {
 #endif
 
 typedef uint32_t XrtTaskId;
+/* The task scheduler of the execution running on this thread. A task never
+ * moves to another scheduler, so a step may keep it across suspensions and
+ * pass it to the operations that park the running task. */
+typedef struct XrtSingleScheduler XrtSingleScheduler;
+XRAY_API XrtSingleScheduler *xrt_native_task_scheduler(void);
 /* A positive sleep owns its timer and one ready promise until finish or
  * unwind. A zero duration completes inline and leaves the token empty. */
 typedef struct XrtSleepWait {

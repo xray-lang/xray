@@ -52,9 +52,12 @@ typedef struct XrtExecutionBinding {
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
+XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 
-XR_FUNC XrtSingleScheduler *xrt_execution_tasks(void) {
-    return current_execution ? current_execution->tasks : NULL;
+/* The scheduler of the bound execution is mirrored for direct reads. */
+static void bind_execution(const XrtExecutionBinding *binding) {
+    current_execution = binding;
+    xrt_bound_tasks = binding ? binding->tasks : NULL;
 }
 
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot run,
@@ -75,10 +78,10 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         previous_values = xrt_value_root_bind((XrtValueBinding){values, step.map.count});
     }
     bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
-    current_execution = &step;
+    bind_execution(&step);
     bool completed = false;
     if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
-    current_execution = step.previous;
+    bind_execution(step.previous);
     if (step.tasks) step.tasks->native_cancel_mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
     return completed;
@@ -104,16 +107,16 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     loop.target = &target;
     XrtSingleScheduler *tasks = loop.tasks;
     bool previous_mask = tasks && tasks->native_cancel_mask;
-    current_execution = &loop;
+    bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
         if (tasks) tasks->native_cancel_mask = previous_mask;
         if (!caught(context, failure)) {
-            current_execution = loop.previous;
+            bind_execution(loop.previous);
             xrt_execution_rethrow_take(failure);
         }
     }
     body(context);
-    current_execution = loop.previous;
+    bind_execution(loop.previous);
     if (tasks) tasks->native_cancel_mask = previous_mask;
 }
 
@@ -527,7 +530,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtExecutionBinding binding = {.map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
-    current_execution = &binding;
+    bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
@@ -543,7 +546,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     if (hooks.retirement && hooks.retirement->retiring)
         hooks.retirement->retiring(hooks.retirement->context);
     XrOsIoStatus retired = xrt_value_root_drain_with(strings, hooks.close_metadata);
-    current_execution = binding.previous;
+    bind_execution(binding.previous);
     (void)xrt_value_root_bind(previous_strings);
     if (result == XRT_EXECUTION_COMPLETED && retired != XR_OS_IO_OK) {
         *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,

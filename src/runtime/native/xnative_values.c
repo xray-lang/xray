@@ -182,13 +182,6 @@ XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
     if (native_values_accepts_work(owner) && owner->managed && owner->managed->root) return owner->managed->root;
     return native_values(source_id)->root;
 }
-XR_FUNC XrtManagedRoot *xrt_value_root_managed(XrtValueRoot *owner, uint32_t source_id) {
-    if (owner && native_values_accepts_work(owner) && owner->managed && owner->managed->root) {
-        XR_DCHECK(owner == xrt_value_root_current(source_id), "an explicit value root is the bound one");
-        return owner->managed->root;
-    }
-    return xrt_native_managed_root(source_id);
-}
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty) {
     XrtValueRoot *owner = xrt_value_root_active();
     if (!empty || *empty || !owner || owner->implicit) return XRT_MANAGED_ARGUMENT;

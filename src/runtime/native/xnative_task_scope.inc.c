@@ -35,7 +35,7 @@ static void cancel_wait(XrtSingleScheduler *s, XrtSingleTask *task) {
         if (revoke) revoke(context);
         if (task->state == TASK_PARKED) {
             ++task->park_epoch;
-            enqueue(s,task);
+            xrt_single_enqueue(s,task);
         }
         return;
     }
@@ -48,7 +48,7 @@ static void cancel_wait(XrtSingleScheduler *s, XrtSingleTask *task) {
     /* Keep the dependency pin through resume, just as in the ready path.
      * Cancellation does not observe its normally published result. */
     task->cancel_resume = true;
-    enqueue(s,task);
+    xrt_single_enqueue(s,task);
     if (dependency->state == TASK_PROMISE && dependency->registration.promise.revoke) {
         XrtTaskFrameDrop revoke = dependency->registration.promise.revoke;
         void *context = dependency->registration.promise.context;
@@ -72,6 +72,10 @@ XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *s, XrtTaskId id, 
     if (!task || !task->owners || task->state == TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     request_cancel(s,task,source,0);
     return XRT_MANAGED_OK;
+}
+
+XRAY_API XrtSingleScheduler *xrt_native_task_scheduler(void) {
+    return xrt_execution_tasks();
 }
 
 XRAY_API bool xrt_native_task_cancel_masked(void) {
@@ -137,7 +141,7 @@ static void scope_release_member(XrtTaskScope *scope, XrtSingleTask *task) {
     task->registration.member.link = NULL;
     task->registration.member.next = NULL;
     --task->pins;
-    retire(scope->scheduler,task);
+    xrt_single_retire(scope->scheduler,task);
 }
 
 static void scope_cancel_members(XrtTaskScope *scope, uint32_t source) {
