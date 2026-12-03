@@ -1453,6 +1453,9 @@ add_library(xray_host_toolchain STATIC src/app/toolchain/xtc_host_toolchain.c
     src/app/toolchain/xtc_discovery.c
     src/base/xio_policy.c src/base/xfileio.c src/os/${XIR_NATIVE_OS}/fs_${XIR_NATIVE_OS}.c)
 target_link_libraries(xray_host_toolchain PUBLIC xray_toolchain_process xray_xir_target)
+if(WIN32)
+    target_link_libraries(xray_host_toolchain PRIVATE shell32 ole32 uuid)
+endif()
 target_include_directories(xray_host_toolchain PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(xray_host_toolchain PUBLIC c_std_11)
 set_target_properties(xray_host_toolchain PROPERTIES C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

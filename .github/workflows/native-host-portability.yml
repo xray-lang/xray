@@ -364,6 +364,12 @@ jobs:
         run: |
           chcp 65001 >nul
           python scripts/ci_build_log.py --log current-evidence/workspace-restricted-compiler.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_restricted_compiler$"
+      - name: Verify installed Windows MSVC and leased linker inputs
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          python scripts/ci_build_log.py --log current-evidence/workspace-installed-msvc.log -- ctest --test-dir build --output-on-failure --no-tests=error -R "^workspace_installed_msvc$"
       - name: Verify Windows compiler transitive header invalidation
         if: runner.os == 'Windows'
         shell: cmd
