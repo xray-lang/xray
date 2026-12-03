@@ -200,8 +200,45 @@ static void suspend_frame_locations(void) {
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     fixture_finish(&fixture);
 }
+/* Park is the leaf-wait detach: the same ownership transfer as suspend,
+ * including its structural rejections, without the release-mode token scan. */
+static void park_frame_locations(void) {
+    Fixture fixture; fixture_init(&fixture);
+    XrtBillingStats baseline=xrt_billing_owner_stats(fixture.billing);
+    XrtManagedRoot *root=NULL;
+    OK(xrt_managed_root_new(fixture.billing,&root));
+    XrtManagedFrameSpec spec={.slot_count=2,.payload_size=sizeof(uint64_t),.payload_alignment=alignof(uint64_t)};
+    XrtManagedFrameLocations view={0},resumed={0};
+    OK(xrt_managed_frame_enter_locations(root,&spec,&view));
+    *(uint64_t *)view.payload=43;
+    XrtManagedHeader *value=make_value(&fixture,72), *original=value, *borrow=NULL;
+    OK(xrt_managed_slot_adopt(view.frame,0,&value));
+    XrtManagedFrame *owned=NULL,*above=NULL;
+    OK(xrt_managed_frame_enter(root,1,&above));
+    BAD(xrt_managed_frame_park(root,view.frame,&owned));
+    CHECK(!owned);
+    OK(xrt_managed_frame_leave(root,above));
+    xrt_billing_owner_fail_after(fixture.billing,0);
+    OK(xrt_managed_frame_park(root,view.frame,&owned));
+    CHECK(owned==view.frame);
+    BAD(xrt_managed_frame_park(root,view.frame,&owned));
+    OK(xrt_managed_frame_resume(root,&owned,&resumed));
+    CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
+        *(uint64_t *)resumed.payload==43);
+    OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));
+    CHECK(borrow==original);
+    OK(xrt_managed_frame_park(root,resumed.frame,&owned));
+    OK(xrt_managed_root_destroy(&root));
+    CHECK(fixture.audit.count==0);
+    OK(xrt_managed_frame_discard(&owned));
+    CHECK(!owned && fixture.audit.count==1 && fixture.audit.events[0]==72);
+    xrt_billing_owner_fail_after(fixture.billing,SIZE_MAX);
+    same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
+    fixture_finish(&fixture);
+}
 static void canonical_frame_locations(void) {
     suspend_frame_locations();
+    park_frame_locations();
     canonical_locations_live();
     canonical_locations_rejections();
     puts("canonical Frame locations: actual bindings, live tokens, callback busy and atomic failure PASS");

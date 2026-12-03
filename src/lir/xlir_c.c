@@ -65,6 +65,9 @@ typedef struct LirC {
     struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled; } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
+    /* Leaf waits of this task body detach its managed frame instead of
+     * leaving it, so every owner stays in place across the suspension. */
+    bool task_parks_frame;
     bool tasks, channels, explicit_checkpoint;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
