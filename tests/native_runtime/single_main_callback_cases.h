@@ -23,7 +23,7 @@ typedef struct MainCallbackProbe {
     XrtManagedFrame *driver;
     XrtManagedHeader *driver_value, *panic_message;
     unsigned invoked, c_returns;
-    bool outer_returned, nested_returned, host_entered, worker_left, hosted;
+    bool outer_returned, nested_returned, reentrant_returned, host_entered, worker_left, hosted;
 } MainCallbackProbe;
 
 typedef struct MainCallbackThunk {
@@ -67,6 +67,7 @@ static void main_widget_handler(void *context) {
     }
     if (call->event->value == 7) {
         xrt_main_reentrant_call(fake_widget_emit_nested,probe);
+        probe->reentrant_returned = true;
         CHECK(probe->nested_returned);
         xrt_arithmetic_panic(422,1);
     }
@@ -119,7 +120,7 @@ static void main_callback_reentrant(void *unused) {
     main_callback_probe_begin(&probe);
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_execution_task_guard(fake_widget_run_reentrant,&probe,&failure));
-    CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.nested_returned);
+    CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.nested_returned && probe.reentrant_returned);
     main_callback_probe_finish(&probe,&failure);
 }
 
@@ -159,7 +160,8 @@ static void fake_widget_loop(MainCallbackProbe *probe) {
     xr_cond_broadcast(&probe->loop.change);
     xr_mutex_unlock(&probe->loop.lock);
     CHECK(fake_widget_emit(probe,5) == 6);
-    CHECK(fake_widget_emit(probe,-1) == -99);
+    CHECK(fake_widget_emit(probe,7) == -99);
+    CHECK(probe->nested_returned && !probe->reentrant_returned);
     CHECK(!probe->loop.quits);
     main_host_probe_posts(&probe->loop,1);
     CHECK(!xrt_main_drain(UINT64_C(2000000)) && probe->loop.quits == 1);
@@ -186,10 +188,33 @@ static void main_callback_hosted(void *unused) {
     CHECK(xr_thread_join(observer,NULL) == 0);
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_execution_task_guard(main_callback_uninstall,NULL,&failure));
-    CHECK(probe.invoked == 2 && probe.c_returns == 3 && probe.loop.quits == 1);
+    CHECK(probe.invoked == 3 && probe.c_returns == 4 && probe.loop.quits == 1);
     main_callback_probe_finish(&probe,&failure);
     CHECK(xrt_native_task_await(worker,1).value == 42);
     xrt_native_task_release(worker,1);
+}
+
+static XrtTaskStep main_callback_guest(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)context; (void)role; (void)args;
+    CHECK(!count && xrt_native_task_is_main());
+    main_callback_reentrant(NULL);
+    return (XrtTaskStep){.result.value=42};
+}
+
+static void main_callback_hosted_guest(void *unused) {
+    (void)unused;
+    MainHostProbe loop = {0};
+    main_host_probe_init(&loop);
+    XrtTaskId task = 0;
+    CHECK(xrt_single_spawn_main_at(xrt_execution_tasks(),main_callback_guest,NULL,0,NULL,0,1,&task) ==
+        XRT_MANAGED_OK);
+    main_host_probe_install(&loop);
+    main_host_probe_posts(&loop,1);
+    CHECK(!xrt_main_drain(UINT64_MAX) && !loop.quits);
+    xrt_main_uninstall();
+    CHECK(xrt_native_task_await(task,1).value == 42);
+    xrt_native_task_release(task,1);
+    main_host_probe_destroy(&loop);
 }
 
 static void *main_callback_wrong_thread(void *context) {

@@ -39,7 +39,7 @@ XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *con
         return;
     }
     XrtMainFailure failure = {0};
-    XrtMainForeignCall scope = {.scheduler=s,.failure=pool && pool->host ? &pool->host->failure : &failure};
+    XrtMainForeignCall scope = {.scheduler=s,.failure=&failure};
     main_foreign_call = &scope;
     foreign_call(context);
     main_foreign_call = outer;
@@ -102,12 +102,14 @@ XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, v
     bool acquired = main_callback_acquire(pool,thread);
     XrtMainHost *host = pool ? pool->host : NULL;
     const XrtMainForeignCall *scope = main_foreign_call;
-    XrtMainFailure *pending = host ? &host->failure :
-        scope && scope->scheduler == s ? scope->failure : NULL;
+    /* A guest call has a safe return point even during a host drain. */
+    XrtMainFailure *pending = scope && scope->scheduler == s ? scope->failure :
+        host ? &host->failure : NULL;
     if (!pending || (pool && pool->owner != thread) || !xrt_native_task_is_main())
         main_callback_abort(name," has no reentrant main-domain caller\n");
     bool completed = false;
-    if (!pending->pending && (!host || (!pool->failed && !s->unobserved && s->fault == XRT_MANAGED_OK)))
+    if (!pending->pending && (!host || (!host->failure.pending && !pool->failed &&
+        !s->unobserved && s->fault == XRT_MANAGED_OK)))
         completed = main_callback_body(s,pending,body,context);
     if (acquired) main_callback_release(pool,host);
     return completed;
