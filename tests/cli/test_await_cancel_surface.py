@@ -232,11 +232,7 @@ try { print(try fail()) } catch (e: Failure) { print("propagated") }
 print((try? fail()) == null)
 try { print(try! fail()) } catch panic (p) { print(p.code) }
 ''', "propagated\ntrue\n446\n", 0, ""),
-    "a08_direct_throw_mixed": ('''enum Failure { Bad }
-try { throw Failure.Bad }
-catch (e: Failure) { print("business") }
-catch panic { print("unexpected") }
-''', "business\n", 0, ""),
+    "a08_direct_throw_mixed": invoke_case("a08_direct_throw_mixed"),
     "a10_consumed_sources": invoke_case("a10_consumed_sources"),
     "a11_generic_business": ('''enum Failure { Bad }
 fn maybe() throws(Failure) -> i64 { return 42 }
