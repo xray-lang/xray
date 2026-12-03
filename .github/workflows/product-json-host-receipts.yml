@@ -86,19 +86,7 @@ jobs:
           test -z "$(git status --porcelain)"
           cmake --preset default
           cmake --build build --parallel 4 --target all -- -k 0
-      - name: Record the seven original JSON test roles on Windows
-        if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
-        shell: cmd
-        run: |
-          chcp 65001 >nul
-          set "tools=%GITHUB_WORKSPACE%\harness\.github\product-receipts"
-          python -B "%tools%\measure-json-1303-roles.py" "%GITHUB_WORKSPACE%\product" "%GITHUB_WORKSPACE%\receipts\roles" "%GITHUB_WORKSPACE%\product\tests\regression\13_types\1303_json_type_alias.xr"
-      - name: Record the seven original JSON test roles on macOS
-        if: ${{ !cancelled() && steps.build-macos.outcome == 'success' }}
-        shell: bash
-        run: |
-          tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
-          python -B "$tools/measure-json-1303-roles.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts/roles" "$GITHUB_WORKSPACE/product/tests/regression/13_types/1303_json_type_alias.xr"
+      # The full product collector creates the receipt root before the supplemental collectors.
       - name: Measure fixed cases, real module suites and combined imports on Windows
         if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
         shell: cmd
@@ -112,6 +100,19 @@ jobs:
         run: |
           tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
           python -B "$tools/measure-product.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts" "$PRODUCT_SHA" "$tools/all29.xr"
+      - name: Record the seven original JSON test roles on Windows
+        if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          set "tools=%GITHUB_WORKSPACE%\harness\.github\product-receipts"
+          python -B "%tools%\measure-json-1303-roles.py" "%GITHUB_WORKSPACE%\product" "%GITHUB_WORKSPACE%\receipts\roles" "%GITHUB_WORKSPACE%\product\tests\regression\13_types\1303_json_type_alias.xr"
+      - name: Record the seven original JSON test roles on macOS
+        if: ${{ !cancelled() && steps.build-macos.outcome == 'success' }}
+        shell: bash
+        run: |
+          tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
+          python -B "$tools/measure-json-1303-roles.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts/roles" "$GITHUB_WORKSPACE/product/tests/regression/13_types/1303_json_type_alias.xr"
       - name: Record targeted JSON tests and frozen inputs on Windows
         if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
         shell: cmd
