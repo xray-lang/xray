@@ -92,6 +92,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
+| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **内置 enum**
@@ -1245,6 +1246,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
+| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**

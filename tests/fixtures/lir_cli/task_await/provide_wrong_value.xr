@@ -1,0 +1,3 @@
+const first = TaskLocal<string>("root")
+const second = TaskLocal<i64>(0)
+provide first = "inner", second = "bad" { print(42) }
