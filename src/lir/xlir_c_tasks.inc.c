@@ -219,7 +219,7 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
 static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c->task_parks_frame = false;
-    c->task_parks_records = false;
+    c->task_parks_aggregates = false;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64 && !c_task_borrowed_parameter(c, f->parameters[p]) &&
@@ -310,11 +310,16 @@ static void c_task_frame(LirC *c) {
         uint32_t owners = c_task_channel_owners(c, type);
         bool channel_record = owners && c->homes && c->homes->values[id].owner_count == owners &&
             !c->homes->values[id].parameter;
-        if (inline_record && c->task_live[id].spilled && !owners && c->homes &&
-            c->homes->values[id].owner_count && !c->homes->values[id].parameter &&
-            !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX) {
-            c->task_live[id].parked_record = true;
-            c->task_parks_records = true;
+        /* Keep the aggregate tag, payload bytes and registered owners in the
+         * same managed frame until the suspended activation is reattached. */
+        bool aggregate = type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
+            (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
+             shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD);
+        if (aggregate && c->task_live[id].spilled && !owners && c->homes &&
+            (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
+            !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX) {
+            c->task_live[id].parked_aggregate = true;
+            c->task_parks_aggregates = true;
             continue;
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
@@ -326,7 +331,7 @@ static void c_task_frame(LirC *c) {
         if (c->task_live[id].spilled)
             c_format(c, "    %s v%" PRIu32 ";\n", c_type(c, type), id);
     }
-    c->task_parks_frame |= c->task_parks_records;
+    c->task_parks_frame |= c->task_parks_aggregates;
     if (managed && (group || c->task_parks_frame)) c_text(c, "    XrtManagedFrame *owned; XrtManagedRoot *root;\n");
     c_format(c, "} XrlTaskFrame%" PRIu32 ";\nstatic void xrl_task_drop%" PRIu32 "(void *saved) {\n"
         "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id, c->function.id, c->function.id);
@@ -372,7 +377,7 @@ static void c_task_dispatch(LirC *c) {
             ++pc;
             c_format(c, "        if (frame->pc == %" PRIu32 ") {\n", pc);
             for (uint32_t id = 1; id <= f->value_count; ++id)
-                if (c_task_spilled(c, id, pc) && !c->task_live[id].parked_record && !c_task_managed_leaf(f->values[id - 1].type) &&
+                if (c_task_spilled(c, id, pc) && !c->task_live[id].parked_aggregate && !c_task_managed_leaf(f->values[id - 1].type) &&
                     !c_task_channel_owners(c, f->values[id - 1].type)) {
                     c_text(c, "            ");
                     c_value(c, id);
@@ -472,7 +477,7 @@ static void c_task_save_frame(LirC *c, uint32_t site);
 static void c_task_resume_homes(LirC *c, uint32_t site);
 
 static void c_task_save(LirC *c, uint32_t site) {
-    if (c->task_parks_records) { c_task_save_frame(c, site); return; }
+    if (c->task_parks_aggregates) { c_task_save_frame(c, site); return; }
     c_task_held_views(c, false);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
@@ -511,7 +516,7 @@ static void c_task_save(LirC *c, uint32_t site) {
 }
 
 static void c_task_restore_values(LirC *c, uint32_t site) {
-    if (c->task_parks_records) { c_task_resume_homes(c, site); return; }
+    if (c->task_parks_aggregates) { c_task_resume_homes(c, site); return; }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     bool restored_frame = false;
     for (uint32_t id = 1; id <= f->value_count; ++id) {
@@ -572,7 +577,7 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
                 "            frame->v%" PRIu32 " = ", site, id);
             c_value(c, id);
             c_text(c, ";\n        }\n");
-        } else if (!c_task_owned_leaf(c, id) && !c->task_live[id].parked_record) {
+        } else if (!c_task_owned_leaf(c, id) && !c->task_live[id].parked_aggregate) {
             c_format(c, "        frame->v%" PRIu32 " = ", id);
             c_value(c, id);
             c_text(c, ";\n");
@@ -822,7 +827,7 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
     for (uint32_t id=1; id <= f->value_count; ++id) {
         if (!c_task_spilled(c,id,c->task_pc)) continue;
         XrLirType type=f->values[id-1].type;
-        if (!c->task_live[id].parked_record && !c_task_channel_owners(c,type) && !c_task_owned_leaf(c,id) && !c_task_borrowed_parameter(c,id)) {
+        if (!c->task_live[id].parked_aggregate && !c_task_channel_owners(c,type) && !c_task_owned_leaf(c,id) && !c_task_borrowed_parameter(c,id)) {
             c_format(c,"      frame->v%u = ",id); c_value(c,id); c_text(c,";\n");
         }
     }
