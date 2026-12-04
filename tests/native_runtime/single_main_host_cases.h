@@ -80,6 +80,7 @@ static void main_host_install_from_root_step(void *context) {
     CHECK(!xrt_task_dispatch && !xrt_main_drain(0));
     xrt_main_uninstall();
     CHECK(!xrt_task_dispatch);
+    CHECK(xrt_native_task_await(probe.promise,1).value == 11);
     xrt_native_task_release(probe.promise,1);
     main_host_probe_destroy(&probe);
 }
