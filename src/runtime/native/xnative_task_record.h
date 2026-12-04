@@ -85,10 +85,13 @@ static inline void xrt_single_clear_park(XrtSingleTask *t) {
 static inline bool xrt_single_cancel_masked(const XrtSingleScheduler *s) {
     return s && (s->current ? s->current->native_cancel_mask : s->root_cancel_mask);
 }
+static inline bool *xrt_single_cancel_mask_slot(XrtSingleScheduler *s) {
+    if (!s) return NULL;
+    return s->current ? &s->current->native_cancel_mask : &s->root_cancel_mask;
+}
 static inline void xrt_single_set_cancel_mask(XrtSingleScheduler *s, bool masked) {
-    if (!s) return;
-    if (s->current) s->current->native_cancel_mask = masked;
-    else s->root_cancel_mask = masked;
+    bool *slot = xrt_single_cancel_mask_slot(s);
+    if (slot) *slot = masked;
 }
 static inline bool xrt_single_cancel_due(const XrtSingleScheduler *s) {
     const XrtSingleTask *t = s->current;
