@@ -1,0 +1,97 @@
+import math
+
+fn exponentWidth(exponent: i64) -> i64 {
+    var magnitude = exponent
+    var width = 1
+    if (magnitude < 0) { magnitude = -magnitude; width++ }
+    if (magnitude >= 10) { width++ }
+    if (magnitude >= 100) { width++ }
+    return width
+}
+
+// All bytes were just written as JSON ASCII.
+fn jsonAscii(bytes: Array<u8>) -> string {
+    return try! string.fromUtf8(bytes[:])
+}
+
+// Keep the language formatter's shortest coefficient. Only the decimal-point
+// and exponent layout depend on JSON's requirement to preserve the float kind.
+export fn jsonFiniteFloatToken(value: f64) -> string? {
+    if (!math.isFinite(value)) { return null }
+    const text = string(value)
+    if (value == 0.0) { return text }
+    const bytes = text.bytes()
+    const size = len(bytes)
+    const sign = bytes[0] == 45 ? 1 : 0
+    var first = -1
+    var last = 0
+    var dot = -1
+    var digits = 0
+    var pos = sign
+    while (pos < size && bytes[pos] != 101) {
+        if (bytes[pos] == 46) { dot = digits }
+        else {
+            if (bytes[pos] != 48) {
+                if (first < 0) { first = digits }
+                last = digits
+            }
+            digits++
+        }
+        pos++
+    }
+    var exponent = 0
+    if (pos < size) {
+        pos++
+        const negative = bytes[pos] == 45
+        if (negative || bytes[pos] == 43) { pos++ }
+        while (pos < size) {
+            exponent = exponent * 10 + (bytes[pos] as i64) - 48
+            pos++
+        }
+        if (negative) { exponent = -exponent }
+    }
+    const count = last - first + 1
+    const point = (dot < 0 ? digits : dot) + exponent - first
+    var length = count + 1
+    if (point <= 0) { length = 2 - point + count }
+    if (point >= count) { length = point + 2 }
+    var split = 0
+    for (var k = 1; k <= count; k++) {
+        const e = point - k
+        if (e != 0) {
+            const width = count + 1 + exponentWidth(e) + (k < count ? 1 : 0)
+            if (width < length) { length = width; split = k }
+        }
+    }
+    if (size == sign + length) { return text }
+
+    var output = Array<u8>(sign + length)
+    for (var i = 0; i < len(output); i++) { output[i] = 48 }
+    if (sign != 0) { output[0] = 45 }
+    var base = sign
+    var decimal = point
+    if (split == 0) {
+        if (point <= 0) { output[sign + 1] = 46; base += 2 - point }
+        else { output[sign + point] = 46 }
+    } else {
+        decimal = split
+        var marker = sign + count
+        if (split < count) { output[sign + split] = 46; marker++ }
+        output[marker] = 101
+        var magnitude = point - split
+        if (magnitude < 0) { output[marker + 1] = 45; magnitude = -magnitude }
+        var at = len(output) - 1
+        while (magnitude > 0) {
+            output[at] = (48 + magnitude % 10) as u8
+            magnitude = magnitude / 10
+            at--
+        }
+    }
+    for (var j = 0; j < count; j++) {
+        const digit = first + j
+        const source = sign + digit + (dot >= 0 && digit >= dot ? 1 : 0)
+        const dest = base + j + (decimal > 0 && decimal < count && j >= decimal ? 1 : 0)
+        output[dest] = bytes[source]
+    }
+    return jsonAscii(output)
+}
