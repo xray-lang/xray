@@ -70,6 +70,13 @@ struct XrtScheduler {
     uint64_t suspensions;
     uint64_t main_thread;
     bool disposing, root_cancel_mask, root_woken;
+    /* The program allows its root to continue on any worker. */
+    bool root_roams;
+    /* While a root continuation runs, the root's parked private wakeup it
+     * adopted, if still pending, and the top frame of the root's chain when
+     * it took over, below which its failures never unwind. */
+    struct XrtTask *root_adopted;
+    struct XrtManagedFrame *root_frame_base;
     bool exit_on_blocking_exhaustion;
     /* A register VM execution shares one interpreter owner between its tasks.
      * With more than one processor its ordinary steps take turns; isolated

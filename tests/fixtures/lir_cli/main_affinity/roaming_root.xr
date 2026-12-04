@@ -1,0 +1,58 @@
+import time
+
+// The entry reaches no go(main), so the root may continue on another worker
+// after it first waits. What it sees must not depend on which one.
+const trace = TaskLocal<i64>(7)
+var hits: i64 = 0
+
+fn read() -> i64 { return trace.get() }
+
+fn pause() { time.sleep(1) }
+
+fn tick(n: i64) -> i64 {
+    time.sleep(1)
+    return n + 1
+}
+
+fn label(n: i64) -> string {
+    time.sleep(1)
+    return "label-${n}"
+}
+
+fn middle(n: i64) -> i64 {
+    const t = go tick(n)
+    return await t
+}
+
+fn relay(out: Sender<i64>) {
+    time.sleep(1)
+    print(trace.get())
+    out.send(1)
+}
+
+fn run() {
+    const (tx, rx) = Channel<i64>(0)
+    provide trace = 10 {
+        const first = go pause()
+        await first
+        print(trace.get())
+    }
+    provide trace = 11 {
+        go relay(tx)
+        rx.recv()
+        print(trace.get())
+    }
+    print(trace.get())
+    print(Task.isMain())
+    const inherited = go read()
+    print(await inherited)
+    hits = hits + 1
+    print(middle(40))
+    const name = go label(5)
+    print(await name)
+    hits = hits + 1
+    print(hits)
+    print(Task.isMain())
+}
+
+run()

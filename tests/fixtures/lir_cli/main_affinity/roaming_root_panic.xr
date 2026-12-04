@@ -1,0 +1,12 @@
+import time
+
+fn pause() { time.sleep(1) }
+
+fn run() {
+    const t = go pause()
+    await t
+    print("resumed")
+    assert(false, "after-wait")
+}
+
+run()

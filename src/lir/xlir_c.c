@@ -72,6 +72,9 @@ typedef struct LirC {
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates;
     bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays;
+    /* The entry reaches go(main) or a foreign function that must run on the
+     * main thread, so its root stays on the entry thread. */
+    bool root_pinned;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -139,6 +142,7 @@ static void c_values_helpers(LirC *);
 static void c_values_landing_types(LirC *);
 static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
+static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
 static void c_checked_managed_frame(LirC *);
@@ -627,7 +631,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->callee && v->callee <= c->request->module->function_count) {
         bool root_call = c->function.id == c->request->entry.id && v->op == XR_LIR_CALL;
         c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+        if (c->request->module->functions[v->callee - 1].package_main_only) c->root_pinned = true;
     }
+    if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAIN)) c->root_pinned = true;
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
@@ -2243,6 +2249,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             XR_CHECK(false, "C instruction passed admission");
     }
 }
+/* A root whose entry reaches nothing bound to the main thread may continue
+ * on any worker once it first waits. */
+static void c_root_unpin(LirC *c) {
+    if (c->tasks && !c->root_pinned) c_text(c, "    xrt_native_task_root_unpin();\n");
+}
 static void c_standalone_root(LirC *c, XrLirType result) {
     if (c_managed_leaf(result)) { c_values_root(c); return; }
     const char *type = c_type(c, result);
@@ -2255,6 +2266,7 @@ static void c_standalone_root(LirC *c, XrLirType result) {
         return;
     }
     c_text(c, "static void xrl_invoke(void *context) {\n");
+    c_root_unpin(c);
     if (result == XR_LIR_UNIT)
         c_text(c, "    (void)context;\n    ");
     else
