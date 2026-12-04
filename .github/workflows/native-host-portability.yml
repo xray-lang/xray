@@ -907,7 +907,9 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Thread kernels (TSan)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Under TSan the concurrency and native-runtime labels take about ten
+    # minutes on a fast workstation, nine of them in task_await alone.
+    timeout-minutes: 90
     env:
       TSAN_OPTIONS: halt_on_error=1
       # Red for reasons outside the runtime: a litmus program still uses the
