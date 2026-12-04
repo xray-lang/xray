@@ -60,8 +60,8 @@ typedef struct NativeLiteralTable {
 struct XrtNativeValues {
     XrtBillingOwner *billing;
     XrtManagedRoot *root;
-    NativeLiteralTable *literals;
-    size_t literal_bytes, literal_blocks; /* billing the literal tables hold */
+    XrtLiteralRegistry literals;
+    XrtLiteralRegistry *state_literals;
     XrtBackingTypes backings;
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
@@ -152,7 +152,7 @@ XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
     return native_values_accepts_work(owner) &&
         (!owner->managed || (!owner->managed->root && !owner->managed->backings.string &&
             !owner->managed->images && !owner->managed->environments && !owner->managed->directories &&
-            !owner->managed->literals));
+            !owner->managed->literals.tables));
 }
 XR_FUNC XrtHostDirectory **xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
     if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed) return NULL;
@@ -226,12 +226,17 @@ XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *ro
 XR_FUNCDEF XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *root) {
     return root && root->managed ? root->managed->state : NULL;
 }
+XR_FUNCDEF void xrt_native_values_share_literals_with_state(XrtValueRoot *root, const XrtModuleState *state) {
+    if (root && root->managed && !root->managed->literals.tables)
+        root->managed->state_literals = xrt_module_literal_registry(state, root->managed->billing);
+}
 XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *state,
     const XrtValueImage *image) {
     XR_CHECK(root && root->managed && state && image && !root->managed->state,
         "a prepared native root borrows its one live State and image");
     root->managed->state = state;
     root->managed->state_image = image;
+    xrt_native_values_share_literals_with_state(root, state);
 }
 static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
     const XrtValueImage *source, XrtManagedLease code, const XrtValueImagePlans **output) {
@@ -968,32 +973,53 @@ XRAY_API void xrt_native_string_create(XrtManagedFrame *frame, size_t slot,
 /* A table has at most UINT32_MAX entries, and the runtime only targets hosts
  * whose size_t holds that many pointers' worth of bytes. */
 _Static_assert(SIZE_MAX / sizeof(XrtManagedHeader *) >= UINT32_MAX, "literal table sizes fit size_t");
-static XrtManagedStatus native_literal_table(struct XrtNativeValues *values, const void *key, uint32_t count,
-    NativeLiteralTable **output) {
-    for (NativeLiteralTable *table = values->literals; table; table = table->next)
-        if (table->key == key) {
-            if (table->count != count) return XRT_MANAGED_ARGUMENT;
-            *output = table; return XRT_MANAGED_OK;
-        }
+static XrtLiteralRegistry *native_literal_registry(struct XrtNativeValues *values) {
+    return values->state_literals ? values->state_literals : &values->literals;
+}
+static NativeLiteralTable *find_literal_table(const XrtLiteralRegistry *registry, const void *key) {
+    for (NativeLiteralTable *table = registry->tables; table; table = table->next)
+        if (table->key == key) return table;
+    return NULL;
+}
+static XrtManagedStatus native_literal_table(XrtBillingOwner *billing, XrtLiteralRegistry *registry, const void *key,
+    uint32_t count, NativeLiteralTable **output) {
+    NativeLiteralTable *existing = find_literal_table(registry, key);
+    if (existing) {
+        if (existing->count != count) return XRT_MANAGED_ARGUMENT;
+        *output = existing;
+        return XRT_MANAGED_OK;
+    }
     void *table = NULL, *strings = NULL;
     size_t bytes = (size_t)count * sizeof(XrtManagedHeader *);
-    XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing, sizeof(NativeLiteralTable), &table);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(values->billing, bytes, &strings);
+    XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(NativeLiteralTable), &table);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing, bytes, &strings);
     if (status != XRT_MANAGED_OK) {
-        if (table) xrt_managed_metadata_free(values->billing, table, sizeof(NativeLiteralTable));
+        if (table) xrt_managed_metadata_free(billing, table, sizeof(NativeLiteralTable));
         return status;
     }
+    /* A provider can return after another root has prepared this same set. */
+    existing = find_literal_table(registry, key);
+    if (existing) {
+        xrt_managed_metadata_free(billing, strings, bytes);
+        xrt_managed_metadata_free(billing, table, sizeof(NativeLiteralTable));
+        if (existing->count != count) return XRT_MANAGED_ARGUMENT;
+        *output = existing;
+        return XRT_MANAGED_OK;
+    }
     memset(strings, 0, bytes);
-    *(NativeLiteralTable *)table = (NativeLiteralTable){values->literals, key, count, strings};
-    values->literals = table;
+    *(NativeLiteralTable *)table = (NativeLiteralTable){registry->tables, key, count, strings};
+    registry->tables = table;
+    registry->bytes += sizeof(NativeLiteralTable) + bytes;
+    registry->blocks += 2;
     *output = table;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *owner) {
     XrtBillingStats stats = {0};
     if (owner && owner->managed) {
-        stats.bytes = owner->managed->literal_bytes;
-        stats.blocks = owner->managed->literal_blocks;
+        const XrtLiteralRegistry *registry = native_literal_registry(owner->managed);
+        stats.bytes = registry->bytes;
+        stats.blocks = registry->blocks;
     }
     return stats;
 }
@@ -1007,8 +1033,8 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
     if (status != XRT_MANAGED_OK) return status;
-    XrtBillingStats before = xrt_billing_owner_stats(values->billing);
-    status = native_literal_table(values, key, count, &table);
+    XrtLiteralRegistry *registry = native_literal_registry(values);
+    status = native_literal_table(values->billing, registry, key, count, &table);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *string = table->strings[ordinal - 1];
     if (!string) {
@@ -1024,11 +1050,17 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
             }
         }
         if (status != XRT_MANAGED_OK) return status;
-        table->strings[ordinal - 1] = string;
+        XrtManagedHeader *existing = table->strings[ordinal - 1];
+        if (existing) {
+            xrt_managed_drop(string);
+            string = existing;
+        } else {
+            table->strings[ordinal - 1] = string;
+            const XrtStringBacking *backing = (const XrtStringBacking *)string;
+            registry->bytes += sizeof(*backing) + backing->capacity;
+            ++registry->blocks;
+        }
     }
-    XrtBillingStats after = xrt_billing_owner_stats(values->billing);
-    values->literal_bytes += after.bytes - before.bytes;
-    values->literal_blocks += after.blocks - before.blocks;
     *output = string;
     return XRT_MANAGED_OK;
 }
@@ -1036,9 +1068,10 @@ XR_FUNCDEF XrtManagedStatus xrt_native_literal_find(XrtValueRoot *owner, const v
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed) {
     if (!key || !ordinal || ordinal > count || (length && !bytes) || !borrowed) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *string = NULL;
-    if (native_values_accepts_work(owner) && owner->managed)
-        for (NativeLiteralTable *table = owner->managed->literals; table && !string; table = table->next)
-            if (table->key == key && table->count == count) string = table->strings[ordinal - 1];
+    if (native_values_accepts_work(owner) && owner->managed) {
+        const NativeLiteralTable *table = find_literal_table(native_literal_registry(owner->managed), key);
+        if (table && table->count == count) string = table->strings[ordinal - 1];
+    }
     if (!string) {
         XrtManagedStatus status = native_literal_make(owner, key, count, ordinal, bytes, length, &string);
         if (status != XRT_MANAGED_OK) return status;
@@ -1438,15 +1471,19 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
 #include "xnative_values_atomic.inc.c"
 #include "xnative_values_channel.inc.c"
 
-static void native_values_retire_managed(struct XrtNativeValues *values) {
-    while (values->literals) {
-        NativeLiteralTable *table = values->literals;
-        values->literals = table->next;
+XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry, XrtBillingOwner *billing) {
+    while (registry->tables) {
+        NativeLiteralTable *table = registry->tables;
+        registry->tables = table->next;
         for (uint32_t n = 0; n < table->count; ++n) xrt_managed_drop(table->strings[n]);
-        xrt_managed_metadata_free(values->billing, table->strings, (size_t)table->count * sizeof(*table->strings));
-        xrt_managed_metadata_free(values->billing, table, sizeof(*table));
+        xrt_managed_metadata_free(billing, table->strings, (size_t)table->count * sizeof(*table->strings));
+        xrt_managed_metadata_free(billing, table, sizeof(*table));
     }
-    values->literal_bytes = values->literal_blocks = 0;
+    *registry = (XrtLiteralRegistry){0};
+}
+
+static void native_values_retire_managed(struct XrtNativeValues *values) {
+    xrt_literal_registry_dispose(&values->literals, values->billing);
     XrtManagedStatus status = xrt_managed_root_destroy(&values->root);
     XR_CHECK(status == XRT_MANAGED_OK, "execution retirement runs outside every managed mutation");
     while (values->environments) {
@@ -1473,6 +1510,7 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_backing_types_drop(&values->backings);
     values->state = NULL;
     values->state_image = NULL;
+    values->state_literals = NULL;
 }
 
 XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataCloser close_metadata) {

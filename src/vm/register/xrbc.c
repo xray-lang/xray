@@ -935,7 +935,10 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
     if (status == XRT_MANAGED_OK && inject)
         status = xr_rbc_state_caches(execution->layout, shared_state ? shared_state : execution->state,
             &execution->stack.module_accesses);
-    if (status==XRT_MANAGED_OK) execution->stack.layout=execution->layout;
+    if (status == XRT_MANAGED_OK) {
+        execution->stack.layout = execution->layout;
+        if (execution->state) xrt_native_values_share_literals_with_state(&execution->values, execution->state);
+    }
     return status == XRT_MANAGED_OK ? XR_RBC_OK :
         status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
 }
@@ -1591,6 +1594,7 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     xr_rbc_stack_free(&owned->stack);
     rbc_task_args_drop(owned->task_arguments);
     owned->task_arguments = NULL;
+    xrt_native_values_share_literals_with_state(&owned->values, NULL);
     xrt_module_state_drop(&owned->state);
     XrOsIoStatus status = close_metadata ? xrt_value_root_drain_with(&owned->values, close_metadata) :
         xrt_value_root_drain(&owned->values);

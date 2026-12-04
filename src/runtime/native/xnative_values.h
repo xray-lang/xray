@@ -15,6 +15,12 @@
 #include "os/os_file_metadata.h"
 #include "xray_native_state.h"
 
+typedef struct XrtLiteralRegistry {
+    struct NativeLiteralTable *tables;
+    size_t bytes, blocks;
+} XrtLiteralRegistry;
+XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *, XrtBillingOwner *);
+
 /* Cold execution setup can precede the active source-map/recovery binding.
  * Success lends the one actual billing owner while this outer root is live;
  * no managed frame, backing setup or guest value is created. Failure leaves
@@ -43,9 +49,12 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);
 XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
+/* Borrow just the literal registry, without changing how the VM admits
+ * plans and values through its State. NULL removes the association. */
+XR_FUNC void xrt_native_values_share_literals_with_state(XrtValueRoot *, const XrtModuleState *);
 /* xrt_native_literal_borrow and xrt_native_literal_keep for an explicit
- * execution, reporting failure. key is any stable address naming the literal
- * set and count its size. */
+ * execution, reporting failure. key names the set for the lifetime of its
+ * value root or of the State sharing its bill. count is the set's size. */
 XR_FUNC XrtManagedStatus xrt_native_literal_find(XrtValueRoot *, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed);
 XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFrame *, size_t slot,
