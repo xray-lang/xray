@@ -1634,6 +1634,11 @@ static void multi_report_group(const XrtBlockingReportRow *row, size_t count) {
     }
     (void)xrt_io_write(2, "\n", 1);
 }
+static void count_waiting(XrtScheduler *s, XrtTask *task, void *context) {
+    (void)s;
+    TaskState state = atomic_load_explicit(&task->state, memory_order_relaxed);
+    *(size_t *)context += state == TASK_QUEUED || state == TASK_WAITING || state == TASK_PARKED;
+}
 
 /* Copies the calls in flight and the waiting tasks under the lock, then
  * writes without it: a full stderr pipe must not hold the monitor, which
@@ -1655,8 +1660,7 @@ static void *multi_reporter(void *context) {
             .location=map && source && source <= map->count ? &map->locations[source - 1] : NULL};
     }
     size_t waiting = 0;
-    for (const XrtTask *task = s->live_first; task; task = task->live_next)
-        waiting += task->state == TASK_QUEUED || task->state == TASK_WAITING || task->state == TASK_PARKED;
+    live_each(s, count_waiting, &waiting);
     unsigned limit = multi_limit(s);
     xrt_multi_unlock(m);
     char message[224];
