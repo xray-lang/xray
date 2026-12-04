@@ -7,23 +7,6 @@
  *
  * xcli_lir_package.inc.c - Package-owned scalar C symbols
  */
-static bool native_package_function(const XrLirModule *module, uint32_t ordinal,
-    XrLirFunction *id, XrLirFunctionView *view) {
-    return xr_lir_function_at(module, ordinal, id) == XR_LIR_OK &&
-        xr_lir_function_view(module, *id, view) == XR_LIR_OK &&
-        view->kind == XR_LIR_FUNCTION_EXTERNAL && view->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
-}
-
-static uint32_t native_package_function_count(const XrLirModule *module) {
-    uint32_t count = 0;
-    for (uint32_t f = 0; f < xr_lir_function_count(module); ++f) {
-        XrLirFunction id;
-        XrLirFunctionView view;
-        count += native_package_function(module, f, &id, &view);
-    }
-    return count;
-}
-
 static bool native_package_symbol(const XrLirFunctionView *view) {
     static const char *const keywords[] = {
         "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum",
@@ -95,7 +78,7 @@ static bool native_package_stage(XrCompileResources *resources, const XrCliNativ
     for (uint32_t f = 0; f < xr_lir_function_count(options->module); ++f) {
         XrLirFunction id;
         XrLirFunctionView view;
-        if (!native_package_function(options->module, f, &id, &view)) continue;
+        if (!xr_cli_lir_package_function(options->module, f, &id, &view)) continue;
         if (!native_package_symbol(&view)) {
             fputs("package C symbol requires a portable C identifier\n", stderr);
             goto cleanup;

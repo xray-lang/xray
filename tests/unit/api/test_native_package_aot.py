@@ -41,7 +41,7 @@ def main():
         result = run(str(result_path))
         assert result.returncode == 0 and result.stdout == '42\n', result.stdout + result.stderr
         result = run(xray, 'run', str(entry))
-        assert result.returncode != 0 and 'package C call has no verified VM binding' in result.stderr
+        assert result.returncode != 0 and 'native package VM policy' in result.stderr
 
         published = result_path.read_bytes()
         for source in [b'int unrelated(void) { return 42; }\n',

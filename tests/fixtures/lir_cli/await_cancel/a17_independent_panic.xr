@@ -1,0 +1,11 @@
+enum Failure { Bad }
+fn crash() throws(Failure) -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    tx.close()
+    tx.send(1)
+    return 42
+}
+try { const value = try? crash(); print("unexpected") }
+catch panic (p) { print(p.code) }
+try { const value = try! crash(); print("unexpected") }
+catch panic (p) { print(p.code) }

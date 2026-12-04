@@ -46,7 +46,7 @@ typedef struct LirCConstructedType {
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
-    LIR_C_COMPACT_STEP = 4096u };
+    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -1115,17 +1115,32 @@ static const char *c_callable_step_body(const LirC *c) {
     return c_small_callable_body(f) ? "XRL_STEP_BODY" : "static inline";
 }
 
+static void c_compact_parameters(LirC *c, bool declare) {
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+        c_format(c, declare ? ", int64_t p%" PRIu32 : ", p%" PRIu32, p);
+}
+
 static void c_compact_signature(LirC *c, bool definition) {
     uint32_t id = c->function.id;
     c_format(c, "static int64_t xrl_compact%" PRIu32
         "(void *saved, const XrtTaskResult *resumed, XrlColdStep *out", id);
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
-        c_format(c, ", int64_t p%" PRIu32, p);
+    c_compact_parameters(c, true);
     if (definition) {
         c_text(c, ") {\n    XrtTaskResult dependency = {0};\n    if (saved) dependency = *resumed;\n");
         return;
     }
-    c_format(c, ");\nstatic XrtTaskStep xrl_f%" PRIu32
+    c_text(c, ");\n");
+    if (c_compact_ready_leaf(c, id)) {
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        c_format(c, "static inline int64_t xrl_fresh%" PRIu32 "(XrlColdStep *out", id);
+        c_compact_parameters(c, true);
+        c_text(c, ") {\n");
+        c_compact_leaf_emit(c, f, f->entry, C_COMPACT_LEAF_BLOCKS, 1);
+        c_format(c, "    return xrl_compact%" PRIu32 "(NULL, NULL, out", id);
+        c_compact_parameters(c, false);
+        c_text(c, ");\n}\n");
+    }
+    c_format(c, "static XrtTaskStep xrl_f%" PRIu32
         "(void *saved, XrtTaskResult dependency, const int64_t *args) {\n"
         "    XrlColdStep cold; cold.slow = false;\n    int64_t value = xrl_compact%" PRIu32 "(saved, &dependency, &cold", id, id);
     for (uint32_t p = 0; p < c->view.parameter_count; ++p)
@@ -1791,7 +1806,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
             if (indirect) c_callable_invocation(c, v, site, true);
             else {
-                c_format(c, "xrl_compact%" PRIu32 "(NULL, NULL, &cold", v->callee);
+                c_format(c, c_compact_ready_leaf(c, v->callee) ? "xrl_fresh%" PRIu32 "(&cold" :
+                    "xrl_compact%" PRIu32 "(NULL, NULL, &cold", v->callee);
                 for (uint32_t p = 0; p < v->operand_count; ++p) {
                     c_text(c, ", ");
                     c_value(c, v->operands[p]);

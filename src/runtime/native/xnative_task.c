@@ -158,9 +158,14 @@ static void drop_start_context(TaskStart *start) {
     start->context=NULL;
     drop(context);
 }
+static void task_drop_frame_root(XrtSingleTask *t) {
+    if (t->frame_root) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
+        "an owned task frame root retires outside each native call");
+}
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
+    task_drop_frame_root(t);
     if (xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
     xrt_execution_failure_drop(&t->failure);
     binding_clear(s,&t->bindings);
@@ -333,6 +338,7 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
     return XRT_MANAGED_OK;
 }
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
+    task_drop_frame_root(t);
     t->state=TASK_DONE;
     binding_clear(s,&t->bindings);
     t->completion_order=++s->completions;
@@ -559,7 +565,14 @@ static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {
 }
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     s->current=t;
+    /* Choose at entry: a parked native continuation can name its frame root
+     * when another worker resumes it. VM children bind their own value root. */
+    if (s->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
+    if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
+        "ordinary task steps do not nest the scheduler drive");
     XrtTaskStep next=invoke(s,t);
+    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
+        "a task step restores its native frame binding");
     s->current=NULL;
     if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
@@ -572,6 +585,12 @@ static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
  * takes it as its result and driving goes on; anything else leaves. */
 static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     XrtSingleTask *t=s->current;
+    if (t && t->own_frame_root) {
+        XR_CHECK(xrt_managed_frame_unwind(t->frame_root,NULL) == XRT_MANAGED_OK,
+            "task failure unwinds only the task's own native frame chain");
+        XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
+            "failed task steps restore the native frame binding");
+    }
     s->current=NULL;
     /* A failed host rollback has a single receiver on the execution binding;
      * it must leave this execution with that receiver intact. */

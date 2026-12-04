@@ -1,0 +1,16 @@
+import time
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+const (readyTx, readyRx) = Channel<i64>(1)
+var task = go waiting(readyTx)
+readyRx.recv()
+task.cancel()
+print(task.awaitResult().ordinal)
+print(task.poll()!.ordinal)
+print("alive")

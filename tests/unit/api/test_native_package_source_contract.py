@@ -17,7 +17,7 @@ version = "1.0.0"
 license = "MIT"
 source = "local"
 audit_mode = "exploratory"
-vm = "unsupported"
+vm = "{vm}"
 
 [[native.unit]]
 name = "fixture"
@@ -31,7 +31,7 @@ warnings = "strict"
 output = "fixture.obj"
 purpose = "scalar contract fixture"
 '''
-NATIVE_C = b'#include <stdint.h>\nint64_t fixture_double(int64_t value) { return value * 2; }\n'
+NATIVE_C = (Path(__file__).resolve().parents[2] / 'fixtures/lir_cli/native_package/fixture.c').read_bytes()
 FUNCTION = 'fn fixture_double(value: i64) -> i64'
 CALL = 'print(fixture_double(21))\n'
 
@@ -49,10 +49,12 @@ def check(xray, root, source, diagnostic=''):
     assert diagnostic in result.stderr, result.stderr
 
 
-def write_package(root, source):
+def write_package(root, source, *, vm='unsupported', host=None, target_vm=None):
     (root / 'fixture.c').write_bytes(source)
-    (root / 'xray.toml').write_text(MANIFEST.format(digest=hashlib.sha256(source).hexdigest()),
-                                   encoding='utf-8')
+    manifest = MANIFEST.format(digest=hashlib.sha256(source).hexdigest(), vm=vm)
+    if host:
+        manifest += f'\n[native.target."{host}"]\nprofile = "release"\nvm = "{target_vm}"\n'
+    (root / 'xray.toml').write_text(manifest, encoding='utf-8')
 
 
 def main():

@@ -558,6 +558,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         }
         break;
     }
+    case XR_RBC_PACKAGE_CALL_I64:
+        if (a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS ||
+            !xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), index)) return false;
+        break;
     case XR_RBC_ARITHMETIC_PANIC:
         return !a && xr_rbc_arithmetic_panic_code(index) && function->source_ids &&
             function->source_id_count == function->code_count && function->source_ids[pc] != 0;
@@ -645,7 +649,9 @@ XR_FUNC XrRbcStatus xr_rbc_module_admit(const XrRbcModule *module, const XrtLoca
         return XR_RBC_INVALID;
     XrRbcStatus status = xr_rbc_module_valid(module);
     if (status != XR_RBC_OK) return status;
-    if (!xr_rbc_source_maps_valid(module, locations)) return XR_RBC_INVALID;
+    const XrRbcCodeOwner *code = xr_rbc_module_code_owner(module);
+    if ((code && code->package_i64 && code->locations != locations) ||
+        !xr_rbc_source_maps_valid(module, locations)) return XR_RBC_INVALID;
     for (size_t i = 0; i < module->native_count; ++i)
         if (!xr_rbc_native_shape(module->natives[i]).window_inputs) return XR_RBC_INVALID;
     return XR_RBC_OK;

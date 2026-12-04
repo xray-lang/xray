@@ -10,3 +10,4 @@ fn sum(n: i64, pauseAt: i64, seed: i64) -> i64 {
 
 print(sum(6, 2, 1))
 print(sum(8, 0, 1))
+print(sum(2, 2, 9223372036854775807))

@@ -1,0 +1,20 @@
+import time
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+fn main() {
+    defer { print("root-cleanup") }
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
+    task.cancel()
+    try { Task.timeout(task, 10000) } catch(e: Timeout) { print("caught-timeout") }
+    catch panic(p) { print("caught-panic") }
+    print("unreachable")
+}
+main()

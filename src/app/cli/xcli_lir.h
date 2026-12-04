@@ -13,6 +13,11 @@
 #include "api/xsource_compile.h"
 #include "lir/xlir_test_plan.h"
 
+/* Package entries retain their source symbol and distinct typed LIR kind. */
+XR_FUNC bool xr_cli_lir_package_function(const XrLirModule *, uint32_t ordinal,
+    XrLirFunction *, XrLirFunctionView *);
+XR_FUNC uint32_t xr_cli_lir_package_function_count(const XrLirModule *);
+
 /* Both outputs must be empty. Success transfers independent owners. */
 XR_FUNC int xr_cli_lir_compile(const char *input, XrCompileResources **resources,
     XrLirLowered *output);
