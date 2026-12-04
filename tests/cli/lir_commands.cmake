@@ -556,6 +556,16 @@ add_test(NAME test_lir_cli_task_await
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
 
+foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
+    add_test(NAME test_lir_cli_${affinity_profile}
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --fixtures tests/fixtures/lir_cli/${affinity_profile} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-${affinity_profile})
+    set_tests_properties(test_lir_cli_${affinity_profile} PROPERTIES
+        TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+endforeach()
+
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)
         set(probe_dir "${PROJECT_BINARY_DIR}/task-frame-probe/${fixture}/$<CONFIG>")

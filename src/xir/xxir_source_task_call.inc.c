@@ -162,7 +162,8 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
     if (status!=XR_XIR_OK)
         return source_fail(ctx,call,status,status==XR_XIR_BAD_TYPE ?
             "Task result type must satisfy Sendable" : "Task result Sendable proof did not complete");
-    XrXirInstruction op = {XR_XIR_GO, XR_XIR_UNIT, {0}, {0}, function, {0}};
+    bool main_domain = node->as.go_expr.main_domain;
+    XrXirInstruction op = {main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO, XR_XIR_UNIT, {0}, {0}, function, {0}};
     if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
         SourceTaskScope *scope=ctx->task_scope;
         if(error!=XR_XIR_NEVER&&scope->mode==XR_SOURCE_SCOPE_ISOLATED)
@@ -174,7 +175,7 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
         SourceValue *arguments=source_alloc(ctx,(size_t)prepared.count+1,sizeof(*arguments));if(!arguments)return false;
         arguments[0]=ctx->task_scope->group;
         if(!source_copy_bytes(ctx,node,arguments+1,prepared.values,(size_t)prepared.count*sizeof(*arguments)))return false;
-        prepared.values=arguments;op.op=XR_XIR_SCOPED_GO;
+        prepared.values=arguments;op.op=main_domain ? XR_XIR_SCOPED_GO_MAIN : XR_XIR_SCOPED_GO;
     }
     return source_task_type(ctx, call, prepared.result, error, &op.type) &&
         source_type_arguments(ctx, call, prepared.substitution.types, prepared.substitution.count, &op) &&

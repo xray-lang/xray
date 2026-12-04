@@ -39,7 +39,8 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser
 /* The native execution root has already bound this image to its State.
  * This synchronous association is shared by every helper in that root. */
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);
-XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, const XrtModuleState *, const XrtValueImage *);
+XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
+XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
 /* xrt_native_literal_borrow and xrt_native_literal_keep for an explicit
  * execution, reporting failure. key is any stable address naming the literal
  * set and count its size. */

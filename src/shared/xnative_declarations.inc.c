@@ -439,12 +439,13 @@ static const XrNativeMemberDeclaration xr_native_task_members[] = {
     {7, "first", "(tasks: Array<Task<T, E>>) throws(E) -> T", "T", 16, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_FIRST, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_6, 1, XR_NATIVE_TERM_ELEMENT},
     {8, "timeout", "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T", "T", 17, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_7, 2, XR_NATIVE_TERM_ELEMENT},
     {9, "checkCancelled", "()", "()", 18, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
+    {10, "isMain", "() -> bool", "bool", 19, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_MAIN, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
 };
 static const char *const xr_native_task_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration xr_native_task = {
     5, XR_NATIVE_DECLARATION_IDENTITY, "Task", xr_native_task_type_parameters, 2,
-    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{126, 161, 198, 30, 252, 238, 236, 183, 93, 237, 173, 41, 68, 187, 144, 117, 63, 33, 46, 251, 97, 139, 68, 97, 244, 170, 204, 197, 220, 215, 134, 235}},
-    9, 7, xr_native_task_members, 9
+    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{40, 129, 236, 64, 188, 191, 183, 164, 121, 148, 75, 215, 82, 108, 72, 48, 222, 144, 236, 143, 49, 2, 198, 240, 107, 185, 65, 134, 217, 18, 251, 217}},
+    9, 7, xr_native_task_members, 10
 };
 static const char *const xr_native_channel_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_channel = {

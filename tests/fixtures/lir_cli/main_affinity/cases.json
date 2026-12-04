@@ -1,0 +1,42 @@
+{
+  "ordinary_domain_single": {
+    "source": "ordinary_domain.xr",
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout_utf8": "true\nfalse\ntrue\n",
+    "stderr_utf8": ""
+  },
+  "ordinary_domain_multiple": {
+    "source": "ordinary_domain.xr",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "exit": 0,
+    "stdout_utf8": "true\nfalse\ntrue\n",
+    "stderr_utf8": ""
+  },
+  "main_only_timer": {
+    "source": "main_only_timer.xr",
+    "exit": 0,
+    "stdout_utf8": "true\ntrue\ntimer-19\n",
+    "stderr_utf8": ""
+  },
+  "worker_wakeup_single": {
+    "source": "worker_wakeup.xr",
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout_utf8": "42\nfalse\n",
+    "stderr_utf8": ""
+  },
+  "worker_wakeup_multiple": {
+    "source": "worker_wakeup.xr",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "exit": 0,
+    "stdout_utf8": "42\nfalse\n",
+    "stderr_utf8": ""
+  },
+  "scoped_root_state": {
+    "source": "scoped_root_state.xr",
+    "exit": 0,
+    "stdout_utf8": "42\n",
+    "stderr_utf8": ""
+  }
+}

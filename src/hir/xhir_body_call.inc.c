@@ -463,9 +463,9 @@ XR_FUNC XrXirStatus xr_hir_body_call_finish(XrHirBody *body,XrHirBodySignature s
     XrXirOp operation=instruction->op;
     bool scoped=row.group.type!=XR_XIR_UNIT;
     bool method=body_class_call_bound(&row);
-    if((operation==XR_XIR_SCOPED_GO)!=scoped||
+    if(xr_xir_op_is_scoped_spawn(operation)!=scoped||
         (row.declaration.family==XR_HIR_CALL_FUNCTION&&row.declaration.callable!=XR_XIR_UNIT&&
-         !method&&operation!=XR_XIR_GO&&operation!=XR_XIR_SCOPED_GO))
+         !method&&!xr_xir_op_is_spawn(operation)))
         return XR_XIR_BAD_STRUCTURE;
     if(native) {
         if(operation!=XR_XIR_INVALID)return XR_XIR_BAD_STRUCTURE;
@@ -478,7 +478,7 @@ XR_FUNC XrXirStatus xr_hir_body_call_finish(XrHirBody *body,XrHirBodySignature s
     } else if(row.declaration.family==XR_HIR_CALL_REQUIREMENT) {
         if(operation!=XR_XIR_CALL_REQUIREMENT||instruction->targets[0]!=row.declaration.interface_declaration||
             instruction->targets[1]!=row.declaration.interface_member)return XR_XIR_BAD_STRUCTURE;
-    } else if((operation!=XR_XIR_CALL&&operation!=XR_XIR_GO&&operation!=XR_XIR_SCOPED_GO&&operation!=XR_XIR_GENERATOR_NEW)||
+    } else if((operation!=XR_XIR_CALL&&!xr_xir_op_is_spawn(operation)&&operation!=XR_XIR_GENERATOR_NEW)||
         instruction->immediate!=row.declaration.function)return XR_XIR_BAD_STRUCTURE;
     if(row.argument_count>UINT32_MAX-(scoped?1u:0u))return XR_XIR_OVERFLOW;
     XrHirBodyInput input={.origin=row.declaration.origin,.definition=row.declaration.origin,

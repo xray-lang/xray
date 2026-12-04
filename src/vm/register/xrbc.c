@@ -465,7 +465,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (op != XR_RBC_SCOPE_MEMBER) return !b;
         if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
         uint32_t prior = function->code[pc - 1];
-        if (xr_rbc_word_op(prior) == XR_RBC_TASK_SPAWN) return ((prior >> 8) & 255u) == b;
+        XrRbcOp spawn = xr_rbc_word_op(prior);
+        if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN) return ((prior >> 8) & 255u) == b;
         if (xr_rbc_word_op(prior) != XR_RBC_VALUE_ACCESS) return false;
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)(function - module->functions));
         uint32_t site = prior >> 16;
@@ -474,7 +475,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         return access.operation == XR_RBC_VALUE_TASK_OWNER_SPAWN && rbc_value_id(code, access.result) &&
             code->locations[access.result].kind == XR_RBC_VALUE_REGISTER && code->locations[access.result].index == b;
     }
-    case XR_RBC_TASK_SPAWN: {
+    case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN: {
         if (index >= module->function_count || a >= registers || !function->register_kinds ||
             !xr_rbc_task_kind(function->register_kinds[a])) return false;
         const XrRbcFunction *worker = &module->functions[index];
@@ -530,6 +531,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_TASK_CHECK_CANCELLED:
         if (a || b || c) return false;
+        break;
+    case XR_RBC_TASK_IS_MAIN:
+        if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
     case XR_RBC_TASK_CANCEL:
     case XR_RBC_TASK_RELEASE:
@@ -767,7 +771,7 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
-static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskId *);
+static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskId *, bool main);
 
 static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -828,7 +832,9 @@ static void rbc_scalar_activation_drop(void *context) {
     xrt_native_task_frame_free(activation);
 }
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
-    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *output) {
+    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *output, bool main) {
+    if (main)
+        return xrt_single_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
         return xrt_single_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
     const XrRbcFunction *function=&module->functions[worker];
@@ -1264,7 +1270,8 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     for (uint32_t a = 0; a < count; ++a) memcpy(&bits[a], &arguments[a], sizeof(bits[a]));
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
         .argument_count=count, .locations=owner->pending->locations,
-        .shared_layout=owner->task_state ? owner->layout : NULL, .shared_state=xrt_module_worker_view(owner->task_state)};
+        .shared_layout=owner->task_state ? owner->layout : NULL,
+        .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state)};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -1287,7 +1294,7 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     XrRbcExecution *root = args->root, *child = NULL;
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
-        .shared_state=xrt_module_worker_view(root->task_state)};
+        .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state)};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
@@ -1344,8 +1351,10 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         }
         ++args->count;
     }
-    status = xrt_single_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
-        access.index, source, empty);
+    status = access.window ? xrt_single_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
+        args, rbc_task_args_drop, access.index, source, empty) :
+        xrt_single_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
+            access.index, source, empty);
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
     if (status == XRT_MANAGED_OK && callee->task_name_length)
         xrt_native_task_name(*empty, callee->task_name, callee->task_name_length);

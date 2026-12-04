@@ -184,6 +184,20 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
                     child.wait(timeout=5)
 
 
+def run_main_backpressure(command, directory):
+    directory.mkdir()
+    os.mkfifo(directory / "first.fifo")
+    os.mkfifo(directory / "second.fifo")
+    env = dict(os.environ, XRAY_WORKERS="1", XRAY_BLOCKING_THREADS="1",
+               XRAY_BLOCKING_THREADS_MAX="1", NO_COLOR="1")
+    try:
+        result = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired as failure:
+        raise AssertionError((command, "main task did not release blocked workers", failure.stdout, failure.stderr)) from failure
+    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n3\n3\n", ""), (
+        command, result.returncode, result.stdout, result.stderr)
+
+
 def main():
     binary, fixtures = (Path(value).resolve() for value in sys.argv[1:])
     with tempfile.TemporaryDirectory(prefix="xray-host-blocking-") as directory:
@@ -217,6 +231,14 @@ def main():
             run_capacity(command, work / f"exhaust-{mode}")
             run_capacity(command, work / f"full-stderr-{mode}", full_stderr=True)
             print(f"PASS {mode} grew after a stall and bounded exit at the ceiling with readable or full stderr")
+
+        source = fixtures / "main_backpressure.xr"
+        product = work / "main-backpressure"
+        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+        assert built.returncode == 0, (built.stdout, built.stderr)
+        run_main_backpressure([binary, "run", source], work / "main-backpressure-vm")
+        run_main_backpressure([product], work / "main-backpressure-native")
+        print("PASS main tasks released saturated workers in VM and native")
 
 
 if __name__ == "__main__":

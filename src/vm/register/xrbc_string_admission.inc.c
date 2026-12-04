@@ -313,7 +313,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.a] != RBC_GROUP_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             break;
-        case XR_RBC_TASK_SPAWN: {
+        case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN: {
             if (s->state[v.a] != RBC_EMPTY) return false;
             const XrRbcFunction *worker = &s->module->functions[v.immediate];
             for (uint32_t r = f->register_count - rbc_worker_arguments(worker); r < f->register_count; ++r) {
@@ -334,7 +334,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
-        case XR_RBC_TASK_BEGIN_CANCEL_UNWIND:
+        case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TASK_IS_MAIN:
             if (!rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;

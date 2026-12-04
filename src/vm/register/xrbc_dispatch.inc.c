@@ -454,7 +454,8 @@ XR_RBC_CASE(SCOPE_JOIN) {
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(TASK_SPAWN) {
+XR_RBC_CASE(TASK_SPAWN)
+XR_RBC_CASE(TASK_SPAWN_MAIN) {
     uint32_t worker = instruction >> 16;
     uint32_t count = rbc_worker_arguments(&module->functions[worker]);
     int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
@@ -463,7 +464,8 @@ XR_RBC_CASE(TASK_SPAWN) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtTaskId id = 0;
     rbc_task_status(rbc_value_publish_worker_plans(module,stack),XR_RBC_SOURCE());
-    rbc_task_status(rbc_submit_scalar_task(module,stack,worker,arguments,count,XR_RBC_SOURCE(),&id),XR_RBC_SOURCE());
+    bool main = xr_rbc_word_op(instruction) == XR_RBC_TASK_SPAWN_MAIN;
+    rbc_task_status(rbc_submit_scalar_task(module,stack,worker,arguments,count,XR_RBC_SOURCE(),&id,main),XR_RBC_SOURCE());
     if (module->functions[worker].task_name_length)
         xrt_native_task_name(id, module->functions[worker].task_name, module->functions[worker].task_name_length);
     XR_RBC_REG(XR_RBC_A()) = id;
@@ -564,6 +566,10 @@ XR_RBC_CASE(TASK_RAISE_CANCEL) {
 }
 XR_RBC_CASE(TASK_CHECK_CANCELLED) {
     rbc_cancel_point(module, stack, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_IS_MAIN) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_task_is_main();
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_CANCEL) {

@@ -16,6 +16,7 @@
 #include "xhir_nominal_source.h"
 #include "../xir/xxir_construction.h"
 #include "../xir/xxir_types.h"
+#include "../xir/xxir_operand_roles.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_interface.h"
 #include "../xir/xxir_compile_memory.h"
@@ -548,7 +549,7 @@ XR_FUNC XrXirStatus xr_hir_body_project(XrHirBody *body,XrHirBodyUse handle,cons
         if(!call.finished||call.argument_count>UINT32_MAX-prefix||
             call.argument_count<captured||call.argument_count+prefix-captured!=projection->source_argument_count||
             (projection->source_argument_count&&!projection->source_arguments))return XR_XIR_BAD_STRUCTURE;
-        if(prefix&&(projection->operation!=XR_XIR_SCOPED_GO||projection->source_arguments[0]!=call.group.value))
+        if(prefix&&(!xr_xir_op_is_scoped_spawn(projection->operation)||projection->source_arguments[0]!=call.group.value))
             return body_projection_failure(reason,"typed spawn changed its lexical group operand");
         if(method) {
             XrXirStatus status=body_class_call_project(body,&call,projection,control);
