@@ -221,7 +221,7 @@ def run_cold_scalar_format(args, work, fixtures):
 
     prefix = [args.driver, "cold-format", root, packet, digest, consumer]
     generated = work / "consumer.c"
-    binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
+    binary = work / ("format-program.exe" if os.name == "nt" else "format-program")
     require(not source.exists(), source)
     vm = invoke(work, "vm-and-emit", [*prefix, consumer / "success.xr", generated, "both"])
     expected = b"-9223372036854775808\n18446744073709551615\n-0.0\n1.25\ntrue\n12\n"
