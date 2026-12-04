@@ -56,8 +56,8 @@ typedef struct XtcHostToolchainRequest {
     uint32_t timeout_ms;
     size_t output_limit;
     XtcHostCrt crt;
-    bool system_sdk;
     bool installed_msvc;
+    bool system_sdk;
 } XtcHostToolchainRequest;
 typedef struct XtcHostMsvc {
     const char *vc_include, *ucrt_include, *shared_include, *um_include, *system_root;

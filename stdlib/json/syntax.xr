@@ -1,17 +1,22 @@
-import {jsonEscapeScalar, jsonRawScalar} from "./lexical-string"
+import {jsonEscapeScalar} from "./lexical-string"
 import {jsonNumberEnd} from "./number-decoding"
 
-// These helpers consume validated UTF-8 bytes and return exclusive token ends.
-fn jsonStringEnd(bytes:Array<u8>,start:i64)->i64 {
-    const size=len(bytes)
-    var i=start+1
-    while(i<size) {
-        const first=bytes[i] as i64
-        if(first==34){return i+1}
-        if(first<32){return -1}
-        const scalar=(first==92)?jsonEscapeScalar(bytes,i,size):jsonRawScalar(bytes,i)
-        if(scalar<0){return -1}
-        i=i+(scalar&255)
+// Scan JSON delimiters on byte boundaries and return exclusive token ends.
+fn jsonStringEnd(bytes: Array<u8>, start: i64) -> i64 {
+    const size = len(bytes)
+    var i = start + 1
+    while (i < size) {
+        const first = bytes[i]
+        if (first == 34) { return i + 1 }
+        if (first < 32) { return -1 }
+        if (first == 92) {
+            const escape = jsonEscapeScalar(bytes, i, size)
+            if (escape < 0) { return -1 }
+            i += escape & 255
+        } else {
+            // UTF-8 continuation bytes cannot contain ASCII delimiters.
+            i++
+        }
     }
     return -1
 }
@@ -25,18 +30,27 @@ fn jsonLiteralEnd(bytes:Array<u8>,start:i64,text:string)->i64 {
     }
     return start+len(word)
 }
-fn jsonWhitespaceEnd(bytes:Array<u8>,start:i64)->i64 {
-    var i=start
-    while(i<len(bytes) && (bytes[i]==32 || bytes[i]==9 || bytes[i]==10 || bytes[i]==13)){i=i+1}
-    return i
+export fn jsonWhitespaceEnd(bytes: Array<u8>, start: i64) -> i64 {
+    const size = len(bytes)
+    if (start < 0 || start > size) { return -1 }
+    var pos = start
+    while (pos < size) {
+        const byte = bytes[pos]
+        if (byte != 32 && byte != 9 && byte != 10 && byte != 13) { break }
+        pos++
+    }
+    return pos
 }
-fn jsonScalarEnd(bytes:Array<u8>,start:i64)->i64 {
-    const first=bytes[start] as i64
-    if(first==34){return jsonStringEnd(bytes,start)}
-    if(first==116){return jsonLiteralEnd(bytes,start,"true")}
-    if(first==102){return jsonLiteralEnd(bytes,start,"false")}
-    if(first==110){return jsonLiteralEnd(bytes,start,"null")}
-    return jsonNumberEnd(bytes,start)
+// Return the exclusive end of the scalar lexeme. UTF-8 validity belongs
+// to the input string or to the consumer converting these bytes to a string.
+export fn jsonScalarEnd(bytes: Array<u8>, start: i64) -> i64 {
+    if (start < 0 || start >= len(bytes)) { return -1 }
+    const first = bytes[start]
+    if (first == 34) { return jsonStringEnd(bytes, start) }
+    if (first == 116) { return jsonLiteralEnd(bytes, start, "true") }
+    if (first == 102) { return jsonLiteralEnd(bytes, start, "false") }
+    if (first == 110) { return jsonLiteralEnd(bytes, start, "null") }
+    return jsonNumberEnd(bytes, start)
 }
 // A negative command closes a container; commands above ten open one.
 fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {

@@ -44,6 +44,11 @@ typedef struct XrCliNativeOptions {
 } XrCliNativeOptions;
 #if defined(XR_OS_MACOS) && defined(XR_ARCH_ARM64) && !defined(__arm64e__)
 #define XR_CLI_NATIVE_VM_MACHO 1
+#endif
+#if defined(XR_OS_WINDOWS) && defined(XR_ARCH_X86_64)
+#define XR_CLI_NATIVE_VM_PE 1
+#endif
+#if XR_CLI_NATIVE_VM_MACHO || XR_CLI_NATIVE_VM_PE
 typedef struct XrCliVmImageText {
     size_t mapping_size, offset, length, entry;
 } XrCliVmImageText;

@@ -1128,7 +1128,7 @@ static bool lir_cleanup_private_children(const XrLirModule *m, const XrLirFuncti
                 if (!spawn || spawn->op != XR_LIR_GO) return false;
             } else if (op->op != XR_LIR_TASK_RELEASE && op->op != XR_LIR_TASK_WAIT_RESULT) {
                 for (uint32_t a = 0; a < op->operand_count; ++a)
-                    if (xr_lir_task_type(cleanup->values[op->operands[a] - 1].type)) return false;
+                    if (xr_lir_task_handle(cleanup->values[op->operands[a] - 1].type)) return false;
             }
         }
     }

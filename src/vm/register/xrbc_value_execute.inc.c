@@ -1537,15 +1537,47 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     }
     return xr_rbc_callable_arguments_valid(module,callee,stack->slots+base) ? XR_RBC_OK : XR_RBC_INVALID;
 }
+static uint32_t rbc_task_error_ordinal(const uint8_t *address,size_t width) {
+    if (width==1) return *address;
+    if (width==2) {
+        uint16_t tag;
+        memcpy(&tag,address,sizeof(tag));
+        return tag;
+    }
+    uint32_t tag=0;
+    if (width==4) memcpy(&tag,address,sizeof(tag));
+    return tag;
+}
+
+static XrRbcStatus rbc_worker_error_return(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,const XrRbcFrame *frame,uint32_t source) {
+    const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
+    if (!stack->worker_error_type || !home || home->type!=stack->worker_error_type) return XR_RBC_INVALID;
+    const XrtValueImageType *error=&activation->image->types[home->type-1];
+    RbcValuePayload payload={0};
+    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&payload);
+    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (!payload.address || payload.lanes || payload.size!=error->size) return XR_RBC_INVALID;
+    uint32_t ordinal=rbc_task_error_ordinal(payload.address,error->sum_tag_size);
+    if (ordinal>=error->variant_count) return XR_RBC_INVALID;
+    stack->worker_error_ordinal=ordinal;
+    stack->worker_failed=true;
+    stack->slots[0]=(XrRbcRegister){0};
+    rbc_value_leave(stack,activation,frame,true,source);
+    return XR_RBC_OK;
+}
+
 static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     size_t depth=stack->depth;
     XrRbcFrame frame=stack->frames[depth-1];
     bool failed=access.operation==XR_RBC_VALUE_RETURN_ERROR;
-    if (failed && (!activation->invoke_error || depth<2)) return XR_RBC_INVALID;
+    bool worker_error=failed && depth==1 && stack->worker_error_type && !activation->invoke_error;
+    if (failed && !worker_error && (!activation->invoke_error || depth<2)) return XR_RBC_INVALID;
     if (failed) frame.destination=activation->invoke_error;
     XrRbcStatus result=xr_rbc_closure_scope_return(module,stack,NULL,0,source);
     if (result!=XR_RBC_OK) return result;
+    if (worker_error) return rbc_worker_error_return(module,stack,activation,access,&frame,source);
     const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (rbc_value_slice(module,activation->code,access.source)) {
@@ -2370,6 +2402,40 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
     return XRT_MANAGED_OK;
 }
 
+static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,XrtTaskResult result,uint32_t source) {
+    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+    size_t failed_at=0;
+    XrtValueImageSlot business={0};
+    uint32_t type=rbc_typed_timeout_shape(activation->image,home->type,access.index,&failed_at,&business);
+    if (!type) return XR_RBC_INVALID;
+    const XrtValueImageType *error=&activation->image->types[type-1];
+    XrtTaskId observation=stack->timeout_wait;
+    stack->timeout_wait=0;
+    uint32_t ordinal=0;
+    unsigned outcome=xrt_native_task_timeout_error_finish(observation,result,error->variant_count,&ordinal,source);
+    RbcValuePayload output={0};
+    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
+    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (!output.address || output.lanes || output.size!=activation->image->types[home->type-1].size)
+        return XR_RBC_INVALID;
+    memset(output.address,0,output.size);
+    output.address[0]=(uint8_t)(outcome==XRT_TASK_TIMEOUT_EXPIRED ? 1-access.index : access.index);
+    output.address[failed_at]=outcome!=XRT_TASK_TIMEOUT_VALUE;
+    if (outcome==XRT_TASK_TIMEOUT_ERROR) {
+        uint8_t *address=output.address+business.offset;
+        if (error->sum_tag_size==1) *address=(uint8_t)ordinal;
+        else if (error->sum_tag_size==2) {
+            uint16_t tag=(uint16_t)ordinal;
+            memcpy(address,&tag,sizeof(tag));
+        } else if (error->sum_tag_size==4) {
+            uint32_t tag=(uint32_t)ordinal;
+            memcpy(address,&tag,sizeof(tag));
+        }
+    }
+    return XR_RBC_OK;
+}
+
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -2441,7 +2507,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
     }
-    if (access.operation == XR_RBC_VALUE_TASK_TIMEOUT_I64) {
+    if (access.operation == XR_RBC_VALUE_TASK_TIMEOUT_I64 || access.operation == XR_RBC_VALUE_TASK_TIMEOUT_ERROR) {
         XrRbcRegister *input = rbc_value_register(stack,activation,access.source);
         XrRbcRegister *duration = rbc_value_register(stack,activation,access.other);
         if (!input || !duration || input->bits > UINT32_MAX) return XR_RBC_INVALID;
@@ -2449,6 +2515,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (!rbc_timeout_poll(module,stack,(XrtTaskId)input->bits,duration->bits,source,&result)) {
             stack->frames[stack->depth-1].pc = pc - 1;
             return XR_RBC_OK;
+        }
+        if (access.operation==XR_RBC_VALUE_TASK_TIMEOUT_ERROR) {
+            stack->frames[stack->depth-1].pc=pc;
+            return rbc_typed_timeout_write(module,stack,activation,access,result,source);
         }
         XrtTaskId observation = stack->timeout_wait;
         stack->timeout_wait = 0;

@@ -32,9 +32,21 @@ int64_t fixture_double(int64_t value) {
 }
 '''
 
+MSVC_LEAF_C = b'''static int64_t fixture_double(int64_t value) {
+    return value < INT64_MIN / 2 || value > INT64_MAX / 2 ? value : value * 2;
+}
+'''
+
 
 def run(argv, env=None):
     return subprocess.run(argv, capture_output=True, encoding='utf-8', timeout=30, env=env)
+
+
+def write_bridge(bridge, source):
+    bridge.write_bytes(b'#include <stdint.h>\n'
+                       b'static int64_t fixture_double(int64_t);\n'
+                       b'int64_t xrp_call_fixture_double(int64_t value) { return fixture_double(value); }\n'
+                       + source)
 
 
 def write_image_package(root, c_source, sdk, *, image_source=None, target_vm=None,
@@ -45,10 +57,7 @@ def write_image_package(root, c_source, sdk, *, image_source=None, target_vm=Non
     bridge = root / 'bridge.c'
     obj = root / 'package.o'
     image = root / 'package.bundle'
-    bridge.write_bytes(b'#include <stdint.h>\n'
-                       b'static int64_t fixture_double(int64_t);\n'
-                       b'int64_t xrp_call_fixture_double(int64_t value) { return fixture_double(value); }\n'
-                       + (c_source if image_source is None else image_source))
+    write_bridge(bridge, c_source if image_source is None else image_source)
     clang = ['/usr/bin/clang', '-isysroot', sdk, '-arch', 'arm64']
     compiler_env = {'PATH': '/usr/bin:/bin', 'TMPDIR': str(root)}
     result = run(clang + ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic',
@@ -61,18 +70,22 @@ def write_image_package(root, c_source, sdk, *, image_source=None, target_vm=Non
                   '-Wl,-no_compact_unwind', '-Wl,-no_fixup_chains', '-Wl,-no_uuid',
                   str(obj), '-lSystem', '-o', str(image)], env=compiler_env)
     assert result.returncode == 0, result.stderr
+    write_verified_unit(root, image, unit)
+
+
+def write_verified_unit(root, image, unit):
     fingerprint = hashlib.sha256(image.read_bytes()).hexdigest()
     with (root / 'xray.toml').open('a', encoding='utf-8') as manifest:
         manifest.write(f'''
 [[native.unit]]
 name = "verified-image"
 kind = "dynamic-library"
-sources = ["package.bundle"]
+sources = ["{image.name}"]
 source_hashes = ["{fingerprint}"]
 optimization = "release"
 visibility = "default"
 warnings = "strict"
-output = "verified.bundle"
+output = "verified{image.suffix}"
 purpose = "checked VM scalar bridge"
 
 [[native.symbol]]
@@ -148,9 +161,76 @@ def check_image_admission(xray, root, entry):
         assert result.returncode != 0 and expected in result.stderr, result.stdout + result.stderr
 
 
+def write_msvc_image(root, source, *, image_source=None):
+    write_package(root, source, vm='verified-dynamic', audit_mode='shipping')
+    vc = Path(os.environ['VCToolsInstallDir']).resolve(strict=True)
+    kit = Path(os.environ['WindowsSdkDir']).resolve(strict=True)
+    sdk_version = os.environ['WindowsSDKVersion'].rstrip('\\/')
+    bridge = root / 'fixture-bridge.c'
+    obj = root / 'fixture-bridge.obj'
+    image = root / 'package.dll'
+    write_bridge(bridge, source if image_source is None else image_source)
+    tools = vc / 'bin' / 'Hostx64' / 'x64'
+    environment = {'SystemRoot': os.environ['SystemRoot'], 'VSLANG': '1033', 'TEMP': str(root), 'TMP': str(root)}
+    result = run([str(tools / 'cl.exe'), '/TC', '/std:c11', '/utf-8', '/W4', '/WX', '/O2', '/X', '/Zl', '/c',
+                  '/I', str(vc / 'include'), '/I', str(kit / 'Include' / sdk_version / 'ucrt'),
+                  '/sourceDependencies', str(root / 'fixture-deps.json'), f'/Fo{obj}', str(bridge)], env=environment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = run([str(tools / 'link.exe'), '/DLL', '/MACHINE:X64', '/NODEFAULTLIB', '/MANIFEST:NO', '/INCREMENTAL:NO',
+                  '/FIXED:NO', '/DYNAMICBASE', '/Brepro', '/WX', '/EXPORT:xrp_call_fixture_double', '/NOENTRY',
+                  f'/OUT:{image}', str(obj)], env=environment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    write_verified_unit(root, image, 'fixture')
+    return image
+
+
+def check_msvc_image_admission(xray, root, entry):
+    image = write_msvc_image(root, MSVC_LEAF_C)
+    product = root / 'native-product.exe'
+    environment = dict(os.environ, CL='/invalid-xray-option', _CL_='/invalid-xray-option',
+                       LINK='/invalid-xray-option', INCLUDE=str(root), LIB=str(root))
+    result = run([xray, 'run', str(entry)], env=environment)
+    assert result.returncode == 0 and result.stdout == '-42\n' and not result.stderr, result.stdout + result.stderr
+    result = run([xray, 'build', str(entry), '-o', str(product)], env=environment)
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = run([str(product)])
+    assert result.returncode == 0 and result.stdout == '-42\n' and not result.stderr, result.stdout + result.stderr
+
+    def refused(expected):
+        rejected = root / 'unexpected-product.exe'
+        for command in ([xray, 'run', str(entry)], [xray, 'build', str(entry), '-o', str(rejected)]):
+            result = run(command, env=environment)
+            assert result.returncode != 0 and not result.stdout and expected in result.stderr, (
+                result.stdout + result.stderr)
+        assert not rejected.exists()
+
+    audited = image.read_bytes()
+    changed = audited + b'\x00'
+    image.write_bytes(changed)
+    expected_hash = hashlib.sha256(audited).hexdigest()
+    actual_hash = hashlib.sha256(changed).hexdigest()
+    refused(f'E-NATIVE-HASH-MISMATCH: {image.name} differs from audited hash '
+            f'(expected {expected_hash}, actual {actual_hash})')
+    different = MSVC_LEAF_C.replace(b'/ 2', b'/ 3').replace(b'* 2', b'* 3')
+    write_msvc_image(root, MSVC_LEAF_C, image_source=different)
+    refused('package VM image differs from the verified typed C build')
+    header = root / 'undeclared.h'
+    header.write_text('#define SCALE 2\n', encoding='utf-8')
+    undeclared = f'#include "{header.as_posix()}"\n'.encode() + MSVC_LEAF_C.replace(b'* 2', b'* SCALE')
+    write_msvc_image(root, undeclared)
+    refused('package VM compiler used undeclared inputs')
+
+
 def main():
     xray = str(Path(sys.argv[1]).resolve())
     host = sys.argv[2]
+    if host == '--msvc-products':
+        with tempfile.TemporaryDirectory(prefix='xray-package-msvc-') as directory:
+            root = Path(directory)
+            entry = root / 'main.xr'
+            entry.write_text(MAIN_TASK, encoding='utf-8')
+            check_msvc_image_admission(xray, root, entry)
+        return
     checked_driver = str(Path(sys.argv[3]).resolve())
     denied = f'native package VM policy for {host} is unsupported'
     missing = 'package C call has no verified VM binding'

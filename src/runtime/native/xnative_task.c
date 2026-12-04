@@ -410,16 +410,19 @@ static XrtManagedStatus promise_copy_result(XrtSingleTask *t, XrtTaskResult *res
     if (xrt_task_managed_kind(result->kind) && !xrt_managed_retain(result->managed)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
 }
-XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+static XrtManagedStatus resolve_promise(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result, bool timeout_expired) {
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners || t->state!=TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=promise_copy_result(t,&result);
     if (status!=XRT_MANAGED_OK) return status;
     t->registration.promise.revoke=NULL;
-    t->registration.promise.context=NULL;
+    t->registration.promise.timeout_expired=timeout_expired;
     t->step.result=result;
     finish(s,t);
     return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+    return resolve_promise(s,id,result,false);
 }
 typedef struct XrtTaskFailureSnapshot {
     XrtManagedHeader header;
@@ -1054,14 +1057,24 @@ XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t millis
     return observation;
 }
 
-static uint8_t timeout_finish_scalar(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
-    /* The caller proves a Never input error. The observer's fieldless Error
-     * therefore means the clock contender won the race. */
+static unsigned timeout_result(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     if (result.failure || (result.kind != XRT_TASK_VALUE && result.kind != XRT_TASK_ERROR))
         xrt_native_task_await_raise(observation,result,source);
-    check_status(release_owner(xrt_execution_tasks(),observation),source);
-    if (value) *value = result.kind == XRT_TASK_VALUE ? result.value : 0;
-    return result.kind == XRT_TASK_ERROR;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtSingleTask *task = lookup(s,observation);
+    if (!task || !task->private_event || task->state != TASK_DONE)
+        xrt_native_task_await_raise(observation,result,source);
+    bool expired = task->registration.promise.timeout_expired;
+    check_status(release_owner(s,observation),source);
+    if (value) *value = expired ? 0 : result.value;
+    return expired ? XRT_TASK_TIMEOUT_EXPIRED :
+        result.kind == XRT_TASK_ERROR ? XRT_TASK_TIMEOUT_ERROR : XRT_TASK_TIMEOUT_VALUE;
+}
+
+static uint8_t timeout_finish_scalar(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    unsigned outcome = timeout_result(observation,result,value,source);
+    if (outcome == XRT_TASK_TIMEOUT_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return outcome == XRT_TASK_TIMEOUT_EXPIRED;
 }
 
 XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
@@ -1070,6 +1083,16 @@ XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtT
 
 XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     return timeout_finish_scalar(observation,result,value,source);
+}
+
+XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskId observation, XrtTaskResult result,
+    uint32_t variants, uint32_t *ordinal, uint32_t source) {
+    int64_t value=0;
+    unsigned outcome=timeout_result(observation,result,&value,source);
+    if (!ordinal || !variants || (outcome==XRT_TASK_TIMEOUT_ERROR && (value<0 || value>=variants)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    *ordinal=outcome==XRT_TASK_TIMEOUT_ERROR ? (uint32_t)value : 0;
+    return outcome;
 }
 
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {

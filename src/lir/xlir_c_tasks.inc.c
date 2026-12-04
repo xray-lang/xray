@@ -12,16 +12,7 @@ static bool c_task_step(const LirC *c, uint32_t id) {
 }
 
 static bool c_timeout_enum(const LirC *c, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(c->request->module,type);
-    if (!data || data->shape.kind != XR_LIR_TYPE_SUM || data->variant_count != 1 ||
-        data->variants[0].field_count) return false;
-    const XrLirRecordIdentity *identity = &data->record;
-    const XrLirSumVariant *variant = data->variants;
-    return identity->exported && !identity->argument_count &&
-        identity->module_length == sizeof(XIR_PRELUDE_CANONICAL)-1 &&
-        !memcmp(identity->module,XIR_PRELUDE_CANONICAL,identity->module_length) &&
-        identity->name_length == sizeof("Timeout")-1 && !memcmp(identity->name,"Timeout",identity->name_length) &&
-        variant->name_length == sizeof("Timeout")-1 && !memcmp(variant->name,"Timeout",variant->name_length);
+    return xr_lir_prelude_timeout(c->request->module,type);
 }
 
 /* Startup can encode the singleton error as a scalar status across the
@@ -438,7 +429,9 @@ static void c_task_frame(LirC *c) {
                 c_error(c,XR_LIR_C_UNSUPPORTED,"borrowed stack captures in a resumable caller"); return;
             }
         }
-        bool local_timeout = !c->task_live[id].spilled && c_timeout_enum(c,type);
+        bool local_error = !c->task_live[id].spilled &&
+            (c_timeout_enum(c,type) || xr_lir_fieldless_error(c->request->module,type,NULL) ||
+                xr_lir_timeout_union(c->request->module,type,NULL));
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              inline_aggregate ||
@@ -471,7 +464,7 @@ static void c_task_frame(LirC *c) {
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !local_timeout && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_type(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -492,7 +485,7 @@ static void c_task_frame(LirC *c) {
             c_format(c, "    if (frame->v%" PRIu32 ".owner) xrt_managed_drop(frame->v%" PRIu32 ".owner);\n",id,id);
         else if (c_task_owned_leaf(c, id) || c_task_borrowed_parameter(c, id))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_managed_drop(frame->v%" PRIu32 ");\n", id, id);
-        else if (xr_lir_task_type(f->values[id - 1].type))
+        else if (xr_lir_task_handle(f->values[id - 1].type))
             c_format(c, "    if (frame->v%" PRIu32 ") xrt_native_task_release(frame->v%" PRIu32 ", 0);\n", id, id);
     }
     if (managed && (group || c->task_parks_frame))
@@ -572,6 +565,21 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     if (c_task_step(c, c->function.id)) {
         c_format(c, "    return xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}%s%s);\n}\n", c->function.id,
             owned ? ", context" : count ? ", args" : "", has_state ? ", xrt_native_worker_state()" : "");
+        return;
+    }
+    if (c->view.error) {
+        uint32_t variants=0;
+        if (may_suspend || owned || mixed || count ||
+            !xr_lir_fieldless_error(c->request->module,c->view.error,&variants)) {
+            c_error(c,XR_LIR_C_INVALID_LIR,"typed worker lost its fieldless error receiver");
+            return;
+        }
+        c_format(c,"    %s worker_error = {0};\n    uint8_t worker_failed = ",
+            c_type(c,c->view.error));
+        c_function_name(c,c->function.id);
+        c_format(c,"(%s&worker_error);\n",has_state ? "xrt_native_worker_state(), " : "");
+        c_format(c,"    return (XrtTaskResult){.kind=worker_failed ? XRT_TASK_ERROR : XRT_TASK_VALUE, .value=%s};\n}\n",
+            variants == 1 ? "0" : "worker_error.tag");
         return;
     }
     const char *owner_kind = c_task_owner_kind(c->view.result);
@@ -1089,7 +1097,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         "      if (join) { frame = storage; frame->group = v%u; frame->departing = true;\n",group,site,group);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     for (uint32_t id=1; id<=f->value_count; ++id)
-        if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_type(f->values[id-1].type))
+        if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_handle(f->values[id-1].type))
             c_format(c,"        frame->v%u = v%u;\n",id,id);
     if (c->homes && c->homes->owned_frame_needed)
         c_format(c,"        { XrtManagedStatus status = xrt_managed_frame_suspend(xrl_root,xrl_frame,&frame->owned); "
@@ -1097,7 +1105,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
         ".cancel_masked=true}; } }\n",c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id);
     for (uint32_t id=1; id<=f->value_count; ++id)
-        if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_type(f->values[id-1].type))
+        if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_handle(f->values[id-1].type))
             c_format(c,"    if (frame) frame->v%u = 0;\n    xrt_native_task_release(v%u,%u);\n",id,id,site);
     c_values_leave(c,site);
     c_format(c,"    xrt_native_scope_finish(v%u,dependency,%u); return (XrtTaskStep){.result=dependency};\n"
@@ -1282,11 +1290,42 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"xrl_resume%u: ;\n"
             "    { XrtTaskId timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
         bool scalar = v->op == XR_LIR_TASK_TIMEOUT_I64;
+        bool typed = v->op == XR_LIR_TASK_TIMEOUT_ERROR;
+        uint32_t arm=0, variants=0;
+        if (typed) {
+            uint32_t field_count=0;
+            const XrLirRecordField *fields=NULL;
+            const XrLirModule *module=c->request->module;
+            const XrLirFunctionData *f=&module->functions[c->function.id-1];
+            if (!xr_lir_typed_timeout_shape(module,f,v,&arm) ||
+                xr_lir_aggregate_fields(module,v->type,&fields,&field_count)!=XR_LIR_OK) {
+                c_error(c,XR_LIR_C_INVALID_LIR,"typed timeout lost its error union receiver");
+                return;
+            }
+            const XrLirTypeData *bound=xr_lir_internal_constructed_data(module,fields[0].type);
+            const XrLirTypeData *member=xr_lir_internal_constructed_data(module,bound->fields[arm].type);
+            variants=member->variant_count;
+        }
         if (scalar) c_format(c,"      int64_t timeout_value;\n"
             "      uint8_t timeout_expired = xrt_native_task_timeout_i64_finish(timeout_wait, dependency, &timeout_value, %u);\n",site);
+        else if (typed) c_format(c,"      uint32_t task_error_ordinal;\n"
+            "      unsigned timeout_outcome = xrt_native_task_timeout_error_finish(timeout_wait, dependency, %u, &task_error_ordinal, %u);\n",variants,site);
         else c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_unit_finish(timeout_wait, dependency, %u);\n",site);
         if (c->task_parks_frame) c_task_resume_homes(c,site);
         else c_task_restore_values(c,site);
+        if (typed) {
+            c_text(c,"      "); c_value(c,v->result);
+            c_format(c," = (%s){0};\n      ",c_type(c,v->type)); c_value(c,v->result);
+            c_text(c,".f1 = timeout_outcome != XRT_TASK_TIMEOUT_VALUE;\n      "); c_value(c,v->result);
+            c_format(c,".f0.tag = timeout_outcome == XRT_TASK_TIMEOUT_EXPIRED ? %u : %u;\n",1-arm,arm);
+            if (variants > 1) {
+                unsigned width=variants <= 256 ? 8 : variants <= 65536 ? 16 : 32;
+                c_text(c,"      if (timeout_outcome == XRT_TASK_TIMEOUT_ERROR) "); c_value(c,v->result);
+                c_format(c,".f0.payload.variant%u.f0.tag = (uint%u_t)task_error_ordinal;\n",arm,width);
+            }
+            c_text(c,"    }\n");
+            return;
+        }
         c_text(c,"      "); c_value(c,v->result);
         if (scalar) {
             c_text(c,".f0 = timeout_value;\n      "); c_value(c,v->result); c_text(c,".f1");

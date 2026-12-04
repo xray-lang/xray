@@ -12,13 +12,16 @@
  */
 #include "xcli_vm_package.h"
 
-#if XR_CLI_NATIVE_VM_MACHO
+#if XR_CLI_NATIVE_VM_MACHO || XR_CLI_NATIVE_VM_PE
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "os/os_mem.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#if XR_CLI_NATIVE_VM_PE
+#include <windows.h>
+#endif
 
 typedef struct PackageText {
     _Atomic uint32_t references;
@@ -56,13 +59,24 @@ static PackageText *image_publish(const uint8_t *image, const XrCliVmImageText *
         return NULL;
     }
     atomic_init(&text->references, 1);
+#if XR_CLI_NATIVE_VM_PE
+    char *code = text->address;
+#else
     char *code = (char *)text->address + section->offset;
+#endif
     memcpy(code, image + section->offset, section->length);
     if (!xr_mem_protect(text->address, text->size, XR_MEM_PROT_READ | XR_MEM_PROT_EXEC)) {
         package_text_release(text);
         return NULL;
     }
+#if XR_CLI_NATIVE_VM_PE
+    if (!FlushInstructionCache(GetCurrentProcess(), code, section->length)) {
+        package_text_release(text);
+        return NULL;
+    }
+#else
     __builtin___clear_cache(code, code + section->length);
+#endif
     return text;
 }
 
@@ -79,7 +93,7 @@ static XrRbcCompileStatus package_image_error(XrRbcCompileDiagnostic *diagnostic
 XR_FUNC XrRbcCompileStatus xr_cli_lir_compile_vm_package(XrCompileResources *resources,
     const XrCliNativeOptions *options, XrLirFunction entry, XrRbcProgram **program,
     XrRbcCompileDiagnostic *diagnostic) {
-#if XR_CLI_NATIVE_VM_MACHO
+#if XR_CLI_NATIVE_VM_MACHO || XR_CLI_NATIVE_VM_PE
     uint8_t *bytes = NULL;
     XrCliVmImageText section = {0};
     if (!xr_cli_lir_vm_image(resources, options, &bytes, &section))

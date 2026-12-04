@@ -1216,6 +1216,14 @@ add_test(NAME test_native_package_vm_authority
             $<TARGET_FILE:xray> ${XRAY_HOST_TARGET_ABI} $<TARGET_FILE:test_rbc_package_bindings>)
 set_tests_properties(test_native_package_vm_authority PROPERTIES
     LABELS "integration;cli;native-package;vm" TIMEOUT 30)
+if(XRAY_HOST_TARGET_ABI STREQUAL "x86_64-windows-msvc" AND CMAKE_C_COMPILER_ID STREQUAL "MSVC"
+        AND NOT (ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_SANITIZERS))
+    add_test(NAME test_native_package_msvc_products
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_vm_authority.py
+                $<TARGET_FILE:xray> --msvc-products)
+    set_tests_properties(test_native_package_msvc_products PROPERTIES
+        LABELS "integration;cli;native-package;aot;vm" TIMEOUT 90)
+endif()
 add_test(NAME test_native_package_aot
     COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_aot.py
             $<TARGET_FILE:xray>)

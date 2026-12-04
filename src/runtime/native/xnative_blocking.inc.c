@@ -579,7 +579,12 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         call->link = &pool->calls;
         if (call->next) call->next->link = &call->next;
         pool->calls = call;
-        blocking_offer(pool,BLOCKING_DELAY_NS);
+        /* Multiple ready records can keep an existing substitute busy while
+         * the entry is outside the execution. Let the monitor start the first
+         * substitute too, without provisioning extra threads on this route. */
+        bool entry_backlog = s->requested_workers > 1 && !s->main_thread && !call->task &&
+            (pool->idle || !pool->worker_count) && s->first && s->first->next;
+        blocking_offer(pool,entry_backlog ? 0 : BLOCKING_DELAY_NS);
         blocking_notify_all(pool);
         blocking_host_post(pool);
     }
