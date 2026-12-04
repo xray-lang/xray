@@ -474,7 +474,9 @@ typedef struct OrdinaryDriveProbe {
 static XrtTaskStep ordinary_drive_resume(void *context, XrtTaskResult result) {
     OrdinaryDriveProbe *probe = context;
     probe->resumed = xr_thread_current_id();
-    CHECK(probe->resumed != probe->entry && !xrt_native_task_is_main());
+    /* The timer may fire on the entry thread, which then runs the task it
+     * woke while the root waits; the step is still an ordinary one. */
+    CHECK(probe->resumed && !xrt_native_task_is_main());
     /* Each ordinary step names its own frame root; the entry keeps its own. */
     CHECK(result.kind == XRT_TASK_VALUE && xrt_native_managed_root(1) != probe->root);
     xrt_native_sleep_finish(&probe->sleep,1);

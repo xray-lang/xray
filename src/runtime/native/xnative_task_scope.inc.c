@@ -60,9 +60,11 @@ static void cancel_wait(XrtSingleScheduler *s, XrtSingleTask *task) {
 
 static void request_cancel(XrtSingleScheduler *s, XrtSingleTask *task, uint32_t source, XrtTaskId issuer) {
     if (task->state == TASK_DONE || task->cancel_requested) return;
-    task->cancel_requested = true;
+    /* A runner may test the request without the lock: publish its details
+     * first. */
     task->cancel_source = source;
     task->cancel_scope = issuer;
+    task->cancel_requested = true;
     if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
     cancel_wait(s,task);
 }
@@ -283,11 +285,14 @@ XRAY_API void xrt_native_scope_member(XrtTaskScope *scope, XrtTaskId id, uint32_
     XrtSingleScheduler *s = xrt_execution_tasks();
     xrt_single_lock(s);
     XrtSingleTask *task = lookup(s,id);
+    bool held = task && task == submit_held;
+    if (held) submit_held = NULL;
     if (!scope || scope->scheduler != s || scope->closed || !task || task->started ||
         task->state != TASK_QUEUED || task->scope || !task->owners)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    /* An unpublished worker has only its original queue pin. No allocation
-     * can fail between submitting it and acquiring it for this scope. */
+    /* An unpublished worker is kept only by its run. No allocation can fail
+     * between submitting it and acquiring it for this scope. */
+    task_watch(task);
     ++task->pins;
     task->scope = scope;
     task->observed = true;
@@ -296,6 +301,7 @@ XRAY_API void xrt_native_scope_member(XrtTaskScope *scope, XrtTaskId id, uint32_
     if (task->registration.member.next) task->registration.member.next->registration.member.link = &task->registration.member.next;
     scope->members = task;
     ++scope->pending;
+    if (held) xrt_single_enqueue(s,task);
     if (scope->cancelling) request_cancel(s,task,scope->cancel_source,scope->join);
     xrt_single_unlock(s);
 }
@@ -396,8 +402,10 @@ static XrtTaskId scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker le
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     /* No runner may claim the child before it joins the scope. */
     xrt_single_lock(scope->scheduler);
+    xrt_single_hold_submission(true);
     XrtManagedStatus status = (!!leaf != !!step) ?
         submit(scope->scheduler,start,arguments,count,&child,route) : XRT_MANAGED_ARGUMENT;
+    xrt_single_hold_submission(false);
     if (status == XRT_MANAGED_OK) xrt_native_scope_member(scope,child,source);
     xrt_single_unlock(scope->scheduler);
     if (status == XRT_MANAGED_OK) return child;

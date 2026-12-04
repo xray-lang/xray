@@ -31,9 +31,17 @@ struct XrtSingleTask {
     /* Terminal tasks have left every ready and dependency queue. */
     union { XrtSingleTask *next; uint32_t completion_order; };
     XrtTaskId id;
+    /* Handles and internal references. A task that has not finished is also
+     * kept alive by its own run, which the life word records. */
     uint32_t owners, pins, argument_count;
-    TaskState state;
-    bool observed, started, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    /* Written under the scheduler lock, except that under MULTI the runner
+     * that claims a queued task and finishes an unwatched one writes it
+     * without the lock. */
+    _Atomic(TaskState) state;
+    _Atomic(bool) started;
+    /* TASK_LIFE_* bits: see task_watch and xrt_single_retire. */
+    _Atomic(uint8_t) life;
+    bool observed, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     /* A private wakeup that arrived while its own step was still running. */
@@ -61,15 +69,27 @@ struct XrtSingleTask {
     XrtTaskStep step;
     XrtExecutionFailure failure;
 };
+/* DONE: the task finished. WATCHED: someone under the scheduler lock waits
+ * for the completion, so it must be published under the lock. ORPHAN: the
+ * task has no owners or pins left, so its completion retires it. A runner
+ * finishes an unwatched task with one compare-and-swap from zero to DONE. */
+enum { TASK_LIFE_DONE = 1u, TASK_LIFE_WATCHED = 2u, TASK_LIFE_ORPHAN = 4u };
 _Static_assert(_Alignof(XrtSingleTask) >= _Alignof(int64_t),
     "Copied task arguments follow the aligned task header");
 
 /* Frees a task that has neither owners nor pins left. */
 XR_FUNC void xrt_single_retire(XrtSingleScheduler *, XrtSingleTask *);
 
-/* Wakes a MULTI runner for a newly ready task, or the root for its wakeup. */
-XR_FUNC void xrt_multi_ready(XrtSingleScheduler *, const XrtSingleTask *);
+/* Under MULTI a ready task joins the run queue of the runner on this thread,
+ * or the shared queue elsewhere; next puts it in the runner's slot. */
+XR_FUNC void xrt_multi_enqueue(XrtSingleScheduler *, XrtSingleTask *, bool next);
+/* Wakes the MULTI root for its own wakeup or an unobserved panic. */
+XR_FUNC void xrt_multi_wake_root(XrtSingleScheduler *);
 static inline void xrt_single_enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
+    if (s->multi) {
+        xrt_multi_enqueue(s, t, false);
+        return;
+    }
     XrtSingleTask **first = t->affinity_main ? &s->main_first : &s->first;
     XrtSingleTask **last = t->affinity_main ? &s->main_last : &s->last;
     t->state = TASK_QUEUED;
@@ -77,7 +97,11 @@ static inline void xrt_single_enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
     if (*last) (*last)->next = t;
     else *first = t;
     *last = t;
-    if (s->multi) xrt_multi_ready(s, t);
+}
+/* A woken task runs next on the runner that woke it. */
+static inline void xrt_single_wake(XrtSingleScheduler *s, XrtSingleTask *t) {
+    if (s->multi) xrt_multi_enqueue(s, t, true);
+    else xrt_single_enqueue(s, t);
 }
 static inline void xrt_single_clear_park(XrtSingleTask *t) {
     t->wake_pending = false;
@@ -151,7 +175,7 @@ static XR_AINLINE void single_unpark_locked(XrtSingleScheduler *s, XrtSinglePark
     if (!t) {
         if (park.epoch == s->root_epoch) {
             s->root_woken = true;
-            if (s->multi) xrt_multi_ready(s, NULL);
+            if (s->multi) xrt_multi_wake_root(s);
         }
         return;
     }
@@ -159,7 +183,7 @@ static XR_AINLINE void single_unpark_locked(XrtSingleScheduler *s, XrtSinglePark
     ++t->park_epoch;
     if (t->state == TASK_PARKED) {
         xrt_single_clear_park(t);
-        xrt_single_enqueue(s, t);
+        xrt_single_wake(s, t);
     } else if (t->state == TASK_RUNNING) {
         t->park_revoke = NULL;
         t->park_context = NULL;

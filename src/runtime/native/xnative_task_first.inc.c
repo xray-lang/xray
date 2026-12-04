@@ -100,6 +100,7 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
     for (size_t i = 0; i < array->length; ++i) {
         XrtSingleTask *task = lookup(s,task_array_row(array,i));
         if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
+        task_watch(task);
         if (task->state == TASK_DONE && (!winner || task->completion_order < winner->completion_order))
             winner = task;
     }
