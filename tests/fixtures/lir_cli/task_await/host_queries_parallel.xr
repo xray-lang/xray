@@ -1,0 +1,30 @@
+import io
+import path
+
+// Tasks on several runners open directories and query metadata at once:
+// each query keeps its handle apart from every other runner's.
+fn probe(rounds: i64) -> i64 {
+    var seen: i64 = 0
+    for (i in 0..rounds) {
+        const measured = io.stat(path.from("host_queries"))
+        if (measured != null && measured!.isDir) { seen += 1 }
+        const names = io.readDir(path.Path("host_queries"))
+        if (names != null && len(names!) == 2) { seen += 1 }
+    }
+    return seen
+}
+
+fn run() {
+    io.removeAll(path.Path("host_queries"))
+    io.mkdir(path.Path("host_queries"))
+    io.mkdir(path.Path("host_queries/a"))
+    io.mkdir(path.Path("host_queries/b"))
+    var tasks: Array<Task<i64, Never>> = []
+    for (i in 0..8) { tasks.push(go probe(40)) }
+    var total: i64 = 0
+    for (value in Task.all(tasks)) { total += value }
+    print(total)
+    print(io.removeAll(path.Path("host_queries")))
+}
+
+run()

@@ -44,11 +44,15 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
-/* Lend the existing Root's metadata handle storage and billing together. Both
+/* Lend the metadata handle slot of this thread's runner, which is the
+ * Root's own on the entry thread, and the Root's billing together. Both
  * outputs stay empty on failure. The caller stops execution if a query retains
  * a handle. A local implicit execution cannot borrow this owner. */
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *, XrtBillingOwner **empty_billing,
     XrOsFileMetadataOwner **empty_owner);
+/* A runner leaving its execution hands the Root a handle its own slot still
+ * retains; the Root retries closing it when it drains. */
+XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *, XrOsFileMetadataOwner *slot);
 /* The closer is borrowed during this retirement attempt. A failure retains
  * the same address and native handle for the next close-only attempt. */
 XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser);

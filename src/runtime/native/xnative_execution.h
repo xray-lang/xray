@@ -232,8 +232,11 @@ typedef struct XrtExecutionLoan {
 } XrtExecutionLoan;
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
 XR_FUNC bool xrt_execution_root_driver(const struct XrtScheduler *);
-XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, XrtSynchronousRoot,
-    XrtExecutionCaught, void *context, XrtExecutionFailure *failure);
+/* frames and metadata are the runner's own chain and query slot; see
+ * XrtValueBinding. */
+XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, struct XrtManagedRoot **frames,
+    struct XrOsFileMetadataOwner *metadata, XrtSynchronousRoot, XrtExecutionCaught, void *context,
+    XrtExecutionFailure *failure);
 /* A verified atomic step has private value and recovery state. It borrows
  * only the execution's billing owner and source locations. */
 XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const XrtSourceMap *,

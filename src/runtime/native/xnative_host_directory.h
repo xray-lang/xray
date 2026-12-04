@@ -11,8 +11,17 @@
 #include "xnative_value.h"
 #include "os/os_directory_owned.h"
 #include "xray_native_managed.h"
+#include <stdatomic.h>
+#include <stdbool.h>
 
 typedef struct XrtHostDirectory XrtHostDirectory;
+/* The cursors one value root owns. Tasks on different runners open, read
+ * and close cursors of the same root at once: the list and each cursor's
+ * busy mark change only under the lock, and no host call runs under it. */
+typedef struct XrtHostDirectories {
+    _Atomic(bool) lock;
+    XrtHostDirectory *first;
+} XrtHostDirectories;
 typedef struct XrtHostDirectoryName {
     XrOsDirectoryText text;
     XrtBillingOwner *billing;
@@ -33,8 +42,9 @@ XR_FUNC XrOsIoStatus xrt_host_directory_cleanup_close(int64_t token, bool *close
 
 /* The private list belongs to the current generation of its value root.
  * This lookup never creates a billing owner or adopts a cursor. */
-XR_FUNC XrtHostDirectory **xrt_native_values_directories(XrtValueRoot *, XrtBillingOwner **);
-/* Drain consults no request. A consumed owner is retired even on error.
- * Remaining handles stay attached for a close-only retry. */
-XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectory **, XrtBillingOwner *);
+XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *, XrtBillingOwner **);
+/* Drain consults no request and runs after every runner has left. A
+ * consumed owner is retired even on error. Remaining handles stay attached
+ * for a close-only retry. */
+XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectories *, XrtBillingOwner *);
 #endif // XNATIVE_HOST_DIRECTORY_H

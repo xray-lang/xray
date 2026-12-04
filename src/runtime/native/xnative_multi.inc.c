@@ -96,6 +96,10 @@ typedef struct XrtMultiWorker {
     /* Only this runner's thread uses these. */
     bool spinning, entry;
     uint32_t turn, seed;
+    /* A worker's own frame chain and host query slot; the entry thread
+     * uses the root's. */
+    XrtManagedRoot *frames;
+    XrOsFileMetadataOwner metadata;
 } XrtMultiWorker;
 
 struct XrtMainHost;
@@ -1133,7 +1137,7 @@ static void *multi_worker(void *context) {
     XrtMultiWorker *self = context;
     XrtScheduler *s = self->scheduler;
     XrtMultiRuntime *m = s->multi;
-    XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true};
+    XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true,.idle_frames=&self->frames};
     XR_CHECK(!xrt_task_dispatch, "a worker begins with no active dispatch");
     xrt_task_dispatch = &dispatch;
     multi_self = self;
@@ -1142,9 +1146,15 @@ static void *multi_worker(void *context) {
     xrt_multi_lock(m);
     xrt_multi_unlock(m);
     XrtExecutionFailure failure = {0};
-    bool completed = xrt_execution_loan_run(&m->loan, multi_worker_loop, multi_worker_escaped, s, &failure);
+    bool completed = xrt_execution_loan_run(&m->loan, &self->frames, &self->metadata, multi_worker_loop,
+        multi_worker_escaped, s, &failure);
     xrt_task_dispatch = NULL;
     multi_self = NULL;
+    if (self->frames) {
+        XR_CHECK(xrt_managed_frame_unwind(self->frames, NULL) == XRT_MANAGED_OK &&
+            xrt_managed_root_destroy(&self->frames) == XRT_MANAGED_OK, "a worker retires its own frame chain");
+    }
+    xrt_native_values_adopt_metadata(m->loan.values, &self->metadata);
     if (!completed) {
         xrt_multi_lock(m);
         if (!m->failed) {

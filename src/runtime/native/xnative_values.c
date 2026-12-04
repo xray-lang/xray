@@ -74,9 +74,16 @@ struct XrtNativeValues {
     XrtModuleState *state;
     const XrtValueImage *state_image;
     XrOsFileMetadataOwner metadata;
-    XrtHostDirectory *directories;
+    XrtHostDirectories directories;
+    /* Handles that runners other than the entry thread left retained. */
+    struct MetadataSpill *spilled;
+    _Atomic(bool) spill_lock;
     bool retired;
 };
+typedef struct MetadataSpill {
+    struct MetadataSpill *next;
+    XrOsFileMetadataOwner owner;
+} MetadataSpill;
 static XR_THREAD_LOCAL XrtValueBinding value_binding;
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding binding) {
     XrtValueBinding previous = value_binding;
@@ -101,7 +108,8 @@ XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t
 
 static bool native_values_accepts_work(const XrtValueRoot *owner) {
     return xrt_value_root_storage_empty(owner) &&
-        (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle));
+        (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle &&
+            !owner->managed->spilled));
 }
 
 static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBillingOwner *billing) {
@@ -150,8 +158,25 @@ XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, Xrt
     XrOsFileMetadataOwner **output) {
     if (!owner || owner->implicit || !output || *output) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = xrt_native_values_prepare(owner, billing);
-    if (status == XRT_MANAGED_OK) *output = &owner->managed->metadata;
+    if (status == XRT_MANAGED_OK)
+        *output = owner == value_binding.root && value_binding.metadata ? value_binding.metadata :
+            &owner->managed->metadata;
     return status;
+}
+XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetadataOwner *slot) {
+    if (!slot || !slot->handle) return;
+    XR_CHECK(owner && owner->managed, "a retained handle came from a prepared root");
+    struct XrtNativeValues *values = owner->managed;
+    void *memory = NULL;
+    XR_CHECK(xrt_managed_metadata_allocate(values->billing, sizeof(MetadataSpill), &memory) == XRT_MANAGED_OK,
+        "a retained metadata handle needs a record in its root");
+    MetadataSpill *spill = memory;
+    *spill = (MetadataSpill){.owner=*slot};
+    *slot = (XrOsFileMetadataOwner){0};
+    while (atomic_exchange_explicit(&values->spill_lock, true, memory_order_acquire)) {}
+    spill->next = values->spilled;
+    values->spilled = spill;
+    atomic_store_explicit(&values->spill_lock, false, memory_order_release);
 }
 
 XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
@@ -159,10 +184,10 @@ XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
         (!owner->managed || (!owner->managed->root && !owner->managed->backings.string &&
             !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
             !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
-            !owner->managed->directories &&
+            !owner->managed->directories.first &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
-XR_FUNC XrtHostDirectory **xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
+XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
     if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed) return NULL;
     if (billing) *billing = owner->managed->billing;
     return &owner->managed->directories;
@@ -1581,9 +1606,22 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
             return status;
         }
     }
+    while (values->spilled) {
+        MetadataSpill *spill = values->spilled;
+        intptr_t handle = spill->owner.handle;
+        XrOsIoStatus status = close_metadata(&spill->owner);
+        XR_CHECK(spill->owner.handle == (status == XR_OS_IO_OK ? 0 : handle),
+            "metadata close consumes only on success and otherwise preserves the original handle");
+        if (status != XR_OS_IO_OK) {
+            owner->draining = false;
+            return status;
+        }
+        values->spilled = spill->next;
+        xrt_managed_metadata_free(values->billing, spill, sizeof(*spill));
+    }
     XrtBillingOwner *billing = values->billing;
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
-    if (values->directories) {
+    if (values->directories.first) {
         owner->draining = false;
         return directory_status;
     }

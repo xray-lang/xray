@@ -21,6 +21,9 @@ typedef struct XrtTaskDispatch {
     /* A MULTI worker between steps masks cancellation in its own slot; the
      * root's slot belongs to the entry thread. */
     bool worker, idle_cancel_mask;
+    /* The frame chain this thread makes values in between task steps: its
+     * runner's own, or NULL for the root's. */
+    struct XrtManagedRoot **idle_frames;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtScheduler *s) {
@@ -78,6 +81,11 @@ struct XrtScheduler {
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
     bool exit_on_blocking_exhaustion;
+    /* Set by the first task whose temporary-path rollback fails, which the
+     * execution's receiver takes. Rollbacks that fail after it wait in
+     * temp_orphans, under the scheduler lock, until the execution ends. */
+    _Atomic(bool) temp_claimed;
+    struct XrtHostTempRetry *temp_orphans;
     /* A register VM execution shares one interpreter owner between its tasks.
      * With more than one processor its ordinary steps take turns; isolated
      * scalar steps do not. */
