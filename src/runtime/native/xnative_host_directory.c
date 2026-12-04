@@ -20,20 +20,41 @@ struct XrtHostDirectory {
     bool busy;
 };
 
-static XrtHostDirectory *directory_find(XrtHostDirectory *entry, int64_t token) {
-    while (entry && entry->token != token) entry = entry->next;
-    return entry && !entry->busy ? entry : NULL;
+static void directories_lock(XrtHostDirectories *list) {
+    while (atomic_exchange_explicit(&list->lock, true, memory_order_acquire)) {}
+}
+static void directories_unlock(XrtHostDirectories *list) {
+    atomic_store_explicit(&list->lock, false, memory_order_release);
 }
 
-static void directory_dispose(XrtHostDirectory **first, XrtHostDirectory *entry,
+/* Marks the idle cursor named by token busy for its caller, who then owns
+ * it until it clears the mark. */
+static XrtHostDirectory *directory_claim(XrtHostDirectories *list, int64_t token) {
+    directories_lock(list);
+    XrtHostDirectory *entry = list->first;
+    while (entry && entry->token != token) entry = entry->next;
+    if (entry && entry->busy) entry = NULL;
+    if (entry) entry->busy = true;
+    directories_unlock(list);
+    return entry;
+}
+static void directory_release(XrtHostDirectories *list, XrtHostDirectory *entry) {
+    directories_lock(list);
+    entry->busy = false;
+    directories_unlock(list);
+}
+
+static void directory_dispose(XrtHostDirectories *list, XrtHostDirectory *entry,
     const XrOsIoPolicy *policy) {
     XR_CHECK(entry->busy && !entry->owner.state, "only a consumed directory can leave its root");
-    XrtHostDirectory **link = first;
+    directories_lock(list);
+    XrtHostDirectory **link = &list->first;
     while (*link != entry) {
         XR_CHECK(*link, "a busy directory remains registered in its root");
         link = &(*link)->next;
     }
     *link = entry->next;
+    directories_unlock(list);
     policy->free(policy->context, entry);
 }
 
@@ -42,7 +63,7 @@ typedef struct DirectoryClose {
     bool consumed;
 } DirectoryClose;
 
-static DirectoryClose directory_close_owned(XrtHostDirectory **first, XrtHostDirectory *entry,
+static DirectoryClose directory_close_owned(XrtHostDirectories *list, XrtHostDirectory *entry,
     const XrOsIoPolicy *policy) {
     XR_CHECK(entry->busy, "a directory close owns the cursor until the provider returns");
     void *state = entry->owner.state;
@@ -50,8 +71,8 @@ static DirectoryClose directory_close_owned(XrtHostDirectory **first, XrtHostDir
     bool consumed = entry->owner.state == NULL;
     XR_CHECK(consumed || (status != XR_OS_IO_OK && entry->owner.state == state),
         "a retained cursor requires a close error and its original owner");
-    if (consumed) directory_dispose(first, entry, policy);
-    else entry->busy = false;
+    if (consumed) directory_dispose(list, entry, policy);
+    else directory_release(list, entry);
     return (DirectoryClose){status, consumed};
 }
 
@@ -88,8 +109,8 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
     if (prepared != XRT_MANAGED_OK) return directory_billing_status(prepared);
-    XrtHostDirectory **first = xrt_native_values_directories(root, NULL);
-    XR_CHECK(first, "a prepared explicit root supplies its own cursor list");
+    XrtHostDirectories *list = xrt_native_values_directories(root, NULL);
+    XR_CHECK(list, "a prepared explicit root supplies its own cursor list");
     int64_t reserved = directory_reserve_token();
     if (!reserved) return XR_OS_IO_OVERFLOW;
 
@@ -97,9 +118,14 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
     void *memory = NULL;
     XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostDirectory), &memory);
     if (status != XR_OS_IO_OK) return status;
+    /* Registered busy before the host opens it, so that a drain never
+     * misses the handle; no lookup finds it until it has its token. */
     XrtHostDirectory *entry = memory;
-    *entry = (XrtHostDirectory){.next=*first, .busy=true};
-    *first = entry;
+    *entry = (XrtHostDirectory){.busy=true};
+    directories_lock(list);
+    entry->next = list->first;
+    list->first = entry;
+    directories_unlock(list);
 
     /* A failed open may transfer a real, unpublished owner to retirement. */
     XrOsDirectoryRequest request = {.policy=&policy, .path=path,
@@ -110,13 +136,15 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
         "an ordinary open result agrees with its owned cursor");
     if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
     if (status == XR_OS_IO_OK && opened) {
+        directories_lock(list);
         entry->token = reserved;
         entry->busy = false;
+        directories_unlock(list);
         *token = reserved;
         return XR_OS_IO_OK;
     }
-    if (!entry->owner.state) directory_dispose(first, entry, &policy);
-    else entry->busy = false;
+    if (!entry->owner.state) directory_dispose(list, entry, &policy);
+    else directory_release(list, entry);
     if (status == XR_OS_IO_OK) *token = 0;
     return status;
 #else
@@ -127,20 +155,18 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
 static XrOsIoStatus directory_close(int64_t token, bool *closed, const XrtHostExecutionControl *control) {
     if (!closed || token <= 0) return XR_OS_IO_BAD_ARGUMENT;
     XrtBillingOwner *billing = NULL;
-    XrtHostDirectory **first = xrt_native_values_directories(xrt_value_root_active(), &billing);
-    if (!first) return XR_OS_IO_BAD_ARGUMENT;
-    XrtHostDirectory *entry = directory_find(*first, token);
-    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
-
+    XrtHostDirectories *list = xrt_native_values_directories(xrt_value_root_active(), &billing);
+    if (!list) return XR_OS_IO_BAD_ARGUMENT;
     /* Host callbacks may change other entries. Only the busy owner and the
-     * root's list head stay live across those calls. */
-    entry->busy = true;
+     * root's list stay live across those calls. */
+    XrtHostDirectory *entry = directory_claim(list, token);
+    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
     if (control && !control->current(control->context)) {
-        entry->busy = false;
+        directory_release(list, entry);
         return XR_OS_IO_CANCELLED;
     }
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    DirectoryClose result = directory_close_owned(first, entry, &policy);
+    DirectoryClose result = directory_close_owned(list, entry, &policy);
     if (control && !control->current(control->context)) return XR_OS_IO_CANCELLED;
     *closed = result.status == XR_OS_IO_OK;
     return XR_OS_IO_OK;
@@ -160,15 +186,17 @@ XR_FUNC XrOsIoStatus xrt_host_directory_next(int64_t token, XrtHostDirectoryName
         output->text.length || output->billing) return XR_OS_IO_BAD_ARGUMENT;
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
     XrtBillingOwner *billing = NULL;
-    XrtHostDirectory **first = xrt_native_values_directories(root, &billing);
-    if (!first) return XR_OS_IO_BAD_ARGUMENT;
-    XrtHostDirectory *entry = directory_find(*first, token);
+    XrtHostDirectories *list = xrt_native_values_directories(root, &billing);
+    if (!list) return XR_OS_IO_BAD_ARGUMENT;
+    XrtHostDirectory *entry = directory_claim(list, token);
     if (!entry) return XR_OS_IO_BAD_ARGUMENT;
 
     /* Establish the new name's allocator lifetime before consuming an entry.
      * The provider commits the cursor only after producing an owned name. */
-    if (!xrt_billing_owner_retain(billing)) return XR_OS_IO_OVERFLOW;
-    entry->busy = true;
+    if (!xrt_billing_owner_retain(billing)) {
+        directory_release(list, entry);
+        return XR_OS_IO_OVERFLOW;
+    }
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     XrOsDirectoryText text = {0};
     XrOsIoStatus status = xr_os_io_directory_next(&entry->owner,
@@ -177,7 +205,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_next(int64_t token, XrtHostDirectoryName
      * Observe request cancellation after the last system query as well. */
     if (status == XR_OS_IO_END && control && !control->current(control->context))
         status = XR_OS_IO_CANCELLED;
-    entry->busy = false;
+    directory_release(list, entry);
     if (status == XR_OS_IO_OK) *output = (XrtHostDirectoryName){.text=text, .billing=billing};
     else xrt_billing_owner_drop(billing);
     return status;
@@ -195,14 +223,14 @@ XR_FUNC void xrt_host_directory_name_drop(XrtHostDirectoryName *name) {
     xrt_billing_owner_drop(owned.billing);
 }
 
-XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectory **first, XrtBillingOwner *billing) {
+XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectories *list, XrtBillingOwner *billing) {
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     XrOsIoStatus status = XR_OS_IO_OK;
-    while (*first) {
-        XrtHostDirectory *entry = *first;
+    while (list->first) {
+        XrtHostDirectory *entry = list->first;
         if (entry->busy) return status == XR_OS_IO_OK ? XR_OS_IO_BAD_ARGUMENT : status;
         entry->busy = true;
-        DirectoryClose result = directory_close_owned(first, entry, &policy);
+        DirectoryClose result = directory_close_owned(list, entry, &policy);
         if (status == XR_OS_IO_OK) status = result.status;
         if (!result.consumed) break;
     }

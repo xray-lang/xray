@@ -782,14 +782,14 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
     if (!t->isolated_scalar) t->own_frame_root = true;
-    if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
+    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(&t->frame_root) == dispatch->idle_frames,
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     bool serial = !t->isolated_scalar && multi_serial(s);
     if (serial) multi_acquire_serial(s->multi);
     XrtTaskStep next=invoke(t);
     if (serial) multi_release_serial(s->multi);
-    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
+    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;
     if (next.result.failure) {
@@ -811,7 +811,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     if (t && t->own_frame_root) {
         XR_CHECK(xrt_managed_frame_unwind(t->frame_root,t->root_continuation ? s->root_frame_base : NULL) ==
             XRT_MANAGED_OK, "task failure unwinds only the task's own native frame chain");
-        XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
+        XR_CHECK(xrt_value_frame_root_bind(dispatch->idle_frames) == &t->frame_root,
             "failed task steps restore the native frame binding");
     }
     dispatch->task = NULL;
@@ -1231,6 +1231,9 @@ typedef struct RootLoop {
     /* The root continuation that runs the rest of this root step, if one
      * took it over; the loop owns one handle of it. */
     XrtTask *adopted;
+    /* While the continuation uses the root's frame chain, this thread makes
+     * values in a chain of its own; previous_frames is its binding before. */
+    XrtManagedRoot *idle_frames, **previous_frames;
     bool waiting, retained, propagate;
 } RootLoop;
 /* Replace the root step, dropping its frame if next does not keep it, and
@@ -1314,14 +1317,32 @@ static void root_adopt(RootLoop *r) {
     r->adopted=t;
     r->step=(XrtTaskStep){.wait_for=t};
 }
+static void root_idle_bind(RootLoop *r) {
+    if (r->dispatch.idle_frames == &r->idle_frames) return;
+    r->previous_frames=xrt_value_frame_root_bind(&r->idle_frames);
+    r->dispatch.idle_frames=&r->idle_frames;
+}
+static void root_idle_release(RootLoop *r) {
+    if (r->dispatch.idle_frames != &r->idle_frames) return;
+    XR_CHECK(xrt_value_frame_root_bind(r->previous_frames) == &r->idle_frames,
+        "the entry thread's own chain is bound while it waits");
+    r->dispatch.idle_frames=r->previous_frames;
+    if (r->idle_frames) {
+        XR_CHECK(xrt_managed_frame_unwind(r->idle_frames,NULL) == XRT_MANAGED_OK &&
+            xrt_managed_root_destroy(&r->idle_frames) == XRT_MANAGED_OK,
+            "the entry thread retires its own chain");
+    }
+}
 /* The entry thread waits for the root continuation and takes the root's
  * result and bindings back from it. */
 static void root_await_adopted(RootLoop *r) {
     XrtScheduler *s=r->scheduler;
     XrtTask *t=r->adopted;
+    root_idle_bind(r);
     r->dispatch.driving=true;
     XrtManagedStatus status=drive_tasks(s,t,false);
     r->dispatch.driving=false;
+    root_idle_release(r);
     raise_unobserved(s);
     XrtTaskResult result={0};
     xrt_sched_lock(s);
@@ -1399,6 +1420,7 @@ static void root_body(void *context) {
 static bool root_caught(void *context,XrtExecutionFailure *failure) {
     RootLoop *r=context;
     if (multi_task_caught(r->scheduler,failure)) return true;
+    root_idle_release(r);
     multi_entry_leave(r->scheduler);
     root_advance(r,&(XrtTaskStep){0});
     xrt_task_dispatch = r->previous_dispatch;

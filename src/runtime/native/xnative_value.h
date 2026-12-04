@@ -23,12 +23,17 @@ typedef struct XrtValueRoot {
     bool implicit; /* The local embedded convenience wrapper cannot own pending host handles. */
 } XrtValueRoot;
 struct XrtManagedRoot;
+struct XrOsFileMetadataOwner;
+/* frames: the chain values are made in, when not the root's own. metadata:
+ * the slot this thread's host queries hold their handle in, when not the
+ * root's own. Each runner of an execution other than its entry thread has
+ * both, so that runners never share them. */
 typedef struct XrtValueBinding {
     XrtValueRoot *root;
     size_t sources;
     struct XrtManagedRoot **frames;
+    struct XrOsFileMetadataOwner *metadata;
 } XrtValueBinding;
-struct XrOsFileMetadataOwner;
 typedef XrOsIoStatus (*XrtMetadataCloser)(struct XrOsFileMetadataOwner *);
 
 /* One synchronous thread binding is restored on every normal or failed exit. */
