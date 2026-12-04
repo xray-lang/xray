@@ -798,7 +798,8 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
             symbol->symbol_length != view.name_length || memcmp(symbol->symbol, view.name, view.name_length))
             break;
         mapping[declaration.id - 1] = RBC_LIR_PACKAGE_BASE + (uint32_t)index;
-        entries[index] = (XrRbcPackageI64Entry){symbol->bridge, view.package_main_only};
+        entries[index] = (XrRbcPackageI64Entry){
+            .bridge=symbol->bridge, .main_only=view.package_main_only, .blocks=view.package_blocks};
     }
     if (index == provider->symbol_count)
         bound = xr_rbc_package_i64_bindings_new(entries, index, provider->lease, &program->package_i64);

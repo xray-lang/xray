@@ -176,7 +176,7 @@ static XrRbcLirPackageI64Symbol checked_symbol(const XrLirModule *input) {
         CHECK(xr_lir_function_at(input, i, &declaration) == XR_LIR_OK);
         CHECK(xr_lir_function_view(input, declaration, &view) == XR_LIR_OK);
         if (view.extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64) continue;
-        CHECK(view.package_main_only && view.name_length == sizeof(name) - 1 &&
+        CHECK(view.package_main_only && view.package_blocks && view.name_length == sizeof(name) - 1 &&
             !memcmp(view.name, name, sizeof(name) - 1));
         return (XrRbcLirPackageI64Symbol){declaration, view.name, view.name_length, fixture_double};
     }
@@ -221,7 +221,7 @@ static void check_checked_package(const char *path) {
     provider_release(&substitute);
     CHECK(substitute.removed && !provider.removed);
     const XrRbcPackageI64Entry *entry = xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), 0);
-    CHECK(entry && entry->main_only && entry->bridge == fixture_double);
+    CHECK(entry && entry->main_only && entry->blocks && entry->bridge == fixture_double);
 
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);

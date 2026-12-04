@@ -2651,12 +2651,13 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
 static bool lower_declare(Lower *c, uint32_t index) {
     if (lower_package_c_i64(c, index)) {
         const XrXirFunction *function = &c->source->functions[index];
+        const uint32_t promises = c->source->declarations->functions[index].promises;
         const XrLirType parameter = XR_LIR_I64;
         const XrLirFunctionSpec spec = {.name = function->name, .name_length = function->name_length,
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
             .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
-            .package_main_only = (c->source->declarations->functions[index].promises &
-                XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0};
+            .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
+            .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
