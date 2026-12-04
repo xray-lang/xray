@@ -262,6 +262,11 @@ _Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
+/* Called by a program root whose entry reaches no go(main) and no function
+ * that must run on the main thread: once the root first waits, another
+ * worker may continue it. Without the call the root stays on the entry
+ * thread. */
+XRAY_API void xrt_native_task_root_unpin(void);
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle, int64_t milliseconds, uint32_t source_id,
     void *fresh_frame, XrtTaskFrameDrop drop);

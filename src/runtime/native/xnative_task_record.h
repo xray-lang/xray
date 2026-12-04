@@ -77,6 +77,9 @@ struct XrtTask {
     } registration;
     uint32_t name_length;
     bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;
+    /* Continues the root on any worker: it is in the main domain, borrows the
+     * root's frame chain and hands the root's bindings back when it ends. */
+    bool root_continuation;
     const char *name;
     XrtManagedRoot *frame_root;
     TaskStart start;
@@ -188,10 +191,19 @@ static XR_AINLINE XrtManagedStatus xrt_sched_park(XrtScheduler *s, XrtTaskFrameD
 static XR_AINLINE void sched_unpark_locked(XrtScheduler *s, XrtTaskPark park) {
     XrtTask *t = park.task;
     if (!t) {
-        if (park.epoch == s->root_epoch) {
-            s->root_woken = true;
-            xrt_multi_wake_root(s);
+        if (park.epoch != s->root_epoch) return;
+        XrtTask *adopted = s->root_adopted;
+        if (adopted) {
+            /* The root continuation took this wait over: it wakes like any
+             * parked task, once. */
+            s->root_adopted = NULL;
+            ++s->root_epoch;
+            xrt_sched_clear_park(adopted);
+            xrt_sched_wake(s, adopted);
+            return;
         }
+        s->root_woken = true;
+        xrt_multi_wake_root(s);
         return;
     }
     if (t->park_epoch != park.epoch) return;

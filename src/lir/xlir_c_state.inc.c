@@ -231,6 +231,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
 static void c_state_root(LirC *c, XrLirType result) {
     const char *type = c_type(c, result);
     c_text(c, "static void xrl_invoke(void *context, XrtModuleState *state) {\n");
+    c_root_unpin(c);
     if (result == XR_LIR_UNIT) c_text(c, "    (void)context;\n    ");
     else c_format(c, "    *(%s *)context = ", type);
     c_function_name(c, c->request->entry.id); c_text(c, "(state);\n}\n\n");

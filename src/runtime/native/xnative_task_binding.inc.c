@@ -18,6 +18,11 @@ struct XrtTaskBinding {
 static XrtTaskBinding **binding_head(XrtScheduler *scheduler, XrtTask *task) {
     return task ? &task->bindings : &scheduler->root_bindings;
 }
+/* The task that may pop a node it pushed. The root continuation pops what
+ * the root pushed before its first wait, so both push as the root. */
+static XrtTask *binding_owner(XrtTask *task) {
+    return task && !task->root_continuation ? task : NULL;
+}
 static XrtTaskBinding *binding_retain(XrtTaskBinding *binding) {
     /* Every owner occupies a distinct pointer slot in the scheduler or in a live node. */
     if (binding) ++binding->owners;
@@ -73,7 +78,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManag
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task);
     XrtTaskBinding *binding=storage;
-    *binding=(XrtTaskBinding){*head,key,box,1,task};
+    *binding=(XrtTaskBinding){*head,key,box,1,binding_owner(task)};
     *head=binding;
     return XRT_MANAGED_OK;
 }
@@ -81,7 +86,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
     if (!scheduler) return XRT_MANAGED_ARGUMENT;
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
-    if (!binding || binding->task!=task) return XRT_MANAGED_ARGUMENT;
+    if (!binding || binding->task!=binding_owner(task)) return XRT_MANAGED_ARGUMENT;
     /* Children on other runners share the older nodes and their counts. */
     xrt_sched_lock(scheduler);
     *head=binding_retain(binding->previous);

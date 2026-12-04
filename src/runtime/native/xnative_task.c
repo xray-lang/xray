@@ -87,7 +87,7 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
     const XrtScheduler *s = xrt_execution_tasks();
     if (!s) return false;
     const XrtTask *t = xrt_task_current(s);
-    return t ? t->affinity_main : xrt_execution_root_driver(s);
+    return t ? t->affinity_main || t->root_continuation : xrt_execution_root_driver(s);
 }
 
 static XrtManagedStatus submit_locked(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
@@ -104,7 +104,10 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
         return XRT_MANAGED_OVERFLOW;
     uint64_t main_thread = 0;
     if (route == TASK_ROUTE_MAIN) {
-        if (xrt_execution_tasks() != s || !xrt_native_task_is_main()) return XRT_MANAGED_ARGUMENT;
+        /* A root that may roam belongs to a program that never reaches go(main). */
+        const XrtTask *current = xrt_task_current(s);
+        if (xrt_execution_tasks() != s || !xrt_native_task_is_main() || (current && current->root_continuation))
+            return XRT_MANAGED_ARGUMENT;
         main_thread = xr_thread_current_id();
         if (!main_thread || (s->main_thread && main_thread != s->main_thread)) return XRT_MANAGED_ARGUMENT;
     }
@@ -205,7 +208,8 @@ static void drop_start_context(TaskStart *start) {
     drop(context);
 }
 static void task_drop_frame_root(XrtTask *t) {
-    if (t->frame_root) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
+    /* A root continuation borrows the root's chain. */
+    if (t->frame_root && !t->root_continuation) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
         "an owned task frame root retires outside each native call");
 }
 static void timeout_abandon(void *context);
@@ -463,7 +467,8 @@ static void finish_watchers(XrtScheduler *s,XrtTask *t) {
 #if XR_SCHEDULER_TRACE
     scheduler_trace_complete(s,t);
 #endif
-    binding_clear(s,&t->bindings);
+    /* A root continuation hands the root's bindings back. */
+    if (!t->root_continuation) binding_clear(s,&t->bindings);
     watch_notify_all(s,t,true);
     if (t->scope) scope_member_finished(s,t);
     XrtTask *waiter=t->waiting_first;
@@ -804,8 +809,8 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     XR_CHECK(dispatch, "task recovery belongs to the active dispatch");
     XrtTask *t = dispatch->task;
     if (t && t->own_frame_root) {
-        XR_CHECK(xrt_managed_frame_unwind(t->frame_root,NULL) == XRT_MANAGED_OK,
-            "task failure unwinds only the task's own native frame chain");
+        XR_CHECK(xrt_managed_frame_unwind(t->frame_root,t->root_continuation ? s->root_frame_base : NULL) ==
+            XRT_MANAGED_OK, "task failure unwinds only the task's own native frame chain");
         XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
             "failed task steps restore the native frame binding");
     }
@@ -1223,6 +1228,9 @@ typedef struct RootLoop {
     XrtTaskStep step;
     XrtExecutionFailure failure, propagated;
     XrtManagedStatus status;
+    /* The root continuation that runs the rest of this root step, if one
+     * took it over; the loop owns one handle of it. */
+    XrtTask *adopted;
     bool waiting, retained, propagate;
 } RootLoop;
 /* Replace the root step, dropping its frame if next does not keep it, and
@@ -1234,22 +1242,116 @@ static void root_advance(RootLoop *r,const XrtTaskStep *next) {
     XrtTaskFrameDrop previous_drop=r->step.drop_frame;
     XrtTaskHandle previous_wait=r->step.wait_for;
     bool retained=r->retained;
+    XrtTask *adopted=r->adopted;
     r->step=*next;
     r->waiting=r->retained=false;
+    r->adopted=NULL;
     r->dispatch.driving=true;
     if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
         previous_drop(previous_frame);
     if (retained) (void)xrt_sched_release(s,previous_wait);
+    if (adopted) (void)xrt_sched_release(s,adopted);
     r->dispatch.driving=false;
 }
 static void root_fail(RootLoop *r,XrtManagedStatus status) {
     r->status=status;
     root_advance(r,&(XrtTaskStep){0});
 }
+/* With more than one processor, a root that may roam hands the rest of its
+ * step to a root continuation at its first wait: an ordinary task in the
+ * main domain, which its wakeups put wherever the waker runs, so the root
+ * and its partners share one worker instead of handing every turn to the
+ * entry thread. The entry thread waits for it. A host loop keeps the root
+ * on the entry thread, and so does one processor, where the entry is a
+ * runner like any other. */
+static bool root_may_roam(const RootLoop *r) {
+    const XrtScheduler *s=r->scheduler;
+    const XrtMultiRuntime *m=s->multi;
+    return s->root_roams && m && m->proc_count > 1 && !s->main_thread && !s->serial_tasks &&
+        !s->unobserved && s->fault == XRT_MANAGED_OK && xrt_execution_root_driver(s) &&
+        !(r->previous_dispatch && r->previous_dispatch->task);
+}
+/* The continuation takes the root's step, its wait, its bindings and its
+ * frame chain. The chain stays the root's: the continuation's frames go on
+ * top of it, and a failure unwinds them only down to where the root stood.
+ * Nothing else uses that chain until the continuation ends, since the entry
+ * thread only waits for it meanwhile. Any failure here leaves the root as it
+ * was, to wait on the entry thread. */
+static void root_adopt(RootLoop *r) {
+    XrtScheduler *s=r->scheduler;
+    XrtManagedRoot *chain=NULL;
+    void *block=NULL;
+    if (prepare(s)!=XRT_MANAGED_OK || xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK ||
+        xrt_managed_metadata_allocate(s->billing,sizeof(XrtTask),&block)!=XRT_MANAGED_OK) return;
+    xrt_sched_lock(s);
+    XrtTask *t=block;
+    /* The root keeps number 0: task numbers in diagnostics count spawns. */
+    *t=(XrtTask){.scheduler=s,.owners=1,.observed=true,.root_continuation=true,
+        .own_frame_root=true,.frame_root=chain,.bindings=s->root_bindings,.step=r->step,
+        .native_cancel_mask=s->root_cancel_mask};
+    atomic_store_explicit(&t->started,true,memory_order_relaxed);
+    task_watch(t);
+    live_link(s,t);
+    s->root_frame_base=xrt_managed_frame_boundary(chain);
+    XrtManagedStatus status=XRT_MANAGED_OK;
+    if (r->step.wait_for==XRT_TASK_PARKED) {
+        if (s->root_woken) {
+            s->root_woken=false;
+            xrt_sched_wake(s,t);
+        } else {
+            t->state=TASK_PARKED;
+            ++s->suspensions;
+            s->root_adopted=t;
+        }
+    } else status=register_wait(s,t);
+    if (status==XRT_MANAGED_OK) s->root_bindings=NULL;
+    else live_unlink(s,t);
+    xrt_sched_unlock(s);
+    if (status!=XRT_MANAGED_OK) {
+        xrt_managed_metadata_free(s->billing,block,sizeof(XrtTask));
+        return;
+    }
+    r->adopted=t;
+    r->step=(XrtTaskStep){.wait_for=t};
+}
+/* The entry thread waits for the root continuation and takes the root's
+ * result and bindings back from it. */
+static void root_await_adopted(RootLoop *r) {
+    XrtScheduler *s=r->scheduler;
+    XrtTask *t=r->adopted;
+    r->dispatch.driving=true;
+    XrtManagedStatus status=drive_tasks(s,t,false);
+    r->dispatch.driving=false;
+    raise_unobserved(s);
+    XrtTaskResult result={0};
+    xrt_sched_lock(s);
+    if (status==XRT_MANAGED_OK && t->state!=TASK_DONE) status=XRT_MANAGED_ARGUMENT;
+    if (status==XRT_MANAGED_OK) {
+        result=t->step.result;
+        t->step.result=(XrtTaskResult){.kind=XRT_TASK_VALUE};
+        s->root_bindings=t->bindings;
+        s->root_cancel_mask=t->native_cancel_mask;
+        t->bindings=NULL;
+    }
+    xrt_sched_unlock(s);
+    if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
+    if (result.failure) {
+        /* The continuation's failure ends the root; own it before the
+         * continuation is released. */
+        if (xrt_execution_failure_copy(result.failure,&r->propagated)) r->propagate=true;
+        else r->status=XRT_MANAGED_REFCOUNT;
+        result.failure=NULL;
+    }
+    root_advance(r,&(XrtTaskStep){.result=result});
+}
 static void root_body(void *context) {
     RootLoop *r=context;
     XrtScheduler *s=r->scheduler;
     while (r->step.wait_for) {
+        if (r->adopted) {
+            root_await_adopted(r);
+            continue;
+        }
         XrtTaskStep step=r->step;
         bool parked=step.wait_for==XRT_TASK_PARKED;
         if (!r->waiting) {
@@ -1302,12 +1404,17 @@ static bool root_caught(void *context,XrtExecutionFailure *failure) {
     xrt_task_dispatch = r->previous_dispatch;
     return false;
 }
+XRAY_API void xrt_native_task_root_unpin(void) {
+    XrtScheduler *s=xrt_execution_tasks();
+    if (s && !xrt_task_current(s) && xrt_execution_root_driver(s)) s->root_roams=true;
+}
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
     XrtScheduler *s=xrt_execution_tasks();
     if (!s || xrt_task_dispatch_driving(s) || s->disposing)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step};
     xrt_task_dispatch = &r.dispatch;
+    if (step.wait_for && root_may_roam(&r)) root_adopt(&r);
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
     xrt_task_dispatch = r.previous_dispatch;
     check_status(r.status,source);
