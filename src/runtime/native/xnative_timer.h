@@ -44,6 +44,9 @@ XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *, uint64_t generation);
 /* A clock provider is borrowed for this execution. Install before first use. */
 XR_FUNC XrtManagedStatus xrt_single_timer_clock(struct XrtSingleScheduler *, XrtTimerClock);
 XR_FUNC bool xrt_single_timer_pending(const struct XrtSingleScheduler *);
+/* A hint any thread may read without the scheduler lock: a timer is armed.
+ * A runner that misses a timer armed meanwhile finds it at its next turn. */
+XR_FUNC bool xrt_single_timer_armed(const struct XrtSingleScheduler *);
 XR_FUNC bool xrt_single_timer_due(struct XrtSingleScheduler *);
 /* A host can park until the next wheel transition in its monotonic clock.
  * Zero keeps the caller on its ordinary dispatch path, including injected clocks. */

@@ -751,7 +751,11 @@ static XrtTaskId scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedSt
     XrtManagedHeader *endpoint, uint32_t source, bool affinity_main) {
     XrtTaskArgument arg = {.as.endpoint=endpoint};
     ScopeArgumentSubmission call = {.worker=worker,.arguments=&arg,.count=1,.source=source,.affinity_main=affinity_main};
-    if (!xrt_native_scope_guard(scope,scope_spawn_endpoint,&call)) return 0;
+    /* The child waits outside the run queues until it is a member. */
+    xrt_single_hold_submission(true);
+    bool submitted = xrt_native_scope_guard(scope,scope_spawn_endpoint,&call);
+    xrt_single_hold_submission(false);
+    if (!submitted) return 0;
     xrt_native_scope_member(scope,call.child,source);
     return call.child;
 }
@@ -774,7 +778,11 @@ static XrtTaskId scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedS
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source, bool affinity_main) {
     ScopeArgumentSubmission call = {.worker=worker,.arguments=arguments,.count=count,.source=source,
         .affinity_main=affinity_main};
-    if (!xrt_native_scope_guard(scope,scope_spawn_arguments,&call)) return 0;
+    /* The child waits outside the run queues until it is a member. */
+    xrt_single_hold_submission(true);
+    bool submitted = xrt_native_scope_guard(scope,scope_spawn_arguments,&call);
+    xrt_single_hold_submission(false);
+    if (!submitted) return 0;
     xrt_native_scope_member(scope,call.child,source);
     return call.child;
 }

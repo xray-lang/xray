@@ -694,7 +694,8 @@ static const char *execution_environment(const char *name, char *buffer, size_t 
 #endif
 }
 
-static unsigned blocking_thread_setting(const char *name) {
+/* A decimal setting from the environment; zero when absent or malformed. */
+static unsigned environment_unsigned(const char *name) {
     char setting[32];
     const char *digits = execution_environment(name, setting, sizeof(setting));
     if (!digits) return 0;
@@ -716,8 +717,9 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     long requested=workers ? strtol(workers,&end,10) : 0;
     XrtSingleScheduler tasks = {.values=strings,.sources=map,
         .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1,
-        .blocking_limits={.initial=blocking_thread_setting("XRAY_BLOCKING_THREADS"),
-            .maximum=blocking_thread_setting("XRAY_BLOCKING_THREADS_MAX")},
+        .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
+        .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),
+            .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},
         .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
