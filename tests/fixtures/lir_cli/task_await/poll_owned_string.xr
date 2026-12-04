@@ -1,4 +1,7 @@
-fn worker(n: i64) -> string { return "value-${n}" }
+fn worker(n: i64, gate: Receiver<i64>) -> string {
+    gate.recv()
+    return "value-${n}"
+}
 fn show(item: TaskResult<string,Never>?) {
     if (item == null) { print("pending"); return }
     match (item!) {
@@ -11,8 +14,11 @@ fn show(item: TaskResult<string,Never>?) {
 fn source(n: i64) {
     var saved: TaskResult<string,Never>? = null
     {
-        var task = go worker(n)
+        const (release, gate) = Channel<i64>(1)
+        var task = go worker(n, gate)
+        // The worker cannot finish before the gate opens.
         show(task.poll())
+        release.send(1)
         print(await task)
         saved = task.poll()
         show(task.poll())

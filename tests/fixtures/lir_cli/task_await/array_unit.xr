@@ -1,9 +1,13 @@
-fn worker(n: i64) { print(n) }
+fn worker(n: i64, out: Sender<i64>) { out.send(n) }
 
 fn printResults() {
-    var handles = [go worker(4)]
-    handles.push(go worker(5))
+    const (out, results) = Channel<i64>(2)
+    var handles = [go worker(4, out)]
+    handles.push(go worker(5, out))
     for (t in handles) { await t }
+    var product = 1
+    for (i in 0..2) { product = product * match (results.recv()) { Recv.Value { value: n } => n, _ => 0 } }
+    print(product)
     print(9)
 }
 

@@ -1,19 +1,22 @@
-fn send(tx: Sender<string>) -> i64 {
+fn send(tx: Sender<string>, ready: Sender<i64>) -> i64 {
     defer { print("outer") }
     defer { print("inner") }
     print("sending")
+    ready.send(1)
     tx.send("owned payload")
     return 9
 }
-fn close(end: Sender<string>) -> i64 {
+fn close(end: Sender<string>, started: Receiver<i64>) -> i64 {
+    started.recv()
     print("closing")
     end.close()
     return 7
 }
 fn main() {
     const (tx, rx) = Channel<string>(0)
-    const writer = go send(tx)
-    const closer = go close(tx)
+    const (ready, started) = Channel<i64>(1)
+    const writer = go send(tx, ready)
+    const closer = go close(tx, started)
     print(await writer)
     print(await closer)
     print(rx.isClosed())

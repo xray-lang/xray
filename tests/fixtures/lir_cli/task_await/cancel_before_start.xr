@@ -2,7 +2,9 @@ fn child() {
     print(99)
 }
 fn example() {
-    var task = go child()
+    // A main-thread task cannot start while the root holds the main thread,
+    // so both requests precede its start and its body never runs.
+    var task = go(main) child()
     task.cancel()
     task.cancel()
     print(1)

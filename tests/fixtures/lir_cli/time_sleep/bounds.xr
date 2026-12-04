@@ -1,21 +1,22 @@
 import time
 
 fn sleeper(ms: i64) -> i64 {
-    print(ms)
     time.sleep(ms)
-    print(-1)
     return 9
 }
-fn marker() -> i64 { return 7 }
 
 fn example() {
     time.sleep(-9223372036854775808)
     time.sleep(-1)
     time.sleep(0)
     print(0)
-    go sleeper(86400001)
-    go sleeper(9223372036854775807)
-    const started = go marker()
-    print(await started)
+    var day = go sleeper(86400001)
+    var forever = go sleeper(9223372036854775807)
+    var pending = 0
+    try { print(Task.timeout(day, 5)) } catch(e: Timeout) { pending = pending + 1 }
+    try { print(Task.timeout(forever, 5)) } catch(e: Timeout) { pending = pending + 1 }
+    print(pending)
+    print(day.awaitResult().ordinal)
+    print(forever.awaitResult().ordinal)
 }
 example()
