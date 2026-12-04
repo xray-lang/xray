@@ -22,6 +22,7 @@
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
+#include "base/xmalloc.h"
 #include "xray_native_values.h"
 #include "xray_native_array.h"
 #include "xray_native_place.h"
@@ -1445,6 +1446,120 @@ static void standalone_state_string(void) {
     CHECK(completed == 1 && !xrt_value_root_active());
 }
 
+typedef struct ReentrantLiteralAllocator {
+    XrtValueRoot *peer;
+    const void *key;
+    size_t allocation_size, length;
+    const char *text;
+    uint32_t ordinal;
+    XrtManagedHeader *published;
+} ReentrantLiteralAllocator;
+
+static void *allocate_with_literal_lookup(void *context, size_t bytes) {
+    ReentrantLiteralAllocator *call = context;
+    if (call->peer && (!call->allocation_size || call->allocation_size == bytes)) {
+        XrtValueRoot *peer = call->peer;
+        call->peer = NULL;
+        CHECK(xrt_native_literal_find(peer,call->key,2,call->ordinal,call->text,call->length,
+            &call->published) == XRT_MANAGED_OK);
+    }
+    return xr_malloc(bytes);
+}
+
+static void free_literal_lookup_allocation(void *context, void *memory, size_t bytes) {
+    (void)context; (void)bytes;
+    xr_free(memory);
+}
+static bool retain_literal_provider(void *context) { return context != NULL; }
+static void drop_literal_provider(void *context) { (void)context; }
+
+static void reentrant_state_literals(XrtBillingOwner *billing, XrtModuleState *state,
+    const XrtValueImage *image, ReentrantLiteralAllocator *allocator) {
+    static const uint8_t keys[2] = {0};
+    static const char text[] = "reentrant literal";
+    XrtValueRoot outer = {0}, peer = {0};
+    managed_require(xrt_native_values_prepare_shared_billing(&outer,billing));
+    managed_require(xrt_native_values_prepare_shared_billing(&peer,billing));
+    xrt_native_values_use_state(&outer,state,image);
+    xrt_native_values_use_state(&peer,state,image);
+
+    XrtManagedHeader *value = NULL;
+    managed_require(xrt_native_literal_find(&outer,&keys[0],1,1,"warm",4,&value));
+    XrtBillingStats before = xrt_native_values_literal_stats(&outer);
+    *allocator = (ReentrantLiteralAllocator){.peer=&peer,.key=&keys[1],.length=sizeof(text)-1,
+        .text=text,.ordinal=1};
+    managed_require(xrt_native_literal_find(&outer,&keys[1],2,1,text,sizeof(text)-1,&value));
+    CHECK(!allocator->peer && allocator->published == value);
+    XrtBillingStats after = xrt_native_values_literal_stats(&outer);
+    CHECK(after.blocks == before.blocks + 3);
+
+    *allocator = (ReentrantLiteralAllocator){.peer=&peer,.key=&keys[1],.length=sizeof(text)-1,
+        .allocation_size=sizeof(XrtStringBacking)+sizeof(text),.text=text,.ordinal=2};
+    managed_require(xrt_native_literal_find(&outer,&keys[1],2,2,text,sizeof(text)-1,&value));
+    CHECK(!allocator->peer && allocator->published == value);
+    XrtBillingStats final = xrt_native_values_literal_stats(&outer);
+    CHECK(final.blocks == after.blocks + 1 && final.bytes - after.bytes == allocator->allocation_size);
+    CHECK(xrt_value_root_drain(&peer) == XR_OS_IO_OK && xrt_value_root_drain(&outer) == XR_OS_IO_OK);
+}
+
+static void state_literals_across_native_roots(void) {
+    static const uint8_t literal_set_key = 0;
+    size_t owned = 0;
+    XrtValueImageType type = {.kind=XRT_VALUE_STRING,.size=8,.alignment=8,.owned_count=1};
+    XrtValueImage image = {.types=&type,.type_count=1,.owned_offsets=&owned,.owned_count=1};
+    XrtModuleSpec module = {0};
+    XrtModuleSlotSpec slot = {0,1,0,0,8,8};
+    XrtModuleLayoutSpec spec = {&image,&module,1,NULL,0,&slot,1,8,8};
+    XrtBillingOwner *billing = NULL;
+    XrtModuleLayout *layout = NULL;
+    XrtModuleState *state = NULL;
+    ReentrantLiteralAllocator provider = {0};
+    const XrtManagedAllocator allocator = {
+        &provider,allocate_with_literal_lookup,free_literal_lookup_allocation,
+        {&provider,retain_literal_provider,drop_literal_provider}};
+    CHECK(xrt_billing_owner_new(&allocator,SIZE_MAX,&billing) == XRT_MANAGED_OK);
+    const XrtBillingStats empty = xrt_billing_owner_stats(billing);
+    managed_require(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    managed_require(xrt_module_state_new(layout,billing,&state));
+    XrtManagedHeader *first = NULL;
+    XrtBillingStats literals = {0};
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        XrtValueRoot root = {0};
+        managed_require(xrt_native_values_prepare_shared_billing(&root,billing));
+        xrt_native_values_use_state(&root,state,&image);
+        XrtManagedHeader *value = NULL;
+        if (!pass) {
+            CHECK(xrt_native_literal_find(&root,&literal_set_key,1,1,"\xff",1,&value) ==
+                XRT_MANAGED_BAD_UTF8 && !value);
+            CHECK(xrt_native_values_literal_stats(&root).blocks == 2);
+        }
+        managed_require(xrt_native_literal_find(&root,&literal_set_key,1,1,"root",4,&value));
+        XrtBillingStats held = xrt_native_values_literal_stats(&root);
+        if (!pass) {
+            first = value;
+            literals = held;
+            CHECK(held.blocks == 3 && held.bytes);
+            managed_require(xrt_module_begin(state,0));
+            managed_require(xrt_module_initialize(state,0,&value));
+            managed_require(xrt_module_ready(state,0));
+        } else {
+            CHECK(value == first && held.blocks == literals.blocks && held.bytes == literals.bytes);
+        }
+        CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK && xrt_value_root_empty(&root));
+        XrtModuleRef *reference = NULL;
+        const void *binding = NULL;
+        managed_require(xrt_module_reference(state,0,&reference));
+        managed_require(xrt_module_borrow(reference,&binding));
+        CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_read(&first->references) == 2);
+    }
+    reentrant_state_literals(billing,state,&image,&provider);
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    const XrtBillingStats retired = xrt_billing_owner_stats(billing);
+    CHECK(retired.bytes == empty.bytes && retired.blocks == empty.blocks);
+    xrt_billing_owner_drop(billing);
+}
+
 static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner *billing,
     const XrtBackingTypes *backings) {
     enum { NAMES, WORKSPACE, NAME, SLOT_COUNT };
@@ -1635,6 +1750,7 @@ int main(void) {
     managed_cells();
     managed_string_bindings();
     standalone_state_string();
+    state_literals_across_native_roots();
     Context *outer = xr_calloc(1, sizeof(*outer));
     Context *inner = xr_calloc(1, sizeof(*inner));
     CHECK(outer && inner);
