@@ -101,7 +101,7 @@ static void array_place_updates(void) {
     XrtPlace binding={.frame=strings.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     XrtManagedHeader *array=borrow(&strings,0); xrt_billing_owner_fail_after(strings.billing,0);
     int32_t unique_refs=xr_signed_rc_read(&next->managed.references);
-    atomic_store(&next->managed.references,INT32_MIN);
+    atomic_store(&next->managed.references,INT32_MAX);
     CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_STRING,strings.frame,1,&strings.types,&edit)==XRT_MANAGED_REFCOUNT);
     CHECK(borrow(&strings,0)==array && tail((XrtArrayBacking *)array,0)==&old->managed && !borrow(&strings,1));
     atomic_store(&next->managed.references,unique_refs);
@@ -114,7 +114,7 @@ static void array_place_updates(void) {
     same_bill(strings.billing,baseline); CHECK(!borrow(&strings,1));
     xrt_billing_owner_fail_after(strings.billing,SIZE_MAX);
     int32_t refs=xr_signed_rc_read(&next->managed.references);
-    atomic_store(&next->managed.references,INT32_MIN);
+    atomic_store(&next->managed.references,INT32_MAX);
     CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_STRING,strings.frame,1,&strings.types,&edit)==XRT_MANAGED_REFCOUNT);
     CHECK(borrow(&strings,0)==array && !borrow(&strings,1)); same_bill(strings.billing,baseline);
     atomic_store(&next->managed.references,refs);
@@ -188,7 +188,7 @@ static void map_place_updates(void) {
     CHECK(removed && borrow(&f, 0) == original && !borrow(&f, 1)); same_bill(f.billing, baseline);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     int32_t key_refs = xr_signed_rc_read(&keys[1]->managed.references);
-    atomic_store(&keys[1]->managed.references, INT32_MIN);
+    atomic_store(&keys[1]->managed.references, INT32_MAX);
     CHECK(xrt_map_update_place(binding, f.frame, 1, &f.types, &edit, &removed) == XRT_MANAGED_REFCOUNT);
     atomic_store(&keys[1]->managed.references, key_refs);
     CHECK(removed && borrow(&f, 0) == original && !borrow(&f, 1)); same_bill(f.billing, baseline);
@@ -256,7 +256,7 @@ static void map_local_edits(void) {
     OK(xrt_map_try_update_local(frame, 0, 0, &edit, &applied, &removed));
     CHECK(!applied && !removed && map->length == 1);
     int32_t refs = xr_signed_rc_read(&keys[1]->managed.references);
-    atomic_store(&keys[1]->managed.references, INT32_MIN);
+    atomic_store(&keys[1]->managed.references, INT32_MAX);
     CHECK(xrt_map_try_update_local(frame, 0, 1, &edit, &applied, &removed) == XRT_MANAGED_REFCOUNT);
     atomic_store(&keys[1]->managed.references, refs);
     CHECK(!applied && !removed && map->length == 1 && !*locations.busy);

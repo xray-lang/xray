@@ -1179,8 +1179,8 @@ static void managed_scopes(void) {
     xrt_locations_release(map);
 }
 /* One execution makes each literal once: every keeper in every later frame
- * and every borrow share that String, the table holds one reference until
- * the execution drains, and a literal that cannot be made fails the
+ * and every borrow share that String, which stays immortal and uncounted
+ * until the execution drains, and a literal that cannot be made fails the
  * execution and leaves nothing behind. */
 static const XrtLiteralSet literal_set = {2};
 typedef struct LiteralCall {
@@ -1205,10 +1205,10 @@ static void literal_root(void *context) {
         const XrtStringBacking *text = (const XrtStringBacking *)first;
         CHECK(first == second && first != empty && text->length == 5 && text->runes == 4 &&
             !memcmp(text->bytes,"key\xc3\xa9",5) && !((const XrtStringBacking *)empty)->length);
-        CHECK(atomic_load(&first->references) == -3 && atomic_load(&empty->references) == -2);
-        /* Borrowing names the same String and takes no reference. */
+        CHECK(xr_signed_rc_immortal(&first->references) && xr_signed_rc_immortal(&empty->references));
+        /* Borrowing names the same String. */
         CHECK(xrt_native_literal_borrow(&literal_set,1,"key\xc3\xa9",5,1) == first &&
-            atomic_load(&first->references) == -3);
+            xr_signed_rc_immortal(&first->references));
         if (!round) {
             call->first = first;
             held = xrt_native_values_literal_stats(call->owner);
@@ -1218,7 +1218,7 @@ static void literal_root(void *context) {
             CHECK(first == call->first && again.bytes == held.bytes && again.blocks == held.blocks);
         }
         managed_require(xrt_managed_frame_leave(root,frame));
-        CHECK(atomic_load(&first->references) == -1);
+        CHECK(xr_signed_rc_immortal(&first->references));
     }
     ++call->after;
 }
@@ -1563,7 +1563,7 @@ static void parallel_state_literals(XrtBillingOwner *billing, XrtModuleState *st
     for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(threads[i],NULL) == 0);
     allocator->race = NULL;
     XrtManagedHeader *received = publishers[0].received;
-    CHECK(received == publishers[1].received && xr_signed_rc_read(&received->references) == -1);
+    CHECK(received == publishers[1].received && xr_signed_rc_immortal(&received->references));
     const XrtStringBacking *text = (const XrtStringBacking *)received;
     CHECK(text->length == sizeof(racing_literal)-1 && !memcmp(text->bytes,racing_literal,sizeof(racing_literal)-1));
     const XrtBillingStats after = xrt_native_values_literal_stats(&publishers[0].root);
@@ -1619,7 +1619,7 @@ static void state_literals_across_native_roots(void) {
         const void *binding = NULL;
         managed_require(xrt_module_reference(state,0,&reference));
         managed_require(xrt_module_borrow(reference,&binding));
-        CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_read(&first->references) == -2);
+        CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_immortal(&first->references));
     }
     reentrant_state_literals(billing,state,&image,&provider);
     parallel_state_literals(billing,state,&image,&provider);

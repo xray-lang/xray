@@ -32,6 +32,9 @@ struct XrtRuntimeTypePlan {
     XrtRuntimeTypeSpec spec;
     size_t owned_tail_length_offset;
     bool synchronized;
+    /* Objects of a value plan change only through a unique owner, so one that
+     * several holders share is never written and may become immortal. */
+    bool value;
 };
 
 static void billing_lock(XrtBillingOwner *owner) {
@@ -249,7 +252,7 @@ static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t off
     return true;
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
-    size_t owned_tail_length_offset, bool synchronized, XrtRuntimeTypePlan **output) {
+    size_t owned_tail_length_offset, bool synchronized, bool value, XrtRuntimeTypePlan **output) {
     if (!owner || !output || *output || !type_spec_valid(spec)) return XRT_MANAGED_ARGUMENT;
     if (!prefix_count_offset_valid(spec, owned_tail_length_offset)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
@@ -263,6 +266,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     plan->billing = owner; plan->spec = *spec;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
+    plan->value = value;
     size_t *fields = (size_t *)(plan + 1);
     if (spec->child_count) memcpy(fields, spec->child_offsets, spec->child_count * sizeof(size_t));
     plan->spec.child_offsets = fields;
@@ -274,17 +278,23 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 }
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     if (length_offset == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, false, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, false, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
+    /* Bulk release frees the storage directly: no destructor may own more. */
+    if (!spec || spec->drop_payload) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, length_offset, false, true, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     if (!spec || spec->child_count || spec->tail_child_count) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);
@@ -383,7 +393,8 @@ XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const 
     return actual->fixed_size == expected->fixed_size && actual->alignment == expected->alignment &&
         actual->capacity_offset == expected->capacity_offset && actual->stride == expected->stride &&
         actual->child_count == expected->child_count && actual->tail_child_count == expected->tail_child_count &&
-        actual->drop_payload == expected->drop_payload && actual->code.context == expected->code.context &&
+        actual->drop_payload == expected->drop_payload && actual->thaw_payload == expected->thaw_payload &&
+        actual->code.context == expected->code.context &&
         actual->code.retain == expected->code.retain && actual->code.drop == expected->code.drop &&
         (!actual->child_count || !memcmp(actual->child_offsets, expected->child_offsets,
             actual->child_count * sizeof(size_t))) &&
@@ -732,3 +743,4 @@ XRAY_API void xrt_managed_drop(XrtManagedHeader *value) {
     XR_CHECK(allocation_extent(value->ops->plan, value, &bytes), "published physical extent remains representable");
     allocation_dispose(value, bytes);
 }
+#include "xnative_managed_immortal.inc.c"

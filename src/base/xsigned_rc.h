@@ -9,6 +9,7 @@
  *
  * KEY CONCEPT:
  *   Positive counts belong to one execution owner. Negative counts use CAS.
+ *   INT32_MIN marks an execution-lifetime object that counting never touches.
  *   Graph publication, binding authority and final destruction are caller-owned.
  */
 #ifndef XSIGNED_RC_H
@@ -28,6 +29,20 @@ static inline int32_t xr_signed_rc_read(const _Atomic(int32_t) *references) {
     return atomic_load_explicit(references, memory_order_relaxed);
 }
 
+/* An immortal object lives until the owner that marked it releases it in
+ * bulk, once nothing of that execution can reach it. Retain and release leave
+ * it untouched, it is never unique, and counting cannot reach this value:
+ * the shared band stops at -INT32_MAX. */
+#define XR_SIGNED_RC_IMMORTAL INT32_MIN
+static inline bool xr_signed_rc_immortal(const _Atomic(int32_t) *references) {
+    return xr_signed_rc_read(references) == XR_SIGNED_RC_IMMORTAL;
+}
+/* The marking owner holds a local count and has not yet exposed the object;
+ * the release pairs with whatever later exposes it. */
+static inline void xr_signed_rc_make_immortal(_Atomic(int32_t) *references) {
+    atomic_store_explicit(references, XR_SIGNED_RC_IMMORTAL, memory_order_release);
+}
+
 static inline void xr_signed_rc_initialize(_Atomic(int32_t) *references) {
     atomic_init(references, 1);
 }
@@ -38,11 +53,13 @@ static inline void xr_signed_rc_initialize(_Atomic(int32_t) *references) {
 static inline bool xr_signed_rc_promote(_Atomic(int32_t) *references) {
     int32_t count = xr_signed_rc_read(references);
     if (count > 0) atomic_store_explicit(references, -count, memory_order_release);
-    return count != 0 && count != INT32_MIN;
+    return count != 0;
 }
 
 static inline bool xr_signed_rc_retain_shared(_Atomic(int32_t) *references, int32_t count) {
     for (;;) {
+        if (count == XR_SIGNED_RC_IMMORTAL)
+            return true;
         if (count >= 0 || count <= -INT32_MAX)
             return false;
         if (atomic_compare_exchange_weak_explicit(references, &count, count - 1,
@@ -76,7 +93,9 @@ static inline XrSignedRcRelease xr_signed_rc_release(_Atomic(int32_t) *reference
         return count == 1 ? XR_SIGNED_RC_LAST : XR_SIGNED_RC_ALIVE;
     }
     for (;;) {
-        if (count >= 0 || count == INT32_MIN)
+        if (count == XR_SIGNED_RC_IMMORTAL)
+            return XR_SIGNED_RC_ALIVE;
+        if (count >= 0)
             return XR_SIGNED_RC_INVALID;
         if (atomic_compare_exchange_weak_explicit(references, &count, count + 1,
                 memory_order_acq_rel, memory_order_relaxed))

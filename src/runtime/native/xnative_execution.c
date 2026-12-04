@@ -47,6 +47,8 @@
 
 typedef struct XrtRootResultGuard {
     XrtManagedHeader **owner;
+    /* A caller-owned value the root may have written into; it outlives the run. */
+    XrtManagedHeader **input;
 } XrtRootResultGuard;
 
 typedef struct XrtExecutionBinding {
@@ -72,6 +74,14 @@ XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
         binding->result_guard && !binding->result_guard->owner && empty && !*empty,
         "a root may guard one empty result slot in the runner's caller");
     binding->result_guard->owner = empty;
+}
+
+XR_FUNCDEF void xrt_execution_guard_input(XrtManagedHeader **owned) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
+        binding->result_guard && !binding->result_guard->input && owned && *owned,
+        "a root may guard one caller-owned input");
+    binding->result_guard->input = owned;
 }
 
 XRAY_API XrtModuleState *xrt_native_worker_state(void) {
@@ -637,6 +647,13 @@ typedef struct XrtExecutionHooks {
     bool exit_on_blocking_exhaustion;
 } XrtExecutionHooks;
 
+static void drop_guarded_result(const XrtExecutionHooks *hooks) {
+    if (!hooks->result_guard || !hooks->result_guard->owner) return;
+    XrtManagedHeader **owner = hooks->result_guard->owner;
+    XrtManagedHeader *owned = *owner;
+    *owner = NULL;
+    xrt_managed_drop(owned);
+}
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtSingleScheduler *tasks) {
@@ -664,6 +681,28 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         result = XRT_EXECUTION_FAILURE;
     }
     xrt_single_dispose(tasks);
+    /* The guarded result and a panic message outlive this execution, which
+     * releases its immortal objects when its root and state retire. Every
+     * other task has finished, so ordinary copies replace them in place. A
+     * result that cannot be made independent is dropped while they live. */
+    XrtManagedStatus thawed = XRT_MANAGED_OK;
+    if (hooks.result_guard && hooks.result_guard->owner) {
+        thawed = xrt_managed_thaw(hooks.result_guard->owner);
+        if (thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
+    }
+    if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE && failure->kind == XRT_FAILURE_MESSAGE_PANIC)
+        thawed = xrt_managed_thaw(&failure->detail.message.message);
+    if (thawed != XRT_MANAGED_OK) {
+        xrt_execution_failure_drop(failure);
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+            .detail.value={.status=xrt_managed_value_status(thawed)}};
+        result = XRT_EXECUTION_FAILURE;
+    }
+    /* The caller keeps its input whatever the outcome. When it cannot be
+     * thawed, this execution's literals stay allocated so it stays valid. */
+    if (hooks.result_guard && hooks.result_guard->input &&
+        xrt_managed_thaw(hooks.result_guard->input) != XRT_MANAGED_OK)
+        xrt_native_values_pin_literals(strings);
     if (hooks.retirement && hooks.retirement->retiring)
         hooks.retirement->retiring(hooks.retirement->context);
     XrOsIoStatus retired = xrt_value_root_drain_with(strings, hooks.close_metadata);
@@ -674,12 +713,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
             .detail.value={.status=xrt_host_io_failure(retired)}};
         result = XRT_EXECUTION_FAILURE;
     }
-    if (result == XRT_EXECUTION_FAILURE && hooks.result_guard && hooks.result_guard->owner) {
-        XrtManagedHeader **owner = hooks.result_guard->owner;
-        XrtManagedHeader *owned = *owner;
-        *owner = NULL;
-        xrt_managed_drop(owned);
-    }
+    if (result == XRT_EXECUTION_FAILURE) drop_guarded_result(&hooks);
     return result;
 }
 

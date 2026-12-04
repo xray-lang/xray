@@ -944,7 +944,8 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
             &execution->stack.module_accesses);
     if (status == XRT_MANAGED_OK) {
         execution->stack.layout = execution->layout;
-        if (execution->state) xrt_native_values_share_literals_with_state(&execution->values, execution->state);
+        xrt_native_values_borrow_literals(&execution->values,
+            xrt_module_literal_registry(shared_state ? shared_state : execution->state));
     }
     return status == XRT_MANAGED_OK ? XR_RBC_OK :
         status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
@@ -959,6 +960,9 @@ typedef struct RbcPrepareRequest {
     XrtFunction *owned_function;
     XrtModuleLayout *shared_layout;
     XrtModuleState *shared_state;
+    /* A task makes its literals in the registry of the execution that runs
+     * its scheduler: they are shared with every other task and outlive it. */
+    XrtLiteralRegistry *literals;
     RbcTaskArguments *task_arguments;
 } RbcPrepareRequest;
 static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution **output) {
@@ -1108,6 +1112,15 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
             return status;
         }
     }
+    if (request->literals) {
+        XrtBillingOwner *billing = NULL;
+        XrtManagedStatus status = xrt_native_values_prepare(&execution->values, &billing);
+        if (status != XRT_MANAGED_OK) {
+            xr_rbc_execution_free(&execution);
+            return status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
+        }
+        xrt_native_values_borrow_literals(&execution->values, request->literals);
+    }
     xr_rbc_entry_clear(execution->stack.slots, &execution->entries[entry]);
     /* The host is the entry's caller: arguments past the register window go to
      * the spill parameters, which only a capture-free plain function declares. */
@@ -1245,6 +1258,16 @@ static void rbc_root_unwind_groups(void *context) {
             execution->stack.task_wait_source);
     }
 }
+/* The outcome's managed result outlives the execution; the runner guards it
+ * and makes it independent of the execution's immortal objects. */
+static XrtManagedHeader **rbc_root_result(XrRbcExecution *execution) {
+    XrRbcOutcome *outcome = execution->pending;
+    if (outcome->result_kind == XR_RBC_STRING || outcome->result_kind == XR_RBC_MAP_STRING_I64 ||
+        outcome->result_kind == XR_RBC_SET_I64 || rbc_array_kind(outcome->result_kind))
+        return &outcome->value.string;
+    return outcome->result_kind == XR_RBC_FUNCTION ? &outcome->function.owner : NULL;
+}
+
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
     execution->stack.task_owner = execution;
@@ -1253,6 +1276,10 @@ static void xr_rbc_root(void *context) {
     xrt_single_serialize_tasks(xrt_execution_tasks());
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
+    XrtManagedHeader **result = rbc_root_result(execution);
+    if (result) xrt_standalone_guard_result(result);
+    /* A called closure may store into Cells its caller still holds. */
+    if (execution->owned_function.owner) xrt_execution_guard_input(&execution->owned_function.owner);
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_run, execution, &failure);
     rbc_drop_waits(&execution->stack);
@@ -1353,7 +1380,8 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
         .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
-        .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state)};
+        .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
+        .literals=xrt_native_values_literals(owner->stack.scheduler->values)};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -1376,7 +1404,8 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     XrRbcExecution *root = args->root, *child = NULL;
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
-        .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state)};
+        .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state),
+        .literals=xrt_native_values_literals(root->stack.scheduler->values)};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
@@ -1614,11 +1643,12 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     xr_rbc_stack_free(&owned->stack);
     rbc_task_args_drop(owned->task_arguments);
     owned->task_arguments = NULL;
-    xrt_native_values_share_literals_with_state(&owned->values, NULL);
-    xrt_module_state_drop(&owned->state);
+    /* Frames may still hold the state's immortal objects, so the root
+     * retires first. */
     XrOsIoStatus status = close_metadata ? xrt_value_root_drain_with(&owned->values, close_metadata) :
         xrt_value_root_drain(&owned->values);
     if (status != XR_OS_IO_OK) return status;
+    xrt_module_state_drop(&owned->state);
     *execution = NULL;
     xr_free(owned->entries);
     xr_rbc_outcome_free(&owned->pending);

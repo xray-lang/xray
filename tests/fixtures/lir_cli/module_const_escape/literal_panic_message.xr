@@ -1,0 +1,4 @@
+const GREETING = "hello"
+fn pick() -> string { return GREETING }
+print(pick())
+assert(false, "literal message")

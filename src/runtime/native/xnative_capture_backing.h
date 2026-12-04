@@ -81,9 +81,11 @@ XR_FUNC XrtManagedStatus xrt_map_cell_borrow(const XrtMapCell *, const XrtMapBac
 XR_FUNC XrtManagedStatus xrt_map_cell_read_copy(XrtManagedFrame *, size_t, const XrtMapCell *);
 /* The caller already owns exclusive access to the actual Cell identity.
  * References/borrows and the reentry guard do not grant write authority.
- * Cells are not COW values: multiple positive-band owners observe one identity.
- * Shared-band Cells remain read-only. Map writes retain before publication and
- * release the previous child afterwards, including pointer-equal writes. */
+ * Cells are not COW values: multiple owners observe one identity. An I64
+ * Cell is written under its guard in either band, since its scalar is only
+ * copied in and out under that guard. A shared-band Map Cell stays read-only:
+ * a borrowed child outlives the guard. Map writes retain before publication
+ * and release the previous child afterwards, including pointer-equal writes. */
 XR_FUNC XrtManagedStatus xrt_i64_cell_write_exclusive(XrtI64Cell *, int64_t);
 XR_FUNC XrtManagedStatus xrt_map_cell_write_exclusive(XrtMapCell *, const XrtMapBacking *);
 /* A borrowed descriptor of the actual Map child and Cell guard. The caller

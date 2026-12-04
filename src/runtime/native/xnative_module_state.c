@@ -66,6 +66,9 @@ struct XrtModuleState {
     XrtPlaceEdge *edges;
     XrtManagedRoot *temporary_root;
     XrtManagedFrame *temporary_frame;
+    /* Value objects of immutable members: immortal until this state drops. */
+    XrtManagedHeader **immortal;
+    size_t immortal_count, immortal_capacity;
     uint32_t construction_count, publication_count;
     bool busy, scratch_busy;
 };
@@ -127,12 +130,10 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
     uint32_t ticket = atomic_load_explicit(&state->published_at[slot], memory_order_relaxed);
     return ticket && ticket <= atomic_load_explicit(&state->committed_publications, memory_order_acquire);
 }
-/* A published immutable slot keeps its bytes until every worker borrow has
- * drained, and its owners carry shared counts, so readers on different
- * threads need no common exclusion. Each thread still guards its own nested
- * place operations with its own flag. */
-static XR_THREAD_LOCAL bool module_reader_busy;
-static bool module_shared_read(const XrtModuleRef *reference) {
+/* A published immutable slot is never replaced and keeps its bytes until the
+ * state drops, so readers on any thread take no exclusion: its fields form a
+ * frozen domain, with neither a busy flag nor a cell guard. */
+static bool module_frozen_slot(const XrtModuleRef *reference) {
     return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
 }
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
@@ -150,7 +151,7 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
     const XrtValuePlanSpec *spec = &module_slot_type(state, reference->slot)->spec;
     if (leaf >= spec->owned_count) return XRT_MANAGED_ARGUMENT;
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
-        spec->owned_offsets[leaf]), module_shared_read(reference) ? &module_reader_busy : &state->busy,
+        spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
         module_binding_guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
 }
@@ -397,7 +398,7 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillin
     *state = (XrtModuleState){.owner=state, .layout=layout, .billing=billing, .bytes=bytes};
     state[1] = (XrtModuleState){.layout=layout,.owner=state};
     atomic_init(&state->committed_publications, 0);
-    atomic_init(&state->literals.tables, NULL);
+    xrt_literal_registry_init(&state->literals, billing);
     bool valid = module_state_storage(state, layout, &bytes);
     XR_CHECK(valid && bytes == state->bytes, "state vectors match their reserved extent");
     memcpy(state->remaining, layout->slot_counts, (size_t)layout->view.module_count * sizeof(uint32_t));
@@ -423,9 +424,8 @@ XRAY_API XrtModuleState *xrt_module_worker_view(const XrtModuleState *state) {
     return state ? state->owner + 1 : NULL;
 }
 XR_FUNCDEF bool xrt_module_state_read_only(const XrtModuleState *state) { return state && state->owner != state; }
-XR_FUNCDEF XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *state,
-    const XrtBillingOwner *billing) {
-    return state && state->owner->billing == billing ? &state->owner->literals : NULL;
+XR_FUNCDEF XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *state) {
+    return state ? &state->owner->literals : NULL;
 }
 static bool module_worker_slot(const XrtModuleState *state, uint32_t slot) {
     return slot < state->layout->view.slot_count && !module_slot_mutable(state, slot);
@@ -463,7 +463,12 @@ XRAY_API void xrt_module_state_drop(XrtModuleState **owner) {
     size_t bytes = state->bytes;
     size_t alignment = state->layout->view.payload_alignment;
     xrt_managed_root_destroy(&state->temporary_root);
-    xrt_literal_registry_dispose(&state->literals, billing);
+    /* Every value an immortal object holds was dropped above or is itself
+     * immortal; literal Strings go last because immortal members share them. */
+    xrt_managed_immortal_release(state->immortal, state->immortal_count);
+    if (state->immortal)
+        xrt_managed_metadata_free(billing, state->immortal, state->immortal_capacity * sizeof(*state->immortal));
+    xrt_literal_registry_dispose(&state->literals);
     xrt_module_layout_drop(&state->layout);
     xrt_managed_metadata_free_aligned(billing, state, bytes, alignment);
     xrt_billing_owner_drop(billing);
@@ -535,6 +540,36 @@ XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *reference) {
     module_commit_slots(state, slot, 1, spec->module);
     return XRT_MANAGED_OK;
 }
+static XrtManagedStatus module_immortal_reserve(XrtModuleState *state, size_t extra) {
+    if (extra <= state->immortal_capacity - state->immortal_count) return XRT_MANAGED_OK;
+    size_t capacity = state->immortal_capacity ? state->immortal_capacity : 8;
+    while (capacity - state->immortal_count < extra) {
+        if (capacity > SIZE_MAX / 2 / sizeof(*state->immortal)) return XRT_MANAGED_OVERFLOW;
+        capacity *= 2;
+    }
+    void *storage = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(state->billing, capacity * sizeof(*state->immortal), &storage);
+    if (status != XRT_MANAGED_OK) return status;
+    if (state->immortal_count) memcpy(storage, state->immortal, state->immortal_count * sizeof(*state->immortal));
+    if (state->immortal)
+        xrt_managed_metadata_free(state->billing, state->immortal, state->immortal_capacity * sizeof(*state->immortal));
+    state->immortal = storage;
+    state->immortal_capacity = capacity;
+    return XRT_MANAGED_OK;
+}
+static XrtManagedStatus module_immortalize(XrtModuleState *state, const XrtValuePlan *plan, const void *payload) {
+    XrtManagedImmortal marking = {.marked={.billing=state->billing}, .shared={.billing=state->billing}};
+    XrtManagedStatus status = xrt_value_prepare_immortal(plan, payload, &marking);
+    size_t marked = marking.marked.count;
+    if (status == XRT_MANAGED_OK) status = module_immortal_reserve(state, marked);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_immortal_discard(&marking);
+        return status;
+    }
+    status = xrt_managed_immortal_commit(&marking, state->immortal + state->immortal_count);
+    if (status == XRT_MANAGED_OK) state->immortal_count += marked;
+    return status;
+}
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t slot, const void *value) {
     if (!state || state->owner != state || state->busy || slot >= state->layout->view.slot_count) return XRT_MANAGED_ARGUMENT;
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
@@ -542,10 +577,11 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
         state->modules[spec->module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
-    /* Any worker may copy an immutable member, so its graph switches to
-     * shared counts before the slot becomes visible. */
+    /* Any worker may read an immutable member. Its value objects become
+     * immortal before the slot is visible and stay until the state drops;
+     * objects whose identity matters get shared counts instead. */
     const ModuleType *type = module_slot_type(state, slot);
-    status = xrt_value_publish(type->plan, module_payload(state, slot), state->billing);
+    status = module_immortalize(state, type->plan, module_payload(state, slot));
     if (status != XRT_MANAGED_OK) {
         state->busy = true;
         xrt_value_drop(type->plan, module_payload(state, slot));
@@ -631,8 +667,8 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *stat
         xrt_managed_drop(owners[0]);
         return XRT_MANAGED_REFCOUNT;
     }
-    /* Workers copy these endpoints too. Publication only changes the sign of
-     * a count, so a failure leaves both still owned here. */
+    /* Workers copy these endpoints too. Channels keep ordinary counts, so
+     * both switch to the shared band; a failure leaves both owned here. */
     XrtManagedStatus status = xrt_managed_publish(state->billing, owners[0]);
     if (status == XRT_MANAGED_OK) status = xrt_managed_publish(state->billing, owners[1]);
     if (status != XRT_MANAGED_OK) {
@@ -672,8 +708,8 @@ XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *reference, const 
 }
 XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *empty) {
     if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_ARGUMENT;
-    bool shared = module_shared_read(reference);
-    if (!shared && reference->state->busy) return XRT_MANAGED_ARGUMENT;
+    bool frozen = module_frozen_slot(reference);
+    if (!frozen && reference->state->busy) return XRT_MANAGED_ARGUMENT;
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     if ((!empty && type->spec.size) || (uintptr_t)empty % type->spec.alignment ||
@@ -685,7 +721,7 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
     }
     /* A published immutable member was validated when it was stored and
      * never changes; copy it in place rather than through shared scratch. */
-    if (shared) return xrt_value_copy_empty(type->plan, module_payload(state, reference->slot), empty);
+    if (frozen) return xrt_value_copy_empty(type->plan, module_payload(state, reference->slot), empty);
     state->busy = true;
     XrtManagedStatus status = module_prepare_copy(state, type, module_payload(state, reference->slot));
     if (status == XRT_MANAGED_OK) {

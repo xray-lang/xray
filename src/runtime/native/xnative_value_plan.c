@@ -1085,6 +1085,31 @@ XR_FUNCDEF XrtManagedStatus xrt_value_publish(const XrtValuePlan *plan, const vo
     owner_walk(plan, (unsigned char *)(uintptr_t)payload, add_publication_owner, &publication);
     return xrt_managed_publication_commit(&publication);
 }
+static bool add_immortal_owner(void *context, XrtManagedHeader **owner) {
+    return xrt_managed_immortal_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *plan, const void *payload,
+    XrtManagedImmortal *marking) {
+    if (!marking || !marking->marked.billing || !publication_payload_valid(plan, payload))
+        return XRT_MANAGED_ARGUMENT;
+    /* The owner walk only reads the selected payload on this path. */
+    owner_walk(plan, (unsigned char *)(uintptr_t)payload, add_immortal_owner, marking);
+    return marking->marked.status != XRT_MANAGED_OK ? marking->marked.status : marking->shared.status;
+}
+typedef struct ValueThaw {
+    XrtManagedStatus status;
+} ValueThaw;
+static bool thaw_owner(void *context, XrtManagedHeader **owner) {
+    ValueThaw *thaw = context;
+    thaw->status = xrt_managed_thaw(owner);
+    return thaw->status == XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_thaw(const XrtValuePlan *plan, void *payload) {
+    if (!publication_payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    ValueThaw thaw = {XRT_MANAGED_OK};
+    owner_walk(plan, payload, thaw_owner, &thaw);
+    return thaw.status;
+}
 static bool owner_found(void *context, XrtManagedHeader **owner) {
     (void)context; (void)owner;
     return false;

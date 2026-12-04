@@ -53,6 +53,10 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner 
  * synchronization boundary. Its physical header has no declared children. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtRuntimeTypePlan **);
+/* Strings, scalar and inline Arrays, Maps and Sets: objects that change only
+ * through a unique owner. length_offset is SIZE_MAX or an owned-prefix count. */
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, size_t length_offset, XrtRuntimeTypePlan **);
 
 /* Collect a publication without touching any counts. The caller keeps the
  * roots and their local owned fields stable through commit or discard. Both
@@ -70,6 +74,26 @@ XR_FUNC XrtManagedStatus xrt_managed_publication_apply(XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_managed_publication_commit(XrtManagedPublication *);
 XR_FUNC void xrt_managed_publication_discard(XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_managed_publish(XrtBillingOwner *, XrtManagedHeader *);
+
+/* Execution-lifetime marking of the value graph under one or more roots.
+ * Marking stops at objects whose identity matters (class objects, cells,
+ * channels, atomics): they and everything they reach are published with
+ * ordinary shared counts instead. Both halves bill metadata to one owner. */
+typedef struct XrtManagedImmortal {
+    XrtManagedPublication marked, shared;
+} XrtManagedImmortal;
+XR_FUNC XrtManagedStatus xrt_managed_immortal_add(XrtManagedImmortal *, XrtManagedHeader *);
+/* The caller reserves room for marked.count objects. Commit publishes the
+ * shared half, marks the rest, writes them to room and discards the walk. */
+XR_FUNC XrtManagedStatus xrt_managed_immortal_commit(XrtManagedImmortal *, XrtManagedHeader **room);
+XR_FUNC void xrt_managed_immortal_discard(XrtManagedImmortal *);
+/* Releases objects marked by one owner once nothing else can reach them:
+ * every counted edge they hold is dropped before any storage is freed. */
+XR_FUNC void xrt_managed_immortal_release(XrtManagedHeader *const *, size_t count);
+/* A value about to outlive its execution: every immortal object reachable
+ * from *slot is replaced with an ordinary copy, in place. Runs on the
+ * execution's last thread, after every other task has finished. */
+XR_FUNC XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot);
 
 /* Prepare a private replacement whose scalar tail is written before its
  * logical length is published. Only the fixed prefix is initialized here.

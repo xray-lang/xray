@@ -841,9 +841,11 @@ static void signed_count_publication(void) {
     CHECK(xr_signed_rc_unique(&count) && xr_signed_rc_read(&count) == 1);
     CHECK(xr_signed_rc_release(&count) == XR_SIGNED_RC_LAST);
     CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == 0);
-    atomic_store(&count, INT32_MIN);
-    CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == INT32_MIN);
-    CHECK(!xr_signed_rc_retain_published_leaf(&count));
+    xr_signed_rc_make_immortal(&count);
+    CHECK(xr_signed_rc_promote(&count) && xr_signed_rc_immortal(&count));
+    CHECK(xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_retain(&count) && xr_signed_rc_immortal(&count));
+    CHECK(xr_signed_rc_release(&count) == XR_SIGNED_RC_ALIVE && !xr_signed_rc_unique(&count));
+    CHECK(xr_signed_rc_read(&count) == XR_SIGNED_RC_IMMORTAL);
     atomic_store(&count, INT32_MAX);
     CHECK(!xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == INT32_MAX);
     atomic_store(&count, 1);

@@ -90,6 +90,10 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutio
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
 /* Task-local landing pad. It shares the current execution's values and source
  * map; its recovery target expires when this synchronous step returns. */
+/* The root of the current run names a caller-owned value it may write
+ * into. Once every task has finished, the runner replaces each immortal
+ * object of this execution reachable from it with an ordinary copy. */
+XR_FUNC void xrt_execution_guard_input(struct XrtManagedHeader **owned);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
