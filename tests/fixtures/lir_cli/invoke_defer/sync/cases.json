@@ -36,7 +36,7 @@
     "stderr": ""
   },
   "literal_capture_refused": {
-    "lowering_error": ":1:4: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
+    "lowering_error": ":3:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
   },
   "eager_immutable": {
     "exit": 0,

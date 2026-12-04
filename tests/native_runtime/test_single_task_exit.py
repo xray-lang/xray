@@ -1,4 +1,4 @@
-"""A dropped task reports through the standalone process boundary."""
+"""Check task diagnostics across the standalone process boundary."""
 import subprocess
 import sys
 
@@ -13,6 +13,13 @@ def main():
         expected = 0 if mode == "warn" else 1
         if result.returncode != expected or result.stdout:
             raise AssertionError((mode, result.stdout, result.stderr, result.returncode))
+
+    result = subprocess.run([sys.argv[1], "--blocking-exhaustion"], capture_output=True, text=True, timeout=10)
+    expected = (
+        "[Fatal] E0704: blocking call thread limit exhausted (2 blocked, 1 tasks waiting, limit 1)\n"
+        "  2 stopped in probe_wait at task.xr:4:2\n"
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", expected), result
 
 
 if __name__ == "__main__":

@@ -421,6 +421,7 @@ AstNode *xr_parse_defer_statement(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_defer_statement: NULL parser");
     int line = parser->previous.line;  // defer keyword already consumed
+    int column = parser->previous.column;
 
     if (!xr_parser_match(parser, TK_LBRACE)) {
         do {
@@ -431,8 +432,10 @@ AstNode *xr_parse_defer_statement(Parser *parser) {
         return NULL;
     }
     AstNode *body = xr_parse_block(parser);
-    if (!xr_parser_healthy(parser)) return NULL;
-    return body ? xr_ast_defer_stmt(parser->compiler_session, body, line) : NULL;
+    if (!xr_parser_healthy(parser) || !body) return NULL;
+    AstNode *node = xr_ast_defer_stmt(parser->compiler_session, body, line);
+    if (node) node->column = column;
+    return node;
 }
 
 static bool select_direction_word(Parser *parser, const Token *token) {

@@ -2175,6 +2175,34 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     return shape;
 }
 
+static XrLirOp lower_blocking_file_operation(uint32_t callable) {
+    switch (xr_native_host_shape(callable)) {
+    case XR_NATIVE_HOST_FILE_OPEN_READ: return XR_LIR_HOST_PATH_CLASS;
+    case XR_NATIVE_HOST_FILE_OPEN_WRITE: return XR_LIR_HOST_FILE_OPEN_WRITE;
+    case XR_NATIVE_HOST_FILE_READ: return XR_LIR_HOST_FILE_READ;
+    case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
+        return XR_LIR_HOST_FILE_WRITE;
+    default: return XR_LIR_OP_COUNT;
+    }
+}
+
+static bool lower_host_call(Lower *c, XrLirBlock block, const XrLirInstruction *call,
+    XrLirValue *arguments, const uint32_t fields[2], uint32_t paths, XrLirValue *result) {
+    for (uint32_t p = 0; p < paths; ++p) {
+        XrLirValue path = arguments[p];
+        XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD, .type=XR_LIR_STRING,
+            .operands=&path, .operand_count=1, .bits=fields[p]};
+        if (!lower_build(c, xr_lir_emit_value(c->module, block, &read, &arguments[p]))) return false;
+    }
+    if (!lower_build(c, xr_lir_emit_value(c->module, block, call, result))) return false;
+    for (uint32_t p = 0; p < paths; ++p) {
+        XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+            .operands=&arguments[p], .operand_count=1};
+        if (!lower_build(c, xr_lir_emit_effect(c->module, block, &drop))) return false;
+    }
+    return true;
+}
+
 #include "xlir_math_lower.inc.c"
 
 static bool lower_crypto_random_bytes(const Lower *c, uint32_t function) {
@@ -3823,7 +3851,19 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         call.callee = (XrLirFunction){0};
     }
     if (direct && call.op == XR_LIR_CALL) call.source = lower_source_at(c,true);
-    if (good)
+    uint32_t native = op->op == XR_XIR_CALL ? c->source->declarations->functions[callee_index].native_callable : 0;
+    XrLirOp file = native ? lower_blocking_file_operation(native) : XR_LIR_OP_COUNT;
+    uint32_t fields[2] = {0};
+    XrNativeHostShape shape = good && file != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,fields) : XR_NATIVE_HOST_NONE;
+    if (shape != XR_NATIVE_HOST_NONE) {
+        /* A blocking diagnostic identifies the extern invocation, which would
+         * be lost inside a source-less synthetic host body. */
+        call.op = file;
+        call.bits = native;
+        call.callee = (XrLirFunction){0};
+        good = lower_host_call(c,f->blocks[b],&call,arguments,fields,lower_host_path_count(native,shape),
+            &f->values[f->source->parameter_count + i]);
+    } else if (good)
         good = lower_build(c, call.type == XR_LIR_UNIT
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
@@ -4997,20 +5037,9 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
     for (uint32_t p = 0; p < body->parameter_count; ++p)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
-    for (uint32_t p = 0; p < paths; ++p) {
-        XrLirValue path = arguments[p];
-        XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD, .type=XR_LIR_STRING,
-            .operands=&path, .operand_count=1, .bits=fields[p]};
-        if (!lower_build(c, xr_lir_emit_value(c->module, block, &read, &arguments[p]))) return false;
-    }
     XrLirInstruction call = {.op=operation, .type=lower_type(c, body->result),
         .operands=arguments, .operand_count=body->parameter_count, .bits=c->source->declarations->functions[index].native_callable};
-    if (!lower_build(c, xr_lir_emit_value(c->module, block, &call, &result))) return false;
-    for (uint32_t p = 0; p < paths; ++p) {
-        XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
-            .operands=&arguments[p], .operand_count=1};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, block, &drop))) return false;
-    }
+    if (!lower_host_call(c,block,&call,arguments,fields,paths,&result)) return false;
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }

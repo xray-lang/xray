@@ -415,6 +415,12 @@ int main(int argc,char **argv) {
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
         XrtSourceMap map={.locations=&loc,.count=1};
+        if (!strcmp(argv[1],"--blocking-exhaustion")) {
+            BlockingProbeMode exhausted_limit = BLOCKING_EXHAUSTION;
+            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit);
+            fprintf(stderr,"blocking exhaustion unexpectedly returned\n");
+            return 1;
+        }
         xrt_run_standalone(&map,detached_failure,argv[1]);
         return 0;
     }
@@ -423,8 +429,12 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
-    bool cancelled_blocker = true;
+    BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, &cancelled_blocker) == XRT_EXECUTION_COMPLETED);
+    BlockingProbeMode growing_limit = BLOCKING_GROWTH;
+    CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, &growing_limit) == XRT_EXECUTION_COMPLETED);
+    BlockingProbeMode hard_limit = BLOCKING_BACKPRESSURE;
+    CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, &hard_limit) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, blocking_without_work, NULL) == XRT_EXECUTION_COMPLETED);
     scalar_deque_transfer();
     CHECK(xrt_run_embedded(locations,&failure,scalar_handoff,NULL)==XRT_EXECUTION_COMPLETED);
