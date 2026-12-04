@@ -44,7 +44,6 @@ typedef struct XrtBlockingLimits {
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
-    struct XrtBlockingPool *blocking_pool;
     XrtBlockingLimits blocking_limits;
     /* Created once under the scheduler lock; xrt_sched_timer_armed reads it
      * without. */
@@ -63,7 +62,7 @@ struct XrtScheduler {
     XrtManagedOps *failure_snapshot_ops;
     struct XrtTaskRace *races;
     struct XrtTaskAll *all_groups;
-    /* Counts finished tasks; any MULTI runner may advance it. */
+    /* Counts finished tasks; any runner may advance it. */
     _Atomic(uint32_t) completions;
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
@@ -75,17 +74,19 @@ struct XrtScheduler {
     bool disposing, root_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     /* A register VM execution shares one interpreter owner between its tasks.
-     * Under MULTI its ordinary steps take turns; isolated scalar steps do not. */
+     * With more than one processor its ordinary steps take turns; isolated
+     * scalar steps do not. */
     bool serial_tasks;
     uint8_t requested_workers;
-    /* MULTI only: mixed into each worker's victim order, so that stress runs
-     * can vary the steal pattern. Zero keeps the default order. */
+    /* Mixed into each runner's victim order, so that stress runs can vary
+     * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */
     XrtMetadataPool channel_waits;
-    /* MULTI only: the worker threads, their run queues and the lock that
-     * guards the scheduler records. Created before the root runs. */
+    /* The processors, their run queues, the threads that hold them and the
+     * lock that guards the scheduler records. An execution creates it before
+     * its root runs; a bare scheduler on first use. */
     struct XrtMultiRuntime *multi;
 #if XR_SCHEDULER_TRACE
     struct XrtSchedulerTraceRow *trace;
@@ -93,8 +94,8 @@ struct XrtScheduler {
 #endif
 };
 
-/* The scheduler lock is recursive on its owner thread and is a no-op in
- * SINGLE, where the execution lease already excludes every other thread. It
+/* The scheduler lock is recursive on its owner thread. It is a no-op only
+ * before a scheduler's runtime exists, when no other thread can see it. It
  * is held only inside runtime operations, never while guest code runs. A
  * failure that unwinds through a hold drops it back to the depth its landing
  * had. Lock order: scheduler, then channel queue, then billing; a thread
@@ -110,9 +111,13 @@ static inline void xrt_sched_unlock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_unlock(s->multi);
 }
 XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
+/* Threads the runtime has started besides the entry thread: workers, spares
+ * and the monitor. */
+XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);
 XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *);
 XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
-/* Creates the MULTI runtime before guest code runs; a no-op otherwise. */
+/* Creates the runtime with requested_workers processors before guest code
+ * runs. */
 XR_FUNC XrtManagedStatus xrt_sched_start(XrtScheduler *);
 typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);

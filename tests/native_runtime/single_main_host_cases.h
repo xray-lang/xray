@@ -144,7 +144,9 @@ static void main_host_probe_busy(MainHostProbe *probe) {
     xr_mutex_lock(&probe->lock);
     while (!probe->worker_waiting) host_probe_wait(probe,start);
     xr_mutex_unlock(&probe->lock);
-    CHECK(xrt_main_drain(UINT64_C(2000000)) && !probe->resumed);
+    /* Nothing main is ready while the worker holds the only processor, so
+     * the turn returns at once and needs no successor. */
+    CHECK(!xrt_main_drain(UINT64_C(2000000)) && !probe->resumed);
     xr_mutex_lock(&probe->lock);
     probe->release_worker = true;
     xr_cond_broadcast(&probe->change);
