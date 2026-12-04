@@ -1,0 +1,4 @@
+const data:Array<u8> = [0]
+const text = try! string.fromUtf8(data[:])
+const bytes = (text.bytes())
+assert(len(bytes) == 1 && bytes[0] == 0)

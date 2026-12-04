@@ -82,6 +82,49 @@ static bool source_binding_assign(SourceContext *ctx,AstNode *node,const SourceN
     return source_binding_write_reason(ctx,node,symbol,value,"assignment type mismatch");
 }
 static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceValue *initial) {
+    uint32_t view_flags = 0;
+    XrXirStatus status = xr_xir_compile_view_type_flags(&ctx->compile, &ctx->types, initial->type, &view_flags);
+    if (status != XR_XIR_OK)
+        return source_fail(ctx, symbol->node, status, "module binding view type flags failed");
+    if (view_flags) {
+        AstNode *origin = symbol->node;
+        AstNode *initializer = NULL;
+        if (origin) {
+            switch (origin->type) {
+                case AST_VAR_DECL: case AST_CONST_DECL:
+                    initializer = origin->as.var_decl.initializer;
+                    break;
+                case AST_DESTRUCTURE_DECL:
+                    initializer = origin->as.destructure_decl.initializer;
+                    break;
+                case AST_EXPR_STMT:
+                    initializer = origin->as.expr_stmt;
+                    break;
+                default:
+                    break;
+            }
+        }
+        /* Find a positioned operand through grouping and postfix syntax. */
+        while (initializer) {
+            AstNode *operand = NULL;
+            switch (initializer->type) {
+                case AST_GROUPING: operand = initializer->as.grouping; break;
+                case AST_SLICE_EXPR: operand = initializer->as.slice_expr.source; break;
+                case AST_CALL_EXPR: operand = initializer->as.call_expr.callee; break;
+                case AST_MEMBER_ACCESS: operand = initializer->as.member_access.object; break;
+                default: break;
+            }
+            if (!operand) break;
+            initializer = operand;
+        }
+        if (!initializer || initializer->line <= 0 || initializer->column <= 0)
+            initializer = origin;
+        const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, initial->type);
+        const char *message = shape && shape->kind == XR_XIR_TYPE_SLICE ?
+            "E0383: cannot store Slice view in module-level binding" :
+            "E0383: cannot store a borrowed view in a module-level binding";
+        return source_fail(ctx, initializer, XR_XIR_BAD_TYPE, message);
+    }
     symbol->type=initial->type;XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
     XrHirBindingAction action;
     if(!source_hir_binding_use(ctx,symbol->node,symbol,XR_HIR_BINDING_INITIALIZE,*initial,&action))return false;

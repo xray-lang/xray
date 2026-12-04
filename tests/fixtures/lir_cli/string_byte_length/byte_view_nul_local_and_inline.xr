@@ -1,0 +1,7 @@
+const input: Array<u8> = [0]
+const text = try! string.fromUtf8(input[:])
+print(len(text.bytes()) == 1 && text.bytes()[0] == 0)
+{
+    const bytes = text.bytes()
+    print(len(bytes) == 1 && bytes[0] == 0)
+}
