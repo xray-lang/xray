@@ -1272,6 +1272,11 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 uint32_t bit = p + 2;
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
+                /* A declared main parameter imposes a root floor even in
+                 * contexts that can derive a more precise argument effect. */
+                if (p >= row.capture_count && (mask & 1u))
+                    effect_check_seed(build->roots, row.first + p, 1,
+                        (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_PARAMETER, UINT32_MAX, UINT32_MAX, p, 0});
             } else if (callable) {
                 effect_check_seed(build->roots, row.first + p,
                     effect_check_type_mask(build->module->types, body->parameters[p]),

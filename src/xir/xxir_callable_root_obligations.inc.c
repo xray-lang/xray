@@ -35,7 +35,7 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             if (status!=XR_XIR_OK) return status;
             if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
                 !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),signature->flags)) {
-                *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_NONE};
+                *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND};
                 return XR_XIR_BAD_TYPE;
             }
         }

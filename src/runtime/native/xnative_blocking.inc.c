@@ -15,6 +15,13 @@ typedef struct XrtBlockingWorker {
     struct XrtBlockingWorker *next;
 } XrtBlockingWorker;
 
+typedef struct XrtWorkerDrive {
+    XrtSingleScheduler *scheduler;
+    XrtSingleTask *until;
+    XrtManagedStatus status;
+    bool root, claimed, done;
+} XrtWorkerDrive;
+
 typedef struct XrtMainFailure {
     XrtExecutionFailure error;
     bool pending;
@@ -43,6 +50,7 @@ typedef struct XrtBlockingPool {
     XrtBlockingCall *calls;
     XrtBlockingCall *main_call;
     XrtMainHost *host;
+    XrtWorkerDrive *drive;
     XrtExecutionFailure failure;
     XrtBlockingLimits limits;
     uint64_t owner, eligible, saturated_since;
@@ -113,17 +121,25 @@ static XrtBlockingLimits blocking_limits(XrtBlockingLimits limits) {
 
 static uint64_t blocking_offer_delay(const XrtBlockingPool *pool) {
     uint64_t now = xr_time_monotonic_ns();
-    if (!now || now >= pool->eligible || pool->eligible-now > BLOCKING_RECHECK_NS) return 0;
-    return pool->eligible-now;
+    if (!now || now >= pool->eligible) return 0;
+    uint64_t remaining = pool->eligible - now;
+    return remaining > BLOCKING_RECHECK_NS && !pool->host ? 0 : remaining;
 }
 
 static void blocking_offer(XrtBlockingPool *pool, uint64_t delay) {
+    XrtSingleScheduler *s = pool->execution.tasks;
     bool demand = !pool->failed && !pool->closing &&
-        (!pool->host || !pool->host->failure.pending) && blocking_demand(pool->execution.tasks);
+        (!pool->host || !pool->host->failure.pending) && blocking_demand(s);
     pool->offered = demand;
     pool->eligible = 0;
     if (demand) {
         uint64_t now = xr_time_monotonic_ns();
+        /* A hosted timer can sleep on the pool condition until the wheel
+         * advances. A new lease turn can update it before then. */
+        if (pool->host && !pool->blocked && !s->first && !(s->scalar_pool && s->scalar_pool->outstanding)) {
+            pool->eligible = xrt_single_timer_next_system_wake(s,now);
+            if (pool->eligible) return;
+        }
         pool->eligible = now <= UINT64_MAX - delay ? now + delay : now;
     }
 }
@@ -156,6 +172,23 @@ static bool blocking_task_caught(void *context, XrtExecutionFailure *failure) {
     return caught;
 }
 
+static void blocking_drive_steps(void *context) {
+    XrtWorkerDrive *drive = context;
+    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root);
+}
+
+static bool blocking_drive_caught(void *context, XrtExecutionFailure *failure) {
+    XrtWorkerDrive *drive = context;
+    return blocking_task_caught(drive->scheduler,failure);
+}
+
+static void blocking_drive_loop(void *context) {
+    XrtWorkerDrive *drive = context;
+    XrtExecutionFailure failure = {0};
+    xrt_execution_loop(blocking_drive_steps,blocking_drive_caught,drive,&failure);
+    blocking_clear_turn_frames(drive->scheduler);
+}
+
 static void *blocking_worker(void *context) {
     XrtBlockingPool *pool = context;
     XrtSingleScheduler *s = pool->execution.tasks;
@@ -180,11 +213,15 @@ static void *blocking_worker(void *context) {
         pool->owner = thread;
         pool->main_turn_started = pool->main_turn_requested;
         pool->offered = false;
+        XrtWorkerDrive *drive = pool->drive;
+        if (drive && !drive->claimed) drive->claimed = true;
+        else drive = NULL;
         xr_mutex_unlock(&pool->lock);
 
         XrtExecutionFailure failure = {0};
-        bool completed = xrt_execution_loan_run(&pool->execution,blocking_turn,
-            blocking_task_caught,s,&failure);
+        bool completed = drive ?
+            xrt_execution_loan_run(&pool->execution,blocking_drive_loop,blocking_drive_caught,drive,&failure) :
+            xrt_execution_loan_run(&pool->execution,blocking_turn,blocking_task_caught,s,&failure);
 
         xr_mutex_lock(&pool->lock);
         XR_CHECK(pool->owner == thread && !s->current,"substitute must finish its turn before returning the lease");
@@ -192,7 +229,13 @@ static void *blocking_worker(void *context) {
             pool->failure = failure;
             pool->failed = true;
         } else xrt_execution_failure_drop(&failure);
-        blocking_offer(pool,s->first ? 0 : BLOCKING_RECHECK_NS);
+        if (drive) {
+            /* Return to the entry before starting unsolicited work. A raw
+             * caller that has already returned can still reclaim its lease. */
+            drive->done = true;
+            ++pool->paused;
+            pool->offered = false;
+        } else blocking_offer(pool,s->first ? 0 : BLOCKING_RECHECK_NS);
         pool->owner = 0;
         ++pool->idle;
         if (pool->main_turn_direct && !pool->blocked) xr_cond_signal(&pool->main_driver_ready);
@@ -203,7 +246,7 @@ static void *blocking_worker(void *context) {
     return NULL;
 }
 
-static bool blocking_start_spare(XrtBlockingPool *pool, XrtBillingOwner *billing) {
+static bool blocking_start_worker(XrtBlockingPool *pool, XrtBillingOwner *billing) {
     void *memory = NULL;
     if (xrt_managed_metadata_allocate(billing,sizeof(XrtBlockingWorker),&memory) != XRT_MANAGED_OK) return false;
     XrtBlockingWorker *worker = memory;
@@ -339,7 +382,7 @@ static uint64_t blocking_capacity_wait(XrtBlockingPool *pool) {
     return BLOCKING_RECHECK_NS;
 }
 
-/* Provisioning belongs to the monitor, never to the thread about to enter a
+/* Spare provisioning belongs to the monitor, never to the thread about to enter a
  * host call. The lease stays unclaimed under the mutex during provisioning,
  * so the execution billing callbacks remain serialized with guest work. */
 static void *blocking_monitor(void *context) {
@@ -358,15 +401,16 @@ static void *blocking_monitor(void *context) {
             continue;
         }
         pool->saturated_since = 0;
-        /* An attached main thread stays outside the ordinary worker pool. */
-        unsigned residents = pool->limits.maximum + (pool->execution.tasks->main_thread != 0);
-        if (pool->idle || pool->worker_count == residents) {
+        /* The resident worker can block while the entry remains parked. */
+        bool has_resident_worker = pool->execution.tasks->main_thread || pool->drive;
+        unsigned residents = pool->limits.maximum + has_resident_worker;
+        if (pool->idle || pool->worker_count >= residents) {
             xr_cond_wait(&pool->change,&pool->lock);
             continue;
         }
         uint64_t delay = blocking_offer_delay(pool);
         XrtSingleScheduler *tasks = pool->execution.tasks;
-        if (!delay && !blocking_start_spare(pool,tasks->billing)) {
+        if (!delay && !blocking_start_worker(pool,tasks->billing)) {
             bool resume_driver = pool->main_turn_requested &&
                 (!pool->blocked || tasks->main_first || xrt_single_timer_due(tasks));
             bool fail_host = pool->host && !pool->blocked;
@@ -535,6 +579,39 @@ static bool blocking_pause(XrtSingleScheduler *s, bool returning_only) {
     xr_mutex_unlock(&pool->lock);
     if (!pool->closing) xrt_blocking_rethrow();
     return published;
+}
+
+/* The parked entry keeps the await target pinned across the loan. Run the
+ * entire drive under an ordinary worker binding, including timer and channel
+ * resumes. Raw host calls can still lend this lease to a substitute. */
+static XrtManagedStatus blocking_drive_worker(XrtSingleScheduler *s, XrtSingleTask *until, bool root) {
+    XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s,false);
+    if (!pool) return XRT_MANAGED_OOM;
+    xrt_blocking_rethrow();
+    XrtWorkerDrive drive = {.scheduler=s,.until=until,.root=root};
+    XrtBlockingCall entry = {0};
+    xr_mutex_lock(&pool->lock);
+    XR_CHECK(!pool->drive && !pool->blocked && !s->main_thread,
+        "only the unpinned entry can publish an ordinary drive");
+    if (!pool->idle && !blocking_start_worker(pool,s->billing)) {
+        xr_mutex_unlock(&pool->lock);
+        return XRT_MANAGED_OOM;
+    }
+    if (!blocking_release(pool,&entry)) {
+        xr_mutex_unlock(&pool->lock);
+        return XRT_MANAGED_ARGUMENT;
+    }
+    pool->drive = &drive;
+    blocking_offer(pool,0);
+    blocking_notify_all(pool);
+    while (!drive.done || pool->owner || pool->returning) xr_cond_wait(&pool->change,&pool->lock);
+    --pool->paused;
+    pool->drive = NULL;
+    pool->offered = false;
+    blocking_acquire(&entry);
+    xr_mutex_unlock(&pool->lock);
+    xrt_blocking_rethrow();
+    return drive.status;
 }
 
 /* The attached driver retains its caller frames while an ordinary worker

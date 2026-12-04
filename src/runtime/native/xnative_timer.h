@@ -45,6 +45,9 @@ XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *, uint64_t generation);
 XR_FUNC XrtManagedStatus xrt_single_timer_clock(struct XrtSingleScheduler *, XrtTimerClock);
 XR_FUNC bool xrt_single_timer_pending(const struct XrtSingleScheduler *);
 XR_FUNC bool xrt_single_timer_due(struct XrtSingleScheduler *);
+/* A host can park until the next wheel transition in its monotonic clock.
+ * Zero keeps the caller on its ordinary dispatch path, including injected clocks. */
+XR_FUNC uint64_t xrt_single_timer_next_system_wake(const struct XrtSingleScheduler *, uint64_t now);
 XR_FUNC void xrt_single_timer_step(struct XrtSingleScheduler *, bool idle);
 XR_FUNC void xrt_single_timer_dispose(struct XrtSingleScheduler *);
 #endif

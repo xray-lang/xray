@@ -241,6 +241,7 @@ int main(int argc, char **argv) {
         if (status == XR_RBC_OK && hosted) {
             const XrtHostLoop loop = host_loop_fixture(&host);
             outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, receives_temp);
+            host_loop_destroy(&host);
         } else if (status == XR_RBC_OK) {
             outcome = xr_rbc_execution_run(execution);
         }

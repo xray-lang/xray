@@ -241,6 +241,17 @@ static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
     XrXirTypeNode signature=*actual;signature.flags|=XR_XIR_CALLABLE_REST;
     return source_intern_type(ctx,signature,type);
 }
+/* A fresh reference has a body witness. Its initial contextual bound lets
+ * conversion proceed before the checked root pass resolves that witness. */
+static bool source_authentic_reference_context(SourceContext *ctx,
+    const XrXirTypeNode *context, bool no_suspend, XrXirType *type) {
+    uint32_t root = context ? context->flags & XR_XIR_CALLABLE_ROOT_MASK : XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    if (root == XR_XIR_CALLABLE_ROOT_UNRESOLVED && !no_suspend) return true;
+    XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
+    signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | root;
+    if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+    return source_intern_type(ctx, signature, type);
+}
 static bool source_reference_promise(SourceContext *ctx, AstNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
@@ -259,25 +270,24 @@ static bool source_reference_promise(SourceContext *ctx, AstNode *node,
                 actual->parameters[p].mode != context->parameters[p].mode)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires an exact nonthrowing function signature");
         XrXirTypeNode signature = *actual;
-        signature.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
+        signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
+            XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND |
+            (context->flags & XR_XIR_CALLABLE_ROOT_MASK);
         if (!source_intern_type(ctx, signature, type)) return false;
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
         return true;
     }
     const XrXirFunctionIdentity *identity = &ctx->identities[function];
-    if (context) {
-        if (!(context->flags & XR_XIR_CALLABLE_NO_SUSPEND)) return true;
+    bool no_suspend = context ? (context->flags & XR_XIR_CALLABLE_NO_SUSPEND) != 0 :
+        (identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) != 0;
+    if (context && no_suspend) {
         /* CFn adaptation checks its target without qualifying other uses of a module function. */
         const uint32_t required = identity->nominal_owner ? XR_XIR_FUNCTION_NO_SUSPEND :
             XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
         if (!(identity->promises & required))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "qualified reference requires an explicit target promise");
-    } else if (!(identity->promises & XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) {
-        return true;
     }
-    XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
-    signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
-    return source_intern_type(ctx, signature, type);
+    return source_authentic_reference_context(ctx, context, no_suspend, type);
 }
 static bool source_cell_type(SourceContext *ctx, XrXirType element, XrXirType *type) {
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CELL, element,

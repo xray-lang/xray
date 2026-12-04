@@ -797,10 +797,15 @@ static bool source_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *
         !source_error_clause_type(ctx, NULL, &ref->throws_clause, &error)) return false;
     --ctx->depth;
     if (!source_signature(ctx, parameters, count, result, error, type)) return false;
-    if (!ref->requires_nosuspend && !ref->function_rest) return true;
+    if (!ref->requires_nosuspend && !ref->function_rest && !ref->callable_root) return true;
     XrXirTypeNode qualified = *xr_xir_callable_signature(&ctx->types, *type);
     if (ref->requires_nosuspend) qualified.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     if (ref->function_rest) qualified.flags |= XR_XIR_CALLABLE_REST;
+    if (ref->callable_root == XR_CALLABLE_ROOT_MAIN)
+        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_REQUIRED;
+    if (ref->callable_root == XR_CALLABLE_ROOT_SENDABLE)
+        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
+            XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, qualified, type);
 }
 static bool source_c_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
@@ -813,6 +818,8 @@ static bool source_c_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks must not throw business errors");
     if (found->flags & XR_XIR_CALLABLE_REST)
         return source_fail_feature(ctx, NULL, XR_XIR_BAD_TYPE, "variadic C callback type");
+    if (found->flags & XR_XIR_CALLABLE_ROOT_REQUIRED)
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require the main execution domain");
     XrXirTypeNode signature = *found;
     signature.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
@@ -3461,11 +3468,7 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
         (nested_function || source_signature(ctx, parameters, (uint32_t) decl->param_count, ctx->functions[factory].result,
             ctx->functions[factory].error_type, &type));
     if(ok&&(ctx->identities[factory].promises&XR_XIR_FUNCTION_REST))ok=source_signature_rest(ctx,&type);
-    if (ok && no_suspend) {
-        XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, type);
-        signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
-        ok = source_intern_type(ctx, signature, &type);
-    }
+    if (ok) ok = source_authentic_reference_context(ctx, context, no_suspend, &type);
     body=&ctx->bodies[index];
     if (ok) {
         XrXirSourceType *query_parameters = decl->param_count ? source_alloc(ctx, (size_t) decl->param_count, sizeof(*query_parameters)) : NULL;

@@ -581,6 +581,7 @@ static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
     return true;
 }
+static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *, XrtSingleTask *, bool);
 #include "xnative_blocking.inc.c"
 #include "xnative_main_host.inc.c"
 #include "xnative_main_callback.inc.c"
@@ -608,10 +609,12 @@ static XrtManagedStatus drive_single_tasks(XrtSingleScheduler *s,XrtSingleTask *
     }
     return s->fault;
 }
-/* Mutable scheduler records, cancellation, completion, and waiters stay on
- * this thread. A worker only receives immutable arguments after their ready
- * publication has been claimed. Cancellable work is checked before claim. */
+/* Only the lease owner mutates scheduler records. Scalar lanes receive
+ * immutable arguments and publish completions for that owner to settle. */
 static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
+    /* A private root wait can wake on each rendezvous. Keep its work local
+     * so that the channel round trip stays within the existing lease. */
+    const bool loan_entry = !root && xrt_execution_root_driver(s);
     while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
         bool timers=xrt_single_timer_pending(s);
         XrtScalarPool *pool=s->scalar_pool;
@@ -628,6 +631,8 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
             if ((!pool || pool->free) && s->first->next && s->first->isolated_scalar && !s->first->cancel_requested) {
                 s->fault=scalar_pool_prepare(s);
                 if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(&s->first,&s->last));
+            } else if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar) {
+                return blocking_drive_worker(s,until,root);
             } else run_one(s,claim_ready(&s->first,&s->last));
         } else if (host_wait && blocking_pause(s,false)) continue;
         else if (!working && !xrt_single_timer_pending(s)) break;
@@ -674,11 +679,12 @@ typedef struct Drive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
     bool root;
+    XrtManagedStatus status;
     XrtExecutionFailure failure;
 } Drive;
 static void drive_body(void *context) {
     Drive *d=context;
-    (void)drive_tasks(d->scheduler,d->until,d->root);
+    d->status=drive_tasks(d->scheduler,d->until,d->root);
 }
 static bool drive_caught(void *context,XrtExecutionFailure *failure) {
     Drive *d=context;
@@ -693,6 +699,7 @@ static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until,bool ro
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
     s->driving=false;
     raise_unobserved(s);
+    if (d.status!=XRT_MANAGED_OK) return d.status;
     if ((until || root) && !drive_done(s,until,root) && s->fault==XRT_MANAGED_OK) return XRT_MANAGED_ARGUMENT;
     return s->fault;
 }

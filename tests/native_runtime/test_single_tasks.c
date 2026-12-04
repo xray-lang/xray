@@ -435,6 +435,97 @@ static XrtTaskStep main_probe_background(void *context, uint32_t role, const int
 
 static void keep_main_probe(void *unused) { (void)unused; }
 
+typedef struct OrdinaryDriveProbe {
+    XrtSleepWait sleep;
+    uint64_t entry, started, resumed;
+    XrtManagedRoot *root;
+} OrdinaryDriveProbe;
+
+static XrtTaskStep ordinary_drive_resume(void *context, XrtTaskResult result) {
+    OrdinaryDriveProbe *probe = context;
+    probe->resumed = xr_thread_current_id();
+    CHECK(probe->resumed != probe->entry && !xrt_native_task_is_main());
+    CHECK(result.kind == XRT_TASK_VALUE && !xrt_managed_frame_boundary(probe->root));
+    xrt_native_sleep_finish(&probe->sleep,1);
+    CHECK(!atomic_load(&scalar_returned));
+    atomic_store(&scalar_continue,true);
+    return (XrtTaskStep){.result.value=42};
+}
+
+static XrtTaskStep ordinary_drive_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    OrdinaryDriveProbe *probe = context;
+    probe->started = xr_thread_current_id();
+    CHECK(!count && probe->started != probe->entry && !xrt_native_task_is_main());
+    CHECK(!xrt_managed_frame_boundary(probe->root));
+    int64_t expected = 17;
+    CHECK(scalar_observe_start(&expected,1).value == expected);
+    xrt_native_sleep_begin(2,&probe->sleep,1);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=ordinary_drive_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static void ordinary_worker_resume(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    OrdinaryDriveProbe probe = {.entry=xr_thread_current_id(),.root=xrt_native_managed_root(1)};
+    XrtManagedFrame *entry = NULL;
+    CHECK(xrt_managed_frame_enter(probe.root,1,&entry) == XRT_MANAGED_OK);
+    xrt_native_string_create(entry,0,"entry",5,1);
+    XrtManagedHeader *owned = NULL;
+    CHECK(xrt_managed_slot_borrow(entry,0,&owned) == XRT_MANAGED_OK && owned);
+    atomic_store(&scalar_started,false);
+    atomic_store(&scalar_continue,false);
+    atomic_store(&scalar_returned,false);
+    int64_t expected = 17;
+    XrtTaskId scalar = xrt_native_task_spawn_scalar(scalar_hold,&expected,1,1);
+    XrtTaskId id = 0;
+    CHECK(xrt_single_spawn(s,ordinary_drive_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(id,1).value == 42 && s->suspensions == 1);
+    CHECK(probe.started && probe.resumed && xr_thread_current_id() == probe.entry && xrt_native_task_is_main());
+    CHECK(xrt_managed_frame_boundary(probe.root) == entry);
+    XrtManagedHeader *kept = NULL;
+    CHECK(xrt_managed_slot_borrow(entry,0,&kept) == XRT_MANAGED_OK && kept == owned);
+    CHECK(xrt_native_task_await(scalar,1).value == expected && atomic_load(&scalar_returned));
+    xrt_native_task_release(scalar,1);
+    xrt_native_task_release(id,1);
+    CHECK(!s->live && !s->frames);
+    CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
+}
+
+typedef struct OrdinaryAllocationProbe {
+    bool await, ran;
+} OrdinaryAllocationProbe;
+
+static XrtTaskStep ordinary_allocation_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    OrdinaryAllocationProbe *probe = context;
+    CHECK(!count && !probe->ran);
+    probe->ran = true;
+    return (XrtTaskStep){.result.value=42};
+}
+
+static void ordinary_worker_allocation_failure(void *context) {
+    OrdinaryAllocationProbe *probe = context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    XrtTaskId id = 0;
+    CHECK(xrt_single_spawn(s,ordinary_allocation_task,probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,1);
+    if (!probe->await) {
+        xrt_native_task_release(id,1);
+        return;
+    }
+    XrtTaskResult result = {.value=81};
+    CHECK(xrt_single_await(s,id,&result) == XRT_MANAGED_OOM && result.value == 81);
+    CHECK(!probe->ran && s->blocking_pool && s->first);
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(xrt_single_await(s,id,&result) == XRT_MANAGED_OK && result.value == 42 && probe->ran);
+    xrt_native_task_release(id,1);
+}
+
+
 static XrtTaskStep main_probe_resume(void *context, XrtTaskResult dependency) {
     MainTaskProbe *probe = context;
     CHECK(xrt_native_task_is_main() && xr_thread_current_id() == probe->owner && probe->visits == 2);
@@ -568,6 +659,15 @@ int main(int argc,char **argv) {
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
+    OrdinaryAllocationProbe await_ordinary = {.await=true};
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
+        XRT_EXECUTION_COMPLETED && await_ordinary.ran);
+    OrdinaryAllocationProbe drain_ordinary = {0};
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&drain_ordinary)==
+        XRT_EXECUTION_FAILURE && !drain_ordinary.ran);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_wakes,NULL)==XRT_EXECUTION_COMPLETED);
