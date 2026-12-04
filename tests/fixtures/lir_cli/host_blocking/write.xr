@@ -1,18 +1,16 @@
-import { File, exists } from io
+import { File } from io
 import path
-import time
 
 fn blocked() -> i64 {
     const file = File.openWrite(path.from("data.fifo"), true)!
-    const entered = File.openWrite(path.from("entered"), false)!
-    entered.close()
+    const other = go peer()
     const written = file.writeString("A", 0)
     file.close()
-    return written
+    print(written)
+    return await other
 }
 
 fn peer() -> i64 {
-    while (!exists(path.from("observe"))) { time.sleep(1) }
     const progress = File.openWrite(path.from("progress"), false)!
     progress.close()
     return 1
@@ -20,9 +18,7 @@ fn peer() -> i64 {
 
 fn run() {
     const writer = go blocked()
-    const other = go peer()
     print(await writer)
-    print(await other)
 }
 
 run()

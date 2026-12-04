@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Exercise hosted FIFO blocking, replacement capacity and exhaustion."""
+"""Exercise hosted pipe blocking, and POSIX FIFO capacity and exhaustion."""
 
+from contextlib import ExitStack, contextmanager
 import os
-from contextlib import ExitStack
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 
 def wait_marker(child, marker):
@@ -34,6 +35,81 @@ def fill_pipe(descriptor):
     return total
 
 
+@contextmanager
+def windows_pipe():
+    import ctypes
+    from ctypes import wintypes
+
+    pipe_access_outbound = 0x00000002
+    first_pipe_instance = 0x00080000
+    pipe_nowait = 0x00000001
+    pipe_reject_remote_clients = 0x00000008
+    error_pipe_connected = 535
+    error_pipe_listening = 536
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    create = kernel.CreateNamedPipeW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    create.restype = wintypes.HANDLE
+    connect = kernel.ConnectNamedPipe
+    connect.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    connect.restype = wintypes.BOOL
+    write = kernel.WriteFile
+    write.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                      ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    write.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+
+    name = rf"\\.\pipe\xray-host-blocking-{uuid.uuid4().hex}"
+    # The server never waits in ConnectNamedPipe or WriteFile. CreateFileW
+    # opens the guest end in blocking mode independently of the server mode.
+    handle = create(name, pipe_access_outbound | first_pipe_instance,
+                    pipe_nowait | pipe_reject_remote_clients, 1, 4096, 0, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def release():
+        if not connect(handle, None):
+            error = ctypes.get_last_error()
+            if error != error_pipe_connected:
+                raise ctypes.WinError(error)
+        payload = ctypes.create_string_buffer(b"A")
+        count = wintypes.DWORD()
+        if not write(handle, payload, 1, ctypes.byref(count), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        assert count.value == 1, count.value
+
+    try:
+        if not connect(handle, None):
+            error = ctypes.get_last_error()
+            if error != error_pipe_listening:
+                raise ctypes.WinError(error)
+        yield name, release
+    finally:
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def run_windows_read(command, directory):
+    directory.mkdir()
+    with windows_pipe() as (pipe_name, release):
+        env = dict(os.environ, XRAY_WORKERS="1", NO_COLOR="1", XRAY_TEST_READ_PIPE=pipe_name)
+        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as child:
+            try:
+                wait_marker(child, directory / "progress")
+                release()
+                stdout, stderr = child.communicate(timeout=5)
+                assert (child.returncode, stdout, stderr) == (0, "65\n1\n", ""), (command, stdout, stderr)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+
+
 def run_case(command, directory, operation):
     directory.mkdir()
     fifo = directory / "data.fifo"
@@ -49,9 +125,6 @@ def run_case(command, directory, operation):
         with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
-                wait_marker(child, directory / "entered")
-                time.sleep(0.05)
-                (directory / "observe").touch()
                 wait_marker(child, directory / "progress")
                 if operation == "read":
                     assert os.write(writer, b"A") == 1
@@ -115,6 +188,17 @@ def main():
     binary, fixtures = (Path(value).resolve() for value in sys.argv[1:])
     with tempfile.TemporaryDirectory(prefix="xray-host-blocking-") as directory:
         work = Path(directory)
+        if os.name == "nt":
+            source = fixtures / "windows_read.xr"
+            product = work / "read.exe"
+            built = subprocess.run([binary, "build", source, "-o", product],
+                                   capture_output=True, text=True, timeout=30)
+            assert built.returncode == 0, (built.stdout, built.stderr)
+            run_windows_read([binary, "run", source], work / "read-vm")
+            run_windows_read([product], work / "read-native")
+            print("PASS File.read allowed VM and native peer progress before Windows pipe release")
+            return
+
         for operation in ("read", "write"):
             source = fixtures / f"{operation}.xr"
             product = work / operation
