@@ -54,14 +54,13 @@ static void c_state_require_end(LirC *c, uint32_t source) {
 }
 
 static void c_state_reference_cache(LirC *c, uint32_t value, uint32_t source) {
-    c_format(c, "    xrt_module_require(xrt_module_reference_cache(v%" PRIu32
+    c_format(c, "    xrt_module_require(xrt_module_reference_access(v%" PRIu32
         ", &xrl_access%" PRIu32 ")", value, value);
     c_state_require_end(c, source);
 }
 
 static void c_state_check_access(LirC *c, uint32_t reference, uint32_t source) {
-    c_format(c, "    if ((*xrl_access%" PRIu32 ".flags & xrl_access%" PRIu32
-        ".required_flags) != xrl_access%" PRIu32 ".required_flags)\n", reference, reference, reference);
+    c_format(c, "    if (!xrt_module_reference_ready(xrl_access%" PRIu32 ".reference))\n", reference);
     c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
 }
 
@@ -154,7 +153,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
 static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t group = c_current_group(c);
     if (group && v->op == XR_LIR_STATE_REFERENCE) {
-        c_format(c,"    if (!xrt_native_scope_status(v%u, xrt_module_cache(",group);
+        c_format(c,"    if (!xrt_native_scope_status(v%u, xrt_module_access(",group);
         c_value(c,v->operands[0]);
         c_format(c,", %u, &xrl_access%u), %u)) goto xrl_scope_abort%u;\n"
             "    v%u = xrl_access%u.reference;\n",(uint32_t)v->bits,v->result,source,group,v->result,v->result);
@@ -163,8 +162,8 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (group && v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) {
         uint32_t ref = v->operands[0];
         c_format(c,"    { XrtExternalOwner binding; XrtModuleStatus status = XRT_MANAGED_ARGUMENT;\n"
-            "      if ((*xrl_access%u.flags & xrl_access%u.required_flags) == xrl_access%u.required_flags)\n"
-            "          status = xrt_module_external_owner(v%u, 0, &binding);\n",ref,ref,ref,ref);
+            "      if (xrt_module_reference_ready(xrl_access%u.reference))\n"
+            "          status = xrt_module_external_owner(v%u, 0, &binding);\n",ref,ref);
         c_format(c,"      if (status == XRT_MANAGED_OK) status = xrt_place_copy_replace("
             "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NULLABLE},"
             "(XrtPlace){.external=&binding,.nulls=XRT_PLACE_NONNULL}, NULL);\n", c->homes->values[v->result].first_owner);
@@ -196,7 +195,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_STATE_REFERENCE) {
         if (c_state_stable_reference(c, v->result))
             c_format(c, "    if (xrl_access%" PRIu32 ".reference == NULL)\n", v->result);
-        c_text(c, "    xrt_module_require(xrt_module_cache(");
+        c_text(c, "    xrt_module_require(xrt_module_access(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu64 "), &xrl_access%" PRIu32 ")", v->bits, v->result);
         c_state_require_end(c, source);

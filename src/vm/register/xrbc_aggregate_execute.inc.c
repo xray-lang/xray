@@ -79,7 +79,7 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
             status = xrt_module_construct(state, access.slot, payload, &created);
             if (status == XRT_MANAGED_OK) {
                 reference = &stack->module_accesses[(size_t)access.slot * 2];
-                status = xrt_module_reference_cache(created, reference);
+                status = xrt_module_reference_access(created, reference);
                 if (status == XRT_MANAGED_OK) xr_rbc_aggregate_scalar(stack, frame, access.result)->state_ref = reference;
             }
         }

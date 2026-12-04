@@ -68,7 +68,7 @@ static XrtManagedStatus rbc_value_function_state(const XrRbcModule *module,XrRbc
     status=xrt_module_construct(operand->state,access.index,&binding,&reference);
     if (status==XRT_MANAGED_OK) {
         XrtModuleAccess *cache=&stack->module_accesses[(size_t)access.index*2];
-        status=xrt_module_reference_cache(reference,cache);
+        status=xrt_module_reference_access(reference,cache);
         XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
         if (status==XRT_MANAGED_OK && !result) status=XRT_MANAGED_ARGUMENT;
         if (status==XRT_MANAGED_OK) result->state_ref=cache;

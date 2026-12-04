@@ -14,6 +14,7 @@
 #include "xray_native_values.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
+#include "os/os_thread.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,8 @@ static const XrtValueImageType types[] = {
 static const XrtValueImage image = {types,19,fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
 typedef struct Audit {
     size_t leases, bytes, blocks, calls, observed, fail_at;
+    void (*before_allocate)(void *);
+    void *allocate_context;
     void *watched[2];
     const Pair *payload;
     Pair expected;
@@ -73,6 +76,7 @@ static void provider_drop(void *context) { CHECK(((Audit *)context)->leases); --
 static void *provider_allocate(void *context, size_t bytes) {
     Audit *a = context;
     if (++a->calls == a->fail_at) return NULL;
+    if (a->before_allocate) a->before_allocate(a->allocate_context);
     void *memory = xr_malloc(bytes);
     if (memory) { a->bytes += bytes; ++a->blocks; }
     return memory;
@@ -96,7 +100,7 @@ static void provider_free(void *context, void *memory, size_t bytes) {
         XrtModuleState *state_owner = a->retiring_state;
         xrt_module_state_drop(&state_owner); CHECK(state_owner == a->retiring_state);
         XrtModuleAccess access;
-        XrtManagedStatus cached = xrt_module_cache(a->retiring_state,0,&access);
+        XrtManagedStatus cached = xrt_module_access(a->retiring_state,0,&access);
         CHECK(cached == XRT_MANAGED_OK || cached == XRT_MANAGED_ARGUMENT);
         ++a->retirement_checks;
         if (memory == a->retiring_state) a->retiring_reference = NULL;
@@ -185,6 +189,46 @@ static void atomic_channel_pair(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
+typedef struct GroupRead {
+    XrtModuleState *view;
+    _Atomic(bool) preparing;
+    _Atomic(unsigned) checked;
+} GroupRead;
+
+typedef struct GroupReader {
+    GroupRead *read;
+    unsigned first_slot;
+} GroupReader;
+
+static void expose_pending_group(void *context) {
+    GroupRead *read = context;
+    atomic_store_explicit(&read->preparing, true, memory_order_release);
+    while (atomic_load_explicit(&read->checked, memory_order_acquire) != 2) xr_thread_yield();
+}
+
+static void *read_published_group(void *context) {
+    GroupReader *reader = context;
+    GroupRead *read = reader->read;
+    while (!atomic_load_explicit(&read->preparing, memory_order_acquire)) xr_thread_yield();
+    XrtModuleAccess slots[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        OK(xrt_module_access(read->view, i, slots + i));
+        CHECK(!xrt_module_reference_ready(slots[i].reference));
+    }
+
+    XrtModuleRef *prior = NULL;
+    const void *payload = NULL;
+    OK(xrt_module_reference(read->view, 2, &prior));
+    OK(xrt_module_borrow(prior, &payload));
+    CHECK(*(const int64_t *)payload == 37);
+    atomic_fetch_add_explicit(&read->checked, 1, memory_order_release);
+
+    while (!xrt_module_reference_ready(slots[reader->first_slot].reference)) xr_thread_yield();
+    CHECK(xrt_module_reference_ready(slots[1 - reader->first_slot].reference));
+    CHECK(*(const int64_t *)slots[0].payload == 42 && *(const int64_t *)slots[1].payload == -17);
+    return NULL;
+}
+
 static void atomic_i64_group_span(void) {
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
@@ -221,7 +265,17 @@ static void atomic_i64_group_span(void) {
     CHECK(observed == sentinel);
     BAD(xrt_module_ready(state, 0));
 
+    GroupRead read = {.view=xrt_module_worker_view(state)};
+    atomic_init(&read.preparing, false);
+    atomic_init(&read.checked, 0);
+    audit.before_allocate = expose_pending_group;
+    audit.allocate_context = &read;
+    xr_thread_t workers[2];
+    GroupReader readers[] = {{&read, 0}, {&read, 1}};
+    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_create(workers + i, read_published_group, readers + i));
     OK(xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group)));
+    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(workers[i], NULL) == 0);
+    audit.before_allocate = NULL;
     OK(xrt_module_ready(state, 0));
     OK(xrt_module_reference(state, 0, &first));
     OK(xrt_module_reference(state, 1, &second));
@@ -241,6 +295,8 @@ static void atomic_i64_group_span(void) {
     CHECK(view && xrt_module_state_read_only(view));
     OK(xrt_module_copy(borrowed, &first_value));
     CHECK(first_value == group.first);
+    xrt_module_state_clear(state);
+    CHECK(!xrt_module_reference_ready(first) && !xrt_module_reference_ready(second));
     xrt_module_state_drop(&state);
     xrt_module_layout_drop(&layout);
     CHECK(audit.blocks == 1);
@@ -408,7 +464,7 @@ static void array_state_guards(void) {
         XrtManagedHeader *array=borrow(frame,0);
         XrtModuleLayout *layout=layout_new(billing,(uint32_t[]){5},1,mutable!=0);
         XrtModuleState *state=NULL; OK(xrt_module_state_new(layout,billing,&state)); OK(xrt_module_begin(state,0));
-        XrtModuleAccess published; OK(xrt_module_cache(state,0,&published));
+        XrtModuleAccess published; OK(xrt_module_access(state,0,&published));
         XrtExternalOwner external; OK(xrt_module_external_owner(published.reference,0,&external));
         XrtPlace binding={.external=&external,.nulls=XRT_PLACE_NONNULL};
         XrtArrayUpdate update={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_I64,.value.i64=42}};
@@ -483,7 +539,7 @@ static void inline_array_state(void) {
     XrtModuleState *view = xrt_module_worker_view(state);
     XrtModuleRef *forbidden = NULL;
     BAD(xrt_module_reference(view, 0, &forbidden));
-    BAD(xrt_module_cache(view, 0, &(XrtModuleAccess){0}));
+    BAD(xrt_module_access(view, 0, &(XrtModuleAccess){0}));
     BAD(xrt_module_construct(view, 0, &right, &forbidden));
     BAD(xrt_module_replace(reference,&wrong));
     XrtManagedHeader *read = NULL;
@@ -736,7 +792,7 @@ static void function_state(void) {
     XrtValuePlanSpec env_shape; OK(xrt_value_plan_view(paired,&env_shape)); CHECK(env_shape.kind == XRT_VALUE_ENVIRONMENT);
     paired = NULL; BAD(xrt_module_state_plan(NULL,2,&paired)); CHECK(!paired);
     BAD(xrt_module_state_plan(state,0,&paired)); BAD(xrt_module_state_plan(state,7,&paired)); CHECK(!paired);
-    XrtModuleAccess access; OK(xrt_module_cache(state,0,&access));
+    XrtModuleAccess access; OK(xrt_module_access(state,0,&access));
     size_t calls = receiver.calls + creator.calls;
     BAD(xrt_module_replace(access.reference,&first));
     OK(xrt_module_begin(state,0)); XrtModuleRef *reference = NULL;
