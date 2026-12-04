@@ -2181,7 +2181,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
-            if (package) c_text(c, "xrt_package_call_i64");
+            if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
             else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
             else if (runtime) {
                 const char *name = c_external_name(callee.extern_kind);

@@ -7,10 +7,10 @@ import subprocess
 import sys
 import tempfile
 
-from test_native_package_source_contract import CALL, NATIVE_C, declaration, write_package
+from test_native_package_source_contract import CALL, FUNCTION, NATIVE_C, declaration, write_package
 
 
-MAIN_TASK = declaration('main ') + '''fn invoke(value: i64) -> i64 {
+MAIN_TASK = declaration('main ', FUNCTION + ' blocks') + '''fn invoke(value: i64) -> i64 {
     assert(Task.isMain())
     unsafe { return fixture_double(value) }
 }

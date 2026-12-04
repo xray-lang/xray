@@ -19,7 +19,7 @@ typedef struct XrRbcCodeOwner XrRbcCodeOwner;
 typedef struct XrRbcPackageI64Bindings XrRbcPackageI64Bindings;
 typedef struct XrRbcPackageI64Entry {
     int64_t (*bridge)(int64_t);
-    bool main_only;
+    bool main_only, blocks;
 } XrRbcPackageI64Entry;
 
 /* A trusted provider supplies the resolved bridge types and a lease on their
