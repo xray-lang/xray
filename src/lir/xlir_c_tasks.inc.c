@@ -261,6 +261,13 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
         (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(c->request->module, count,f->parameter_types));
 }
 
+/* A managed leaf a resumed step reloads from its frame field: a borrowed
+ * parameter always, since the frame retained it, and any other leaf that no
+ * frame home owns. Every resume path uses this one rule. */
+static bool c_task_reloaded_leaf(LirC *c, uint32_t id) {
+    return c_task_managed_leaf(c, id) && (c_task_borrowed_parameter(c, id) || !c_task_owned_leaf(c, id));
+}
+
 static bool c_task_callable_parameter(LirC *c, uint32_t id) {
     const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
     return v->parameter && !v->block && c_callable_type(c, v->type, NULL);
@@ -846,7 +853,7 @@ static void c_task_restore_frame_values(LirC *c) {
                 c_value(c, id);
                 c_format(c, ".f1 = frame->v%" PRIu32 ".f1;\n", id);
             }
-        } else if (c_task_managed_leaf(c,id) && (c_task_borrowed_parameter(c, id) || !c_task_owned_leaf(c, id))) {
+        } else if (c_task_reloaded_leaf(c, id)) {
             c_text(c, "    ");
             c_value(c, id);
             c_format(c, " = frame->v%" PRIu32 ";\n", id);
@@ -1162,7 +1169,7 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         c_text(c,"      }\n");
     }
     for (uint32_t id=1; id<=f->value_count; ++id)
-        if (c_task_spilled(c,id,c->task_pc) && c_task_managed_leaf(c,id) && !c_task_owned_leaf(c,id)) {
+        if (c_task_spilled(c,id,c->task_pc) && !c_task_channel_owners(c,f->values[id-1].type) && c_task_reloaded_leaf(c,id)) {
             c_text(c,"      "); c_value(c,id); c_format(c," = frame->v%u;\n",id);
         }
     c_task_held_views(c, true);
