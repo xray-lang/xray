@@ -45,6 +45,10 @@
 #define XRT_LONGJMP(target) longjmp(target, 1)
 #endif
 
+typedef struct XrtRootResultGuard {
+    XrtManagedHeader **owner;
+} XrtRootResultGuard;
+
 typedef struct XrtExecutionBinding {
     XrtModuleState *worker_state;
     XrtSourceMap map;
@@ -55,13 +59,29 @@ typedef struct XrtExecutionBinding {
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
     XrtSingleScheduler *tasks;
+    XrtRootResultGuard *result_guard;
+    bool root_driver;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 
+XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !binding->tasks->current &&
+        binding->result_guard && !binding->result_guard->owner && empty && !*empty,
+        "a root may guard one empty result slot in the runner's caller");
+    binding->result_guard->owner = empty;
+}
+
 XRAY_API XrtModuleState *xrt_native_worker_state(void) {
-    return current_execution ? current_execution->worker_state : NULL;
+    if (!current_execution) return NULL;
+    return xrt_native_task_is_main() ? xrt_native_values_root_state(current_execution->strings) :
+        current_execution->worker_state;
+}
+
+XR_FUNC bool xrt_execution_root_driver(const XrtSingleScheduler *tasks) {
+    return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
 
 /* The scheduler of the bound execution is mirrored for direct reads. */
@@ -565,6 +585,7 @@ typedef struct XrtExecutionHooks {
     const XrtHostExecutionControl *control;
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
+    XrtRootResultGuard *result_guard;
     bool exit_on_blocking_exhaustion;
 } XrtExecutionHooks;
 
@@ -574,12 +595,14 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
-        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
+        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
+        .result_guard = hooks.result_guard, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
         root(context);
+        xrt_single_require_host_uninstalled(tasks);
         if (xrt_single_has_runnable(tasks)) {
             XrtManagedStatus drained=xrt_single_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
@@ -596,7 +619,13 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     if (result == XRT_EXECUTION_COMPLETED && retired != XR_OS_IO_OK) {
         *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_host_io_failure(retired)}};
-        return XRT_EXECUTION_FAILURE;
+        result = XRT_EXECUTION_FAILURE;
+    }
+    if (result == XRT_EXECUTION_FAILURE && hooks.result_guard && hooks.result_guard->owner) {
+        XrtManagedHeader **owner = hooks.result_guard->owner;
+        XrtManagedHeader *owned = *owner;
+        *owner = NULL;
+        xrt_managed_drop(owned);
     }
     return result;
 }
@@ -637,6 +666,9 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
         .blocking_limits={.initial=blocking_thread_setting("XRAY_BLOCKING_THREADS"),
             .maximum=blocking_thread_setting("XRAY_BLOCKING_THREADS_MAX")},
         .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
+    /* Registration mutates state outside the setjmp-owning activation. */
+    XrtRootResultGuard result_guard = {0};
+    hooks.result_guard = &result_guard;
     return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 

@@ -52,6 +52,24 @@ static void wait_release(XrtChannelWait *w) {
     xrt_managed_drop(&end->header);
 }
 
+/* The queue has committed the payload and the execution lease still protects
+ * the parked task. Spending the generation here makes cancellation after
+ * publication equivalent to cancellation of a ready task. */
+static XR_AINLINE void channel_i64_deliver_held(ChannelHeld *h) {
+    XrtSingleScheduler *s = h->scheduler;
+    XrtSingleTask *t = h->park.task;
+    if (XR_UNLIKELY(t && s->ordinary_worker && t->park_worker && t->park_worker != s->ordinary_worker &&
+        !s->disposing && t->park_epoch == h->park.epoch && t->state == TASK_PARKED)) {
+        ++t->park_epoch;
+        xrt_single_clear_park(t);
+        t->state = TASK_QUEUED;
+        t->next = NULL;
+        if (s->peer_last) s->peer_last->next = t;
+        else s->peer_first = t;
+        s->peer_last = t;
+    } else xrt_single_unpark(s,h->park);
+}
+
 static void wait_notify(XrtChannelWait *w) {
     while (w) {
         XrtChannelWait *next = w->next;
@@ -59,7 +77,8 @@ static void wait_notify(XrtChannelWait *w) {
         if (w->held) {
             /* Unparking only enqueues, so the owner cannot recycle it here. */
             ChannelHeld *h = (ChannelHeld *)w;
-            xrt_single_unpark(h->scheduler, h->park);
+            if (w->result == XRT_CHANNEL_VALUE || w->result == XRT_CHANNEL_SENT) channel_i64_deliver_held(h);
+            else xrt_single_unpark(h->scheduler, h->park);
         } else {
             if (w->wake.ready) w->wake.ready(w->wake.lease.context);
             wait_release(w); /* the list's reference survives a reentrant callback */
@@ -187,8 +206,7 @@ static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtSingleScheduler *s, C
 /* Waking a completed held waiter only enqueues its parked owner. */
 static XR_AINLINE void channel_i64_wake(XrtChannelWait *peer) {
     if (XR_LIKELY(peer->held)) {
-        ChannelHeld *h = (ChannelHeld *)peer;
-        xrt_single_unpark(h->scheduler, h->park);
+        channel_i64_deliver_held((ChannelHeld *)peer);
         return;
     }
     wait_notify(peer);
@@ -389,8 +407,7 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtSingleScheduler *s
     ChannelI64Step step = channel_i64_fast_locked(q, sending, true, &value, &peer);
     if (XR_LIKELY(step == CHANNEL_I64_DONE)) {
         channel_unlock(q);
-        ChannelHeld *h = (ChannelHeld *)peer;
-        xrt_single_unpark(h->scheduler, h->park);
+        channel_i64_deliver_held((ChannelHeld *)peer);
         return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN, .value=sending ? 0 : value};
     }
     if (XR_LIKELY(step == CHANNEL_I64_BLOCKED)) {

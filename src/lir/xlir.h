@@ -145,8 +145,8 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * STRING_REF borrows the actual String binding under the same synchronous
  * lifetime. Neither reference has a return, edge, storage or external-argument
  * representation. */
-/* GO publishes this Checked worker mode in its bits field. */
-enum { XR_LIR_GO_SYNC, XR_LIR_GO_MAY_SUSPEND };
+/* GO publishes independent Checked suspension and affinity facts in bits. */
+enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,

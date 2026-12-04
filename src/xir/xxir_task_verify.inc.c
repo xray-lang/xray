@@ -31,7 +31,7 @@ static XrXirStatus task_go_shape(const XrXirModule *module, const XrXirInstructi
  * Transfer permissions follow the lifetime verdict and still use the original
  * declaration's constraints, independently of concrete caller arguments. */
 XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext *remaining,
-    const XrXirModule *module, uint32_t callee) {
+    const XrXirModule *module, uint32_t callee, bool transfer) {
     if (!xir_compile_context_valid(remaining) || !module || !module->functions || callee>=module->function_count)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *function=&module->functions[callee];
@@ -40,7 +40,7 @@ XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext
         XR_XIR_CONSTRAINT_SENDABLE);
     if (status==XR_XIR_OK) status=xr_xir_compile_type_markers_prove(remaining,&proof,function->error_type,
         XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_SENDABLE);
-    for (uint32_t p = 0; status == XR_XIR_OK && p < function->parameter_count; ++p) {
+    for (uint32_t p = 0; transfer && status == XR_XIR_OK && p < function->parameter_count; ++p) {
 
         status = xr_xir_compile_type_markers_prove(remaining, &proof, function->parameters[p],
             XR_XIR_CONSTRAINT_SENDABLE);

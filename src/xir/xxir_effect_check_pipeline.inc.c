@@ -360,6 +360,8 @@ static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint
     return mask;
 }
 
+#include "xxir_effect_shared_loan_suspend.inc.c"
+
 static XrXirStatus effect_checked_control_project(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, EffectControlSummary **output) {
     if (!output || *output) return XR_XIR_BAD_STRUCTURE;
@@ -485,7 +487,8 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                 if (status != XR_XIR_OK) break;
                 EffectCheckCall call = roots->call[c];
                 EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-                if (call.fixed_effects || call.protocol == 8 ||
+                if (call.fixed_effects || call.protocol == EFFECT_CALL_WORKER_SPAWN ||
+                    call.protocol == EFFECT_CALL_MAIN_SPAWN ||
                     (call.target == callee.result && !call.default_result)) continue;
                 const uint64_t *bits = effect_check_suspend_bits(roots, call.target);
                 for (uint32_t p = 0; p < callee.parameters * 2u; ++p) {
@@ -689,9 +692,10 @@ static XrXirStatus effect_checked_task_transfers(const XrXirCompileContext *memo
         if (status!=XR_XIR_OK) return status;
         EffectCheckCall call=roots->call[c];
         uint32_t caller=roots->node[call.output].function;
-        if (call.protocol!=8 || caller>=roots->templates) continue;
+        bool transfer = call.protocol == EFFECT_CALL_WORKER_SPAWN;
+        if ((!transfer && call.protocol != EFFECT_CALL_MAIN_SPAWN) || caller >= roots->templates) continue;
         uint32_t callee=roots->function[roots->node[call.target].function].declaration;
-        status=xir_compile_task_transfer_verified(memory,module,callee);
+        status=xir_compile_task_transfer_verified(memory,module,callee,transfer);
         if (status!=XR_XIR_OK) {
             if (diagnostic) *diagnostic=(XrXirDiagnostic){status,caller,
                 roots->node[call.output].block,call.instruction,
@@ -751,6 +755,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_cleanup_suspend_project(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
+    if (status == XR_XIR_OK) status = effect_shared_loans_suspend(&build, input, diagnostic);
     if (status==XR_XIR_OK) effects->checked_roots->callback_loans_closed=
         effects->checked_roots->callback_loans_observed && effects->checked_roots->module_access;
     if (status==XR_XIR_OK && (!refiner || !refiner->admit) &&

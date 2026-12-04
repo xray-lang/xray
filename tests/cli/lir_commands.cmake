@@ -137,6 +137,19 @@ add_test(NAME test_lir_cli_nosuspend_packages
 set_tests_properties(test_lir_cli_nosuspend_packages PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;packages")
 
+add_test(NAME test_lir_cli_shared_loan_suspend
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/shared_loan_suspend --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-shared-loan-suspend)
+set_tests_properties(test_lir_cli_shared_loan_suspend PROPERTIES TIMEOUT 90 LABELS "cli;ownership;concurrency")
+foreach(case local_view dead_module_view local_ref pure_callback_storage)
+    add_test(NAME test_xir_shared_loan_suspend_${case}
+        COMMAND $<TARGET_FILE:xray> check
+            ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/shared_loan_suspend/positive/${case}.xr)
+    set_tests_properties(test_xir_shared_loan_suspend_${case} PROPERTIES TIMEOUT 30 LABELS "cli;ownership;concurrency")
+endforeach()
+
 add_test(NAME test_lir_cli_invoke_try_assert
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -555,6 +568,16 @@ add_test(NAME test_lir_cli_task_await
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
+foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
+    add_test(NAME test_lir_cli_${affinity_profile}
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --fixtures tests/fixtures/lir_cli/${affinity_profile} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-${affinity_profile})
+    set_tests_properties(test_lir_cli_${affinity_profile} PROPERTIES
+        TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+endforeach()
 
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)

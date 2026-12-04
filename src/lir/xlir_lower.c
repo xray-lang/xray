@@ -874,7 +874,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_GE_FLOAT:
         case XR_XIR_CONVERT_NUMBER:
         case XR_XIR_CALL:
-        case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPE_BEGIN:
+        case XR_XIR_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_SCOPE_BEGIN:
         case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
         case XR_XIR_ATOMIC_TOGGLE: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
@@ -884,7 +884,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
-        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED:
+        case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_PRINT:
@@ -1272,7 +1272,8 @@ static bool lower_state_constructors(Lower *c) {
                 if (c->initializer_tasks && c->initializer_tasks[slot]) {
                     uint32_t task = constructor->args[0];
                     if (group || task < function->parameter_count || task >= value ||
-                        function->instructions[task - function->parameter_count].op != XR_XIR_GO) {
+                        !xr_xir_op_is_spawn(function->instructions[task - function->parameter_count].op) ||
+                        xr_xir_op_is_scoped_spawn(function->instructions[task - function->parameter_count].op)) {
                         good = lower_unsupported(c, "module task without direct go owner");
                         break;
                     }
@@ -1737,12 +1738,13 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         uint32_t work=4096;
         if (lower_cleanup_direct_call(c,(uint32_t)op->immediate,cleanup_body,0,&work)) return true;
     }
-    if (!cleanup_body && op->op==XR_XIR_GO) return true;
+    bool direct_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
+    if (!cleanup_body && direct_spawn) return true;
     if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
     uint32_t frontier = f->blocks[block].frontier;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
-        if (op->op == XR_XIR_SCOPED_GO || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
+        if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
@@ -1756,7 +1758,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         (op->op==XR_XIR_TIMER_AFTER_MS || lower_sleep_wrapper(c,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
-        if (op->op == XR_XIR_GO || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
+        if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
         if (op->op == XR_XIR_INVOKE_RESULT)
             return lower_invoke_origin(c, f, block, op, false) != NULL;
         return false;
@@ -3768,7 +3770,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     bool indirect = op->op == XR_XIR_CALL_INDIRECT && !method;
     bool spawn = xr_xir_op_is_spawn(op->op);
-    bool scoped = op->op == XR_XIR_SCOPED_GO;
+    bool scoped = xr_xir_op_is_scoped_spawn(op->op);
     bool direct = op->op == XR_XIR_CALL || spawn || method;
     uint32_t callee_index = method ? method->callee - 1 : (uint32_t)op->immediate;
     uint32_t parameters = op->args[1] + (method ? 1u : 0u);
@@ -3812,7 +3814,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
-        .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) : 0,
+        .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
+            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,
@@ -4246,6 +4249,9 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
                 if (!lower_cleanup_guard_edge(f,b,NULL)) return false;
             } else if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check))) return false;
+        } else if (!handled && op->op == XR_XIR_TASK_IS_MAIN) {
+            XrLirInstruction query = {.op=XR_LIR_TASK_IS_MAIN, .type=XR_LIR_I1, .source=lower_call_point(c)};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &query, &f->values[result]))) return false;
         } else if (!handled && (op->op == XR_XIR_PANIC_CODE || op->op == XR_XIR_PANIC_MESSAGE)) {
             XrLirValue info;
             if (!lower_value(f, op->args[0], &info)) return false;
@@ -4693,7 +4699,8 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
     for (uint32_t n = 0; n < lexical.binding_count; ++n) {
         uint32_t v = lexical.bindings[n].value;
         if (v >= body->parameter_count && v - body->parameter_count < body->instruction_count &&
-            body->instructions[v - body->parameter_count].op == XR_XIR_GO) uses[v - body->parameter_count] = 2;
+            xr_xir_op_is_spawn(body->instructions[v - body->parameter_count].op) &&
+            !xr_xir_op_is_scoped_spawn(body->instructions[v - body->parameter_count].op)) uses[v - body->parameter_count] = 2;
     }
     /* A Unit await can omit its result marker. Retire its owned input on
      * the normal landing only when that edge exclusively enters the block. */
@@ -4715,7 +4722,8 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
             uint32_t def = v - body->parameter_count;
             if (def < block->first || def >= i || uses[def] != 1) continue;
             if (op->op == XR_XIR_ARRAY_PUSH) {
-                if (body->instructions[def].op != XR_XIR_GO) continue;
+                XrXirOp constructor = body->instructions[def].op;
+                if (!xr_xir_op_is_spawn(constructor) || xr_xir_op_is_scoped_spawn(constructor)) continue;
                 f->array_task_release[i] = def + 1;
             } else {
                 if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
@@ -4731,7 +4739,7 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
 static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) {
     const XrXirInstruction *op = &f->source->instructions[instruction];
     return (!f->array_task_temporary || !f->array_task_temporary[instruction]) &&
-        (op->op == XR_XIR_GO || lower_array_task_owner(f, op));
+        ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op));
 }
 
 /* Each persistent constructor appends one distinct owner in reverse postorder.

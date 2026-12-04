@@ -15,6 +15,7 @@
 #define XRAY_NATIVE_RUNTIME_H
 
 #include "xray_export.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,6 +40,35 @@ typedef struct XrtStringBacking XrtStringBacking;
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
 
 typedef void (*XrtSynchronousRoot)(void *context);
+
+typedef struct XrtHostLoop {
+    void (*post)(void *context);
+    void (*quit)(void *context);
+    void *ctx;
+} XrtHostLoop;
+
+/* The execution root installs before entering its foreign loop and uninstalls
+ * after it returns. The descriptor is copied. The context lives through
+ * uninstall, which waits for all in-flight posts. The host owns any events
+ * already queued past that point. post schedules a future main-thread drain
+ * from any thread, quit requests that the loop return on the main thread.
+ * Both callbacks return normally and do not reenter the adapter. Uninstall
+ * delivers any pending execution failure after the driver strand is restored. */
+XRAY_API void xrt_main_install(const XrtHostLoop *loop);
+XRAY_API void xrt_main_uninstall(void);
+/* A turn completes a step that has started, even at a zero budget. Returns
+ * whether another turn is needed. Calls off the installed owner do no work. */
+XRAY_API bool xrt_main_drain(uint64_t budget_ns);
+
+/* Enter a C call declared reentrant by its binding. The outermost call
+ * delivers a pending main-domain failure after C returns. The C thunk and
+ * its context stay live until the call returns normally. */
+XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
+/* Run a synchronous main-domain callback under a reentrant C call or a host
+ * loop. The thunk borrows context only through this call. False asks the
+ * thunk to return its binding's default result. A thread contract violation
+ * terminates the process and identifies the callback. */
+XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, void *context);
 
 // Binary64 leaves consume and return object bits without allocation or an active
 // execution. The caller supplies nearest-even rounding and gradual underflow.
@@ -94,6 +124,12 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // one completed root call. Invalid map/root violates a host precondition and
 // aborts before guest execution, without a specified guest configuration code.
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context);
+/* Generated roots register one empty managed result slot before taking
+ * ownership. The slot stays live through execution. A successful runner
+ * leaves the caller owning the result. On failure, including retirement
+ * failure, the runner clears the slot and drops its owner. */
+struct XrtManagedHeader;
+XRAY_API void xrt_standalone_guard_result(struct XrtManagedHeader **empty);
 /* A program whose admitted code contains a nullable-text host leaf runs under
  * this entry: the process owns the receiving binding that leaf publishes into
  * and reports an unresolved rollback instead of returning it. */

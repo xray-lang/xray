@@ -147,7 +147,9 @@
     X(TASK_RAISE_CANCEL, NONE) \
     X(CHANNEL_SEND_RAISE, NONE) \
     X(SLEEP_GUARD, AB) \
-    X(SLEEP_RAISE, NONE)
+    X(SLEEP_RAISE, NONE) \
+    X(TASK_SPAWN_MAIN, ABX) \
+    X(TASK_IS_MAIN, A)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -626,6 +628,15 @@ XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *, const uin
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution);
 /* Borrow the host's control only until this single-use owned execution returns. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const XrtHostExecutionControl *);
+/* After the root returns successfully, run the caller's host loop on the
+ * entry thread while the same execution still owns its tasks and state.
+ * The descriptor is copied before guest execution. The host and callback
+ * contexts are borrowed until return. Invalid input does not consume the
+ * execution. The host callback returns normally, and a parked guest failure
+ * is delivered through the ordinary owned outcome after uninstall. A caller
+ * enabling receives_temp accepts the same rollback ownership as below. */
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
+    XrtSynchronousRoot run_host, void *context, bool receives_temp);
 /* A receiving caller accepts responsibility for a temporary-path owner and
  * must take it before discarding a failure outcome. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);

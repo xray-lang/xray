@@ -213,3 +213,13 @@ static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, X
     xr_mutex_unlock(&pool->lock);
     return job ? scalar_reclaim(pool,job,result) : NULL;
 }
+
+/* An attached main driver may settle results but must never take a scalar job. */
+static void scalar_wait_for_worker(XrtScalarPool *pool, bool timers) {
+    xr_mutex_lock(&pool->lock);
+    if (!pool->done_first) {
+        if (timers) (void)xr_cond_wait_for_ns(&pool->completion,&pool->lock,UINT64_C(1000000));
+        else xr_cond_wait(&pool->completion,&pool->lock);
+    }
+    xr_mutex_unlock(&pool->lock);
+}

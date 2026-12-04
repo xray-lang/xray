@@ -1,0 +1,11 @@
+fn atMain() {}
+
+fn fromWorker() {
+    go(main) atMain()
+}
+
+fn run() {
+    go fromWorker()
+}
+
+run()

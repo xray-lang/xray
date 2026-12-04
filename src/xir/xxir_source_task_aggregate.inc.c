@@ -54,6 +54,7 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
         XrXirSourceType *parameter=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameter)) : NULL;
         if(!symbol.name||!signature||(member->parameter_count && !parameter))return false;
         if(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED) result=XR_XIR_UNIT;
+        if(member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN) result=XR_XIR_BOOL;
         if (member->parameter_count) *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
         if(timeout)parameter[1]=(XrXirSourceType){XR_XIR_I64,0,true};
         if(!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->task_declaration,
@@ -102,13 +103,17 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     if(!source_native_task_declaration(ctx))return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
-    if(member&&member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED) {
+    if(member&&(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED||
+        member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN)) {
+        bool is_main=member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN;
         if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
-            member->result!=XR_NATIVE_TERM_UNIT || member->parameter_count || call->arg_count ||
+            member->result!=(is_main?XR_NATIVE_TERM_BOOL:XR_NATIVE_TERM_UNIT) || member->parameter_count || call->arg_count ||
             call->type_arg_count || call->default_arg_count)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.checkCancelled takes no arguments or type arguments");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,is_main ?
+                "Task.isMain takes no arguments or type arguments" : "Task.checkCancelled takes no arguments or type arguments");
         return source_task_aggregate_reference(ctx,call->callee,member) &&
-            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_CHECK_CANCELLED,.type=XR_XIR_UNIT},output);
+            source_recipe_record(ctx,(XrXirInstruction){.op=is_main?XR_XIR_TASK_IS_MAIN:XR_XIR_TASK_CHECK_CANCELLED,
+                .type=is_main?XR_XIR_BOOL:XR_XIR_UNIT},output);
     }
     if(member&&member->operation==XR_NATIVE_OPERATION_TASK_TIMEOUT)
         return source_task_timeout_call(ctx,node,member,output);

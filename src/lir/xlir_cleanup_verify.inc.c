@@ -87,7 +87,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_STATE_REFERENCE: return true;
     case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
-    case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: return true;
+    case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_IS_MAIN: return true;
     case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */

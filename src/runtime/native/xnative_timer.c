@@ -166,6 +166,13 @@ XR_FUNC bool xrt_single_timer_pending(const XrtSingleScheduler *s) {
     return s && s->timers && s->timers->count;
 }
 
+XR_FUNC uint64_t xrt_single_timer_next_system_wake(const XrtSingleScheduler *s, uint64_t now) {
+    if (!xrt_single_timer_pending(s) || s->timer_clock.read_ns || !good_time(now,s->timers->last_ns))
+        return 0;
+    uint64_t tick = next_tick(s->timers);
+    return tick <= UINT64_MAX / TICK_NS ? tick * TICK_NS : 0;
+}
+
 XR_FUNC bool xrt_single_timer_due(XrtSingleScheduler *s) {
     if (!xrt_single_timer_pending(s)) return false;
     const XrtTimerWheel *wheel = s->timers;

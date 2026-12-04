@@ -544,6 +544,8 @@ static void sig_type_ref(SigBuf *s, const XrTypeRef *ref) {
         sig_add(s, "/nothrow");
     if (ref->requires_nosuspend)
         sig_add(s, "/nosuspend");
+    if (ref->callable_root != XR_CALLABLE_ROOT_OMITTED)
+        sig_add(s, "/root%u", (unsigned) ref->callable_root);
     if (ref->parameter_escaping)
         sig_add(s, "/escaping");
     if (ref->function_rest) sig_add(s, "/rest");
@@ -1077,6 +1079,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.go_expr.name);
             sig_add(s, " link=%u spawn=%u", (unsigned) n->as.go_expr.link_mode,
                     (unsigned) n->as.go_expr.spawn_kind);
+            if (n->as.go_expr.main_domain) sig_add(s, " main=1");
             return true;
         case AST_AWAIT_EXPR:
             sig_add(s, " any=%d all=%d anysuccess=%d", n->as.await_expr.is_any ? 1 : 0,

@@ -991,7 +991,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_type(task) || v->type != xr_lir_task_payload(task)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
+    if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
         if (v->type != XR_LIR_I1 || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
@@ -1036,7 +1036,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_type(v->type) ||
-            v->bits > XR_LIR_GO_MAY_SUSPEND) goto invalid;
+            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN))) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
@@ -1050,7 +1050,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (worker->consumed_parameter_count) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_key_argument(m,actual->type)) &&
                 xr_lir_task_mixed_parameters(m, arguments,worker->parameter_types))) continue;
-            if (arguments != 1 || v->bits != XR_LIR_GO_SYNC || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
+            if (arguments != 1 || (v->bits & XR_LIR_GO_MAY_SUSPEND) || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
         return XR_LIR_OK;

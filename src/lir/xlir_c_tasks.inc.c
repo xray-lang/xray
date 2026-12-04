@@ -11,6 +11,10 @@ static bool c_task_step(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & (LIR_C_TASK_BODY | LIR_C_TASK_FORWARD)) != 0;
 }
 
+static bool c_compact_task(const LirC *c, uint32_t id) {
+    return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
+}
+
 static bool c_channel_wait(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
@@ -23,7 +27,7 @@ static bool c_channel_checked(XrLirOp op) {
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED ||
+        c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL || op == XR_LIR_TASK_RELEASE;
 }
 
@@ -48,6 +52,37 @@ static bool c_task_root_adapter(const LirC *c, uint32_t id) {
     for (uint32_t i = 0; i < f->value_count; ++i)
         if (f->values[i].type < XR_LIR_UNIT || f->values[i].type > XR_LIR_F64) return false;
     return true;
+}
+
+/* Scalar recursion can return in a register until a child actually parks.
+ * Keep the scheduler ABI at the boundary and limit this entry to operations
+ * whose only continuation is the ordinary direct-call continuation. */
+static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionData *f) {
+    if (!(c->seen[id - 1] & LIR_C_TASK_BODY) || f->result != XR_LIR_I64 ||
+        !f->parameter_count || f->parameter_count > 4 || f->error || f->closure.callable ||
+        f->cleanup_owner || f->has_cleanups || f->scope_count) return false;
+    for (uint32_t p = 0; p < f->parameter_count; ++p)
+        if (f->parameter_types[p] != XR_LIR_I64) return false;
+    for (uint32_t i = 0; i < f->value_count; ++i)
+        if (f->values[i].type < XR_LIR_I1 || f->values[i].type > XR_LIR_U64) return false;
+    bool recursive = false;
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
+            switch (v->op) {
+            case XR_LIR_CALL:
+                if (c->request->module->functions[v->callee - 1].cleanup_owner) return false;
+                recursive |= v->callee == id;
+                break;
+            case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+            case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
+            case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
+            default: return false;
+            }
+        }
+    }
+    return recursive;
 }
 
 /* Root adapters may drive an unfinished step. A synchronous helper with a
@@ -91,7 +126,7 @@ static void c_task_calls(LirC *c) {
                             }
                         continue;
                     }
-                    if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && v->bits == XR_LIR_GO_MAY_SUSPEND) continue;
+                    if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAY_SUSPEND)) continue;
                     if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
@@ -111,7 +146,12 @@ static void c_task_calls(LirC *c) {
     /* Call locations depend on the transitive step convention, which is
      * known only after visiting the entire selected call graph. */
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
-        const XrLirFunctionData *f = &c->request->module->functions[c->closure[n] - 1];
+        uint32_t id = c->closure[n];
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        if (c_compact_recursive_step(c, id, f)) {
+            c->seen[id - 1] |= LIR_C_COMPACT_STEP;
+            c->compact_steps = true;
+        }
         for (uint32_t b = 0; b < f->block_count; ++b) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
@@ -908,19 +948,20 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     uint32_t group = v->operands[0];
     if (v->op == XR_LIR_SCOPED_GO) {
+        const char *affinity = (v->bits & XR_LIR_GO_MAIN) ? "_main" : "";
         XrLirInstructionView worker = *v;
         ++worker.operands;
         --worker.operand_count;
         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
         if (worker.operand_count == 1 && xr_lir_channel_endpoint(target->parameter_types[0])) {
-            c_format(c,"    v%u = xrt_native_scope_submit_endpoint(v%u, xrl_owned_start%u, ",v->result,group,v->callee);
+            c_format(c,"    v%u = xrt_native_scope_submit%s_endpoint(v%u, xrl_owned_start%u, ",v->result,affinity,group,v->callee);
             c_value(c,worker.operands[0]);
             c_format(c,", %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",site,v->result,group);
             return;
         }
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
-            c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
-                v->result,group,v->callee);
+            c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
+                v->result,affinity,group,v->callee);
             c_task_mixed_arguments(c,&worker,target->parameter_types);
             c_format(c,", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",worker.operand_count,site,v->result,group);
             return;
@@ -929,8 +970,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
                 v->result, group, v->callee);
         } else {
-            c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit(v%" PRIu32 ", ", v->result, group);
-            if (v->bits == XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
+            c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit%s(v%" PRIu32 ", ", v->result, affinity, group);
+            if (v->bits & XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
             else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
         }
         c_task_arguments(c, &worker);
@@ -1094,9 +1135,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
     if (c_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }
     if (v->op == XR_LIR_GO) {
+        bool main = (v->bits & XR_LIR_GO_MAIN) != 0;
+        const char *affinity = main ? "_main" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
-            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn_arguments(xrl_mixed_start%" PRIu32 ", ", v->result, v->callee);
+            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments(xrl_mixed_start%" PRIu32 ", ",
+                v->result, affinity, v->callee);
             c_task_mixed_arguments(c, v, worker->parameter_types);
             c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
             c_task_source_name(c, v);
@@ -1107,15 +1151,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    { XrtManagedHeader *argument = ");
             c_value(c, v->operands[0]);
             c_format(c, ";\n      if (!xrt_managed_retain(argument)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
-                "      v%" PRIu32 " = xrt_native_task_spawn_owned(xrl_owned_start%" PRIu32
-                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "); }\n", site, v->result, v->callee, site);
+                "      v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
+                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "); }\n", site, v->result, affinity, v->callee, site);
             c_task_source_name(c, v);
             return;
         }
-        bool step = v->bits == XR_LIR_GO_MAY_SUSPEND;
-        c_format(c, "    v%" PRIu32 " = %s(%s%" PRIu32 ", ", v->result,
-            step ? "xrt_native_task_spawn_step" : c_isolated_scalar_worker(worker) ?
-                "xrt_native_task_spawn_scalar" : "xrt_native_task_spawn", step ? "xrl_start" : "xrl_worker", v->callee);
+        bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
+        const char *kind = step ? "_step" : !main && c_isolated_scalar_worker(worker) ? "_scalar" : "";
+        c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
+            affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);
         c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
         c_task_source_name(c, v);
@@ -1131,6 +1175,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {
         c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
+        return;
+    }
+    if (v->op == XR_LIR_TASK_IS_MAIN) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_task_is_main();\n", v->result);
         return;
     }
     uint32_t arg = v->operands[0];

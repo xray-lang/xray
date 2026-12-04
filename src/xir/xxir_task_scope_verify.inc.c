@@ -20,12 +20,12 @@ static XrXirStatus task_scope_origin(const XrXirFunction *function,uint32_t valu
 }
 static XrXirStatus task_scope_shape(const XrXirFunction *function,const XrXirInstruction *op,
     VerifyContext *context) {
-    if(op->op!=XR_XIR_SCOPE_BEGIN&&op->op!=XR_XIR_SCOPED_GO&&op->op!=XR_XIR_SCOPE_JOIN)return XR_XIR_OK;
+    if(op->op!=XR_XIR_SCOPE_BEGIN&&!xr_xir_op_is_scoped_spawn(op->op)&&op->op!=XR_XIR_SCOPE_JOIN)return XR_XIR_OK;
     const XrXirModule *module=context->module;XrCompileRequestControl *control=context->control;
     uint32_t origin=UINT32_MAX,value=0;
     XrXirType type=op->type;
     if(op->op!=XR_XIR_SCOPE_BEGIN) {
-        if(op->op==XR_XIR_SCOPED_GO) {
+        if(xr_xir_op_is_scoped_spawn(op->op)) {
             if(!op->args[1]||op->args[0]>=function->operand_count)return XR_XIR_BAD_STRUCTURE;
             value=function->operands[op->args[0]];
         } else value=op->args[0];
@@ -44,7 +44,7 @@ static XrXirStatus task_scope_shape(const XrXirFunction *function,const XrXirIns
     XrXirStatus error=xr_xir_compile_type_markers_prove(&context->remaining,&proof,group->result,
         XR_XIR_CONSTRAINT_ERROR|XR_XIR_CONSTRAINT_SENDABLE);
     if(error!=XR_XIR_OK)return error;
-    if(op->op==XR_XIR_SCOPED_GO) {
+    if(xr_xir_op_is_scoped_spawn(op->op)) {
         const XrXirTypeNode *child=xr_xir_type_node(module->types,op->type);
         if(!child||child->kind!=XR_XIR_TYPE_TASK||
             !xr_xir_error_bound_accepts(module->types,child->result,group->result))return XR_XIR_BAD_TYPE;
@@ -182,7 +182,7 @@ static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *funct
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a],root;
             status=task_scope_origin(function,value,control,&root);
             if(status!=XR_XIR_OK||root==UINT32_MAX)continue;
-            if(a||!(op->op==XR_XIR_SCOPED_GO||op->op==XR_XIR_SCOPE_JOIN||op->op==XR_XIR_COPY||op->op==XR_XIR_OWNED_RETAIN)) {
+            if(a||!(xr_xir_op_is_scoped_spawn(op->op)||op->op==XR_XIR_SCOPE_JOIN||op->op==XR_XIR_COPY||op->op==XR_XIR_OWNED_RETAIN)) {
                 status=XR_XIR_BAD_TYPE;break;
             }
             uint32_t frontier=function->blocks[graph->owner[i]].frontier;

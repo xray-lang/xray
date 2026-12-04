@@ -60,7 +60,8 @@ typedef struct XirViewRootRequest {
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_new(const XrXirCompileContext *context,XirEffectInput input,XirViewRootResolver **output,XrXirDiagnostic *diagnostic);
 XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver);
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *resolver,
-    const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic);
+    const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,
+    XrCompileRequestControl *control);
 /* Recomputes both requests from actual producers. False includes unresolved
  * overlap; true is only a storage-path fact, never a loan, lifetime, unique
  * object, parameter-disjointness or logical availability grant. All partial

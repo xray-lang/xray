@@ -1,0 +1,271 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * single_main_host_cases.h - A loop drives actual main-domain continuations
+ */
+
+enum { MAIN_HOST_WAITERS = 1000 };
+
+typedef struct MainHostProbe {
+    xr_mutex_t lock;
+    xr_cond_t change;
+    uint64_t owner;
+    XrtTaskId promise, ordinary;
+    XrtSleepWait timer;
+    XrtManagedHeader *result, *witness;
+    unsigned tasks, posts, quits, started, resumed;
+    bool hold_post, release_post, start_uninstall, uninstalled, host_returned;
+    bool hold_worker, worker_waiting, release_worker;
+} MainHostProbe;
+
+static void host_probe_wait(MainHostProbe *probe, uint64_t start) {
+    uint64_t now = xr_time_monotonic_ns();
+    CHECK(start && now >= start && now - start < blocking_probe_deadline_ns);
+    (void)xr_cond_wait_for_ns(&probe->change,&probe->lock,blocking_probe_deadline_ns-(now-start));
+}
+
+static void main_host_probe_post(void *context) {
+    MainHostProbe *probe = context;
+    uint64_t start = xr_time_monotonic_ns();
+    bool worker = xr_thread_current_id() != probe->owner;
+    xr_mutex_lock(&probe->lock);
+    ++probe->posts;
+    xr_cond_broadcast(&probe->change);
+    while (worker && probe->hold_post && !probe->release_post) host_probe_wait(probe,start);
+    xr_mutex_unlock(&probe->lock);
+}
+
+static void main_host_probe_quit(void *context) {
+    MainHostProbe *probe = context;
+    CHECK(xr_thread_current_id() == probe->owner);
+    ++probe->quits;
+}
+
+static void main_host_probe_install(MainHostProbe *probe) {
+    XrtHostLoop host = {.post=main_host_probe_post,.quit=main_host_probe_quit,.ctx=probe};
+    xrt_main_install(&host);
+}
+
+static void main_host_probe_init(MainHostProbe *probe) {
+    probe->owner = xr_thread_current_id();
+    xr_mutex_init(&probe->lock);
+    xr_cond_init(&probe->change);
+}
+
+static void main_host_probe_destroy(MainHostProbe *probe) {
+    xr_cond_destroy(&probe->change);
+    xr_mutex_destroy(&probe->lock);
+}
+
+static void main_host_probe_posts(MainHostProbe *probe, unsigned count) {
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    while (probe->posts < count) host_probe_wait(probe,start);
+    CHECK(probe->posts == count);
+    xr_mutex_unlock(&probe->lock);
+}
+
+static XrtTaskStep main_host_probe_worker(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    MainHostProbe *probe = context;
+    CHECK(!count && xr_thread_current_id() != probe->owner && !xrt_native_task_is_main());
+    CHECK(!xrt_main_drain(UINT64_MAX));
+    if (probe->hold_worker) {
+        uint64_t start = xr_time_monotonic_ns();
+        xr_mutex_lock(&probe->lock);
+        probe->worker_waiting = true;
+        xr_cond_broadcast(&probe->change);
+        while (!probe->release_worker) host_probe_wait(probe,start);
+        xr_mutex_unlock(&probe->lock);
+    }
+    CHECK(xrt_single_resolve(xrt_execution_tasks(),probe->promise,(XrtTaskResult){.value=41}) == XRT_MANAGED_OK);
+    return (XrtTaskStep){.result.value=1};
+}
+
+static XrtTaskStep main_host_probe_resume(void *context, XrtTaskResult result) {
+    MainHostProbe *probe = context;
+    CHECK(xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 41);
+    if (++probe->resumed == 1) xr_thread_sleep_ms(3);
+    return (XrtTaskStep){.result.value=42};
+}
+
+static XrtTaskStep main_host_probe_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    MainHostProbe *probe = context;
+    CHECK(!count && xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
+    if (++probe->started == probe->tasks)
+        CHECK(xrt_single_spawn(xrt_execution_tasks(),main_host_probe_worker,probe,0,NULL,0,&probe->ordinary) ==
+            XRT_MANAGED_OK);
+    return (XrtTaskStep){.wait_for=probe->promise,.resume=main_host_probe_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static void main_host_probe_begin(MainHostProbe *probe, XrtTaskId *tasks) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_single_promise(s,&probe->promise) == XRT_MANAGED_OK);
+    for (unsigned i = 0; i < probe->tasks; ++i)
+        CHECK(xrt_single_spawn_main_at(s,main_host_probe_start,probe,0,NULL,0,1,tasks+i) == XRT_MANAGED_OK);
+    main_host_probe_install(probe);
+    main_host_probe_posts(probe,1);
+    CHECK(!xrt_main_drain(UINT64_MAX) && probe->started == probe->tasks);
+}
+
+static void main_host_probe_busy(MainHostProbe *probe) {
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    while (!probe->worker_waiting) host_probe_wait(probe,start);
+    xr_mutex_unlock(&probe->lock);
+    CHECK(xrt_main_drain(UINT64_C(2000000)) && !probe->resumed);
+    xr_mutex_lock(&probe->lock);
+    probe->release_worker = true;
+    xr_cond_broadcast(&probe->change);
+    xr_mutex_unlock(&probe->lock);
+    main_host_probe_posts(probe,2);
+}
+
+static void main_host_probe_finish(MainHostProbe *probe, const XrtTaskId *tasks) {
+    for (unsigned i = 0; i < probe->tasks; ++i) {
+        CHECK(xrt_native_task_await(tasks[i],1).value == 42);
+        xrt_native_task_release(tasks[i],1);
+    }
+    CHECK(xrt_native_task_await(probe->ordinary,1).value == 1);
+    xrt_native_task_release(probe->ordinary,1);
+    xrt_native_task_release(probe->promise,1);
+    CHECK(probe->resumed == probe->tasks && !probe->quits);
+}
+
+static void main_host_wakes(void *unused) {
+    (void)unused;
+    MainHostProbe probe = {.tasks=MAIN_HOST_WAITERS,.hold_worker=true};
+    main_host_probe_init(&probe);
+    main_host_probe_install(&probe);
+    CHECK(!xrt_main_drain(0) && !probe.posts);
+    xrt_main_uninstall();
+    CHECK(!xrt_main_drain(0));
+
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    xrt_native_string_create(frame,0,"driver",6,1);
+    XrtManagedHeader *driver = NULL, *restored = NULL;
+    CHECK(xrt_managed_slot_borrow(frame,0,&driver) == XRT_MANAGED_OK && driver);
+
+    XrtTaskId tasks[MAIN_HOST_WAITERS] = {0};
+    main_host_probe_begin(&probe,tasks);
+    main_host_probe_busy(&probe);
+    CHECK(xrt_main_drain(UINT64_C(2000000)) && probe.resumed == 1);
+    main_host_probe_posts(&probe,3);
+    CHECK(!xrt_main_drain(UINT64_MAX));
+    xrt_main_uninstall();
+    CHECK(probe.posts == 3 && !xrt_main_drain(0));
+    main_host_probe_finish(&probe,tasks);
+    CHECK(xrt_managed_slot_borrow(frame,0,&restored) == XRT_MANAGED_OK && restored == driver);
+    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
+    main_host_probe_destroy(&probe);
+}
+
+static void *main_host_release_post(void *context) {
+    MainHostProbe *probe = context;
+    uint64_t start = xr_time_monotonic_ns();
+    xr_mutex_lock(&probe->lock);
+    while (!probe->start_uninstall) host_probe_wait(probe,start);
+    xr_mutex_unlock(&probe->lock);
+    xr_thread_sleep_ms(25);
+    xr_mutex_lock(&probe->lock);
+    CHECK(!probe->uninstalled);
+    probe->release_post = true;
+    xr_cond_broadcast(&probe->change);
+    xr_mutex_unlock(&probe->lock);
+    return NULL;
+}
+
+static void main_host_uninstall_waits(void *unused) {
+    (void)unused;
+    MainHostProbe probe = {.tasks=1,.hold_post=true};
+    main_host_probe_init(&probe);
+    XrtTaskId task = 0;
+    main_host_probe_begin(&probe,&task);
+    main_host_probe_posts(&probe,2);
+    xr_thread_t observer = {0};
+    CHECK(xr_thread_create(&observer,main_host_release_post,&probe));
+    xr_mutex_lock(&probe.lock);
+    probe.start_uninstall = true;
+    xr_cond_broadcast(&probe.change);
+    xr_mutex_unlock(&probe.lock);
+    xrt_main_uninstall();
+    xr_mutex_lock(&probe.lock);
+    CHECK(probe.release_post);
+    probe.uninstalled = true;
+    xr_mutex_unlock(&probe.lock);
+    CHECK(xr_thread_join(observer,NULL) == 0);
+    main_host_probe_finish(&probe,&task);
+    main_host_probe_destroy(&probe);
+}
+
+static XrtTaskStep main_host_timer_resume(void *context, XrtTaskResult result) {
+    MainHostProbe *probe = context;
+    CHECK(xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
+    CHECK(result.kind == XRT_TASK_VALUE && probe->resumed++ == 0);
+    xrt_native_sleep_finish(&probe->timer,1);
+    return (XrtTaskStep){.result.value=43};
+}
+
+static XrtTaskStep main_host_timer_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    MainHostProbe *probe = context;
+    CHECK(!count && xr_thread_current_id() == probe->owner);
+    xrt_native_sleep_begin(2,&probe->timer,1);
+    return (XrtTaskStep){.wait_for=probe->timer.ready,.resume=main_host_timer_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+static void main_host_timer(void *unused) {
+    (void)unused;
+    MainHostProbe probe = {0};
+    main_host_probe_init(&probe);
+    XrtTaskId task = 0;
+    CHECK(xrt_single_spawn_main_at(xrt_execution_tasks(),main_host_timer_start,&probe,0,NULL,0,1,&task) ==
+        XRT_MANAGED_OK);
+    main_host_probe_install(&probe);
+    CHECK(!xrt_main_drain(UINT64_MAX));
+    main_host_probe_posts(&probe,2);
+    CHECK(!xrt_main_drain(UINT64_MAX));
+    xrt_main_uninstall();
+    CHECK(probe.resumed == 1 && xrt_native_task_await(task,1).value == 43);
+    xrt_native_task_release(task,1);
+    main_host_probe_destroy(&probe);
+}
+
+static void main_host_panic(void *context) {
+    MainHostProbe *probe = context;
+    xrt_standalone_guard_result(&probe->result);
+    probe->result = complete_string(NULL,0).string;
+    CHECK(xrt_managed_retain(probe->result));
+    probe->witness = probe->result;
+    XrtTaskId task = xrt_native_task_spawn_main(fail,NULL,0,1);
+    xrt_native_task_release(task,1);
+    main_host_probe_install(probe);
+    CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
+    CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
+    probe->host_returned = true;
+    CHECK(xr_signed_rc_read(&probe->witness->references) == 2);
+    xrt_main_uninstall();
+    CHECK(false);
+}
+
+static void main_host_failure_waits(const XrtLocationOwner *locations) {
+    MainHostProbe probe = {0};
+    main_host_probe_init(&probe);
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(locations,&failure,main_host_panic,&probe) == XRT_EXECUTION_FAILURE);
+    CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_TYPED_PANIC);
+    CHECK(failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
+    CHECK(!probe.result && xr_signed_rc_read(&probe.witness->references) == 1);
+    xrt_managed_drop(probe.witness);
+    xrt_execution_failure_drop(&failure);
+    main_host_probe_destroy(&probe);
+}

@@ -1,0 +1,12 @@
+fn work() -> i64 { return 1 }
+fn fill(xs: ref Array<i64>) {
+    var t = go work()
+    var r = await t
+    xs.push(r)
+}
+fn main() {
+    var buf: Array<i64> = []
+    fill(ref buf)
+    print(len(buf))
+}
+main()

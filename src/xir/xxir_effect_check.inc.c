@@ -117,6 +117,8 @@ typedef struct EffectCheckElement {
     uint32_t source, field, next;
 } EffectCheckElement;
 
+enum { EFFECT_CALL_WORKER_SPAWN = 8, EFFECT_CALL_MAIN_SPAWN = 9 };
+
 typedef struct EffectCheckCall {
     uint32_t target, first, count, next, instruction, output;
     uint32_t environment;
@@ -749,7 +751,7 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
     else roots->call[roots->node[output].last_call].next = index;
     roots->node[output].last_call = index;
     EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-    uint8_t use = call.protocol == 8 ? 2 : call.protocol;
+    uint8_t use = call.protocol == EFFECT_CALL_WORKER_SPAWN || call.protocol == EFFECT_CALL_MAIN_SPAWN ? 2 : call.protocol;
     /* Invoking a closure supplies its existing capture prefix. Those Cells
      * retain the capture role instead of acquiring a second ref-call role. */
     for (uint32_t p = 0; p < call.count; ++p)
@@ -1027,12 +1029,16 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     if (op->op == XR_XIR_LOCAL_UNINIT) return true;
     bool callable = effect_check_callable_result(build->module->types, op->type);
     switch (op->op) {
-    case XR_XIR_GO: case XR_XIR_SCOPED_GO: {
+    case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: {
         if (op->immediate < 0 || (uint64_t)op->immediate >= build->roots->templates) return false;
         build->roots->node[value].spawn = true;
-        if (!effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
-        uint32_t call = build->roots->node[value].calls;
-        build->roots->call[call].protocol = 8;
+        bool main_domain = xr_xir_op_is_main_spawn(op->op);
+        uint32_t output = main_domain ? row.root : value;
+        /* Main-domain children retain root authority, but their body runs in
+         * a separate task, so its suspension never marks this dispatch. */
+        if (!effect_check_call(build, output, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
+        uint32_t call = build->roots->node[output].last_call;
+        build->roots->call[call].protocol = main_domain ? EFFECT_CALL_MAIN_SPAWN : EFFECT_CALL_WORKER_SPAWN;
         return true;
     }
     case XR_XIR_CALL_REQUIREMENT:
@@ -1266,6 +1272,11 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 uint32_t bit = p + 2;
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
+                /* A declared main parameter imposes a root floor even in
+                 * contexts that can derive a more precise argument effect. */
+                if (p >= row.capture_count && (mask & 1u))
+                    effect_check_seed(build->roots, row.first + p, 1,
+                        (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_PARAMETER, UINT32_MAX, UINT32_MAX, p, 0});
             } else if (callable) {
                 effect_check_seed(build->roots, row.first + p,
                     effect_check_type_mask(build->module->types, body->parameters[p]),
@@ -2377,7 +2388,8 @@ static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t targe
 static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t output, uint32_t index) {
     EffectCheckCall call = roots->call[index];
     const EffectCheckFunction *callee = &roots->function[roots->node[call.target].function];
-    if (call.protocol == 8 || (call.target == callee->result && !call.default_result)) return false;
+    if (call.protocol == EFFECT_CALL_WORKER_SPAWN || call.protocol == EFFECT_CALL_MAIN_SPAWN ||
+        (call.target == callee->result && !call.default_result)) return false;
     if (call.fixed_effects) {
         bool changed = roots->node[call.target].task_creation && !roots->node[output].task_creation;
         roots->node[output].task_creation |= roots->node[call.target].task_creation;
@@ -2758,7 +2770,8 @@ static XrXirStatus effect_checked_formula_contexts(const XrXirCompileContext *me
         for (uint32_t c = row->calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
             if (!roots->node[call.target].deferred) continue;
-            if ((call.protocol == 2 || call.protocol == 4) && call.instruction < instructions)
+            if ((call.protocol == 2 || call.protocol == 4 || call.protocol == EFFECT_CALL_MAIN_SPAWN) &&
+                call.instruction < instructions)
                 contexts[call.instruction] = 1;
             else *unknown = true;
         }

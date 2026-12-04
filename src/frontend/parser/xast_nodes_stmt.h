@@ -221,6 +221,7 @@ typedef struct GoExprNode {
     uint8_t link_mode;   // XR_LINK_NONE / XR_LINK_LINKED
     uint8_t spawn_kind;  // SpawnExprKind; sys.Thread.spawn reuses go capture rules
     bool explicit_discard; // Statement spelled `_ = go f()`.
+    bool main_domain;   // Contextual option `go(main)`.
 } GoExprNode;
 
 typedef struct AwaitExprNode {

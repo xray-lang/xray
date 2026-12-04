@@ -1,0 +1,24 @@
+import time
+
+fn consume(input: Receiver<i64>, label: string) -> string {
+    assert(!Task.isMain())
+    const value = input.recvOr(-1)
+    time.sleep(15)
+    assert(!Task.isMain())
+    return label + string(value)
+}
+
+fn publish(output: Sender<i64>) {
+    time.sleep(1)
+    output.send(42)
+}
+
+fn run() {
+    const (sender, receiver) = Channel<i64>(0)
+    const consumer = go consume(receiver, "value ")
+    const producer = go publish(sender)
+    print(await consumer)
+    await producer
+}
+
+run()
