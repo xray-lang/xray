@@ -281,17 +281,13 @@ _Noreturn XRAY_API void xrt_native_scope_raise_open(XrtManagedStatus status, uin
     xrt_native_managed_failure(status,source);
 }
 
-XRAY_API void xrt_native_scope_member(XrtTaskScope *scope, XrtTaskHandle id, uint32_t source) {
-    XrtScheduler *s = xrt_execution_tasks();
-    xrt_sched_lock(s);
-    XrtTask *task = task_of(s,id);
-    bool held = task && task == submit_held;
-    if (held) submit_held = NULL;
-    if (!scope || scope->scheduler != s || scope->closed || !task || task->started ||
-        task->state != TASK_QUEUED || task->scope || !task->owners)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    /* An unpublished worker is kept only by its run. No allocation can fail
-     * between submitting it and acquiring it for this scope. */
+static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
+    return scope->scheduler == s && !scope->closed;
+}
+
+/* Called under the scheduler lock on a fresh, unpublished record, so no
+ * allocation can fail between creating the child and acquiring it here. */
+static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
     task_watch(task);
     ++task->pins;
     task->scope = scope;
@@ -301,9 +297,7 @@ XRAY_API void xrt_native_scope_member(XrtTaskScope *scope, XrtTaskHandle id, uin
     if (task->registration.member.next) task->registration.member.next->registration.member.link = &task->registration.member.next;
     scope->members = task;
     ++scope->pending;
-    if (held) xrt_sched_enqueue(s,task);
     if (scope->cancelling) request_cancel(s,task,scope->cancel_source,scope->join);
-    xrt_sched_unlock(s);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit exit,
@@ -400,14 +394,8 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskHandle child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
-    /* No runner may claim the child before it joins the scope. */
-    xrt_sched_lock(scope->scheduler);
-    xrt_sched_hold_submission(true);
     XrtManagedStatus status = (!!leaf != !!step) ?
-        submit(scope->scheduler,start,arguments,count,&child,route) : XRT_MANAGED_ARGUMENT;
-    xrt_sched_hold_submission(false);
-    if (status == XRT_MANAGED_OK) xrt_native_scope_member(scope,child,source);
-    xrt_sched_unlock(scope->scheduler);
+        submit(scope->scheduler,start,arguments,count,&child,route,scope) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) return child;
     ScopeSubmitFailure reason = {status, source};
     bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);

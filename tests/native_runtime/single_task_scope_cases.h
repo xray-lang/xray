@@ -48,8 +48,7 @@ static XrtTaskStep scope_start_member(void *memory, uint32_t worker_id, const in
 
 static XrtTaskHandle scope_worker_spawn(XrtScheduler *s, XrtTaskScope *scope, ScopeWorker *worker) {
     XrtTaskHandle task = 0;
-    CHECK(xrt_sched_spawn(s,scope_start_member,worker,0,NULL,0,&task) == XRT_MANAGED_OK);
-    xrt_native_scope_member(scope,task,1);
+    CHECK(xrt_sched_spawn_at(s,scope_start_member,worker,0,NULL,0,0,scope,&task) == XRT_MANAGED_OK);
     return task;
 }
 
@@ -82,8 +81,7 @@ static void scope_ordered_panics(XrtScheduler *s) {
     ScopeWorker *members[] = {&a,&b};
     for (unsigned i=0;i<2;++i) {
         XrtTaskHandle id = 0;
-        CHECK(xrt_sched_spawn(s,scope_wait_to_raise,members[i],0,NULL,0,&id) == XRT_MANAGED_OK);
-        xrt_native_scope_member(scope,id,1);
+        CHECK(xrt_sched_spawn_at(s,scope_wait_to_raise,members[i],0,NULL,0,0,scope,&id) == XRT_MANAGED_OK);
         xrt_native_task_release(id,1);
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
@@ -204,8 +202,7 @@ static void scope_kernel(void *context) {
 
     /* An earlier business error cancels active siblings immediately. Even a
      * new member acquired before the body leaves inherits the same request. */
-    XrtTaskHandle business = xrt_native_task_spawn(error,NULL,0,1);
-    xrt_native_scope_member(scope,business,1);
+    XrtTaskHandle business = xrt_native_scope_submit(scope,error,NULL,NULL,0,1);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,business,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR);
     xrt_native_task_release(business,1);
@@ -257,8 +254,7 @@ static void scope_kernel(void *context) {
      * error, but an actual parent cancellation dominates the group. */
     for (unsigned n = 0; n < 3; ++n) {
         scope = xrt_native_scope_open(1);
-        member = xrt_native_task_spawn(fail,NULL,0,1);
-        xrt_native_scope_member(scope,member,1);
+        member = xrt_native_scope_submit(scope,fail,NULL,NULL,0,1);
         xrt_native_task_release(member,1);
         CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
         XrtScopeExit exit_reason = n == 0 ? XRT_SCOPE_TRANSFER : n == 1 ? XRT_SCOPE_NORMAL : XRT_SCOPE_PARENT_CANCEL;
@@ -275,8 +271,8 @@ static void scope_kernel(void *context) {
      * owners. A GO outside that lexical scope runs independently. */
     scope = xrt_native_scope_open(1);
     OwnedArgument adopted = {0}, independent = {0};
-    member = xrt_native_task_spawn_owned(start_argument,&adopted,drop_argument,1);
-    xrt_native_scope_member(scope,member,1);
+    member = 0;
+    CHECK(xrt_sched_spawn_owned(s,start_argument,&adopted,drop_argument,0,1,scope,&member) == XRT_MANAGED_OK);
     xrt_native_task_release(member,1);
     XrtTaskHandle outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1);
     xrt_native_scope_drop(scope);

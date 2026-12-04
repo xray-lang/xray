@@ -42,16 +42,22 @@ static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, bool c
     stack->slots[stack->frames[stack->depth - 1].base + slot].group = group;
     return XRT_MANAGED_OK;
 }
-static void rbc_scope_submit_status(XrRbcStack *stack, const XrRbcFunction *function, size_t pc,
-    XrtManagedStatus status, uint32_t source) {
+/* A scoped spawn names its group in the SCOPE_MEMBER word right after it and
+ * consumes that word, so the child is a member of the group from birth. */
+static bool rbc_spawn_group(const XrRbcStack *stack, const XrRbcFunction *function, size_t pc,
+    RbcTaskGroup **group) {
+    *group = NULL;
+    if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_SCOPE_MEMBER) return true;
+    RbcTaskGroup *open = stack->group;
+    if (!open || open->depth != stack->depth || open->slot != ((function->code[pc] >> 8) & 255u)) return false;
+    *group = open;
+    return true;
+}
+static void rbc_scope_submit_status(const RbcTaskGroup *group, XrtManagedStatus status, uint32_t source) {
     if (status == XRT_MANAGED_OK) return;
-    RbcTaskGroup *group = stack->group;
-    if (group && group->checked && group->depth == stack->depth && pc < function->code_count) {
-        uint32_t membership = function->code[pc];
-        if (xr_rbc_word_op(membership) == XR_RBC_SCOPE_MEMBER && ((membership >> 8) & 255u) == group->slot) {
-            (void)xrt_native_scope_status(group->handle,status,source);
-            return;
-        }
+    if (group && group->checked) {
+        (void)xrt_native_scope_status(group->handle,status,source);
+        return;
     }
     rbc_task_status(status,source);
 }
