@@ -222,6 +222,21 @@ TEST(parser_block_map_key_and_coroutine_name_use_shared_decoder) {
     teardown();
 }
 
+TEST(parser_go_main_option_is_contextual) {
+    setup();
+    AstNode *program = parse_ok("var main = go work()\n"
+                                "var task = go(name: \"worker\", main) work()\n");
+    AstNode *ordinary = program->as.program.statements[0]->as.var_decl.initializer;
+    AstNode *main_task = program->as.program.statements[1]->as.var_decl.initializer;
+    ASSERT_EQ_INT(ordinary->type, AST_GO_EXPR);
+    ASSERT_EQ_INT(main_task->type, AST_GO_EXPR);
+    ASSERT_FALSE(ordinary->as.go_expr.main_domain);
+    ASSERT_TRUE(main_task->as.go_expr.main_domain);
+    ASSERT_STR_EQ(main_task->as.go_expr.name, "worker");
+    ASSERT_NULL(parse_program(X_session, "var task = go(main, main) work()\n"));
+    teardown();
+}
+
 TEST(parser_fixed_bytes_are_one_compact_payload_node) {
     setup();
     AstNode *stmt = parse_first("var bytes = br\"\"\"\"\n"
@@ -1803,6 +1818,7 @@ int main(void) {
     RUN_TEST(parser_non_expression_string_consumers_use_shared_decoder);
     RUN_TEST(parser_selective_import_freezes_exact_locator);
     RUN_TEST(parser_block_map_key_and_coroutine_name_use_shared_decoder);
+    RUN_TEST(parser_go_main_option_is_contextual);
     RUN_TEST(parser_fixed_bytes_are_one_compact_payload_node);
     RUN_TEST(parser_c_literal_retains_nul_policy_without_element_ast);
     RUN_TEST(parser_q2_is_empty_for_every_prefix_family);

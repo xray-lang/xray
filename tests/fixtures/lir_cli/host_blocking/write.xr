@@ -1,0 +1,24 @@
+import { File } from io
+import path
+
+fn blocked() -> i64 {
+    const file = File.openWrite(path.from("data.fifo"), true)!
+    const other = go peer()
+    const written = file.writeString("A", 0)
+    file.close()
+    print(written)
+    return await other
+}
+
+fn peer() -> i64 {
+    const progress = File.openWrite(path.from("progress"), false)!
+    progress.close()
+    return 1
+}
+
+fn run() {
+    const writer = go blocked()
+    print(await writer)
+}
+
+run()

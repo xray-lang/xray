@@ -1,0 +1,16 @@
+class Model {
+    items: Array<i64>
+    init() { this.items = [] }
+}
+fn work() -> i64 { return 1 }
+fn fill(xs: ref Array<i64>) {
+    var t = go work()
+    var r = await t
+    xs.push(r)
+}
+fn main() {
+    const m = Model()
+    fill(ref m.items)
+    print(len(m.items))
+}
+main()

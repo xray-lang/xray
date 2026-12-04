@@ -164,6 +164,7 @@ def main():
     parser.add_argument('--work', required=True, type=Path)
     parser.add_argument('--asan', action='store_true')
     parser.add_argument('--ubsan', action='store_true')
+    parser.add_argument('--tsan', action='store_true')
     parser.add_argument('--ubsan-runtime', type=Path)
     parser.add_argument('--lld-no-tail-merge', action='store_true')
     args = parser.parse_args()
@@ -190,7 +191,8 @@ def main():
         if args.ubsan_runtime:
             link_flags.append(str(args.ubsan_runtime))
     else:
-        enabled = [name for name, on in [('address', args.asan), ('undefined', args.ubsan)] if on]
+        enabled = [name for name, on in [('address', args.asan), ('undefined', args.ubsan),
+                                         ('thread', args.tsan)] if on]
         if enabled:
             gnu_flags += ['-fsanitize=' + ','.join(enabled), '-fno-omit-frame-pointer', '-g']
         if args.ubsan:

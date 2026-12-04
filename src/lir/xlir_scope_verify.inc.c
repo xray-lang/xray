@@ -6,7 +6,9 @@ static bool lir_scope_operation(const XrLirFunctionData *f, const XrLirInstructi
     switch (op->op) {
     case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
     case XR_LIR_STRING_DROP: case XR_LIR_TASK_RELEASE: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_CLOSE:
-    case XR_LIR_BR: case XR_LIR_CONDBR:
+    case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_SLEEP_GUARD: case XR_LIR_SCOPE_DRAIN_SLEEP:
+    case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK: case XR_LIR_SCOPE_RAISE_DRAINED: case XR_LIR_SCOPE_OPEN_FAILED:
+    case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT: case XR_LIR_SCOPE_OPEN_STATUS:
         return true;
     case XR_LIR_STATE_READ:
         return xr_lir_channel_endpoint(op->type);

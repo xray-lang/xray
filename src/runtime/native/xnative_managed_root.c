@@ -88,14 +88,14 @@ static void frame_dispose(XrtManagedHeader *value, void *context) {
     for (size_t i = 0; i < frame->value_home_count; ++i)
         frame->value_drop(homes[i].plan, (unsigned char *)frame + frame->payload_offset + homes[i].offset);
 }
-static void root_clear(XrtManagedRoot *root) {
-    XR_CHECK(root->busy, "exclusive mutation protects the active frame chain");
+static void root_clear_chain(XrtManagedRoot *root, XrtManagedFrame **chain, XrtManagedFrame *boundary) {
+    XR_CHECK(root->busy, "exclusive mutation protects the selected frame chain");
     /* Pending payloads may depend on still-committed parents in another frame. */
-    for (XrtManagedFrame *frame = root->top; frame; frame = frame->previous)
+    for (XrtManagedFrame *frame = *chain; frame != boundary; frame = frame->previous)
         frame_abort(frame);
-    while (root->top) {
-        XrtManagedFrame *frame = root->top;
-        root->top = frame->previous;
+    while (*chain != boundary) {
+        XrtManagedFrame *frame = *chain;
+        *chain = frame->previous;
         frame->root = NULL;
         frame->previous = NULL;
         xrt_managed_drop(&frame->header);
@@ -107,8 +107,9 @@ static size_t frame_bytes(const XrtManagedFrame *frame) {
 static void root_dispose(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtManagedRoot *root = (XrtManagedRoot *)value;
+    XR_CHECK(!root->detached, "every stopped stack retires before the Root");
     root->busy = true;
-    root_clear(root);
+    root_clear_chain(root, &root->top, NULL);
     while (root->parked_count) {
         XrtManagedFrame *frame = root->parked[--root->parked_count];
         xrt_managed_parked_free(&frame->header, frame_bytes(frame));
@@ -149,6 +150,7 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     if (status == XRT_MANAGED_OK) {
         XrtManagedRoot *root = (XrtManagedRoot *)pending.value;
         root->top = NULL;
+        root->detached = NULL;
         root->parked_count = 0;
         root->busy = false;
         root->reservation = NULL;
@@ -170,8 +172,8 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *root) {
-    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
-    root_clear(root);
+    if (!root || root->detached || !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    root_clear_chain(root, &root->top, NULL);
     root->busy = false;
     return XRT_MANAGED_OK;
 }
@@ -179,11 +181,70 @@ XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **owned) {
     if (!owned) return XRT_MANAGED_ARGUMENT;
     if (!*owned) return XRT_MANAGED_OK;
     XrtManagedRoot *root = *owned;
-    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (root->detached || !root_begin(root)) return XRT_MANAGED_ARGUMENT;
     *owned = NULL;
     xrt_managed_drop(&root->header);
     return XRT_MANAGED_OK;
 }
+
+XR_FUNCDEF XrtManagedStatus xrt_managed_strand_detach(XrtManagedRoot *root, XrtManagedStrand *strand) {
+    if (!strand || strand->root || strand->top || strand->next || !root_begin(root))
+        return XRT_MANAGED_ARGUMENT;
+    *strand = (XrtManagedStrand){.root=root,.top=root->top,.next=root->detached};
+    root->detached = strand;
+    root->top = NULL;
+    root->busy = false;
+    return XRT_MANAGED_OK;
+}
+
+static XrtManagedStrand **root_strand_link(XrtManagedRoot *root, XrtManagedStrand *strand) {
+    XrtManagedStrand **link = &root->detached;
+    while (*link && *link != strand) link = &(*link)->next;
+    return *link ? link : NULL;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *strand) {
+    XrtManagedRoot *root = strand ? strand->root : NULL;
+    if (!root || root->busy || root->top) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStrand **link = root_strand_link(root, strand);
+    if (!link) return XRT_MANAGED_ARGUMENT;
+    *link = strand->next;
+    root->top = strand->top;
+    *strand = (XrtManagedStrand){0};
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *strand) {
+    XrtManagedRoot *root = strand ? strand->root : NULL;
+    if (!root || root->busy) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStrand **link = root_strand_link(root, strand);
+    if (!link) return XRT_MANAGED_ARGUMENT;
+    root->busy = true;
+    root_clear_chain(root, &strand->top, NULL);
+    *link = strand->next;
+    *strand = (XrtManagedStrand){0};
+    root->busy = false;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *root) {
+    return root ? root->top : NULL;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *root, XrtManagedFrame *boundary) {
+    if (!root) return boundary ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
+    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedFrame *frame = root->top;
+    while (frame && frame != boundary) frame = frame->previous;
+    if (frame != boundary) {
+        root->busy = false;
+        return XRT_MANAGED_ARGUMENT;
+    }
+    root_clear_chain(root, &root->top, boundary);
+    root->busy = false;
+    return XRT_MANAGED_OK;
+}
+
 /* A payload above the fundamental alignment cannot be placed from a static
  * offset: the frame block only promises the fundamental alignment. The extent
  * reserves the worst-case padding for that case and the offset is computed from

@@ -247,9 +247,11 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
             if (status==XR_XIR_OK) status=xir_native_callable_verify(c->destination,f);
             if (status!=XR_XIR_OK) return status;
         }
+        bool package_c = c->source->declarations &&
+            (c->source->declarations->functions[origin->function].promises & XR_XIR_FUNCTION_PACKAGE_C);
         if (from->parameter_count != to->parameter_count || from->instruction_count != to->instruction_count ||
             from->block_count != to->block_count || from->operand_count != to->operand_count ||
-            (to->parameter_count && !to->parameters) || (!native && (!to->blocks || !to->instructions)) ||
+            (to->parameter_count && !to->parameters) || (!native && !package_c && (!to->blocks || !to->instructions)) ||
             (to->operand_count && !to->operands))
             return XR_XIR_BAD_STRUCTURE;
         if (c->source->declarations) {

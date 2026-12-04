@@ -50,6 +50,14 @@ typedef struct XrNosuspendDeclSyntax {
     struct XrTrivia *comments;
 } XrNosuspendDeclSyntax;
 
+typedef enum XrExternFunctionFlags {
+    XR_EXTERN_UNSAFE_BLOCK = 1u,
+    XR_EXTERN_SAFE = 2u,
+    XR_EXTERN_MAIN = 4u,
+    XR_EXTERN_BLOCKS = 8u,
+    XR_EXTERN_REENTERS = 16u
+} XrExternFunctionFlags;
+
 typedef struct FunctionDeclNode {
     char *name;
     XrParamNode **params;
@@ -63,6 +71,7 @@ typedef struct FunctionDeclNode {
     bool is_generator;
     bool is_extern;          // bodyless declaration from an extern "C" block
     const char *extern_abi;  // dedicated ABI metadata; never an attribute
+    uint32_t extern_flags;
     XrAttribute **attributes;
     int attr_count;
     XrGenericParam **type_params;

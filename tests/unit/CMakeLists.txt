@@ -363,6 +363,7 @@ set_tests_properties(test_xir_module_overlay PROPERTIES LABELS "unit;xir;ownersh
 # Count the actual compiler-resource allocator used by the linked Source owner.
 add_executable(test_xir_source_text xir/test_xir_source_text.c)
 target_link_libraries(test_xir_source_text PRIVATE xray_xir_source)
+target_compile_definitions(test_xir_source_text PRIVATE XR_SOURCE_TEXT_STDLIB="${CMAKE_SOURCE_DIR}/stdlib")
 if(MSVC)
     target_compile_options(test_xir_source_text PRIVATE /W4 /WX)
 else()
@@ -1205,6 +1206,21 @@ add_test(
 set_tests_properties(test_param_mode_diagnostics PROPERTIES
     LABELS "api;syntax;diagnostics;tooling"
 )
+add_test(NAME test_native_package_source_contract
+    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_source_contract.py
+            $<TARGET_FILE:xray>)
+set_tests_properties(test_native_package_source_contract PROPERTIES
+    LABELS "api;syntax;native-package" TIMEOUT 30)
+add_test(NAME test_native_package_vm_authority
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_vm_authority.py
+            $<TARGET_FILE:xray> ${XRAY_HOST_TARGET_ABI} $<TARGET_FILE:test_rbc_package_bindings>)
+set_tests_properties(test_native_package_vm_authority PROPERTIES
+    LABELS "integration;cli;native-package;vm" TIMEOUT 30)
+add_test(NAME test_native_package_aot
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_aot.py
+            $<TARGET_FILE:xray>)
+set_tests_properties(test_native_package_aot PROPERTIES
+    LABELS "integration;cli;native-package;aot;generated-c" TIMEOUT 180)
 add_test(
     NAME test_param_contract_frontend
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/api/test_param_contract_frontend.py

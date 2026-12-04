@@ -1,0 +1,56 @@
+import time
+
+unsafe extern "C" {
+    safe fn mixed_wait_micros(duration: i64) -> i64 blocks
+}
+
+fn compute(seed: i64, rounds: i64) -> i64 {
+    var value = seed
+    for (i in 0..rounds) {
+        value = value * 6364136223846793005 + 1442695040888963407
+    }
+    return value & 16777215
+}
+
+fn block(seed: i64, rounds: i64, delay: i64) -> i64 {
+    var value = seed
+    for (i in 0..rounds) {
+        value = value * 6364136223846793005 + 1442695040888963407
+    }
+    const waited = mixed_wait_micros(delay)
+    assert(waited >= 0)
+    for (i in 0..rounds) {
+        value = value * 6364136223846793005 + 1442695040888963407
+    }
+    return waited * 16777216 + (value & 16777215)
+}
+
+fn run(count: i64, rate: i64, lightRounds: i64, blockRounds: i64, delay: i64) {
+    const warm = go compute(1, 1)
+    assert(await warm == 16580732)
+    var tasks: Array<Task<i64, Never>> = []
+    const cpu = time.clock()
+    const start = time.nanos()
+    for (i in 0..count) {
+        const until = start + i * 1000000000 / rate - time.nanos()
+        if (until > 0) {
+            assert(mixed_wait_micros((until + 999) / 1000) >= 0)
+        }
+        if (i % 5 == 0) {
+            tasks.push(go block(i + 1, blockRounds, delay))
+        } else {
+            tasks.push(go compute(i + 1, lightRounds))
+        }
+    }
+    const results = Task.all(tasks)
+    const elapsed = time.nanos() - start
+    const used = time.clock() - cpu
+    print(start)
+    print(elapsed)
+    print(used)
+    for (result in results) {
+        print(result)
+    }
+}
+
+run(100, 10000, 20000, 8000, 65)

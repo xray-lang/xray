@@ -298,6 +298,7 @@ static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
             result->requires_nothrow = src->requires_nothrow;
             result->parameter_escaping = src->parameter_escaping;
             result->requires_nosuspend = src->requires_nosuspend;
+            result->callable_root = src->callable_root;
             result->function_rest = src->function_rest;
             result->throws_clause = src->throws_clause;
             if (src->throws_clause.type) {
@@ -462,14 +463,45 @@ static void xr_parse_reject_postfix_param_mode(Parser *parser) {
     }
 }
 
+typedef struct XrFunctionTypePrefix {
+    XrCallableRootSyntax root;
+    bool nosuspend, repeated;
+} XrFunctionTypePrefix;
+
+/* Keep names available as ordinary type references unless they qualify fn. */
+static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *prefix) {
+    *prefix = (XrFunctionTypePrefix){0};
+    if (xr_parser_check(parser, TK_FN)) return true;
+    if (!xr_parser_check_name(parser, "nosuspend") && !xr_parser_check_name(parser, "main") &&
+        !xr_parser_check_name(parser, "sendable")) return false;
+    XrParserStreamState saved = xr_parser_stream_save(parser);
+    while (xr_parser_healthy(parser)) {
+        if (xr_parser_check_name(parser, "nosuspend")) {
+            prefix->repeated |= prefix->nosuspend;
+            prefix->nosuspend = true;
+        } else {
+            XrCallableRootSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_ROOT_MAIN :
+                xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_ROOT_SENDABLE : XR_CALLABLE_ROOT_OMITTED;
+            if (!root) break;
+            prefix->repeated |= prefix->root != XR_CALLABLE_ROOT_OMITTED;
+            prefix->root = root;
+        }
+        xr_parser_advance(parser);
+    }
+    if (xr_parser_check(parser, TK_FN) &&
+        (xr_parser_in_group(parser) || parser->current.line == saved.current.line)) return true;
+    xr_parser_stream_restore(parser, &saved);
+    return false;
+}
+
 /* Parameter qualifiers belong to the type occurrence, including nested signatures. */
 static XrTypeRef *parse_parameter_type(Parser *parser) {
     bool escaping = false;
     if (xr_parser_check_name(parser, "escaping")) {
         XrParserStreamState saved = xr_parser_stream_save(parser);
         xr_parser_advance(parser);
-        if (xr_parser_check_name(parser, "nosuspend")) xr_parser_advance(parser);
-        escaping = xr_parser_check(parser, TK_FN);
+        XrFunctionTypePrefix prefix;
+        escaping = xr_parse_function_type_prefix(parser, &prefix);
         xr_parser_stream_restore(parser, &saved);
         if (escaping) xr_parser_advance(parser);
     }
@@ -760,22 +792,19 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         return NULL;
     }
 
-    /* Function type: `fn` `(` ParamTypeList? `)` (`->` Type)?. The `fn` keyword
-     * is the sole lead token for a function type, so a `(` in type position is
-     * only ever a tuple or a grouping (handled below). A missing arrow means
+    /* The function type's contextual qualifiers precede `fn`. A `(` in type
+     * position is a tuple or a grouping (handled below). A missing arrow means
      * the function returns unit; an explicit `-> ()` is rejected, since a unit
      * return is spelled by omitting the arrow. */
-    bool no_suspend = false;
     Token function_token = parser->current;
-    if (xr_parser_check_name(parser, "nosuspend")) {
-        XrParserStreamState saved = xr_parser_stream_save(parser);
+    XrFunctionTypePrefix prefix;
+    if (xr_parse_function_type_prefix(parser, &prefix)) {
+        if (prefix.repeated) {
+            xr_parser_error_at_current(parser, "function type qualifiers may specify each execution bound only once");
+            return NULL;
+        }
         xr_parser_advance(parser);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (xr_parser_check(parser, TK_FN) &&
-            (xr_parser_in_group(parser) || parser->current.line == function_token.line)) no_suspend = true;
-        else xr_parser_stream_restore(parser, &saved);
-    }
-    if (xr_parser_match(parser, TK_FN)) {
         if (xr_parser_check(parser, TK_LT)) {
             /* fn<T>(...) is a diagnostics-only rendering: a generic function is
              * not a first-class value, so it cannot be written in source. */
@@ -942,7 +971,12 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             parser->compiler_session, elems, param_modes, param_names, count, ret,
             borrow_origin_syntax, borrow_origins, borrow_origin_count);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (result) {result->throws_clause = throws_clause;result->requires_nosuspend = no_suspend;result->function_rest = function_rest;}
+        if (result) {
+            result->throws_clause = throws_clause;
+            result->requires_nosuspend = prefix.nosuspend;
+            result->callable_root = prefix.root;
+            result->function_rest = function_rest;
+        }
         xr_tref_set_source_position(result, function_token.line, function_token.column);
 
 

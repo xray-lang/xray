@@ -137,8 +137,9 @@
     X(TASK_SPAWN, ABX) \
     X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A) \
+    X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, A) \
-    X(SCOPE_BEGIN, A) \
+    X(SCOPE_BEGIN, AB) \
     X(SCOPE_MEMBER, AB) \
     X(SCOPE_JOIN, A) \
     X(TASK_CANCEL, A) \
@@ -147,7 +148,22 @@
     X(TASK_RAISE_CANCEL, NONE) \
     X(CHANNEL_SEND_RAISE, NONE) \
     X(SLEEP_GUARD, AB) \
-    X(SLEEP_RAISE, NONE)
+    X(SLEEP_RAISE, NONE) \
+    X(TASK_SPAWN_MAIN, ABX) \
+    X(TASK_IS_MAIN, A) \
+    X(PACKAGE_CALL_I64, ABX) \
+    X(TASK_AWAIT_DISCARD_GUARD, AB) \
+    X(TASK_AWAIT_RAISE, A) \
+    X(SCOPE_DRAIN_SLEEP, A) \
+    X(SCOPE_DRAIN_SUBMIT, A) \
+    X(SCOPE_JOIN_CHECK, AB) \
+    X(SCOPE_FINISH_OK, A) \
+    X(SCOPE_OPEN_FAILED, AB) \
+    X(SCOPE_SUBMIT_FAILED, AB) \
+    X(SCOPE_OPEN_STATUS, AB) \
+    X(SCOPE_RAISE_OPEN, AB) \
+    X(SCOPE_RAISE_DRAINED, A) \
+    X(TASK_TIMEOUT_UNIT, ABC)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -256,7 +272,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
-        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE;
+        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE ||
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -598,6 +615,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // window. CALLN selects a fixed native kind with Bx. Integer output reads
 // value/id at A+1/A+2; clocks read id at A+1 and return I64 bits into A.
 // UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
+// PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
+// code owner's typed package table. Raw modules have no package call authority.
 // Callee locals may overwrite slots beyond the call window. LT/LE/EQ compare
 // A,B as signed 64-bit values, LTU/LEU compare the same bits as unsigned, and
 // each executes the following JMP only when the comparison is true.
@@ -626,6 +645,15 @@ XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *, const uin
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution);
 /* Borrow the host's control only until this single-use owned execution returns. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const XrtHostExecutionControl *);
+/* After the root returns successfully, run the caller's host loop on the
+ * entry thread while the same execution still owns its tasks and state.
+ * The descriptor is copied before guest execution. The host and callback
+ * contexts are borrowed until return. Invalid input does not consume the
+ * execution. The host callback returns normally, and a parked guest failure
+ * is delivered through the ordinary owned outcome after uninstall. A caller
+ * enabling receives_temp accepts the same rollback ownership as below. */
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
+    XrtSynchronousRoot run_host, void *context, bool receives_temp);
 /* A receiving caller accepts responsibility for a temporary-path owner and
  * must take it before discarding a failure outcome. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);

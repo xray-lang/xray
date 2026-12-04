@@ -1,0 +1,8 @@
+import time
+fn child() { print("child") }
+fn parent() {
+    defer { print("parent-cleanup") }
+    scope { go child(); time.sleep(0) }
+    print("parent-body")
+}
+parent()

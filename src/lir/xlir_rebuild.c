@@ -93,6 +93,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .task_name_offset=view.task_name_offset, .task_name_length=view.task_name_length,
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
+            .package_main_only = view.package_main_only,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
             .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,
             .initializer_module=view.initializer_module, .cleanup_owner=view.cleanup_owner};

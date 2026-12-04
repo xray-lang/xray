@@ -30,6 +30,7 @@
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
+#include <limits.h>
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -44,6 +45,10 @@
 #define XRT_LONGJMP(target) longjmp(target, 1)
 #endif
 
+typedef struct XrtRootResultGuard {
+    XrtManagedHeader **owner;
+} XrtRootResultGuard;
+
 typedef struct XrtExecutionBinding {
     XrtModuleState *worker_state;
     XrtSourceMap map;
@@ -54,19 +59,95 @@ typedef struct XrtExecutionBinding {
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
     XrtSingleScheduler *tasks;
+    XrtRootResultGuard *result_guard;
+    bool root_driver;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 
+XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !binding->tasks->current &&
+        binding->result_guard && !binding->result_guard->owner && empty && !*empty,
+        "a root may guard one empty result slot in the runner's caller");
+    binding->result_guard->owner = empty;
+}
+
 XRAY_API XrtModuleState *xrt_native_worker_state(void) {
-    return current_execution ? current_execution->worker_state : NULL;
+    if (!current_execution) return NULL;
+    return xrt_native_task_is_main() ? xrt_native_values_root_state(current_execution->strings) :
+        current_execution->worker_state;
+}
+
+XR_FUNC bool xrt_execution_root_driver(const XrtSingleScheduler *tasks) {
+    return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
 
 /* The scheduler of the bound execution is mirrored for direct reads. */
 static void bind_execution(const XrtExecutionBinding *binding) {
     current_execution = binding;
     xrt_bound_tasks = binding ? binding->tasks : NULL;
+}
+
+XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
+    return (XrtExecutionLoan){.tasks=binding->tasks,.values=binding->tasks->values,
+        .map=binding->map,.host_control=binding->host_control,.temp=binding->temp,
+        .stdout_guard=xrt_stdout_get_guard()};
+}
+
+XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronousRoot run,
+    XrtExecutionCaught caught, void *context, XrtExecutionFailure *failure) {
+    XR_CHECK(loan && loan->tasks && run && caught && failure && !current_execution,
+        "a substitute binds the execution only while it has the lease");
+    jmp_buf target;
+    const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(loan->values),
+        .map=loan->map,.target=&target,.failure=failure,.strings=loan->values,
+        .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
+    const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
+    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,.sources=loan->map.count});
+    xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
+    bind_execution(&binding);
+    bool completed;
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        completed = true;
+    } else {
+        loan->tasks->native_cancel_mask = false;
+        completed = caught(context,failure);
+    }
+    bind_execution(NULL);
+    xrt_stdout_set_guard(previous_stdout.guard,previous_stdout.context);
+    (void)xrt_value_root_bind(previous_values);
+    return completed;
+}
+
+XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *billing, const XrtSourceMap *map,
+    XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
+    XR_CHECK(values && map && run && failure && !failure->kind,
+        "an atomic step starts with an empty private activation");
+    XrtManagedStatus prepared = xrt_native_values_prepare_shared_billing(values,billing);
+    if (prepared != XRT_MANAGED_OK) {
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value={.status=xrt_managed_value_status(prepared)}};
+        return false;
+    }
+    jmp_buf target;
+    const XrtExecutionBinding binding = {.map=*map,.target=&target,.failure=failure,.strings=values,
+        .previous=current_execution};
+    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=map->count});
+    bind_execution(&binding);
+    bool complete = false;
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        complete = true;
+    }
+    XR_CHECK(xrt_value_root_drain(values) == XR_OS_IO_OK,
+        "an atomic step cannot leave a host handle in its private value context");
+    bind_execution(binding.previous);
+    (void)xrt_value_root_bind(previous);
+    return complete;
 }
 
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot run,
@@ -84,7 +165,7 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     XrtValueBinding previous_values = {0};
     if (values) {
         step.strings = values;
-        previous_values = xrt_value_root_bind((XrtValueBinding){values, step.map.count});
+        previous_values = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=step.map.count});
     }
     bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
     bind_execution(&step);
@@ -530,6 +611,8 @@ typedef struct XrtExecutionHooks {
     const XrtHostExecutionControl *control;
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
+    XrtRootResultGuard *result_guard;
+    bool exit_on_blocking_exhaustion;
 } XrtExecutionHooks;
 
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
@@ -538,12 +621,14 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
-        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks};
+        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
+        .result_guard = hooks.result_guard, .root_driver = true};
     bind_execution(&binding);
-    const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){strings, map->count});
+    const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
         root(context);
+        xrt_single_require_host_uninstalled(tasks);
         if (xrt_single_has_runnable(tasks)) {
             XrtManagedStatus drained=xrt_single_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
@@ -560,24 +645,56 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     if (result == XRT_EXECUTION_COMPLETED && retired != XR_OS_IO_OK) {
         *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_host_io_failure(retired)}};
-        return XRT_EXECUTION_FAILURE;
+        result = XRT_EXECUTION_FAILURE;
+    }
+    if (result == XRT_EXECUTION_FAILURE && hooks.result_guard && hooks.result_guard->owner) {
+        XrtManagedHeader **owner = hooks.result_guard->owner;
+        XrtManagedHeader *owned = *owner;
+        *owner = NULL;
+        xrt_managed_drop(owned);
     }
     return result;
 }
 
+static const char *execution_environment(const char *name, char *buffer, size_t capacity) {
+#if defined(_MSC_VER)
+    size_t length = 0;
+    return getenv_s(&length, buffer, capacity, name) == 0 && length ? buffer : NULL;
+#else
+    (void)buffer;
+    (void)capacity;
+    return getenv(name);
+#endif
+}
+
+static unsigned blocking_thread_setting(const char *name) {
+    char setting[32];
+    const char *digits = execution_environment(name, setting, sizeof(setting));
+    if (!digits) return 0;
+    unsigned value = 0;
+    for (; *digits; ++digits) {
+        if (*digits < '0' || *digits > '9') return 0;
+        unsigned digit = (unsigned)(*digits - '0');
+        if (value > (UINT_MAX - digit) / 10) return 0;
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
 static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
-#if defined(_MSC_VER)
     char setting[32];
-    size_t length=0;
-    const char *workers=getenv_s(&length,setting,sizeof(setting),"XRAY_WORKERS")==0 && length ? setting : NULL;
-#else
-    const char *workers=getenv("XRAY_WORKERS");
-#endif
+    const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
     char *end=NULL;
     long requested=workers ? strtol(workers,&end,10) : 0;
     XrtSingleScheduler tasks = {.values=strings,.sources=map,
-        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1};
+        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1,
+        .blocking_limits={.initial=blocking_thread_setting("XRAY_BLOCKING_THREADS"),
+            .maximum=blocking_thread_setting("XRAY_BLOCKING_THREADS_MAX")},
+        .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
+    /* Registration mutates state outside the setjmp-owning activation. */
+    XrtRootResultGuard result_guard = {0};
+    hooks.result_guard = &result_guard;
     return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
 }
 
@@ -604,7 +721,8 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
+        .exit_on_blocking_exhaustion=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
     /* A completed run owns no rollback obligation. */
@@ -615,7 +733,8 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
+        .exit_on_blocking_exhaustion=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -653,7 +772,8 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     }
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
+        .exit_on_blocking_exhaustion=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -682,7 +802,8 @@ XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, X
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver};
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
+        .exit_on_blocking_exhaustion=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -713,6 +834,15 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
     XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations)};
     return run_bound(&map, failure, root, context, strings, hooks);
 }
+
+XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locations,
+    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
+    XrtTempFailure *receiver) {
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+        .exit_on_blocking_exhaustion=true};
+    return run_embedded_owned(locations, failure, root, context, strings, hooks);
+}
+
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     const XrtHostExecutionControl *control) {

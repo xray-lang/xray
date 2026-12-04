@@ -28,6 +28,12 @@ set_tests_properties(lir_bytecode lir_bytecode_alloc PROPERTIES LABELS "unit;vm;
 add_executable(test_rbc_code_owner ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_code_owner.c)
 target_link_libraries(test_rbc_code_owner PRIVATE xray_register_vm xray_lir_value_layout xray_native_runtime)
 add_test(NAME rbc_code_owner COMMAND test_rbc_code_owner)
+add_executable(test_rbc_package_bindings
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_package_bindings.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lir_cli/native_package/fixture.c)
+target_link_libraries(test_rbc_package_bindings PRIVATE xray_lir_bytecode xray_lir_lower xray_source_compile)
+add_test(NAME rbc_package_bindings COMMAND test_rbc_package_bindings)
+set_tests_properties(rbc_package_bindings PROPERTIES LABELS "unit;vm;native-package;ownership" TIMEOUT 30)
 add_executable(test_rbc_raw_values ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_raw_values.c)
 target_link_libraries(test_rbc_raw_values PRIVATE xray_lir_bytecode)
 set_target_properties(test_rbc_raw_values PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -71,6 +77,20 @@ add_test(NAME rbc_value_homes COMMAND test_rbc_value_homes)
 set_tests_properties(rbc_value_homes PROPERTIES LABELS "unit;vm;lir;ownership" TIMEOUT 30)
 
 add_executable(lir_vm_run ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/lir_vm_run.c)
+if(XR_APPKIT_BENCHMARK)
+    find_library(XR_APPKIT_FRAMEWORK AppKit REQUIRED)
+    find_library(XR_CORE_FOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+    add_library(lir_appkit_loop STATIC ${CMAKE_CURRENT_SOURCE_DIR}/tests/lir/lir_appkit_loop.m)
+    target_include_directories(lir_appkit_loop PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_options(lir_appkit_loop PRIVATE -fobjc-arc -Wall -Wextra -Werror)
+    target_link_libraries(lir_appkit_loop PUBLIC ${XR_APPKIT_FRAMEWORK} ${XR_CORE_FOUNDATION_FRAMEWORK})
+
+    add_executable(lir_vm_appkit ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/lir_vm_run.c)
+    target_compile_definitions(lir_vm_appkit PRIVATE XR_LIR_APPKIT_LOOP=1)
+    target_link_libraries(lir_vm_appkit PRIVATE xray_lir_bytecode xray_lir_lower lir_appkit_loop)
+    target_compile_options(lir_vm_appkit PRIVATE -Wall -Wextra -Werror -pedantic)
+    set_target_properties(lir_vm_appkit PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+endif()
 add_executable(test_lir_bytecode_source
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_bytecode_source.c)
 target_link_libraries(test_lir_bytecode_source PRIVATE xray_lir_c)

@@ -214,7 +214,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
 
             XrXirOp op = module->functions[f].instructions[i].op;
-            if (xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
+            if (xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
+                op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
                 op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
                 (module->declarations->slot_count && (op==XR_XIR_CALL || op==XR_XIR_INVOKE ||
                     op==XR_XIR_CALL_INDIRECT || op==XR_XIR_INVOKE_INDIRECT || op==XR_XIR_CALL_REQUIREMENT))) present = true;
@@ -249,7 +250,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
             const XrXirInstruction *op = &function->instructions[i];
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
-            status = xir_effects_spawn_read(remaining, facts, f, i, &root);
+            if (!xr_xir_op_is_main_spawn(op->op))
+                status = xir_effects_spawn_read(remaining, facts, f, i, &root);
             XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
             if (status == XR_XIR_BAD_TYPE) {
                 if (root.requires_root) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED;

@@ -1,0 +1,13 @@
+fn ordinary() -> i64 {
+    if (Task.isMain()) { return 1 }
+    return 0
+}
+
+fn run() {
+    print(Task.isMain())
+    const work = go ordinary()
+    print((await work) == 1)
+    print(Task.isMain())
+}
+
+run()

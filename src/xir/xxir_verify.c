@@ -50,7 +50,7 @@
 #include <limits.h>
 
 typedef enum ResultRule {
-    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL, RULE_ROOT, RULE_PANIC
+    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL, RULE_ROOT, RULE_PANIC, RULE_ERROR_BOUND
 } ResultRule;
 typedef struct OpRule {
     uint8_t stages;
@@ -184,6 +184,8 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     uint32_t caller_id=(uint32_t)(function-module->functions);
     if (op->immediate < 0 || (uint64_t) op->immediate >= module->function_count)
         return XR_XIR_BAD_STRUCTURE;
+    if (module->declarations && (module->declarations->functions[op->immediate].promises &
+        XR_XIR_FUNCTION_PACKAGE_C) && op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
     if (module->declarations && (xir_sys_direct_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_path_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_os_exec_native_id(
@@ -246,7 +248,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         }
     }
     XrXirType result = op->type;
-    if (op->op == XR_XIR_GO || op->op==XR_XIR_SCOPED_GO) {
+    if (xr_xir_op_is_spawn(op->op)) {
         generic_status = task_go_shape(module, op);
         if (generic_status != XR_XIR_OK) return generic_status;
         result = xr_xir_task_element(module->types, op->type);
@@ -371,7 +373,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if(grouped!=XR_XIR_OK)return grouped;
     }
     bool range = xr_xir_op_uses_operand_table(op->op);
-    if (range && (op->args[1] > 65536u+(op->op==XR_XIR_SCOPED_GO) || op->args[0] > function->operand_count ||
+    if (range && (op->args[1] > 65536u+xr_xir_op_is_scoped_spawn(op->op) || op->args[0] > function->operand_count ||
         op->args[1] > function->operand_count - op->args[0] || (!op->args[1] && op->args[0])))
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus scope_status=task_scope_shape(function,op,context);
@@ -459,6 +461,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             !xr_xir_type_is_nominal(module->types, op->type) && !xr_xir_type_is_map(module->types, op->type) &&
             !xr_xir_type_is_set(module->types, op->type)) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
+        (rule->result == RULE_ERROR_BOUND && !xr_xir_error_bound_accepts(module->types, op->type, XR_XIR_ERROR)) ||
         (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
         (rule->result == RULE_SCALAR && !scalar(op->type)))
@@ -496,7 +499,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
         if (op->immediate < 0 || (uint64_t)op->immediate > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CLEANUP_REGISTER && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&
-               op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op != XR_XIR_GO && op->op != XR_XIR_SCOPED_GO && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
+               op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && !xr_xir_op_is_spawn(op->op) && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
                op->op != XR_XIR_INVOKE_RESULT && op->op != XR_XIR_INVOKE_ERROR && op->op != XR_XIR_INVOKE_DISCARD && op->op != XR_XIR_CALL_INDIRECT &&
                op->op != XR_XIR_CONST_STRING && op->op != XR_XIR_MAP_LITERAL && op->op != XR_XIR_SLOT_LOAD &&
                op->op != XR_XIR_SLOT_INIT && op->op != XR_XIR_SLOT_STORE && op->op != XR_XIR_SLOT_GROUP_INIT &&
@@ -547,12 +550,21 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
     if (!(bytes <= SIZE_MAX) || bytes > SIZE_MAX)
         return XR_XIR_BUDGET;
     uint32_t native_index=(uint32_t)(function-context->module->functions);
-    bool native=context->module->declarations && context->module->declarations->functions[native_index].native_callable;
+    const XrXirFunctionIdentity *identity = context->module->declarations ?
+        &context->module->declarations->functions[native_index] : NULL;
+    bool native = identity && identity->native_callable;
+    bool package = identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C);
+    if (package && (function->block_count || function->blocks || function->instruction_count ||
+        function->instructions || function->operand_count || function->operands ||
+        function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
+        function->escaping_parameter_count || function->parameter_count != 1 ||
+        !function->parameters || function->parameters[0] != XR_XIR_I64 || function->result != XR_XIR_I64))
+        return XR_XIR_BAD_STRUCTURE;
     if (native) {
         XrXirStatus status=xir_native_callable_verify(context->module,native_index);
         if (status!=XR_XIR_OK) return status;
     }
-    if (!function->name || !function->name_length || (!native && (!function->blocks ||
+    if (!function->name || !function->name_length || (!native && !package && (!function->blocks ||
         !function->block_count || !function->instructions || !function->instruction_count)) ||
         (function->parameter_count && !function->parameters) ||
         (function->operand_count && !function->operands) || (!function->operand_count && function->operands) ||
@@ -1197,6 +1209,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
 }
 
 #include "xxir_task_local_type.h"
+#include "xxir_task_timeout_type.h"
 static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyContext *context,
     uint32_t i,XrXirType *output) {
     const XrXirInstruction *op=&function->instructions[i];
@@ -1208,14 +1221,17 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
             (op->op==XR_XIR_TASK_LOCAL_PUSH && xr_xir_operand_type(function,op->args[1])!=expected)) return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_JOIN)expected=xr_xir_operand_type(function,op->args[0]);
-    if (op->op == XR_XIR_TASK_AWAIT || op->op==XR_XIR_ITERATOR_HAS_NEXT || op->op==XR_XIR_ITERATOR_NEXT || op->op==XR_XIR_ITERATOR_NTH || op->op==XR_XIR_ITERATOR_CLOSE) {
+    bool task_wait = op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_TIMEOUT;
+    if (task_wait || op->op == XR_XIR_ITERATOR_HAS_NEXT || op->op == XR_XIR_ITERATOR_NEXT ||
+        op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_ITERATOR_CLOSE) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        const XrXirTypeNode *task = xr_xir_type_node(context->module->types, expected);
-        if (!task || task->kind != (uint32_t)(op->op==XR_XIR_TASK_AWAIT ? XR_XIR_TYPE_TASK : XR_XIR_TYPE_ITERATOR))
+        const XrXirTypeNode *receiver = xr_xir_type_node(context->module->types, expected);
+        if (!receiver || receiver->kind != (uint32_t)(task_wait ? XR_XIR_TYPE_TASK : XR_XIR_TYPE_ITERATOR))
             return XR_XIR_BAD_TYPE;
-        XrXirType result = task->element;
-        if (op->op==XR_XIR_TASK_AWAIT && context->module->stage == XR_XIR_LOWERED && !xr_xir_task_result_shape(context->module->types, result))
-            return XR_XIR_UNSUPPORTED;
+        if (op->op == XR_XIR_TASK_TIMEOUT && (receiver->parameter_span ||
+            !xir_task_timeout_error(context->module->types, receiver->result, op->type))) return XR_XIR_BAD_TYPE;
+        if (task_wait && context->module->stage == XR_XIR_LOWERED &&
+            !xr_xir_task_result_shape(context->module->types, receiver->element)) return XR_XIR_UNSUPPORTED;
     }
     if (op->op==XR_XIR_TASK_CANCEL || op->op==XR_XIR_TASK_POLL || op->op==XR_XIR_TASK_AWAIT_RESULT) {
         expected=xr_xir_operand_type(function,op->args[0]);
@@ -1385,7 +1401,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 uint32_t operand = function->operands[op->args[0] + a];
                 if (operand >= (uint64_t) function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
                 operand_type = xr_xir_operand_type(function, operand);
-                uint32_t prefix=op->op==XR_XIR_SCOPED_GO?1u:0u;
+                uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
                 XrXirStatus match = a<prefix ? XR_XIR_OK : xr_xir_compile_call_type_matches(&context->remaining, context->module, context->location.function, op, context->module->functions[op->immediate].parameters[a-prefix], operand_type);
                 if (match == XR_XIR_BAD_TYPE && callable_binding_operation(op->op))
                     match = xir_effect_call_binding_candidate(&context->remaining,context->module,
@@ -1408,7 +1424,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 operand_type = xr_xir_operand_type(function, op->args[1]);
                 if (!xr_xir_type_is_integer(operand_type)) return XR_XIR_BAD_TYPE;
             }
-            if ((op->op == XR_XIR_STRING_INDEX_OF && a == 2) || (op->op == XR_XIR_ITERATOR_NTH && a == 1)) operand_type = XR_XIR_I64;
+            if ((op->op == XR_XIR_STRING_INDEX_OF && a == 2) ||
+                ((op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_TASK_TIMEOUT) && a == 1)) operand_type = XR_XIR_I64;
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
             if ((op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE) && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
             if (op->op == XR_XIR_CELL_STRING_APPEND && a == 1) {
@@ -1447,7 +1464,10 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
     if (status != XR_XIR_OK)
         return status;
     uint32_t index=(uint32_t)(function-context->module->functions);
-    if (context->module->declarations && context->module->declarations->functions[index].native_callable) return XR_XIR_OK;
+    if (context->module->declarations) {
+        const XrXirFunctionIdentity *identity = &context->module->declarations->functions[index];
+        if (identity->native_callable || (identity->promises & XR_XIR_FUNCTION_PACKAGE_C)) return XR_XIR_OK;
+    }
     Graph graph = {0};
     status = graph_allocate(&graph, function, context);
     if (status == XR_XIR_OK)

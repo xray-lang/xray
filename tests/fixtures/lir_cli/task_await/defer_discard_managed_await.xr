@@ -1,0 +1,18 @@
+import time
+fn word(n: i64) -> string {
+    time.sleep(1)
+    return "owned ${n}"
+}
+fn row(n: i64) -> Array<i64> {
+    time.sleep(1)
+    return [n, n + 1]
+}
+fn waiting() {
+    defer { print("cleanup") }
+    const a = go word(41)
+    const b = go row(42)
+    await a
+    await b
+    print("completed")
+}
+waiting()

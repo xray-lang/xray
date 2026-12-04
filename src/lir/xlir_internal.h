@@ -92,7 +92,7 @@ typedef struct XrLirFunctionData {
     uint32_t consumed_parameter_count;
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
-    bool defined;
+    bool defined, package_main_only;
     uint32_t entry;
     XrLirBlockData *blocks;
     uint32_t block_count, block_capacity;

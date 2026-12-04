@@ -1,0 +1,2 @@
+--> 2:5 E0392
+defer may suspend or create a task

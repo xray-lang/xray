@@ -32,8 +32,8 @@ static int toolchain_probe(XrCompileState *state, const XrCliInvocation *inv) {
     XrToolchainProcess *process = NULL;
     XrProcessResult outcome = {0};
     char *source = NULL, *program = NULL;
-    XrCliNativeOptions options = {xr_cli_opt_string(&inv->options, "cc", NULL),
-        xr_cli_opt_string(&inv->options, "provider", NULL), false};
+    XrCliNativeOptions options = {.compiler = xr_cli_opt_string(&inv->options, "cc", NULL),
+        .provider = xr_cli_opt_string(&inv->options, "provider", NULL)};
     if (!target.is_native || xr_cli_opt_present(&inv->options, "zig") ||
         strcmp(xr_cli_opt_string(&inv->options, "profile", "hosted"), "hosted"))
         goto cleanup;

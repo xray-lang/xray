@@ -52,6 +52,28 @@ lag. The sampler reports measurements at the rate supplied.
 
 The Go allocation and mixed-load latency samples use the monotonic clock recorded in `tools.go_latency_clock`. Windows uses QueryPerformanceCounter so sub-millisecond operations can be measured individually. All mixed-workload arrival, launch and start timestamps share that clock.
 
+### Native mixed-load pacing diagnostic
+
+On macOS or Linux, configure a separate Release build and run the matched
+native and Go workload. Both processes use the same POSIX blocking helper and
+per-task arrival schedule.
+
+```sh
+cmake --preset default -DXR_SCHEDULER_TRACE=ON
+cmake --build --preset default --target xray
+python3 bench/native/coro/scheduler_baseline/mixed_product/measure.py \
+  --xray build/xray --work /tmp/xray-mixed-product
+```
+
+The generated native program records enqueue and first entry in the scheduler.
+This keeps the integer-only light task eligible for scalar workers. The runner
+checks every result, reports actual pool participation, and retains every
+process sample. Its report includes intended-arrival latency and producer lag,
+plus the duration of actual blocking calls. Trace collection is disabled in
+normal builds. This diagnostic uses fixed integer work and an AOT-only local
+C fixture. The canonical mixed-load gate also needs comparable CPU utilization
+and qualifying samples across the target hosts.
+
 ### Product progress during a blocking open
 
 Run the FIFO comparison on macOS or Linux after building the Release compiler.
@@ -100,6 +122,20 @@ It executes `spawn_await.xr` in the VM, then measures the compiled native progra
 and single-P Go creating and joining one million tasks. Each must report
 `500000500000`. The artifact `measurements/product-spawn.json` records per-task
 wall time, process samples, hashes, and the Go and native compiler identities.
+
+## Timer expiry in the product
+
+After a Release build, run `python3 bench/native/coro/scheduler_baseline/product_sleep.py --output product-sleep.json`.
+Xray and Go launch 100,000 tasks, sleep for 100 ms in each task, and join all
+tasks. Each sleeper checks its own elapsed time. The driver verifies both Xray
+backends and compares in-process elapsed time between native Xray and Go.
+Each scored round uses fresh processes and rotates the order. The report keeps
+the completion checksum, program identities, and the native-to-Go ratio.
+
+Use `--baseline-build /path/to/build` to add the same program built by a prior
+Xray compiler to every round. `--workers 1` and `--workers 8` let both runtimes
+run with the same explicit capacity. The default leaves worker counts to the
+runtimes.
 
 ## Independent CPU tasks in the product
 

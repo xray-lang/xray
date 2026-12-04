@@ -1,0 +1,11 @@
+enum Failure { Bad }
+fn action(panicNow: bool) throws(Failure) {
+    if (panicNow) { assert(false) }
+    throw Failure.Bad
+}
+try { action(false) }
+catch (e: Failure) { print("business") }
+catch panic { print("unexpected") }
+try { action(true) }
+catch (e: Failure) { print("unexpected") }
+catch panic { print("panic") }

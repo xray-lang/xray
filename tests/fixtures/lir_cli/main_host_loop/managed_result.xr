@@ -1,0 +1,3 @@
+fn produce() -> string { return "A\0BA\0B" }
+
+print(produce())

@@ -22,8 +22,7 @@
  * go fn()                      - Start coroutine on any thread
  * go fn() { block }()                - Inline closure call
  * go(name: "xxx") fn()              - Named coroutine
- *
- * Note: Thread binding uses Coro.lockThread() runtime API
+ * go(main) fn()                     - Main-domain coroutine
  */
 /*
  * Internal: parse go expression body with explicit link_mode.
@@ -34,6 +33,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     XR_DCHECK(parser != NULL, "parse_go_body: NULL parser");
     int line = parser->previous.line;  // go keyword already consumed
     char *name = NULL;                 // Coroutine name (optional, owned heap)
+    bool main_domain = false;
 
     // Check if has option parameters go(name: "xxx")
     if (xr_parser_check(parser, TK_LPAREN)) {
@@ -46,7 +46,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         do {
             if (!xr_parser_check(parser, TK_NAME)) {
                 do {
-                    xr_parser_error_expected_name(parser, "expected option name (name)");
+                    xr_parser_error_expected_name(parser, "expected go option (name or main)");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -54,7 +54,15 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
 
             Token opt_name = parser->current;
 
-            if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "name", 4) == 0) {
+            if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "main", 4) == 0) {
+                if (main_domain) {
+                    xr_parser_error_at_current(parser, "duplicate main option on go");
+                    return NULL;
+                }
+                main_domain = true;
+                xr_parser_advance(parser);
+                if (!xr_parser_healthy(parser)) return NULL;
+            } else if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "name", 4) == 0) {
                 do {
                     xr_parser_advance(parser);
                     if (!xr_parser_healthy(parser)) return NULL;
@@ -111,7 +119,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 name = str_copy;
             } else {
                 do {
-                    xr_parser_error(parser, "go(...) only supports name: option");
+                    xr_parser_error(parser, "go(...) only supports name: and main options");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -158,7 +166,9 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         goto fail;
     }
 
-    return xr_ast_go_expr(parser->compiler_session, expr, name, link_mode, line);
+    AstNode *go = xr_ast_go_expr(parser->compiler_session, expr, name, link_mode, line);
+    if (go) go->as.go_expr.main_domain = main_domain;
+    return go;
 
 fail:
     return NULL;
@@ -421,6 +431,7 @@ AstNode *xr_parse_defer_statement(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_defer_statement: NULL parser");
     int line = parser->previous.line;  // defer keyword already consumed
+    int column = parser->previous.column;
 
     if (!xr_parser_match(parser, TK_LBRACE)) {
         do {
@@ -431,8 +442,10 @@ AstNode *xr_parse_defer_statement(Parser *parser) {
         return NULL;
     }
     AstNode *body = xr_parse_block(parser);
-    if (!xr_parser_healthy(parser)) return NULL;
-    return body ? xr_ast_defer_stmt(parser->compiler_session, body, line) : NULL;
+    if (!xr_parser_healthy(parser) || !body) return NULL;
+    AstNode *node = xr_ast_defer_stmt(parser->compiler_session, body, line);
+    if (node) node->column = column;
+    return node;
 }
 
 static bool select_direction_word(Parser *parser, const Token *token) {

@@ -227,6 +227,8 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
 }
 static XrXirStatus view_root_drain(ViewRootQuery *q,XrXirStatus status) {
     for (uint32_t i=0;i<q->tasks.count && status==XR_XIR_OK;++i) {
+        status=xir_receive_step(q->control,&q->progress);
+        if (status!=XR_XIR_OK) break;
         ViewOriginPair task=q->tasks.pairs[i],site=q->sites.pairs[task.first],context=q->contexts.pairs[task.second];
         status=view_root_step(q,site,context);
     }

@@ -1,0 +1,14 @@
+var value: i64 = 7
+
+fn update() {
+    value = 42
+}
+
+fn run() {
+    scope {
+        go(main) update()
+    }
+    print(value)
+}
+
+run()

@@ -174,12 +174,16 @@ add_test(NAME lir_c_value_transfers_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRE
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --work "${CMAKE_CURRENT_BINARY_DIR}/value-transfers" ${lir_c_transfer_options})
 set_tests_properties(lir_c_value_transfers_native PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 30)
+set(lir_c_managed_strings_options ${lir_c_transfer_options})
+if(ENABLE_TSAN)
+    list(APPEND lir_c_managed_strings_options --tsan)
+endif()
 add_test(NAME lir_c_managed_strings_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_c_managed_strings_native.py"
     --driver $<TARGET_FILE:lir_c_run> --faults $<TARGET_FILE:test_lir_c_faults>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work "${CMAKE_CURRENT_BINARY_DIR}/managed-strings" ${lir_c_transfer_options})
+    --work "${CMAKE_CURRENT_BINARY_DIR}/managed-strings" ${lir_c_managed_strings_options})
 set_tests_properties(lir_c_managed_strings_native PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 30)
 add_test(NAME lir_c_value_types_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_c_value_types_native.py"
     --driver $<TARGET_FILE:test_lir_c_value_types>
@@ -198,6 +202,9 @@ if(TARGET xray_stdlib_scalar_export)
     endif()
     if(ENABLE_UBSAN OR ENABLE_SANITIZERS)
         list(APPEND stdlib_export_sanitizers --ubsan)
+    endif()
+    if(ENABLE_TSAN)
+        list(APPEND stdlib_export_sanitizers --tsan)
     endif()
     set(lir_c_native_command ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_stdlib_scalar_export.py"
         --producer $<TARGET_FILE:xray_stdlib_scalar_producer>
@@ -241,6 +248,18 @@ add_test(NAME test_lir_c_runtime COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --work "${CMAKE_CURRENT_BINARY_DIR}/runtime" ${lir_c_native_options})
 set_tests_properties(test_lir_c_runtime PROPERTIES LABELS "unit;lir;native" TIMEOUT 120)
+set(lir_host_loop_options ${lir_c_transfer_options})
+if(ENABLE_TSAN)
+    list(APPEND lir_host_loop_options --tsan)
+endif()
+add_test(NAME test_lir_host_loop COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_host_loop.py"
+    --c-driver $<TARGET_FILE:lir_c_run> --vm-driver $<TARGET_FILE:lir_vm_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/host-loop" ${lir_host_loop_options})
+set_tests_properties(test_lir_host_loop PROPERTIES LABELS "unit;lir;vm;native;coroutine" TIMEOUT 90)
 add_test(NAME test_lir_divrem COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_divrem.py"
     --driver $<TARGET_FILE:lir_c_run> --vm-driver $<TARGET_FILE:lir_vm_run> --fixture-driver $<TARGET_FILE:test_lir_c>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

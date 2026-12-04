@@ -30,7 +30,7 @@ static bool library_catalog_local_instruction(XrXirOp op) {
     /* Suspension has only local body state; common verification retains
      * control obligations and the copied function preserves its effects. */
     case XR_XIR_SUSPEND:
-    case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL:
+    case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
     case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_INVOKE_RESULT:
@@ -68,6 +68,7 @@ static bool library_catalog_local_instruction(XrXirOp op) {
     case XR_XIR_WRITE_STREAM:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_TASK_CHECK_CANCELLED:
+    case XR_XIR_TASK_IS_MAIN:
     case XR_XIR_CLOCK_NANOS:
     case XR_XIR_UTC_OFFSET_AT:
     case XR_XIR_TIMER_AFTER_MS:
@@ -368,7 +369,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 continue;
             }
             if (!library_catalog_local_instruction(op->op) &&
-                op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_GO &&
+                op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_GO && op->op!=XR_XIR_GO_MAIN &&
                 op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op!=XR_XIR_GENERATOR_NEW &&
                 op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT &&
                 op->op!=XR_XIR_CONST_STRING && op->op!=XR_XIR_MAP_LITERAL && op->op!=XR_XIR_SLOT_LOAD &&
