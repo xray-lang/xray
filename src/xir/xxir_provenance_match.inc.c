@@ -295,14 +295,14 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
             const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
             c->diagnostic->instruction = i;
             XrXirInstruction invocation;
-            if (a->op == XR_XIR_INVOKE_JSON_NUMBER) {
+            if (a->op == XR_XIR_INVOKE_JSON_PARSE) {
                 const XrXirArtifact *owner = c->instance->source;
                 if (!owner || &owner->module != c->source || origin->argument_count != 1 ||
                     a->type != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE || a->immediate ||
                     a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
                 const XrXirJsonCodecSite *site = xir_json_codec_site_at(owner->construction, origin->function, i);
                 uint32_t reader;
-                XrXirStatus status = xir_json_codec_select_number(site, origin->arguments[0], &reader);
+                XrXirStatus status = xir_json_codec_select_reader(site, origin->arguments[0], &reader);
                 if (status != XR_XIR_OK) return status;
                 invocation = *a;
                 invocation.op = XR_XIR_INVOKE;

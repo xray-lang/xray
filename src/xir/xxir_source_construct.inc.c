@@ -79,14 +79,14 @@ static bool source_slot_facts_prepare(SourceContext *ctx,XrXirSlotFacts *output)
     }
     *output=(XrXirSlotFacts){ctx->slot_count?ctx->slot_facts:NULL,ctx->slot_count};return true;
 }
-static XrXirStatus source_local_json_number(SourceContext *ctx, XrXirConstruction *owned) {
-    XrXirJsonCodecSite site = ctx->json_number;
+static XrXirStatus source_local_json_parse(SourceContext *ctx, XrXirConstruction *owned) {
+    XrXirJsonCodecSite site = ctx->json_parse;
     if (site.caller >= ctx->function_count || site.instruction != UINT32_MAX)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *body = &ctx->functions[site.caller];
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         if (!(i % 64) && !source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
-        if (body->instructions[i].op != XR_XIR_INVOKE_JSON_NUMBER) continue;
+        if (body->instructions[i].op != XR_XIR_INVOKE_JSON_PARSE) continue;
         if (site.instruction != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
         site.instruction = i;
     }
@@ -134,13 +134,13 @@ static bool source_construction_prepare(SourceContext *ctx) {
     XrXirConstruction *owned = NULL;
     XrXirStatus status = xr_xir_compile_construction_new_v6(&ctx->compile, &ctx->types,
         &input, &slots, &owned, ctx->request);
-    if (status == XR_XIR_OK && ctx->has_json_number) status = source_local_json_number(ctx, owned);
+    if (status == XR_XIR_OK && ctx->has_json_parse) status = source_local_json_parse(ctx, owned);
     for (const SourceLibraryUnit *unit = ctx->library_units; status == XR_XIR_OK && unit; unit = unit->next) {
         if (!source_request_poll(ctx, NULL)) {
             xr_xir_compile_construction_free(owned);
             return false;
         }
-        if (unit->has_json_number) status = xir_json_codec_site_attach(owned, unit->json_number);
+        if (unit->has_json_parse) status = xir_json_codec_site_attach(owned, unit->json_parse);
     }
     if (status == XR_XIR_OK) ctx->construction = owned;
     else xr_xir_compile_construction_free(owned);

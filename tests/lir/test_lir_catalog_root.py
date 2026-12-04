@@ -80,13 +80,13 @@ def run_generic_forward(args, work, fixtures):
     run_case(args, work / "generic-forward", root, "native", provider, b"ok\ntrue\nok\nmono\ntrue\n")
 
 
-def run_json_number(args, work, fixtures):
-    root = work / "json-number-fixtures"
+def run_json_parse(args, work, fixtures):
+    root = work / "json-parse-fixtures"
     shutil.copytree(fixtures / "json_number", root)
     provider = root / "provider"
     (provider / "time").mkdir(parents=True)
-    run_case(args, work / "json-number", root, "native", provider,
-             b"42\n-0.0\nOutOfRange\n", closure="json-number")
+    run_case(args, work / "json-parse", root, "native", provider,
+             b"42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n", closure="json-parse")
 
 
 def main():
@@ -116,7 +116,7 @@ def main():
         run_case(args, work / name, fixtures, binding, root, output)
     run_transitive(args, work)
     run_generic_forward(args, work, fixtures)
-    run_json_number(args, work, fixtures)
+    run_json_parse(args, work, fixtures)
     print(f"Catalog root execution controls passed in {work}")
 
 

@@ -381,7 +381,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 if (status != XR_XIR_OK) return status;
                 continue;
             }
-            if (op->op == XR_XIR_INVOKE_JSON_NUMBER) {
+            if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
                 if (!xir_json_codec_site_at(construction, f, i)) return XR_XIR_BAD_STRUCTURE;
                 continue;
             }

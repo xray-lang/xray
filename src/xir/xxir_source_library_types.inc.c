@@ -17,8 +17,8 @@ struct SourceLibraryUnit {
     XrXirMaterializationBinding *materializations;
     uint32_t materialization_count;
     XrXirComptimeTable comptime;
-    XrXirJsonCodecSite json_number;
-    bool has_json_number;
+    XrXirJsonCodecSite json_parse;
+    bool has_json_parse;
     XrXirBorrowReturns borrow_returns;
 };
 static bool source_hir_nominal_imports(SourceContext *ctx,XrHirNominalImport *inputs,uint32_t count) {

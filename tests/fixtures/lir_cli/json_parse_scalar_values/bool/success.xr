@@ -1,0 +1,3 @@
+print(try! JSON.parse<bool>(" \ttrue\r\n"))
+print(try! JSON.parse<bool>("\nfalse "))
+print(try! JSON.parse<bool>(unknown: JSON.UnknownFields.Ignore, text: "true"))

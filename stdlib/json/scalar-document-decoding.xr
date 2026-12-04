@@ -1,11 +1,11 @@
 import {jsonInteger, jsonNumberEnd} from "./number-decoding"
 import {jsonParseFloatToken} from "./float-decoding"
-import {jsonValid, jsonWhitespaceEnd} from "./syntax"
+import {jsonScalarEnd, jsonValid, jsonWhitespaceEnd} from "./syntax"
 
-export fn jsonParseNumberDocument<T: JSON.Decodable>(
+export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
 ) throws(JSON.ParseError) -> T {
-    return try __jsonReadNumber<T>(text)
+    return try __jsonReadScalar<T>(text)
 }
 
 fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {
@@ -46,4 +46,17 @@ export fn jsonParseFloatDocument(text: string) throws(JSON.ParseError) -> f64 {
         if (error == NumberParseError.OutOfRange) { throw JSON.ParseError.OutOfRange }
         throw JSON.ParseError.InvalidSyntax
     }
+}
+
+export fn jsonParseBoolDocument(text: string) throws(JSON.ParseError) -> bool {
+    const bytes = text.copyBytes()
+    const start = jsonWhitespaceEnd(bytes, 0)
+    const end = jsonScalarEnd(bytes, start)
+    if (end > start && jsonWhitespaceEnd(bytes, end) == len(bytes)) {
+        if (bytes[start] == 116) { return true }
+        if (bytes[start] == 102) { return false }
+        throw JSON.ParseError.TypeMismatch
+    }
+    if (jsonValid(text)) { throw JSON.ParseError.TypeMismatch }
+    throw JSON.ParseError.InvalidSyntax
 }

@@ -124,7 +124,7 @@ typedef struct EffectCheckCall {
     uint32_t environment;
     uint32_t type_first, type_count;
     uint32_t suspend_actuals;
-    XrXirType json_number_result;
+    XrXirType json_parse_result;
     uint8_t protocol;
     bool has_environment, default_result, fixed_effects, suspend_projected;
 } EffectCheckCall;
@@ -922,7 +922,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     contents->value_upper = true;
     switch (op->op) {
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_WITH_CAPACITY:
-    case XR_XIR_ARRAY_RESERVE: case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_NUMBER:
+    case XR_XIR_ARRAY_RESERVE: case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_PARSE:
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_NEW:
@@ -934,7 +934,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     switch (op->op) {
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
     case XR_XIR_ARRAY_GET: case XR_XIR_TUPLE_FIELD:
-    case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_NUMBER:
+    case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_PARSE:
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT:
     case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
@@ -1049,20 +1049,20 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_FUNCTION_REF:
         return op->immediate >= 0 && (uint64_t)op->immediate < build->roots->functions &&
             effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT);
-    case XR_XIR_INVOKE_JSON_NUMBER: {
+    case XR_XIR_INVOKE_JSON_PARSE: {
         const XrXirJsonCodecSite *site = xir_json_codec_site_at(build->construction, f, i);
         if (!site) {
             build->status = XR_XIR_BAD_STRUCTURE;
             return false;
         }
-        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64};
+        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL};
         for (size_t r = 0; r < sizeof(results) / sizeof(*results); ++r) {
             uint32_t target;
-            build->status = xir_json_codec_select_number(site, results[r], &target);
+            build->status = xir_json_codec_select_reader(site, results[r], &target);
             if (build->status != XR_XIR_OK ||
                 !effect_check_call(build, row.root, target, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
             uint32_t call = build->roots->node[row.root].last_call;
-            build->roots->call[call].json_number_result = results[r];
+            build->roots->call[call].json_parse_result = results[r];
         }
         return true;
     }
@@ -1519,19 +1519,19 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
         }
         for (uint32_t c = original.calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
-            /* A template admits both reader effects. An instance owns only the
+            /* A template admits all reader effects. An instance owns only the
              * branch selected by its single closed result parameter. */
-            if (call.json_number_result) {
+            if (call.json_parse_result) {
                 if (row.type_count != 1 || row.type_first >= roots->type_arguments) {
                     build->status = XR_XIR_BAD_STRUCTURE;
                     return false;
                 }
                 XrXirType result = roots->type_argument[row.type_first];
-                if (result != XR_XIR_I64 && result != XR_XIR_F64) {
+                if (result != XR_XIR_I64 && result != XR_XIR_F64 && result != XR_XIR_BOOL) {
                     build->status = XR_XIR_UNSUPPORTED;
                     return false;
                 }
-                if (call.json_number_result != result) continue;
+                if (call.json_parse_result != result) continue;
             }
             uint32_t first = roots->arguments;
             for (uint32_t p = 0; p < call.count; ++p) {

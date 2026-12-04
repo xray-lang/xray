@@ -15,7 +15,7 @@ typedef struct CatalogPath {
 
 static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     const char *physical, const char *bound, const char *entry, const char *fixture,
-    bool transitive, bool json_number) {
+    bool transitive, bool json_parse) {
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "time", physical};
     XrXirSourceResult source = {0};
     size_t length = 0;
@@ -29,9 +29,9 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
         {"time", "time/catalog_count.xr"},
         {"time", "time/catalog_leaf.xr"},
     };
-    static const CatalogPath number_paths[] = {
+    static const CatalogPath parse_paths[] = {
         {"time", "time/catalog_count.xr"},
-        {"json", "json/number-document.xr"},
+        {"json", "json/scalar-document-decoding.xr"},
         {"json", "json/number-decoding.xr"},
         {"json", "json/float-decoding.xr"},
         {"json", "json/syntax.xr"},
@@ -39,11 +39,11 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
         {"json", "json/types.xr"},
         {"prelude", "prelude/builtin_symbols.def"},
     };
-    const CatalogPath *paths = json_number ? number_paths : time_paths;
-    const size_t number_count = sizeof(number_paths) / sizeof(*number_paths);
-    size_t count = json_number ? number_count : transitive ? 2 : 1;
+    const CatalogPath *paths = json_parse ? parse_paths : time_paths;
+    const size_t parse_count = sizeof(parse_paths) / sizeof(*parse_paths);
+    size_t count = json_parse ? parse_count : transitive ? 2 : 1;
     CHECK(module && module->declarations && module->declarations->module_count == count);
-    XrXirLibraryModuleInput bindings[sizeof(number_paths) / sizeof(*number_paths)] = {0};
+    XrXirLibraryModuleInput bindings[sizeof(parse_paths) / sizeof(*parse_paths)] = {0};
     for (size_t i = 0; i < count; ++i) {
         XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
         XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
@@ -85,8 +85,8 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 
 int main(int argc, char **argv) {
     bool transitive = argc == 11 && !strcmp(argv[10], "transitive");
-    bool json_number = argc == 11 && !strcmp(argv[10], "json-number");
-    CHECK(argc == 10 || transitive || json_number);
+    bool json_parse = argc == 11 && !strcmp(argv[10], "json-parse");
+    CHECK(argc == 10 || transitive || json_parse);
     bool both = !strcmp(argv[1], "both");
     bool vm = both || !strcmp(argv[1], "vm");
     bool native = both || !strcmp(argv[1], "native");
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
 #endif
 
     XrXirLibraryCatalog *catalog = disk ? NULL :
-        provider_catalog(&context, physical, bound, argv[4], argv[9], transitive, json_number);
+        provider_catalog(&context, physical, bound, argv[4], argv[9], transitive, json_parse);
     char *root = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &root) == XR_OS_IO_OK);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};

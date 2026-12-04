@@ -64,9 +64,9 @@ static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint
 
 XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
     const XrXirJsonCodecSite *site) {
-    static const char number_document[] =
-        "stdlib-module-v1:module=4:json:path=23:" XR_XIR_JSON_NUMBER_DOCUMENT;
-    XR_STATIC_ASSERT(sizeof(XR_XIR_JSON_NUMBER_DOCUMENT) - 1 == 23, "the canonical path length must match");
+    static const char scalar_document[] =
+        "stdlib-module-v1:module=4:json:path=32:" XR_XIR_JSON_PARSE_DOCUMENT;
+    XR_STATIC_ASSERT(sizeof(XR_XIR_JSON_PARSE_DOCUMENT) - 1 == 32, "the canonical path length must match");
     if (!site || !module || !module->functions || !module->generics || !module->declarations ||
         !module->declarations->functions || !module->declarations->modules ||
         site->caller >= module->function_count)
@@ -75,8 +75,8 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
     if (owner >= module->declarations->module_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *scope = &module->declarations->modules[owner];
     if (scope->lexical_scope || scope->storage != XR_XIR_MODULE_FRESH_STORAGE ||
-        !json_codec_text((XrXirLiteral){scope->name, scope->name_length}, number_document) ||
-        !json_codec_function(module, site->caller, owner, "jsonParseNumberDocument"))
+        !json_codec_text((XrXirLiteral){scope->name, scope->name_length}, scalar_document) ||
+        !json_codec_function(module, site->caller, owner, "jsonParseScalarDocument"))
         return XR_XIR_BAD_TYPE;
     const XrXirFunction *body = &module->functions[site->caller];
     const XrXirGeneric *generic = &module->generics[site->caller];
@@ -92,12 +92,14 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         !json_codec_reader(module, site->integer_reader, owner, XR_XIR_I64,
             body->error_type, "jsonParseIntegerDocument") ||
         !json_codec_reader(module, site->float_reader, owner, XR_XIR_F64,
-            body->error_type, "jsonParseFloatDocument"))
+            body->error_type, "jsonParseFloatDocument") ||
+        !json_codec_reader(module, site->bool_reader, owner, XR_XIR_BOOL,
+            body->error_type, "jsonParseBoolDocument"))
         return XR_XIR_BAD_TYPE;
     return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xir_json_codec_select_number(const XrXirJsonCodecSite *site,
+XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected) {
     if (!site || !selected) return XR_XIR_BAD_STRUCTURE;
     switch (result) {
@@ -106,6 +108,9 @@ XR_FUNC XrXirStatus xir_json_codec_select_number(const XrXirJsonCodecSite *site,
         return XR_XIR_OK;
     case XR_XIR_F64:
         *selected = site->float_reader;
+        return XR_XIR_OK;
+    case XR_XIR_BOOL:
+        *selected = site->bool_reader;
         return XR_XIR_OK;
     default:
         return XR_XIR_UNSUPPORTED;

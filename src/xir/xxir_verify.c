@@ -406,7 +406,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             return XR_XIR_BAD_TYPE;
     }
     uint32_t caller_id = (uint32_t) (function - module->functions);
-    if (op->op == XR_XIR_INVOKE_JSON_NUMBER &&
+    if (op->op == XR_XIR_INVOKE_JSON_PARSE &&
         !xir_json_codec_site_at(construction, caller_id, instruction_index))
         return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT) {
@@ -1429,7 +1429,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             }
             if ((op->op == XR_XIR_STRING_INDEX_OF && a == 2) ||
                 ((op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_TASK_TIMEOUT) && a == 1)) operand_type = XR_XIR_I64;
-            if (op->op == XR_XIR_INVOKE_JSON_NUMBER) operand_type = XR_XIR_STRING;
+            if (op->op == XR_XIR_INVOKE_JSON_PARSE) operand_type = XR_XIR_STRING;
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
             if ((op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE) && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
             if (op->op == XR_XIR_CELL_STRING_APPEND && a == 1) {
@@ -1450,7 +1450,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             }
             uint32_t id = xr_xir_op_references_function(op->op) || op->op == XR_XIR_CALL_INTRINSIC ||
                 op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_INDIRECT ||
-                op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_INVOKE_JSON_NUMBER ||
+                op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_INVOKE_JSON_PARSE ||
                 op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
                 op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK ?
                 function->operands[op->args[0] + a] : op->args[a];

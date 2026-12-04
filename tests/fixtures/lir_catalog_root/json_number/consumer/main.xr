@@ -11,3 +11,14 @@ try {
 }
 assert(caught)
 print("OutOfRange")
+
+print(try! provider.boolean(" \tfalse\n"))
+var rejected = false
+try {
+    provider.boolean("null")
+} catch (error: JSON.ParseError) {
+    assert(error == JSON.ParseError.TypeMismatch)
+    rejected = true
+}
+assert(rejected)
+print("TypeMismatch")

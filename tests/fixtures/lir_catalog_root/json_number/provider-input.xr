@@ -9,3 +9,7 @@ export fn tiny() throws(JSON.ParseError) -> f64 {
 export fn overflows() throws(JSON.ParseError) -> f64 {
     return try JSON.parse<f64>("1e309")
 }
+
+export fn boolean(text: string) throws(JSON.ParseError) -> bool {
+    return try JSON.parse<bool>(text)
+}

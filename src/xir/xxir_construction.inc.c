@@ -239,6 +239,12 @@ XR_FUNC const XrXirSlotFacts *xr_xir_compile_construction_slots(const XrXirConst
 XR_FUNC const XrXirBorrowReturns *xr_xir_compile_construction_borrow_returns(const XrXirConstruction *construction) {
     return construction?&construction->borrow_returns:NULL;
 }
+static bool construction_json_reader_ids(const XrXirJsonCodecSite *site) {
+    return site->caller != site->integer_reader && site->caller != site->float_reader &&
+        site->caller != site->bool_reader && site->integer_reader != site->float_reader &&
+        site->integer_reader != site->bool_reader && site->float_reader != site->bool_reader;
+}
+
 XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
     const XrXirTypes *types, const XrXirConstruction *construction, XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(context) || !construction ||
@@ -257,11 +263,11 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
     if (status==XR_XIR_OK) status=comptime_storage_shape(context,&construction->comptime,control);
     if (status==XR_XIR_OK) status=construction_returns_shape(types,&construction->borrow_returns,control);
     if (status != XR_XIR_OK) return status;
-    const XrXirJsonCodecSite *number = &construction->json_number;
-    if (construction->has_json_number) {
-        if (number->caller == number->integer_reader || number->caller == number->float_reader ||
-            number->integer_reader == number->float_reader) return XR_XIR_BAD_STRUCTURE;
-    } else if (number->caller || number->instruction || number->integer_reader || number->float_reader) {
+    const XrXirJsonCodecSite *site = &construction->json_parse;
+    if (construction->has_json_parse) {
+        if (!construction_json_reader_ids(site)) return XR_XIR_BAD_STRUCTURE;
+    } else if (site->caller || site->instruction || site->integer_reader || site->float_reader ||
+        site->bool_reader) {
         return XR_XIR_BAD_STRUCTURE;
     }
     return construction_slots_shape(context,&construction->slots,control);
@@ -298,10 +304,11 @@ static XrXirStatus construction_compare_rows(
 }
 static XrXirStatus construction_compare_bindings(
     const XrXirConstruction *left,const XrXirConstruction *right,bool *same,XrCompileRequestControl *control) {
-    if (left->has_json_number) {
-        const XrXirJsonCodecSite *a = &left->json_number, *b = &right->json_number;
+    if (left->has_json_parse) {
+        const XrXirJsonCodecSite *a = &left->json_parse, *b = &right->json_parse;
         if (a->caller != b->caller || a->instruction != b->instruction ||
-            a->integer_reader != b->integer_reader || a->float_reader != b->float_reader) {
+            a->integer_reader != b->integer_reader || a->float_reader != b->float_reader ||
+            a->bool_reader != b->bool_reader) {
             *same = false;
             return XR_XIR_OK;
         }
@@ -351,7 +358,7 @@ XR_FUNC XrXirStatus xir_construction_compare(const XrXirCompileContext *context,
     if (status!=XR_XIR_OK) return status;
 
     bool equal=left->count==right->count && left->slots.count==right->slots.count &&
-        left->has_json_number==right->has_json_number &&
+        left->has_json_parse==right->has_json_parse &&
         left->borrow_returns.count==right->borrow_returns.count &&
         left->materialization_count==right->materialization_count &&
         left->comptime.site_count==right->comptime.site_count &&
@@ -373,24 +380,23 @@ XR_FUNC XrXirStatus xir_construction_clone(const XrXirCompileContext *context,
     XrXirConstruction *owned = NULL;
     status = xr_xir_compile_construction_new_v6(context,types,&input,&source->slots,&owned,control);
     if (status == XR_XIR_OK) {
-        owned->json_number = source->json_number;
-        owned->has_json_number = source->has_json_number;
+        owned->json_parse = source->json_parse;
+        owned->has_json_parse = source->has_json_parse;
         *output = owned;
     }
     return status;
 }
 XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,
     XrXirJsonCodecSite site) {
-    if (!construction || construction->has_json_number || site.caller == site.integer_reader ||
-        site.caller == site.float_reader || site.integer_reader == site.float_reader)
+    if (!construction || construction->has_json_parse || !construction_json_reader_ids(&site))
         return XR_XIR_BAD_STRUCTURE;
-    construction->json_number = site;
-    construction->has_json_number = true;
+    construction->json_parse = site;
+    construction->has_json_parse = true;
     return XR_XIR_OK;
 }
 
 XR_FUNC const XrXirJsonCodecSite *xir_json_codec_site(const XrXirConstruction *construction) {
-    return construction && construction->has_json_number ? &construction->json_number : NULL;
+    return construction && construction->has_json_parse ? &construction->json_parse : NULL;
 }
 
 XR_FUNC const XrXirJsonCodecSite *xir_json_codec_site_at(const XrXirConstruction *construction,
@@ -401,7 +407,7 @@ XR_FUNC const XrXirJsonCodecSite *xir_json_codec_site_at(const XrXirConstruction
 
 XR_FUNC XrXirStatus xir_construction_lower(const XrXirCompileContext *context,
     const XrXirTypes *types,const XrXirConstruction *source,XrXirConstruction **output, XrCompileRequestControl *control) {
-    if (!source || source->comptime.site_count || source->comptime.binding_count || source->has_json_number)
+    if (!source || source->comptime.site_count || source->comptime.binding_count || source->has_json_parse)
         return XR_XIR_BAD_STRUCTURE;
     XrXirConstructionSpec input={NULL,0,source->materializations,source->materialization_count,NULL,&source->borrow_returns};
     return xr_xir_compile_construction_new_v6(context,types,&input,&source->slots,output,control);

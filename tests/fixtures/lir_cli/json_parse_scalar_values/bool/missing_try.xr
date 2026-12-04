@@ -1,0 +1,5 @@
+fn parseBool() -> bool {
+    return JSON.parse<bool>("true")
+}
+
+print(parseBool())

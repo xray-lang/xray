@@ -1536,21 +1536,21 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_from_utf8.inc.c"
 #include "xxir_source_from_utf8_lossy.inc.c"
 #include "xxir_source_task_aggregate.inc.c"
-static bool source_json_number_argument(SourceContext *ctx, AstNode *node, SourceValue *value) {
+static bool source_json_parse_argument(SourceContext *ctx, AstNode *node, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     XrXirType parameter;
-    if (ctx->function != ctx->json_number.caller || ctx->has_json_number ||
+    if (ctx->function != ctx->json_parse.caller || ctx->has_json_parse ||
         ctx->active_expression->binding || !source_type(ctx, call->type_args[0], &parameter) ||
         parameter != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid JSON number reader selection");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid JSON scalar reader selection");
     SourceValue text;
     if (!source_plan_expression(ctx, call->arguments[0],
             (SourceExpectedType){.present=true, .type=XR_XIR_STRING}, &text)) return false;
     if (text.type != XR_XIR_STRING || text.id != 0)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON number reader requires its text parameter");
-    if (!source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_INVOKE_JSON_NUMBER, .type=parameter},
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON scalar reader requires its text parameter");
+    if (!source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_INVOKE_JSON_PARSE, .type=parameter},
             &text, 1, value)) return false;
-    ctx->has_json_number = true;
+    ctx->has_json_parse = true;
     return true;
 }
 
@@ -1561,9 +1561,9 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
         !source_text_same(ctx, member, access->object->as.variable.name, "JSON")) return NULL;
     if (source_text_same(ctx, member, access->name, "parse")) {
         if (!source_json_namespace_available(ctx)) return NULL;
-        SourceName *target = source_json_declaration(ctx, ctx->json_number_module, "jsonParseNumberDocument");
-        if (target && target->kind == SOURCE_FUNCTION && target->index == ctx->json_number.caller) return target;
-        source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported number reader");
+        SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseScalarDocument");
+        if (target && target->kind == SOURCE_FUNCTION && target->index == ctx->json_parse.caller) return target;
+        source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported scalar reader");
         return NULL;
     }
     bool syntax=source_text_same(ctx, member, access->name, "isValid");
@@ -1627,7 +1627,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
     if (call->arg_count < 0 || call->arg_count > 65536 || call->type_arg_count < 0 ||
         call->type_arg_count > 65536 || call->default_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "call arity or type arguments are not admitted");
-    if (node == ctx->json_number_call) return source_json_number_argument(ctx, node, value);
+    if (node == ctx->json_parse_call) return source_json_parse_argument(ctx, node, value);
     SourceName *target = NULL, *binding = NULL;
     bool print = false;
     uint32_t stream = 0, host_time = 0;
@@ -3654,17 +3654,19 @@ done:
     source_comptime_restore(ctx,&saved);ctx->debug_point=debug_point;ctx->debug_function=debug_function;
     ctx->debug_entry=debug_entry;ctx->debug_jump_entry=debug_jump_entry;return ok;
 }
-static bool source_json_number_readers(SourceContext *ctx) {
-    if (!ctx->json_number_module) return true;
-    uint32_t owner = ctx->json_number_module - 1;
-    SourceName *wrapper = find_name(ctx, ctx->names[owner], "jsonParseNumberDocument");
+static bool source_json_parse_readers(SourceContext *ctx) {
+    if (!ctx->json_parse_module) return true;
+    uint32_t owner = ctx->json_parse_module - 1;
+    SourceName *wrapper = find_name(ctx, ctx->names[owner], "jsonParseScalarDocument");
     SourceName *integer = find_name(ctx, ctx->names[owner], "jsonParseIntegerDocument");
     SourceName *floating = find_name(ctx, ctx->names[owner], "jsonParseFloatDocument");
+    SourceName *boolean = find_name(ctx, ctx->names[owner], "jsonParseBoolDocument");
     if (!wrapper || wrapper->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, wrapper) ||
         !integer || integer->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, integer) ||
         !floating || floating->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, floating) ||
+        !boolean || boolean->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, boolean) ||
         !ctx->json_types_module)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its declared number readers");
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its declared scalar readers");
     SourceName *policy = find_name(ctx, ctx->names[ctx->json_types_module - 1], "UnknownFields");
     SourceName *error = find_name(ctx, ctx->names[ctx->json_types_module - 1], "ParseError");
     const XrXirFunction *function = &ctx->functions[wrapper->index];
@@ -3677,19 +3679,21 @@ static bool source_json_number_readers(SourceContext *ctx) {
         generic->constraints[0].markers != XR_XIR_CONSTRAINT_JSON_DECODABLE ||
         generic->constraints[0].interface_count)
         return source_fail(ctx, wrapper->node, XR_XIR_BAD_TYPE, "JSON.parse requires its declared generic signature");
-    ctx->json_number = (XrXirJsonCodecSite){wrapper->index, UINT32_MAX, integer->index, floating->index};
+    ctx->json_parse = (XrXirJsonCodecSite){
+        wrapper->index, UINT32_MAX, integer->index, floating->index, boolean->index};
     if (source_owned_checked(&ctx->graph->specs[owner])) {
         for (const SourceLibraryUnit *unit = ctx->library_units; unit; unit = unit->next) {
             if (!source_request_poll(ctx, NULL)) return false;
-            if (unit->has_json_number && unit->json_number.caller == wrapper->index &&
-                unit->json_number.integer_reader == integer->index &&
-                unit->json_number.float_reader == floating->index) return true;
+            if (unit->has_json_parse && unit->json_parse.caller == wrapper->index &&
+                unit->json_parse.integer_reader == integer->index &&
+                unit->json_parse.float_reader == floating->index &&
+                unit->json_parse.bool_reader == boolean->index) return true;
         }
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "checked JSON number reader has no verified selection");
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "checked JSON scalar reader has no verified selection");
     }
     AstNode *declaration = ctx->bodies[wrapper->index].node;
     if (!declaration || declaration != wrapper->node || declaration->type != AST_FUNCTION_DECL)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON number reader declaration is missing");
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON scalar reader declaration is missing");
     const FunctionDeclNode *decl = &declaration->as.function_decl;
     if (decl->param_count != 2 || !decl->params || !decl->params[0] || !decl->params[1] ||
         decl->params[0]->passing_mode != XR_PARAM_READ || decl->params[1]->passing_mode != XR_PARAM_READ ||
@@ -3697,7 +3701,7 @@ static bool source_json_number_readers(SourceContext *ctx) {
         !source_text_same(ctx, declaration, decl->params[1]->name, "unknown") ||
         decl->params[0]->default_value || !decl->body || decl->body->type != AST_BLOCK ||
         decl->body->as.block.count != 1 || !decl->body->as.block.statements)
-        return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "invalid JSON number reader declaration");
+        return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "invalid JSON scalar reader declaration");
     AstNode *choice = decl->params[1]->default_value;
     AstNode *kind = choice && choice->type == AST_MEMBER_ACCESS ? choice->as.member_access.object : NULL;
     AstNode *space = kind && kind->type == AST_MEMBER_ACCESS ? kind->as.member_access.object : NULL;
@@ -3716,14 +3720,14 @@ static bool source_json_number_readers(SourceContext *ctx) {
         !call->arguments[0] || call->arguments[0]->type != AST_VARIABLE ||
         (call->arg_labels && call->arg_labels[0].name) ||
         (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
-        !source_text_same(ctx, site, call->callee->as.variable.name, "__jsonReadNumber") ||
+        !source_text_same(ctx, site, call->callee->as.variable.name, "__jsonReadScalar") ||
         !source_text_same(ctx, site, call->arguments[0]->as.variable.name, "text"))
-        return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "JSON number reader requires its typed selection");
-    ctx->json_number_call = site;
+        return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "JSON scalar reader requires its typed selection");
+    ctx->json_parse_call = site;
     return true;
 }
 static bool build_bodies(SourceContext *ctx) {
-    if (!source_json_number_readers(ctx)) return false;
+    if (!source_json_parse_readers(ctx)) return false;
     uint32_t count = (uint32_t) ctx->graph->spec_count;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;

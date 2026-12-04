@@ -301,7 +301,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         if (!map->history)
             return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"program output requires a history owner");
         break;
-    case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_INVOKE_JSON_NUMBER:
+    case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_INVOKE_JSON_PARSE:
     case XR_XIR_INVOKE_DISCARD: case XR_XIR_PANIC_CATCH:
         /* Values and invoke coordinates stay within the copied body. Literal
          * messages relocate through CONST_STRING; common checking owns effects. */
@@ -699,21 +699,23 @@ static bool source_library_hashable(SourceContext *ctx,const XrXirModule *librar
 #include "xxir_source_library_materialization.inc.c"
 #include "xxir_source_library_comptime.inc.c"
 
-static bool source_library_json_number(SourceContext *ctx, const SourceLibraryMap *map) {
+static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap *map) {
     SourceLibraryUnit *unit = map->unit;
     const XrXirJsonCodecSite *site = xir_json_codec_site(unit->construction);
     if (!site) return true;
     if (site->caller >= map->function_count || site->integer_reader >= map->function_count ||
-        site->float_reader >= map->function_count || unit->has_json_number)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON number identity is invalid");
+        site->float_reader >= map->function_count || site->bool_reader >= map->function_count ||
+        unit->has_json_parse)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON scalar identity is invalid");
     uint32_t caller = map->functions[site->caller];
     if (caller == UINT32_MAX) return true;
     uint32_t integer_reader = map->functions[site->integer_reader];
     uint32_t float_reader = map->functions[site->float_reader];
-    if (integer_reader == UINT32_MAX || float_reader == UINT32_MAX)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON number readers are outside the selected closure");
-    unit->json_number = (XrXirJsonCodecSite){caller, site->instruction, integer_reader, float_reader};
-    unit->has_json_number = true;
+    uint32_t bool_reader = map->functions[site->bool_reader];
+    if (integer_reader == UINT32_MAX || float_reader == UINT32_MAX || bool_reader == UINT32_MAX)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON scalar readers are outside the selected closure");
+    unit->json_parse = (XrXirJsonCodecSite){caller, site->instruction, integer_reader, float_reader, bool_reader};
+    unit->has_json_parse = true;
     return true;
 }
 
@@ -737,7 +739,7 @@ static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_library_function(ctx, library, map, f)) return false;
     }
     if (!source_library_initializers(ctx,library,map) || !source_library_materializations(ctx,map) ||
-        !source_library_comptime(ctx,map) || !source_library_json_number(ctx,map) ||
+        !source_library_comptime(ctx,map) || !source_library_json_parse(ctx,map) ||
         !source_library_borrow_returns(ctx,map) ||
         !source_library_implementations(ctx,library,map) || !source_library_hashable(ctx,library,map)) return false;
     if (!library->defaults) return true;

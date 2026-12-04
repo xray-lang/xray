@@ -4,19 +4,19 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_json_codec_selection.h - Checked binding for an ordinary JSON number reader
+ * xxir_json_codec_selection.h - Checked binding for ordinary JSON scalar readers
  */
 #ifndef XXIR_JSON_CODEC_SELECTION_H
 #define XXIR_JSON_CODEC_SELECTION_H
 
 #include "xxir.h"
 
-#define XR_XIR_JSON_NUMBER_DOCUMENT "json/number-document.xr"
+#define XR_XIR_JSON_PARSE_DOCUMENT "json/scalar-document-decoding.xr"
 
 /* Ordinals refer to the owning Checked module before specialization. */
 typedef struct XrXirJsonCodecSite {
     uint32_t caller, instruction;
-    uint32_t integer_reader, float_reader;
+    uint32_t integer_reader, float_reader, bool_reader;
 } XrXirJsonCodecSite;
 
 /* The producer records the site before publishing its construction owner. */
@@ -34,7 +34,7 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
     const XrXirModule *module, const XrXirJsonCodecSite *site);
 
 /* Selection retains the verified operands and both ordinary invoke edges. */
-XR_FUNC XrXirStatus xir_json_codec_select_number(const XrXirJsonCodecSite *site,
+XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
 
 #endif // XXIR_JSON_CODEC_SELECTION_H

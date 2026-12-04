@@ -24,8 +24,8 @@ struct XrXirConstruction {
     XrXirComptimeTable comptime;
     XrXirSlotFacts slots;
     XrXirBorrowReturns borrow_returns;
-    XrXirJsonCodecSite json_number;
-    bool has_json_number;
+    XrXirJsonCodecSite json_parse;
+    bool has_json_parse;
 };
 /* An owner is mandatory, including when no nominal declarations exist.
  * A live foreign input owner may be borrowed. Checks and copies charge the

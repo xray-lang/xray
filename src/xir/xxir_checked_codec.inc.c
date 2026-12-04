@@ -684,18 +684,19 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    uint32_t number = checked_u32(c, c->reading ? 0 : owner->has_json_number);
+    uint32_t parse = checked_u32(c, c->reading ? 0 : owner->has_json_parse);
     if (c->status != XR_XIR_OK) return;
-    if (number > 1) { c->status = XR_XIR_BAD_STRUCTURE; return; }
-    if (number) {
-        XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_number;
+    if (parse > 1) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse) {
+        XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
         site.instruction = checked_u32(c, site.instruction);
         site.integer_reader = checked_u32(c, site.integer_reader);
         site.float_reader = checked_u32(c, site.float_reader);
+        site.bool_reader = checked_u32(c, site.bool_reader);
         if (c->reading && c->status == XR_XIR_OK) {
-            owner->json_number = site;
-            owner->has_json_number = true;
+            owner->json_parse = site;
+            owner->has_json_parse = true;
         }
     }
 }
