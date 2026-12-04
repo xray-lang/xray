@@ -17,16 +17,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct XrtStdoutBinding {
-    XrtStdoutGuard guard;
-    void *context;
-} XrtStdoutBinding;
-
 static XR_THREAD_LOCAL XrtStdoutBinding stdout_binding;
 
 XR_FUNC void xrt_stdout_set_guard(XrtStdoutGuard guard, void *context) {
     stdout_binding = (XrtStdoutBinding){guard, context};
 }
+
+XR_FUNC XrtStdoutBinding xrt_stdout_get_guard(void) { return stdout_binding; }
 
 static size_t unsigned_decimal(char *bytes, uint64_t value) {
     char reversed[20];

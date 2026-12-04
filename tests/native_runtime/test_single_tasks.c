@@ -397,6 +397,7 @@ static void discard_queue(void *context) {
 }
 
 #include "single_scalar_worker_cases.h"
+#include "single_blocking_cases.h"
 #include "single_task_call_cases.h"
 #include "single_task_scope_cases.h"
 
@@ -421,6 +422,10 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
+    bool cancelled_blocker = true;
+    CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, &cancelled_blocker) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, blocking_without_work, NULL) == XRT_EXECUTION_COMPLETED);
     scalar_deque_transfer();
     CHECK(xrt_run_embedded(locations,&failure,scalar_handoff,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, scalar_scope_handoff, NULL) == XRT_EXECUTION_COMPLETED);

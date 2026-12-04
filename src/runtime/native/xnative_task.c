@@ -9,7 +9,9 @@
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
 #include "xnative_execution.h"
+#include "xnative_blocking.h"
 #include "xray_native_values.h"
+#include "os/os_time.h"
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -549,6 +551,7 @@ static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
     return true;
 }
+#include "xnative_blocking.inc.c"
 /* With root set, drive until the parked root is woken instead of a task. */
 static bool drive_done(const XrtSingleScheduler *s,const XrtSingleTask *until,bool root) {
     return root ? s->root_woken : until && until->state==TASK_DONE;
@@ -559,9 +562,12 @@ static XR_NOINLINE bool bound_here(const XrtSingleScheduler *s) {
 }
 static XrtManagedStatus drive_single_tasks(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
     while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
-        if (s->timers && xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first);
+        bool host_wait = blocking_pending(s);
+        if (host_wait && blocking_pause(s,true)) continue;
+        if (s->timers && xrt_single_timer_pending(s)) xrt_single_timer_step(s, !s->first && !host_wait);
         if (drive_done(s,until,root)) break;
         if (!s->first) {
+            if (host_wait && blocking_pause(s,false)) continue;
             if (s->timers && xrt_single_timer_pending(s)) continue;
             break;
         }
@@ -578,10 +584,12 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
         bool timers=xrt_single_timer_pending(s);
         XrtScalarPool *pool=s->scalar_pool;
         bool working=pool && pool->outstanding;
-        if (timers) xrt_single_timer_step(s,!s->first && !working);
+        bool host_wait=blocking_pending(s);
+        if (host_wait && blocking_pause(s,true)) continue;
+        if (timers) xrt_single_timer_step(s,!s->first && !working && !host_wait);
         if (drive_done(s,until,root)) break;
         XrtTaskResult result={0};
-        XrtSingleTask *done=scalar_take(pool,!s->first,timers,&result);
+        XrtSingleTask *done=scalar_take(pool,!s->first && !host_wait,timers,&result);
         if (done) {
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
@@ -589,7 +597,8 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
                 s->fault=scalar_pool_prepare(s);
                 if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(s));
             } else run_one(s);
-        } else if (!working && !xrt_single_timer_pending(s)) break;
+        } else if (host_wait && blocking_pause(s,false)) continue;
+        else if (!working && !xrt_single_timer_pending(s)) break;
         if (s->unobserved && bound_here(s)) break;
     }
     return s->fault;
@@ -598,7 +607,7 @@ static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,b
     return s->requested_workers>=2 ? drive_scalar_tasks(s,until,root) : drive_single_tasks(s,until,root);
 }
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
-    return s->first || (s->scalar_pool && s->scalar_pool->outstanding);
+    return s->first || (s->scalar_pool && s->scalar_pool->outstanding) || blocking_pending(s);
 }
 typedef struct Drive {
     XrtSingleScheduler *scheduler;
@@ -684,6 +693,7 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     if (!s || s->disposing) return;
+    blocking_dispose(s);
     s->disposing=true;
     if (s->scalar_pool) {
         scalar_pool_destroy(s->billing,s->scalar_pool);

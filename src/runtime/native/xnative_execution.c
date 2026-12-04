@@ -69,6 +69,40 @@ static void bind_execution(const XrtExecutionBinding *binding) {
     xrt_bound_tasks = binding ? binding->tasks : NULL;
 }
 
+XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
+    return (XrtExecutionLoan){.tasks=binding->tasks,.values=binding->tasks->values,
+        .map=binding->map,.host_control=binding->host_control,.temp=binding->temp,
+        .stdout_guard=xrt_stdout_get_guard()};
+}
+
+XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronousRoot run,
+    XrtExecutionCaught caught, void *context, XrtExecutionFailure *failure) {
+    XR_CHECK(loan && loan->tasks && run && caught && failure && !current_execution,
+        "a substitute binds the execution only while it has the lease");
+    jmp_buf target;
+    const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(loan->values),
+        .map=loan->map,.target=&target,.failure=failure,.strings=loan->values,
+        .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
+    const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
+    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){loan->values,loan->map.count});
+    xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
+    bind_execution(&binding);
+    bool completed;
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        completed = true;
+    } else {
+        loan->tasks->native_cancel_mask = false;
+        completed = caught(context,failure);
+    }
+    bind_execution(NULL);
+    xrt_stdout_set_guard(previous_stdout.guard,previous_stdout.context);
+    (void)xrt_value_root_bind(previous_values);
+    return completed;
+}
+
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot run,
     void *context, XrtExecutionFailure *failure) {
     if (!current_execution) {

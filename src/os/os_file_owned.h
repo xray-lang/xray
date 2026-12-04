@@ -30,6 +30,14 @@ typedef enum XrOsFileAction {
     XR_OS_FILE_WRITE,
     XR_OS_FILE_FLUSH
 } XrOsFileAction;
+/* A synchronous observer brackets a potentially blocking native call on the
+ * calling thread. It must return normally from both callbacks. Its context is
+ * borrowed for the call and is never stored in the resulting owner. */
+typedef struct XrOsBlockingObserver {
+    void *context;
+    void (*begin)(void *);
+    void (*end)(void *);
+} XrOsBlockingObserver;
 typedef struct XrOsFileRequest {
     XrOsFileAction action;
     const char *path;
@@ -58,6 +66,12 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_read_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, XrOsFileOwner *owner, bool *opened);
 XR_FUNC XrOsIoStatus xr_os_io_file_open_write_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, bool append, XrOsFileOwner *owner, bool *opened);
+/* Only OPEN_READ and OPEN_WRITE are supported. A non-null observer requires
+ * both callbacks. They bracket the native open after its allocation and path
+ * conversion, and before ownership publication and cleanup. */
+XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory,
+    XrOsPathSpan path, XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened,
+    const XrOsBlockingObserver *observer);
 /* Checks positive-length read authority without allocating or entering the OS. */
 XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner);
 /* Performs one read at the owner's current position. Short reads return the
@@ -66,12 +80,18 @@ XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner);
  * is published only on OK. The provider borrows the buffer until return. */
 XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
     size_t capacity, size_t *received);
+/* The observer brackets only the native transfer. Zero-length requests and
+ * requests rejected before any OS call do not invoke it. */
+XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *bytes,
+    size_t capacity, size_t *received, const XrOsBlockingObserver *observer);
 /* Writes once at the owner's current position, or appends on an append owner.
  * The span is borrowed until return. OK reports actual progress, including a
  * short write. A zero-length span needs no transfer. Positive writes on read
  * owners return IO. Errors preserve written. */
 XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
     size_t length, size_t *written);
+XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const uint8_t *bytes,
+    size_t length, size_t *written, const XrOsBlockingObserver *observer);
 /* Retires a synchronous owner when the OS consumes its handle. Windows close
  * failures retain a live handle for another close-only attempt. Unix close
  * errors can consume the descriptor and must never replay close. */
