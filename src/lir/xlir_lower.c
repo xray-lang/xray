@@ -1644,14 +1644,27 @@ static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     return false;
 }
 
+static bool lower_invoke_payloadless_enum(const Lower *c, XrXirType type) {
+    if (!xr_xir_type_is_enum(c->source->types, type)) return false;
+    const XrLirRecordField *fields = NULL;
+    const XrLirSumVariant *variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    return xr_lir_sum_variants(c->module, lower_type(c, type),
+        &fields, &field_count, &variants, &variant_count) && !field_count && variant_count;
+}
+
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
     if (call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count ||
         call->targets[0] == call->targets[1]) return false;
     const XrXirFunction *callee = &c->source->functions[call->immediate];
     XrLirType result = lower_type(c,call->type);
+    /* An empty error bound uses the ordinary CALL result path. This includes
+     * declaration defaults and function calls evaluated inside the arguments. */
+    bool enum_result = lower_empty_error(callee->error_type) &&
+        lower_invoke_payloadless_enum(c, call->type);
     if ((!callee->block_count && !xir_strict_utf8_callable(c->source, (uint32_t)call->immediate)) ||
-        !xr_lir_internal_invoke_result_type(c->module,result) ||
+        (!enum_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
         call->type != callee->result || call->args[1] != callee->parameter_count ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
@@ -1666,6 +1679,13 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                     callee->consume_parameter_count,a) != XR_PARAM_READ) return false;
             if (argument < f->parameter_count && xr_xir_declared_parameter_mode(types,type,
                 f->consume_parameters,f->consume_parameter_count,argument) != XR_PARAM_READ) return false;
+            continue;
+        }
+        if (lower_invoke_payloadless_enum(c, type)) {
+            uint32_t argument = f->operands[call->args[0] + a];
+            if (xr_xir_operand_type(f, argument) != type ||
+                xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                    callee->consume_parameter_count, a) != XR_PARAM_READ) return false;
             continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);

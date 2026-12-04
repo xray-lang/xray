@@ -1,0 +1,21 @@
+enum Policy { Reject, Ignore }
+enum Fault { Bad }
+
+fn choose(text: string) throws(Fault) -> Policy {
+    if (text == "") { throw Fault.Bad }
+    return Policy.Ignore
+}
+
+fn show(text: string) {
+    try {
+        const policy = choose(text)
+        if (policy == Policy.Ignore) { print("ignore") }
+    } catch (Fault.Bad) {
+        print("bad")
+    } catch (error: Fault) {
+        print("unexpected")
+    }
+}
+
+show("0")
+show("")
