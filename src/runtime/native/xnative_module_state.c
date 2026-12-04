@@ -127,6 +127,14 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
     uint32_t ticket = atomic_load_explicit(&state->published_at[slot], memory_order_relaxed);
     return ticket && ticket <= atomic_load_explicit(&state->committed_publications, memory_order_acquire);
 }
+/* A published immutable slot keeps its bytes until every worker borrow has
+ * drained, and its owners carry shared counts, so readers on different
+ * threads need no common exclusion. Each thread still guards its own nested
+ * place operations with its own flag. */
+static XR_THREAD_LOCAL bool module_reader_busy;
+static bool module_shared_read(const XrtModuleRef *reference) {
+    return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
+}
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
     const XrtModuleRef *reference = context;
     if (!xrt_module_reference_ready(reference) || action == XRT_PLACE_MOVE_FROM) return XRT_MANAGED_ARGUMENT;
@@ -142,7 +150,8 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
     const XrtValuePlanSpec *spec = &module_slot_type(state, reference->slot)->spec;
     if (leaf >= spec->owned_count) return XRT_MANAGED_ARGUMENT;
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
-        spec->owned_offsets[leaf]), &state->busy, module_binding_guard, (void *)reference, NULL};
+        spec->owned_offsets[leaf]), module_shared_read(reference) ? &module_reader_busy : &state->busy,
+        module_binding_guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
 }
 
@@ -533,6 +542,16 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
         state->modules[spec->module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
+    /* Any worker may copy an immutable member, so its graph switches to
+     * shared counts before the slot becomes visible. */
+    const ModuleType *type = module_slot_type(state, slot);
+    status = xrt_value_publish(type->plan, module_payload(state, slot), state->billing);
+    if (status != XRT_MANAGED_OK) {
+        state->busy = true;
+        xrt_value_drop(type->plan, module_payload(state, slot));
+        state->busy = false;
+        return status;
+    }
     module_commit_slots(state, slot, 1, spec->module);
     return XRT_MANAGED_OK;
 }
@@ -612,6 +631,15 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *stat
         xrt_managed_drop(owners[0]);
         return XRT_MANAGED_REFCOUNT;
     }
+    /* Workers copy these endpoints too. Publication only changes the sign of
+     * a count, so a failure leaves both still owned here. */
+    XrtManagedStatus status = xrt_managed_publish(state->billing, owners[0]);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_publish(state->billing, owners[1]);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(owners[1]);
+        xrt_managed_drop(owners[0]);
+        return status;
+    }
     for (uint32_t n = 0; n < 2; ++n) {
         memcpy(module_payload(state, first + n), &owners[n], sizeof(owners[n]));
     }
@@ -643,7 +671,9 @@ XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *reference, const 
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *empty) {
-    if (!xrt_module_reference_ready(reference) || reference->state->busy) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_ARGUMENT;
+    bool shared = module_shared_read(reference);
+    if (!shared && reference->state->busy) return XRT_MANAGED_ARGUMENT;
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     if ((!empty && type->spec.size) || (uintptr_t)empty % type->spec.alignment ||
@@ -653,6 +683,9 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
         memcpy(&owner, (uint8_t *)empty + type->spec.owned_offsets[i], sizeof(owner));
         if (owner) return XRT_MANAGED_ARGUMENT;
     }
+    /* A published immutable member was validated when it was stored and
+     * never changes; copy it in place rather than through shared scratch. */
+    if (shared) return xrt_value_copy_empty(type->plan, module_payload(state, reference->slot), empty);
     state->busy = true;
     XrtManagedStatus status = module_prepare_copy(state, type, module_payload(state, reference->slot));
     if (status == XRT_MANAGED_OK) {
