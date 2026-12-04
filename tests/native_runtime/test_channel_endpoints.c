@@ -5,6 +5,7 @@
  */
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_string_backing_ops.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_value.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
@@ -166,6 +167,27 @@ static void select_send(Fixture *f) {
     xrt_managed_drop(p.sender);
 }
 
+static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
+    XrtChannelPair pair = make_pair(f, plan, 1);
+    XrtValueRoot values = {0};
+    XrtSingleScheduler scheduler = {.values=&values};
+    XrtChannelI64Wait wait = {0};
+    XrtBillingStats before = xrt_billing_owner_stats(f->billing);
+
+    xrt_billing_owner_fail_after(f->billing, 0);
+    XrtChannelStringResult sent = xrt_channel_string_begin(&scheduler, pair.sender, true, text, &wait, 0);
+    CHECK(!sent.tag && !sent.value && !wait.ready && !wait.operation && !scheduler.last_id);
+    OK(xrt_channel_close(pair.sender));
+    XrtChannelStringResult received = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    CHECK(!received.tag && received.value == text && !wait.ready && !wait.operation && !scheduler.last_id);
+    xrt_managed_drop(received.value);
+    XrtChannelStringResult closed = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    CHECK(closed.tag == 3 && !closed.value && !wait.ready && !wait.operation && !scheduler.last_id);
+    xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
+    check_usage(f, before);
+    drop_pair(pair);
+}
+
 static void owned_payload(Fixture *f) {
     XrtBackingTypes types = {0};
     XrtManagedRoot *root = NULL;
@@ -181,6 +203,7 @@ static void owned_payload(Fixture *f) {
     OK(xrt_managed_frame_enter(root, 1, &frame));
     OK(xrt_string_backing_create(frame, 0, &types, "owned", 5, 0));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
+    ready_string_exchange(f, plan, text);
 
     XrtChannelPair p = make_pair(f, plan, 1);
     XrtChannelArm input = {XRT_CHANNEL_ARM_SEND, p.sender, plan, &text};

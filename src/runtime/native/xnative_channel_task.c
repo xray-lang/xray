@@ -433,6 +433,18 @@ static XrtChannelStringResult channel_string_begin(XrtSingleScheduler *scheduler
         if (answer.tag == 1) answer.tag = 2;
         return answer;
     }
+    if (!ms) {
+        XrtChannelStringResult answer = {0};
+        XrtChannelResult outcome;
+        XrtManagedStatus status = sending ? xrt_channel_try_send(endpoint, plan, &value, &outcome) :
+            xrt_channel_try_recv(endpoint, plan, &answer.value, &outcome);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+        if (outcome != XRT_CHANNEL_FULL && outcome != XRT_CHANNEL_EMPTY) {
+            answer.tag = (uint32_t)xrt_channel_i64_outcome(sending, outcome, 0, source).tag;
+            return answer;
+        }
+        /* Registration retries under the queue lock before it can park. */
+    }
     XrtChannelTaskWait wait = {0};
     XrtManagedStatus status = channel_task_wait(scheduler, endpoint, plan, sending ? &value : NULL, sending, ms, &wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
