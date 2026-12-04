@@ -1039,7 +1039,9 @@ set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/lexical-string.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/number-decoding.xr")
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/number-decoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-decoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/number-document.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
     list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")

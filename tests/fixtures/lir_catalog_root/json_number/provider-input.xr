@@ -1,0 +1,11 @@
+export fn integral() throws(JSON.ParseError) -> i64 {
+    return try JSON.parse<i64>("42")
+}
+
+export fn tiny() throws(JSON.ParseError) -> f64 {
+    return try JSON.parse<f64>("-1e-400", unknown: JSON.UnknownFields.Ignore)
+}
+
+export fn overflows() throws(JSON.ParseError) -> f64 {
+    return try JSON.parse<f64>("1e309")
+}

@@ -13,6 +13,7 @@
 #include "xxir_comptime_construction.inc.c"
 #include "../shared/xr_utf8_core.h"
 #include "xxir_constant_key.h"
+#include "xxir_json_codec_selection.inc.c"
 typedef struct ConstructionUtf8Read {
     XrCompileRequestControl *control;
     XrXirStatus status;
@@ -255,7 +256,15 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
     status=construction_materialization_shape(types,construction->materializations,construction->materialization_count,control);
     if (status==XR_XIR_OK) status=comptime_storage_shape(context,&construction->comptime,control);
     if (status==XR_XIR_OK) status=construction_returns_shape(types,&construction->borrow_returns,control);
-    return status==XR_XIR_OK?construction_slots_shape(context,&construction->slots,control):status;
+    if (status != XR_XIR_OK) return status;
+    const XrXirJsonCodecSite *number = &construction->json_number;
+    if (construction->has_json_number) {
+        if (number->caller == number->integer_reader || number->caller == number->float_reader ||
+            number->integer_reader == number->float_reader) return XR_XIR_BAD_STRUCTURE;
+    } else if (number->caller || number->instruction || number->integer_reader || number->float_reader) {
+        return XR_XIR_BAD_STRUCTURE;
+    }
+    return construction_slots_shape(context,&construction->slots,control);
 }
 static XrXirStatus construction_compare_rows(
     const XrXirConstruction *left,const XrXirConstruction *right,bool *same,XrCompileRequestControl *control) {
@@ -289,6 +298,14 @@ static XrXirStatus construction_compare_rows(
 }
 static XrXirStatus construction_compare_bindings(
     const XrXirConstruction *left,const XrXirConstruction *right,bool *same,XrCompileRequestControl *control) {
+    if (left->has_json_number) {
+        const XrXirJsonCodecSite *a = &left->json_number, *b = &right->json_number;
+        if (a->caller != b->caller || a->instruction != b->instruction ||
+            a->integer_reader != b->integer_reader || a->float_reader != b->float_reader) {
+            *same = false;
+            return XR_XIR_OK;
+        }
+    }
     uint32_t progress=0;
     for (uint32_t r=0;r<left->borrow_returns.count;++r) {
         XrXirStatus status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
@@ -334,6 +351,7 @@ XR_FUNC XrXirStatus xir_construction_compare(const XrXirCompileContext *context,
     if (status!=XR_XIR_OK) return status;
 
     bool equal=left->count==right->count && left->slots.count==right->slots.count &&
+        left->has_json_number==right->has_json_number &&
         left->borrow_returns.count==right->borrow_returns.count &&
         left->materialization_count==right->materialization_count &&
         left->comptime.site_count==right->comptime.site_count &&
@@ -351,11 +369,40 @@ XR_FUNC XrXirStatus xir_construction_clone(const XrXirCompileContext *context,
     XrXirConstructionSpec input={source?source->rows:NULL,source?source->count:0,
         source?source->materializations:NULL,source?source->materialization_count:0,
         source?&source->comptime:NULL,source?&source->borrow_returns:NULL};
-    return status == XR_XIR_OK ? xr_xir_compile_construction_new_v6(context,types,&input,&source->slots,output,control) : status;
+    if (status != XR_XIR_OK || !output || *output) return status != XR_XIR_OK ? status : XR_XIR_BAD_STRUCTURE;
+    XrXirConstruction *owned = NULL;
+    status = xr_xir_compile_construction_new_v6(context,types,&input,&source->slots,&owned,control);
+    if (status == XR_XIR_OK) {
+        owned->json_number = source->json_number;
+        owned->has_json_number = source->has_json_number;
+        *output = owned;
+    }
+    return status;
 }
+XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,
+    XrXirJsonCodecSite site) {
+    if (!construction || construction->has_json_number || site.caller == site.integer_reader ||
+        site.caller == site.float_reader || site.integer_reader == site.float_reader)
+        return XR_XIR_BAD_STRUCTURE;
+    construction->json_number = site;
+    construction->has_json_number = true;
+    return XR_XIR_OK;
+}
+
+XR_FUNC const XrXirJsonCodecSite *xir_json_codec_site(const XrXirConstruction *construction) {
+    return construction && construction->has_json_number ? &construction->json_number : NULL;
+}
+
+XR_FUNC const XrXirJsonCodecSite *xir_json_codec_site_at(const XrXirConstruction *construction,
+    uint32_t caller, uint32_t instruction) {
+    const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
+    return site && site->caller == caller && site->instruction == instruction ? site : NULL;
+}
+
 XR_FUNC XrXirStatus xir_construction_lower(const XrXirCompileContext *context,
     const XrXirTypes *types,const XrXirConstruction *source,XrXirConstruction **output, XrCompileRequestControl *control) {
-    if (!source || source->comptime.site_count || source->comptime.binding_count) return XR_XIR_BAD_STRUCTURE;
+    if (!source || source->comptime.site_count || source->comptime.binding_count || source->has_json_number)
+        return XR_XIR_BAD_STRUCTURE;
     XrXirConstructionSpec input={NULL,0,source->materializations,source->materialization_count,NULL,&source->borrow_returns};
     return xr_xir_compile_construction_new_v6(context,types,&input,&source->slots,output,control);
 }

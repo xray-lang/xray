@@ -173,6 +173,7 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
             source_text_same(scan->ctx, node, member->object->as.variable.name, "JSON")) {
             if (source_json_enum_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;
+            if (source_text_same(scan->ctx, node, member->name, "parse")) scan->json_owners |= SOURCE_JSON_NUMBER | SOURCE_JSON_TYPES;
             if (source_json_inspector(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_INSPECTION;
             scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         }

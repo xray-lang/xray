@@ -447,8 +447,8 @@ static bool storage_write(XrXirOp op) {
 
 static bool storage_execution(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_CALL_INDIRECT ||
-        op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_INVOKE || op == XR_XIR_INVOKE_DEFAULT ||
-        op == XR_XIR_INVOKE_INDIRECT || op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_CLEANUP_ERROR ||
+        op == XR_XIR_CALL_REQUIREMENT || xr_xir_op_is_call_invoke(op) ||
+        op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_CLEANUP_ERROR ||
         op == XR_XIR_RETURN || op == XR_XIR_THROW;
 }
 

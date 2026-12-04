@@ -20,7 +20,8 @@ enum {
     SOURCE_JSON_TYPES = 1,
     SOURCE_JSON_SYNTAX = 2,
     SOURCE_JSON_INSPECTION = 4,
-    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION,
+    SOURCE_JSON_NUMBER = 8,
+    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION | SOURCE_JSON_NUMBER,
 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
@@ -273,9 +274,12 @@ static bool source_json_discover(SourceContext *ctx) {
     unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
     if (!consumers) return false;
     unsigned used = 0;
+    bool number_present = false;
     int index = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &ctx->graph->specs[i];
+        if (source_text_same(ctx, NULL, spec->canonical,
+                "stdlib-module-v1:module=4:json:path=23:" XR_XIR_JSON_NUMBER_DOCUMENT)) number_present = true;
         if (source_text_same(ctx, NULL, spec->canonical, xir_json_types_canonical)) {
             if (index >= 0)
                 return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is ambiguous");
@@ -304,8 +308,19 @@ static bool source_json_discover(SourceContext *ctx) {
         consumers[i] = scan.json_owners;
         used |= scan.json_owners;
     }
+    if (number_present || (used & SOURCE_JSON_NUMBER)) {
+        if (!source_attach_json_file_owner(ctx, consumers, count, SOURCE_JSON_NUMBER,
+                XR_XIR_JSON_NUMBER_DOCUMENT, &ctx->json_number_module)) return false;
+        used |= SOURCE_JSON_TYPES;
+    }
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
+    if (ctx->json_number_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_number_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON number reader requires its enum declarations");
+    }
     if ((used & SOURCE_JSON_SYNTAX) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_SYNTAX, "json/syntax.xr", &ctx->json_syntax_module)) return false;
     if ((used & SOURCE_JSON_INSPECTION) && !source_attach_json_file_owner(ctx, consumers, count,

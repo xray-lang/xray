@@ -1,0 +1,2 @@
+print(try! JSON.parse<i64>("1"))
+print(try! JSON.parse<f64>("-1e-400"))

@@ -52,8 +52,13 @@ static bool literal_construction(SourceContext *ctx,const XrXirConstruction *ori
     XrXirComptimeTable table={0};
     if (!literal_site_bind(ctx,original,binding,site,&table)) return false;
     XrXirConstructionSpec input={original->rows,original->count,all,before+added,&table,&original->borrow_returns};
+    XrXirConstruction *owned = NULL;
     XrXirStatus status=xr_xir_compile_construction_new_v6(&ctx->compile,&ctx->types,&input,
-        xr_xir_compile_construction_slots(original),&ctx->construction,ctx->request);
+        xr_xir_compile_construction_slots(original),&owned,ctx->request);
+    const XrXirJsonCodecSite *number = xir_json_codec_site(original);
+    if (status == XR_XIR_OK && number) status = xir_json_codec_site_attach(owned, *number);
+    if (status == XR_XIR_OK) ctx->construction = owned;
+    else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"literal construction receiving failed");
 }
 static XrXirStatus literal_check(SourceContext *ctx,const XrXirArtifact *original,const XirLiteralBinding *binding,

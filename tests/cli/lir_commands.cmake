@@ -165,6 +165,14 @@ add_test(NAME test_lir_cli_invoke_try_propagate
 set_tests_properties(test_lir_cli_invoke_try_propagate PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_json_parse_numbers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/json_parse_numbers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-json-parse-numbers)
+set_tests_properties(test_lir_cli_json_parse_numbers PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
 add_test(NAME test_lir_cli_invoke_try_optional
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

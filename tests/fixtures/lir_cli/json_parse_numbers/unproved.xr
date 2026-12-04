@@ -1,0 +1,3 @@
+fn decode<T>(text: string) -> T {
+    return try! JSON.parse<T>(text)
+}

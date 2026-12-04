@@ -1,0 +1,13 @@
+import "std/time/catalog_count" as provider
+
+print(try! provider.integral())
+print(try! provider.tiny())
+var caught = false
+try {
+    provider.overflows()
+} catch (error: JSON.ParseError) {
+    assert(error == JSON.ParseError.OutOfRange)
+    caught = true
+}
+assert(caught)
+print("OutOfRange")

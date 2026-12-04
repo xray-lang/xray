@@ -265,3 +265,7 @@ XR_XIR_OP(TASK_IS_MAIN,7,BOOL,0,0,0)
 /* Borrows the input Task and duration. Type is the checked business-error
  * bound. A queued timer contender starts the deadline on its own entry. */
 XR_XIR_OP(TASK_TIMEOUT,7,ERROR_BOUND,2,2,1)
+
+/* A Checked number decoder uses one READ operand and two ordinary invoke
+ * successors. Specialization selects its verified closed reader. */
+XR_XIR_OP(INVOKE_JSON_NUMBER,3,CALL,0,2,1)

@@ -18,6 +18,7 @@
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
 #include "xxir_defaults_internal.h"
+#include "xxir_json_codec_selection.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
@@ -474,6 +475,15 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         /* Every nongeneric method is already interned in the ordinary
          * prefix. The complete closed table rederives dynamic candidates. */
         op->immediate=c->ordinary[op->immediate];return true;
+    }
+    if (op->op == XR_XIR_INVOKE_JSON_NUMBER) {
+        const XrXirJsonCodecSite *site = xir_json_codec_site_at(
+            c->source_artifact->construction, instance.declaration, i);
+        uint32_t reader;
+        c->diagnostic.status = xir_json_codec_select_number(site, op->type, &reader);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        op->op = XR_XIR_INVOKE;
+        op->immediate = reader;
     }
     if (!xr_xir_op_uses_type_arguments(op->op)) return true;
     uint32_t count = op->type_arguments[1];

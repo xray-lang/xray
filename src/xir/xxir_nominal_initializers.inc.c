@@ -114,6 +114,22 @@ XR_FUNC XrXirStatus xir_construction_verify(
     if (shape!=XR_XIR_OK) return shape;
     shape=xir_borrow_returns_verify(context,m,construction,control);
     if (shape!=XR_XIR_OK) return shape;
+    if (construction->has_json_number) {
+        if (m->stage == XR_XIR_LOWERED || xir_effect_evidence_is_closed(m)) return XR_XIR_BAD_STRUCTURE;
+        const XrXirJsonCodecSite *site = &construction->json_number;
+        shape = xir_json_codec_site_signature(m, site);
+        if (shape == XR_XIR_OK) shape = xir_json_codec_site_default(context, m, site);
+        if (shape != XR_XIR_OK) return shape;
+        const XrXirFunction *function = &m->functions[site->caller];
+        const XrXirInstruction *call = &function->instructions[site->instruction];
+        if (call->op != XR_XIR_INVOKE_JSON_NUMBER || call->type != function->result ||
+            call->immediate || call->type_arguments[0] || call->type_arguments[1] ||
+            call->targets[0] >= function->block_count || call->targets[1] >= function->block_count ||
+            call->targets[0] == call->targets[1] || call->args[1] != 1 ||
+            !function->operands || call->args[0] >= function->operand_count ||
+            function->operands[call->args[0]] != 0)
+            return XR_XIR_BAD_STRUCTURE;
+    }
     const XrXirNominalTable *table = m->types ? m->types->nominals : NULL;
     if (!table || m->stage == XR_XIR_LOWERED) return XR_XIR_OK;
     if (table->count && !table->declarations) return XR_XIR_BAD_STRUCTURE;

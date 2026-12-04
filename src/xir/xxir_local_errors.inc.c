@@ -114,6 +114,10 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
     if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) {
         if (op->immediate<0 || (uint64_t)op->immediate>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
         target=(uint32_t)op->immediate;
+    } else if (op->op==XR_XIR_INVOKE_JSON_NUMBER) {
+        /* Structural admission proves both readers have the source bound. */
+        *output=cfg->head.error_type;
+        return XR_XIR_OK;
     } else if (op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_INVOKE_DEFAULT) {
         const uint32_t *identity=xr_xir_default_identity(op);const XrXirDefaultBinding *binding=NULL;
         XirMetadataDomain domain=xir_metadata_domain_from_module(cfg->input);

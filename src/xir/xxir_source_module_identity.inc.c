@@ -25,8 +25,11 @@ static const char *source_declaration_module_name(SourceContext *ctx,const XrMod
     bool json_inspection=ctx->json_inspection_module && ctx->graph &&
         ctx->json_inspection_module<=(uint32_t)ctx->graph->spec_count &&
         spec==&ctx->graph->specs[ctx->json_inspection_module-1];
+    bool json_number=ctx->json_number_module && ctx->graph &&
+        ctx->json_number_module<=(uint32_t)ctx->graph->spec_count &&
+        spec==&ctx->graph->specs[ctx->json_number_module-1];
     if(!ctx->module_scope || spec->representation==XR_MODULE_CHECKED_HISTORY || prelude ||
-        json_types || json_syntax || json_inspection)
+        json_types || json_syntax || json_inspection || json_number)
         return spec->canonical;
     size_t scope=0,canonical=0;
     if(!source_text_length(ctx,NULL,ctx->module_scope,&scope) ||

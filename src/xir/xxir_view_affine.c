@@ -51,7 +51,7 @@ static uint32_t affine_flags(const AffineCheck *a,XrXirType type) {
 static bool affine_owner(const AffineCheck *a,uint32_t value) {
     if (value>=a->function->parameter_count) {
         XrXirOp op=a->function->instructions[value-a->function->parameter_count].op;
-        if (op==XR_XIR_INVOKE || op==XR_XIR_INVOKE_INDIRECT || op==XR_XIR_INVOKE_DEFAULT) return false;
+        if (xr_xir_op_is_call_invoke(op)) return false;
     }
     return affine_flags(a,xr_xir_operand_type(a->function,value))!=0;
 }
@@ -129,8 +129,8 @@ static XrXirStatus affine_reachable(AffineCheck *a) {
     return XR_XIR_OK;
 }
 static bool affine_call(XrXirOp op) {
-    return op==XR_XIR_CALL || op==XR_XIR_CALL_INDIRECT || op==XR_XIR_INVOKE || op==XR_XIR_INVOKE_INDIRECT ||
-        op==XR_XIR_CALL_DEFAULT || op==XR_XIR_INVOKE_DEFAULT || op==XR_XIR_CALL_REQUIREMENT;
+    return op==XR_XIR_CALL || op==XR_XIR_CALL_INDIRECT || op==XR_XIR_CALL_DEFAULT ||
+        op==XR_XIR_CALL_REQUIREMENT || xr_xir_op_is_call_invoke(op);
 }
 static uint32_t affine_operands(const AffineCheck *a,const XrXirInstruction *op) {
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->module->types,op->type)) return 0;

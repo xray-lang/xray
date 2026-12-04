@@ -13,6 +13,7 @@
 #include "xxir_constraints.h"
 #include "xxir_type_match_internal.h"
 #include "xxir_defaults_internal.h"
+#include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_interface_members.h"
@@ -293,6 +294,21 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
         for (uint32_t i = 0; i < from->instruction_count; ++i) {
             const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
             c->diagnostic->instruction = i;
+            XrXirInstruction invocation;
+            if (a->op == XR_XIR_INVOKE_JSON_NUMBER) {
+                const XrXirArtifact *owner = c->instance->source;
+                if (!owner || &owner->module != c->source || origin->argument_count != 1 ||
+                    a->type != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE || a->immediate ||
+                    a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
+                const XrXirJsonCodecSite *site = xir_json_codec_site_at(owner->construction, origin->function, i);
+                uint32_t reader;
+                XrXirStatus status = xir_json_codec_select_number(site, origin->arguments[0], &reader);
+                if (status != XR_XIR_OK) return status;
+                invocation = *a;
+                invocation.op = XR_XIR_INVOKE;
+                invocation.immediate = reader;
+                a = &invocation;
+            }
             XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
                 provenance_lowered_op(c->destination->types, to, a->op, b) : a->op;
             if (expected != b->op || (a->op != XR_XIR_INVOKE_DEFAULT &&

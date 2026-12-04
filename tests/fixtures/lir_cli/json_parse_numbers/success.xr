@@ -1,0 +1,84 @@
+fn forward<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return try JSON.parse<T>(text)
+}
+fn integer(text: string) throws(JSON.ParseError) -> i64 { return try forward<i64>(text) }
+fn floating(text: string) throws(JSON.ParseError) -> f64 { return try forward<f64>(text) }
+fn namedPolicy() throws(JSON.ParseError) -> i64 {
+    return try JSON.parse<i64>(text: (noteText() ? "17" : "71"), unknown: getPolicy())
+}
+fn explicitReject() throws(JSON.ParseError) -> i64 {
+    return try JSON.parse<i64>("23", unknown: JSON.UnknownFields.Reject)
+}
+fn explicitIgnore() throws(JSON.ParseError) -> f64 {
+    return try JSON.parse<f64>("2.5", unknown: JSON.UnknownFields.Ignore)
+}
+
+var trace:i64 = 0
+fn noteText() -> bool { trace = trace * 10 + 1; return true }
+fn getPolicy() -> JSON.UnknownFields { trace = trace * 10 + 2; return JSON.UnknownFields.Ignore }
+
+const min = try! integer(" -9223372036854775808 ")
+assertEqual(min, -9223372036854775807 - 1)
+print(min)
+const max = try! integer("9223372036854775807")
+assertEqual(max, 9223372036854775807)
+print(max)
+const half = try! floating(" 1.25 ")
+assertEqual(half, 1.25)
+print(half)
+const named = try! namedPolicy()
+assertEqual(named, 17)
+assertEqual(trace, 12)
+print(named)
+print(trace)
+const reject = try! explicitReject()
+assertEqual(reject, 23)
+print(reject)
+const ignore = try! explicitIgnore()
+assertEqual(ignore, 2.5)
+print(ignore)
+const negative = try! floating("-1e-400")
+assertEqual(string(negative), "-0.0")
+print(negative)
+const positive = try! floating("1e-400")
+assertEqual(string(positive), "0.0")
+print(positive)
+fn show(error:JSON.ParseError, expected:JSON.ParseError) {
+    assert(error == expected)
+    if (error == JSON.ParseError.InvalidSyntax) { print("InvalidSyntax") }
+    if (error == JSON.ParseError.TypeMismatch) { print("TypeMismatch") }
+    if (error == JSON.ParseError.OutOfRange) { print("OutOfRange") }
+}
+var caught0=false
+try { integer("1.0") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.TypeMismatch); caught0=true }
+assert(caught0)
+var caught1=false
+try { integer("1e0") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.TypeMismatch); caught1=true }
+assert(caught1)
+var caught2=false
+try { integer("1e309") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.TypeMismatch); caught2=true }
+assert(caught2)
+var caught3=false
+try { integer("9223372036854775808") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.OutOfRange); caught3=true }
+assert(caught3)
+var caught4=false
+try { integer("-9223372036854775809") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.OutOfRange); caught4=true }
+assert(caught4)
+var caught5=false
+try { integer("1e+") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.InvalidSyntax); caught5=true }
+assert(caught5)
+var caught6=false
+try { floating("true") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.TypeMismatch); caught6=true }
+assert(caught6)
+var caught7=false
+try { floating("1e309 junk") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.InvalidSyntax); caught7=true }
+assert(caught7)
+var caught8=false
+try { floating("1e309") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.OutOfRange); caught8=true }
+assert(caught8)
+var caught9=false
+try { floating("-1e309") } catch (error:JSON.ParseError) { show(error, JSON.ParseError.OutOfRange); caught9=true }
+assert(caught9)
+const after = try! integer("42")
+assertEqual(after, 42)
+print(after)

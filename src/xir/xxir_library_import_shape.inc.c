@@ -6,7 +6,19 @@
 #include "xxir_types.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_construction.h"
+#include "xxir_json_codec_selection.h"
 #include "xxir_library_governed.inc.c"
+
+static XrXirStatus xir_library_range_text_verify(const XrXirModule *module, uint32_t function);
+
+static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t function,
+    XrCompileRequestControl *control) {
+    XirStringableRead read = xir_stringable_read(control);
+    if (xir_stringable_text_helper(module, function, &read)) return XR_XIR_OK;
+    if (read.status != XR_XIR_OK) return read.status;
+    return xir_library_range_text_verify(module, function);
+}
+
 /* This is an import subset, not a replacement for Checked verification.
  * Member and witness metadata below enter the same common verifiers. Complex
  * body operations and native state remain closed. Nominal metadata retains its kind. */
@@ -36,6 +48,7 @@ static bool library_catalog_local_instruction(XrXirOp op) {
     case XR_XIR_INVOKE_RESULT:
     case XR_XIR_INVOKE_ERROR:
     case XR_XIR_ERROR_ERASE:
+    case XR_XIR_ERROR_NARROW:
     case XR_XIR_THROW:
     case XR_XIR_INDEX_CHECK: /* two local scalar reads; common verification owns bounds shape */
     case XR_XIR_RETURN:
@@ -364,14 +377,18 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
 
             const XrXirInstruction *op=&fn->instructions[i];
             if (op->op==XR_XIR_TO_STRING) {
-                XirStringableRead read=xir_stringable_read(NULL);
-                if (!xir_stringable_text_helper(m,f,&read)) return XR_XIR_BAD_STAGE;
+                status = library_catalog_to_string(m, f, NULL);
+                if (status != XR_XIR_OK) return status;
+                continue;
+            }
+            if (op->op == XR_XIR_INVOKE_JSON_NUMBER) {
+                if (!xir_json_codec_site_at(construction, f, i)) return XR_XIR_BAD_STRUCTURE;
                 continue;
             }
             if (!library_catalog_local_instruction(op->op) &&
                 op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_GO && op->op!=XR_XIR_GO_MAIN &&
                 op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op!=XR_XIR_GENERATOR_NEW &&
-                op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT &&
+                op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT && op->op!=XR_XIR_ERROR_IS &&
                 op->op!=XR_XIR_CONST_STRING && op->op!=XR_XIR_MAP_LITERAL && op->op!=XR_XIR_SLOT_LOAD &&
                 op->op!=XR_XIR_SLOT_INIT && op->op!=XR_XIR_SLOT_STORE &&
                 op->op!=XR_XIR_SLOT_PLACE && op->op!=XR_XIR_SLOT_GROUP_INIT)

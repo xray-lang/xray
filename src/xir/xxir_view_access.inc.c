@@ -727,7 +727,8 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         return view_access_use(a,&event->before,source,op->op==XR_XIR_VIEW_SET,true,NULL);
     }
     bool call=op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT;
-    bool contract_call=call || op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_INVOKE_DEFAULT || op->op==XR_XIR_CALL_REQUIREMENT;
+    bool contract_call=call || xr_xir_op_is_call_invoke(op->op) ||
+        op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_CALL_REQUIREMENT;
     bool live_call=false;
     if (contract_call) for (uint32_t p=0;p<event->before.count;++p)
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;

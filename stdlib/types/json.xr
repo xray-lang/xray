@@ -2,7 +2,7 @@
 // never a value type; source annotations use JSON.Value or JSON.Object.
 class JSON {
     // @lowered
-    static parse<T>(text: string, unknown?: JSON.UnknownFields) -> T
+    static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError) -> T
     static parseObject(text: string) -> JSON.Object
     static parseValue(text: string) -> JSON.Value
     // @lowered

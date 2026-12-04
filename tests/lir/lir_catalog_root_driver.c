@@ -8,8 +8,14 @@
  */
 #include "lir_catalog_execution.h"
 
+typedef struct CatalogPath {
+    const char *namespace_id;
+    const char *logical;
+} CatalogPath;
+
 static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
-    const char *physical, const char *bound, const char *entry, const char *fixture, bool transitive) {
+    const char *physical, const char *bound, const char *entry, const char *fixture,
+    bool transitive, bool json_number) {
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "time", physical};
     XrXirSourceResult source = {0};
     size_t length = 0;
@@ -19,20 +25,36 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     CHECK(source_check(context, &authority, entry, physical, XR_XIR_LIBRARY, NULL, &text, &source) == XR_XIR_OK);
     xr_free(bytes);
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
-    const char *logical[] = {"time/catalog_count.xr", "time/catalog_leaf.xr"};
-    size_t count = transitive ? 2 : 1;
+    static const CatalogPath time_paths[] = {
+        {"time", "time/catalog_count.xr"},
+        {"time", "time/catalog_leaf.xr"},
+    };
+    static const CatalogPath number_paths[] = {
+        {"time", "time/catalog_count.xr"},
+        {"json", "json/number-document.xr"},
+        {"json", "json/number-decoding.xr"},
+        {"json", "json/float-decoding.xr"},
+        {"json", "json/syntax.xr"},
+        {"json", "json/lexical-string.xr"},
+        {"json", "json/types.xr"},
+        {"prelude", "prelude/builtin_symbols.def"},
+    };
+    const CatalogPath *paths = json_number ? number_paths : time_paths;
+    const size_t number_count = sizeof(number_paths) / sizeof(*number_paths);
+    size_t count = json_number ? number_count : transitive ? 2 : 1;
     CHECK(module && module->declarations && module->declarations->module_count == count);
-    XrXirLibraryModuleInput bindings[2] = {0};
-    XrModuleIdentityAuthority binding_authority = {XR_MODULE_IDENTITY_STDLIB, "time", bound};
+    XrXirLibraryModuleInput bindings[sizeof(number_paths) / sizeof(*number_paths)] = {0};
     for (size_t i = 0; i < count; ++i) {
+        XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
+        XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
         char *canonical = NULL;
-        CHECK(xr_compile_module_identity_from_logical(context->resources, &authority, logical[i],
+        CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
             &canonical) == XR_MODULE_OK);
         for (size_t ordinal = 0; ordinal < count; ++ordinal) {
             const XrXirSourceModule *actual = &module->declarations->modules[ordinal];
             if (actual->name_length == strlen(canonical) &&
                 !memcmp(actual->name, canonical, actual->name_length))
-                bindings[ordinal] = (XrXirLibraryModuleInput){binding_authority, logical[i]};
+                bindings[ordinal] = (XrXirLibraryModuleInput){binding, paths[i].logical};
         }
         xr_compile_resources_free(canonical);
     }
@@ -54,7 +76,7 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     for (size_t i = 0; i < count; ++i)
         CHECK(resources[i].checked && !strcmp(resources[i].authority.physical_root, bound));
     if (transitive) {
-        size_t root_ordinal = !strcmp(resources[0].logical_path, logical[0]) ? 0 : 1;
+        size_t root_ordinal = !strcmp(resources[0].logical_path, time_paths[0].logical) ? 0 : 1;
         CHECK(resources[root_ordinal].dependency_count == 1 &&
             resources[root_ordinal].dependencies[0] == &resources[1 - root_ordinal]);
     }
@@ -62,7 +84,9 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 10 || (argc == 11 && !strcmp(argv[10], "transitive")));
+    bool transitive = argc == 11 && !strcmp(argv[10], "transitive");
+    bool json_number = argc == 11 && !strcmp(argv[10], "json-number");
+    CHECK(argc == 10 || transitive || json_number);
     bool both = !strcmp(argv[1], "both");
     bool vm = both || !strcmp(argv[1], "vm");
     bool native = both || !strcmp(argv[1], "native");
@@ -93,7 +117,7 @@ int main(int argc, char **argv) {
 #endif
 
     XrXirLibraryCatalog *catalog = disk ? NULL :
-        provider_catalog(&context, physical, bound, argv[4], argv[9], argc == 11);
+        provider_catalog(&context, physical, bound, argv[4], argv[9], transitive, json_number);
     char *root = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &root) == XR_OS_IO_OK);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};

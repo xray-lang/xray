@@ -26,7 +26,7 @@ static XrXirStatus source_lexical_flow_edge(void *opaque,const XirInstructionFlo
     bool panic=edge->kind==XIR_INSTRUCTION_FLOW_PANIC;
     bool error=edge->kind==XIR_INSTRUCTION_FLOW_TARGET &&
         (((op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT ||
-           op->op==XR_XIR_INVOKE_DEFAULT) && edge->ordinal==1) ||
+           op->op==XR_XIR_INVOKE_DEFAULT || op->op==XR_XIR_INVOKE_JSON_NUMBER) && edge->ordinal==1) ||
          op->op==XR_XIR_CLEANUP_ERROR || op->op==XR_XIR_THROW);
     uint32_t value=error && (op->op==XR_XIR_CLEANUP_ERROR || op->op==XR_XIR_THROW) ?
         op->args[0] : UINT32_MAX;

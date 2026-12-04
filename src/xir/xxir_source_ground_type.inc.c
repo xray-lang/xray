@@ -109,7 +109,8 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
     if (call) {
         SourceName *json = source_json_callable(ctx, member);
         if (json) {
-            *output = (SourceExpectedType){.present = true, .type = ctx->functions[json->index].result};
+            if (!ctx->generics[json->index].parameter_count)
+                *output = (SourceExpectedType){.present = true, .type = ctx->functions[json->index].result};
             return true;
         }
         if (ctx->diagnostic.status != XR_XIR_OK) return false;

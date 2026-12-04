@@ -1,0 +1,144 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xxir_json_codec_selection.inc.c - Authenticate source-owned reader selection
+ */
+#include "xxir_json_codec_selection.h"
+#include "xxir_nominal.h"
+#include "xxir_prelude_source_internal.h"
+#include "xxir_types.h"
+
+static bool json_codec_text(XrXirLiteral actual, const char *expected) {
+    size_t length = strlen(expected);
+    return actual.bytes && actual.length == length && !memcmp(actual.bytes, expected, length);
+}
+
+static bool json_codec_enum(const XrXirTypes *types, XrXirType type, const char *name) {
+    if (!xr_xir_type_is_enum(types, type) || !types->nominals->declarations) return false;
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (node->nominal.argument_count || node->nominal.field_count) return false;
+    const XrXirNominalDeclaration *row = &types->nominals->declarations[node->nominal.declaration];
+    if (!row->exported || row->parameter_count || row->field_count || row->flags ||
+        !json_codec_text(row->module, xir_json_types_canonical) || !json_codec_text(row->name, name))
+        return false;
+    for (size_t i = 0; i < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++i) {
+        const XirPreludeEnum *schema = &xir_json_enums[i];
+        if (strcmp(schema->name, name)) continue;
+        if (row->variant_count != schema->variant_count || !row->variants) return false;
+        for (uint32_t v = 0; v < row->variant_count; ++v) {
+            if (row->variants[v].field_count || !json_codec_text(row->variants[v].name, schema->variants[v]))
+                return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool json_codec_function(const XrXirModule *module, uint32_t function, uint32_t owner,
+    const char *name) {
+    if (function >= module->function_count || function == module->declarations->entry_function)
+        return false;
+    const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
+    const XrXirFunction *body = &module->functions[function];
+    return identity->module == owner && identity->exported == 1 && !identity->nominal_owner &&
+        !identity->native_callable && !identity->capture_owner && !identity->capture_count &&
+        !identity->cleanup_owner && !identity->method_kind && !identity->test_role &&
+        !(identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST |
+            XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) &&
+        !body->consume_parameter_count && !body->escaping_parameter_count &&
+        body->block_count && body->blocks && body->instruction_count && body->instructions &&
+        json_codec_text((XrXirLiteral){body->name, body->name_length}, name);
+}
+
+static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint32_t owner,
+    XrXirType result, XrXirType error, const char *name) {
+    if (!json_codec_function(module, function, owner, name)) return false;
+    const XrXirFunction *body = &module->functions[function];
+    const XrXirGeneric *generic = &module->generics[function];
+    return body->parameter_count == 1 && body->parameters && body->parameters[0] == XR_XIR_STRING &&
+        body->result == result && body->error_type == error && !generic->parameter_count;
+}
+
+XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
+    const XrXirJsonCodecSite *site) {
+    static const char number_document[] =
+        "stdlib-module-v1:module=4:json:path=23:" XR_XIR_JSON_NUMBER_DOCUMENT;
+    XR_STATIC_ASSERT(sizeof(XR_XIR_JSON_NUMBER_DOCUMENT) - 1 == 23, "the canonical path length must match");
+    if (!site || !module || !module->functions || !module->generics || !module->declarations ||
+        !module->declarations->functions || !module->declarations->modules ||
+        site->caller >= module->function_count)
+        return XR_XIR_BAD_STRUCTURE;
+    uint32_t owner = module->declarations->functions[site->caller].module;
+    if (owner >= module->declarations->module_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirSourceModule *scope = &module->declarations->modules[owner];
+    if (scope->lexical_scope || scope->storage != XR_XIR_MODULE_FRESH_STORAGE ||
+        !json_codec_text((XrXirLiteral){scope->name, scope->name_length}, number_document) ||
+        !json_codec_function(module, site->caller, owner, "jsonParseNumberDocument"))
+        return XR_XIR_BAD_TYPE;
+    const XrXirFunction *body = &module->functions[site->caller];
+    const XrXirGeneric *generic = &module->generics[site->caller];
+    if (site->instruction >= body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+    if (body->parameter_count != 2 || !body->parameters || body->parameters[0] != XR_XIR_STRING ||
+        body->result != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
+        !json_codec_enum(module->types, body->parameters[1], "UnknownFields") ||
+        !json_codec_enum(module->types, body->error_type, "ParseError") ||
+        generic->parameter_count != 1 || !generic->constraints ||
+        xr_xir_binder_kind(generic, 0) != XR_XIR_BINDER_TYPE ||
+        generic->constraints[0].markers != XR_XIR_CONSTRAINT_JSON_DECODABLE ||
+        generic->constraints[0].interface_count ||
+        !json_codec_reader(module, site->integer_reader, owner, XR_XIR_I64,
+            body->error_type, "jsonParseIntegerDocument") ||
+        !json_codec_reader(module, site->float_reader, owner, XR_XIR_F64,
+            body->error_type, "jsonParseFloatDocument"))
+        return XR_XIR_BAD_TYPE;
+    return XR_XIR_OK;
+}
+
+XR_FUNC XrXirStatus xir_json_codec_select_number(const XrXirJsonCodecSite *site,
+    XrXirType result, uint32_t *selected) {
+    if (!site || !selected) return XR_XIR_BAD_STRUCTURE;
+    switch (result) {
+    case XR_XIR_I64:
+        *selected = site->integer_reader;
+        return XR_XIR_OK;
+    case XR_XIR_F64:
+        *selected = site->float_reader;
+        return XR_XIR_OK;
+    default:
+        return XR_XIR_UNSUPPORTED;
+    }
+}
+
+XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *context,
+    const XrXirModule *module, const XrXirJsonCodecSite *site) {
+    const XrXirDeclarations *declarations = module->declarations;
+    if (!declarations->parameter_names) return XR_XIR_BAD_STRUCTURE;
+    const XrXirParameterNames *row = xr_xir_parameter_names_find(declarations,
+        XR_XIR_PARAMETER_FUNCTION, site->caller, 0);
+    if (!row || row->parameter_offset || row->count != 2 || !row->names ||
+        !json_codec_text(row->names[0], "text") || !json_codec_text(row->names[1], "unknown"))
+        return XR_XIR_BAD_STRUCTURE;
+
+    const XrXirDefaultBinding *text = NULL, *unknown = NULL;
+    XrXirStatus status = xr_xir_compile_default_lookup(context, module, site->caller, 0, &text);
+    if (status == XR_XIR_OK)
+        status = xr_xir_compile_default_lookup(context, module, site->caller, 1, &unknown);
+    if (status != XR_XIR_OK) return status;
+    if (text || !unknown || unknown->function >= module->function_count)
+        return XR_XIR_BAD_STRUCTURE;
+
+    /* The canonical enum validated by the signature puts Reject first. */
+    const XrXirFunction *function = &module->functions[unknown->function];
+    if (function->parameter_count || function->result != module->functions[site->caller].parameters[1] ||
+        function->error_type != XR_XIR_NEVER || function->block_count != 1 ||
+        !function->blocks || function->blocks[0].first || function->blocks[0].count != 2 ||
+        function->instruction_count != 2 || !function->instructions)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirInstruction *value = &function->instructions[0], *return_op = &function->instructions[1];
+    return value->op == XR_XIR_ENUM_NEW && value->type == function->result &&
+        !value->immediate && !value->args[0] && !value->args[1] &&
+        return_op->op == XR_XIR_RETURN && !return_op->args[0] ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+}

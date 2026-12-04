@@ -122,12 +122,11 @@ enum { EFFECT_CALL_WORKER_SPAWN = 8, EFFECT_CALL_MAIN_SPAWN = 9 };
 typedef struct EffectCheckCall {
     uint32_t target, first, count, next, instruction, output;
     uint32_t environment;
-    bool has_environment;
     uint32_t type_first, type_count;
-    uint8_t protocol;
-    bool default_result, fixed_effects;
     uint32_t suspend_actuals;
-    bool suspend_projected;
+    XrXirType json_number_result;
+    uint8_t protocol;
+    bool has_environment, default_result, fixed_effects, suspend_projected;
 } EffectCheckCall;
 
 typedef struct EffectCheckSuspendActual {
@@ -227,6 +226,7 @@ typedef struct EffectCheckedRoots {
 typedef struct EffectCheckBuild {
     const XrXirCompileContext *memory;
     const XrXirModule *module;
+    const XrXirConstruction *construction;
     const XrXirFunctionEffectContract *contracts;
     XrCompileRequestControl *control;
     EffectCheckedRoots *roots;
@@ -922,7 +922,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     contents->value_upper = true;
     switch (op->op) {
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_WITH_CAPACITY:
-    case XR_XIR_ARRAY_RESERVE: case XR_XIR_CALL: case XR_XIR_INVOKE:
+    case XR_XIR_ARRAY_RESERVE: case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_NUMBER:
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_NEW:
@@ -934,7 +934,8 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     switch (op->op) {
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
     case XR_XIR_ARRAY_GET: case XR_XIR_TUPLE_FIELD:
-    case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT:
+    case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_NUMBER:
+    case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT:
     case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_NEW:
@@ -1048,6 +1049,23 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_FUNCTION_REF:
         return op->immediate >= 0 && (uint64_t)op->immediate < build->roots->functions &&
             effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT);
+    case XR_XIR_INVOKE_JSON_NUMBER: {
+        const XrXirJsonCodecSite *site = xir_json_codec_site_at(build->construction, f, i);
+        if (!site) {
+            build->status = XR_XIR_BAD_STRUCTURE;
+            return false;
+        }
+        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64};
+        for (size_t r = 0; r < sizeof(results) / sizeof(*results); ++r) {
+            uint32_t target;
+            build->status = xir_json_codec_select_number(site, results[r], &target);
+            if (build->status != XR_XIR_OK ||
+                !effect_check_call(build, row.root, target, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
+            uint32_t call = build->roots->node[row.root].last_call;
+            build->roots->call[call].json_number_result = results[r];
+        }
+        return true;
+    }
     case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CLEANUP_REGISTER:
         if (op->immediate < 0 || (uint64_t)op->immediate >= build->roots->functions) return false;
         if (!effect_check_call(build, op->op == XR_XIR_CLEANUP_REGISTER ? value : row.root,
@@ -1501,6 +1519,20 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
         }
         for (uint32_t c = original.calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
+            /* A template admits both reader effects. An instance owns only the
+             * branch selected by its single closed result parameter. */
+            if (call.json_number_result) {
+                if (row.type_count != 1 || row.type_first >= roots->type_arguments) {
+                    build->status = XR_XIR_BAD_STRUCTURE;
+                    return false;
+                }
+                XrXirType result = roots->type_argument[row.type_first];
+                if (result != XR_XIR_I64 && result != XR_XIR_F64) {
+                    build->status = XR_XIR_UNSUPPORTED;
+                    return false;
+                }
+                if (call.json_number_result != result) continue;
+            }
             uint32_t first = roots->arguments;
             for (uint32_t p = 0; p < call.count; ++p) {
                 uint32_t input = row.first + roots->argument[call.first + p] - source.first;
@@ -2614,12 +2646,15 @@ done:
 /* Scanning exports numeric module equations. Typed dispatch applications own
  * their pool so an imported interface never borrows the scanning arena. */
 static XrXirStatus effect_checked_roots_collect(const XrXirCompileContext *memory,
-    const XrXirModule *module, const XrXirFunctionEffectContract *contracts,
-    XrCompileRequestControl *control, const XrXirRootRefiner *refiner, EffectCheckedRoots **output,
+    XirEffectInput input, const XrXirFunctionEffectContract *contracts,
+    const XrXirRootRefiner *refiner, EffectCheckedRoots **output,
     bool prepare_storage,XrXirDiagnostic *diagnostic) {
+    const XrXirModule *module = input.module;
+    XrCompileRequestControl *control = input.control;
     if (!xir_compile_context_valid(memory) || !module || !module->functions || !module->function_count ||
         !output || *output) return XR_XIR_BAD_STRUCTURE;
-    EffectCheckBuild build = {.memory = memory, .module = module, .contracts = contracts, .control = control, .refiner = refiner,
+    EffectCheckBuild build = {.memory = memory, .module = module, .construction = input.construction,
+        .contracts = contracts, .control = control, .refiner = refiner,
         .diagnostic_module=module,.diagnostic=diagnostic,
         .scratch = {.resources = memory->resources}};
     build.status = effect_check_allocate(&build);
@@ -2734,14 +2769,14 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
 }
 
 static XrXirStatus effect_checked_roots_build(const XrXirCompileContext *memory,
-    const XrXirModule *module, const XrXirFunctionEffectContract *contracts,
-    XrCompileRequestControl *control, const XrXirRootRefiner *refiner, EffectCheckedRoots **output, bool close,
+    XirEffectInput input, const XrXirFunctionEffectContract *contracts,
+    const XrXirRootRefiner *refiner, EffectCheckedRoots **output, bool close,
     XrXirDiagnostic *diagnostic) {
     if (!output || *output) return XR_XIR_BAD_STRUCTURE;
     EffectCheckedRoots *interfaces = NULL;
-    XrXirStatus status = effect_checked_roots_collect(memory, module, contracts, control, refiner, &interfaces, !close,diagnostic);
+    XrXirStatus status = effect_checked_roots_collect(memory, input, contracts, refiner, &interfaces, !close,diagnostic);
     if (status == XR_XIR_OK)
-        status = effect_checked_roots_link_take(memory, module, control, &interfaces, output, close, refiner,diagnostic);
+        status = effect_checked_roots_link_take(memory, input.module, input.control, &interfaces, output, close, refiner,diagnostic);
     effect_checked_roots_free(interfaces);
     return status;
 }

@@ -57,7 +57,15 @@ static bool source_view_construction(SourceContext *ctx,const XirViewNormalizati
     XrXirComptimeTable table={sites,comptime->site_count,comptime->bindings,comptime->binding_count};
     XrXirConstructionSpec specification={rows,count,bindings,materializations,&table,
         xr_xir_compile_construction_borrow_returns(old)};
+    const XrXirJsonCodecSite *original = xir_json_codec_site(old);
+    XrXirJsonCodecSite number = original ? *original : (XrXirJsonCodecSite){0};
+    if (original && !source_view_construction_coordinate(ctx, normalization, number.caller,
+        &number.instruction)) return false;
+    XrXirConstruction *owned = NULL;
     XrXirStatus status=xr_xir_compile_construction_new_v6(&ctx->compile,&ctx->types,&specification,
-        xr_xir_compile_construction_slots(old),output,ctx->request);
+        xr_xir_compile_construction_slots(old),&owned,ctx->request);
+    if (status == XR_XIR_OK && original) status = xir_json_codec_site_attach(owned, number);
+    if (status == XR_XIR_OK) *output = owned;
+    else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"relocated construction ownership failed");
 }

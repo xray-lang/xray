@@ -181,7 +181,7 @@ static bool lexical_event_outcome(const XrXirFunction *function,const XirLexical
     if (!function->instructions) return false;
     const XrXirInstruction *op=&function->instructions[event->instruction];
     bool panic=event->position==XIR_LEXICAL_PANIC_EDGE;
-    bool invoke=op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || op->op==XR_XIR_INVOKE_DEFAULT;
+    bool invoke=xr_xir_op_is_call_invoke(op->op);
     if (event->position==XIR_LEXICAL_ERROR_EDGE &&
         (invoke ? event->ordinal!=1 :
          (op->op!=XR_XIR_CLEANUP_ERROR && op->op!=XR_XIR_JUMP && op->op!=XR_XIR_THROW) ||

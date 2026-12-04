@@ -1,0 +1,3 @@
+fn readInteger(text: string) throws(JSON.ParseError) -> i64 {
+    return JSON.parse<i64>(text)
+}

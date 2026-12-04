@@ -615,8 +615,8 @@ XR_FUNC XrXirStatus xir_effects_prepare_verified_input(const XrXirCompileContext
     if (status == XR_XIR_OK) status = effect_checked_parameters(memory, input, effects);
     if (status == XR_XIR_OK && refiner && refiner->begin)
         status = refiner->begin(refiner->context, effects);
-    if (status == XR_XIR_OK) status = effect_checked_roots_build(memory, input.module,
-        effects->outcomes_work.contracts, input.control, refiner, &effects->checked_roots, false,&location);
+    if (status == XR_XIR_OK) status = effect_checked_roots_build(memory, input,
+        effects->outcomes_work.contracts, refiner, &effects->checked_roots, false,&location);
     if (status == XR_XIR_OK && refiner && refiner->prepare) {
         XirRestrictionReceiver receiver = {effects->checked_roots, effect_check_restrictions_receive};
         status = refiner->prepare(refiner->context, effects->checked_roots, effects->checked_roots->storage, &receiver);

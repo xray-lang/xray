@@ -155,9 +155,8 @@ static XrXirStatus effect_contract_vector(
 }
 
 static bool effect_contract_context_op(XrXirOp op) {
-    return op == XR_XIR_CALL || op == XR_XIR_INVOKE || op == XR_XIR_CALL_DEFAULT ||
-        op == XR_XIR_INVOKE_DEFAULT || op == XR_XIR_CLEANUP_REGISTER || op == XR_XIR_CALL_REQUIREMENT ||
-        op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
+    return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_CLEANUP_REGISTER ||
+        op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || xr_xir_op_is_call_invoke(op) ||
         op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT || op == XR_XIR_ITERATOR_NTH;
 }
 

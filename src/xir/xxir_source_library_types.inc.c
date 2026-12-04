@@ -1,3 +1,5 @@
+#include "xxir_json_codec_selection.h"
+
 /* Closed declaration import. All arrays and strings belong to SourceMemory;
  * input pointers are temporary lookup keys, never part of the published XIR. */
 struct SourceLibraryUnit {
@@ -15,6 +17,8 @@ struct SourceLibraryUnit {
     XrXirMaterializationBinding *materializations;
     uint32_t materialization_count;
     XrXirComptimeTable comptime;
+    XrXirJsonCodecSite json_number;
+    bool has_json_number;
     XrXirBorrowReturns borrow_returns;
 };
 static bool source_hir_nominal_imports(SourceContext *ctx,XrHirNominalImport *inputs,uint32_t count) {

@@ -1,0 +1,49 @@
+import {jsonInteger, jsonNumberEnd} from "./number-decoding"
+import {jsonParseFloatToken} from "./float-decoding"
+import {jsonValid, jsonWhitespaceEnd} from "./syntax"
+
+export fn jsonParseNumberDocument<T: JSON.Decodable>(
+    text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
+) throws(JSON.ParseError) -> T {
+    return try __jsonReadNumber<T>(text)
+}
+
+fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {
+    const bytes = text.copyBytes()
+    const size = len(bytes)
+    const start = jsonWhitespaceEnd(bytes, 0)
+    const end = jsonNumberEnd(bytes, start)
+    if (end > start && jsonWhitespaceEnd(bytes, end) == size) {
+        if (start == 0 && end == size) { return text }
+        // JSON whitespace and number tokens are ASCII, so these offsets also index characters.
+        return text.slice(start, end)
+    }
+    if (jsonValid(text)) { throw JSON.ParseError.TypeMismatch }
+    throw JSON.ParseError.InvalidSyntax
+}
+
+export fn jsonParseIntegerDocument(text: string) throws(JSON.ParseError) -> i64 {
+    const token = try jsonDocumentNumberToken(text)
+    const value = jsonInteger(token)
+    if (value != null) { return value! }
+
+    // Fractional and exponent spellings are valid JSON numbers of the wrong type.
+    const bytes = token.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) {
+            throw JSON.ParseError.TypeMismatch
+        }
+    }
+    throw JSON.ParseError.OutOfRange
+}
+
+export fn jsonParseFloatDocument(text: string) throws(JSON.ParseError) -> f64 {
+    const token = try jsonDocumentNumberToken(text)
+    try {
+        return jsonParseFloatToken(token)
+    } catch (error: NumberParseError) {
+        if (error == NumberParseError.OutOfRange) { throw JSON.ParseError.OutOfRange }
+        throw JSON.ParseError.InvalidSyntax
+    }
+}

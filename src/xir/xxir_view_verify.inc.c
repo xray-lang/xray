@@ -23,7 +23,7 @@ static XrXirStatus view_cleanup_uses(const XrXirFunction *function,VerifyContext
             (p && value<=function->operands[op->args[0]+p-1])) {status=XR_XIR_BAD_STRUCTURE;break;}
         XrXirOp producer=value<function->parameter_count?XR_XIR_INVALID:function->instructions[value-function->parameter_count].op;
         XrXirType type=xr_xir_operand_type(function,value);
-        if (producer==XR_XIR_INVOKE || producer==XR_XIR_INVOKE_INDIRECT || producer==XR_XIR_INVOKE_DEFAULT ||
+        if (xr_xir_op_is_call_invoke(producer) ||
             !xr_xir_type_node(context->module->types,type) || !flags ||
             !(flags[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE]&3u)) status=XR_XIR_BAD_TYPE;
     }

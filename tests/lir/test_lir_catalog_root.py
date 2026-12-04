@@ -15,7 +15,7 @@ def require(condition, evidence):
         raise RuntimeError(evidence)
 
 
-def run_case(args, work, fixtures, binding, root, expected, *, transitive=False):
+def run_case(args, work, fixtures, binding, root, expected, *, closure=None):
     work.mkdir()
     generated = work / "consumer.c"
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
@@ -25,8 +25,8 @@ def run_case(args, work, fixtures, binding, root, expected, *, transitive=False)
         binding, provider, provider / "time/catalog_count.xr", consumer,
         consumer / "main.xr", root, generated, fixtures / "provider-input.xr",
     ]
-    if transitive:
-        guest.append("transitive")
+    if closure:
+        guest.append(closure)
     if expected is None:
         mismatch = (1, b"", b"Source status 1 at 0:0: module graph build failed\n")
         for mode in ("vm", "native"):
@@ -68,8 +68,8 @@ def run_transitive(args, work):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text)
     root = fixtures / "provider"
-    run_case(args, work / "transitive-native", fixtures, "native", root, b"42\n17\n", transitive=True)
-    run_case(args, work / "transitive-slash", fixtures, "slash", root.as_posix(), b"42\n17\n", transitive=True)
+    run_case(args, work / "transitive-native", fixtures, "native", root, b"42\n17\n", closure="transitive")
+    run_case(args, work / "transitive-slash", fixtures, "slash", root.as_posix(), b"42\n17\n", closure="transitive")
 
 
 def run_generic_forward(args, work, fixtures):
@@ -78,6 +78,15 @@ def run_generic_forward(args, work, fixtures):
     provider = root / "provider"
     (provider / "time").mkdir(parents=True)
     run_case(args, work / "generic-forward", root, "native", provider, b"ok\ntrue\nok\nmono\ntrue\n")
+
+
+def run_json_number(args, work, fixtures):
+    root = work / "json-number-fixtures"
+    shutil.copytree(fixtures / "json_number", root)
+    provider = root / "provider"
+    (provider / "time").mkdir(parents=True)
+    run_case(args, work / "json-number", root, "native", provider,
+             b"42\n-0.0\nOutOfRange\n", closure="json-number")
 
 
 def main():
@@ -107,6 +116,7 @@ def main():
         run_case(args, work / name, fixtures, binding, root, output)
     run_transitive(args, work)
     run_generic_forward(args, work, fixtures)
+    run_json_number(args, work, fixtures)
     print(f"Catalog root execution controls passed in {work}")
 
 

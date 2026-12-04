@@ -176,7 +176,10 @@ typedef struct SourceContext {
     uint32_t declaration_capacity, reference_capacity, expression_capacity;
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     /* One-based owners of ordinary JSON namespace declarations. */
-    uint32_t json_types_module, json_syntax_module, json_inspection_module;
+    uint32_t json_types_module, json_syntax_module, json_inspection_module, json_number_module;
+    XrXirJsonCodecSite json_number;
+    bool has_json_number;
+    AstNode *json_number_call;
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];
     SourceChannelDeclaration channel_constructor, sender, receiver;
