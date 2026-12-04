@@ -28,9 +28,11 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 任务结束时先释放任务根，再清空已登记存活对象的拥有式出边，由普通引用计数完成销毁。发布到其他任务的登记对象在发布前脱离源任务的回收域。该机制不直接批量释放对象内存，也不提供 tracing GC。共享环和长期运行的主任务中的环不因本条获得回收保证。当前实现资格见 §17。
 
-#### 16.3.1 引用计数的两个带
+#### 16.3.1 引用计数带与执行内永生值
 
 对象的有符号计数区分本地带与共享带。本地带用正数表示引用数，共享带用负数的幅值表示引用数。共享带使用原子 retain/release，本地带使用仅由一个任务访问的快速路径。
+
+计数另保留一个永生值段，由 §16.9.4 的模块常量与字面量发布使用。永生对象的 retain 和 release 立即返回。永生对象始终按非独占值处理，写入须先建立副本，派生副本使用普通计数。
 
 其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。
 
@@ -152,9 +154,11 @@ class PanicInfo {
 | Channel 发送，包括 `select` 发送分支 | 接收方可观察前 |
 | Task / scope 结果 | 终态结果发布前 |
 | 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
-| 模块 `const` | 初始化完成后的发布前 |
+| 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
 | TaskLocal 提供的值 | 提供给任务前 |
 | `sys.Thread` 体与 `CFn` 可达值 | 线程或外部回调可访问前 |
+
+模块常量与字面量在发布时由同一次遍历完成提升与永生标记。标记沿值语义的拥有边传播，在 class 对象和同步句柄处停止，这些对象继续使用普通计数。模块 `var` 的发布不启用永生标记。每次执行登记自己的永生对象，执行结束时由该执行的模块状态统一释放并退还计费。执行中途的模块卸载与热重载不在此规则范围内。
 
 这些规则不授予裸指针额外权限，§16.9.5 的安全边界继续适用。当前各发布入口的实现资格见 §17。
 
@@ -204,9 +208,11 @@ L0 determines potential cycles after specialization, and L1 permits explicit cyc
 
 At task completion, task roots are released first, then owned outgoing edges of registered live objects are cleared, allowing ordinary reference counting to destroy them. Registered objects published to another task leave the source task's reclamation domain before publication. This mechanism clears edges and leaves memory release to reference counting. It provides no tracing GC. Shared cycles and cycles in a long-running main task receive no reclamation guarantee from this rule. Current implementation qualification is specified in §17.
 
-#### 16.3.1 The Two Reference-Count Bands
+#### 16.3.1 Reference-Count Bands and Execution-Lifetime Immortal Values
 
 A signed object count distinguishes local and shared bands. Positive counts encode local references, and the magnitude of a negative count encodes shared references. The shared band uses atomic retain/release, and the local band uses a fast path accessed by one task.
+
+The count also reserves an immortal value band for publication of module constants and literals under §16.9.4. Retain and release return immediately for immortal objects. An immortal object always follows the nonexclusive value rules. A write first creates a copy, which uses ordinary counting.
 
 Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1.
 
@@ -328,9 +334,11 @@ The publisher promotes reachable local objects before another task can observe t
 | Channel sends, including `select` send arms | Before the receiver can observe the value |
 | Task / scope results | Before publication of the terminal result |
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
-| Module `const` | Before publication after initialization |
+| Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided by TaskLocal | Before provision to the task |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
+
+Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
 
 These rules grant no additional raw-pointer permission. The safety boundary in §16.9.5 continues to apply. Current qualification of each publication entry point is specified in §17.
 
