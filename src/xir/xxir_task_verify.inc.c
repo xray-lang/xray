@@ -49,7 +49,11 @@ XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext
 }
 static XrXirType task_await_result(const XrXirModule *module, const XrXirFunction *function,
     const XrXirInstruction *op) {
-    XrXirType receiver=xr_xir_operand_type(function,op->args[0]);
-    return op->op==XR_XIR_SCOPE_JOIN ? XR_XIR_UNIT : op->op==XR_XIR_TASK_AWAIT ? xr_xir_task_element(module->types,receiver) :
-        op->op==XR_XIR_ITERATOR_HAS_NEXT ? XR_XIR_BOOL : op->op==XR_XIR_ITERATOR_CLOSE ? XR_XIR_UNIT : xr_xir_iterator_element(module->types,receiver);
+    XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
+    switch (op->op) {
+    case XR_XIR_SCOPE_JOIN: case XR_XIR_ITERATOR_CLOSE: return XR_XIR_UNIT;
+    case XR_XIR_ITERATOR_HAS_NEXT: return XR_XIR_BOOL;
+    case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_TIMEOUT: return xr_xir_task_element(module->types, receiver);
+    default: return xr_xir_iterator_element(module->types, receiver);
+    }
 }

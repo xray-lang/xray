@@ -539,6 +539,13 @@ option(XR_SCHEDULER_TRACE "Build diagnostic scheduler timing for native benchmar
 if(XR_SCHEDULER_TRACE)
     add_compile_definitions(XR_SCHEDULER_TRACE=1)
 endif()
+option(XR_APPKIT_BENCHMARK "Build the hosted AppKit latency fixture" OFF)
+if(XR_APPKIT_BENCHMARK)
+    if(NOT APPLE OR NOT XR_SCHEDULER_TRACE)
+        message(FATAL_ERROR "XR_APPKIT_BENCHMARK requires macOS and XR_SCHEDULER_TRACE=ON")
+    endif()
+    enable_language(OBJC)
+endif()
 include(cmake/XrayWindowsAsanRuntime.cmake)
 xray_discover_windows_asan_runtime(XRAY_WINDOWS_ASAN_RUNTIME_DIR)
 set(_xray_windows_asan_output_dirs "${CMAKE_BINARY_DIR}")
@@ -1107,6 +1114,7 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcli_fs.c
     ${XRAY_CLI_ROOT}/xcmd_repl.c
     ${XRAY_CLI_ROOT}/xcmd_run.c
+    ${XRAY_CLI_ROOT}/xcli_vm_package.c
     ${XRAY_CLI_ROOT}/xcmd_build.c
     ${XRAY_CLI_ROOT}/xcmd_deps.c
     ${XRAY_CLI_ROOT}/xcmd_toolchain.c
@@ -1458,6 +1466,9 @@ add_library(xray_host_toolchain STATIC src/app/toolchain/xtc_host_toolchain.c
     src/app/toolchain/xtc_discovery.c
     src/base/xio_policy.c src/base/xfileio.c src/os/${XIR_NATIVE_OS}/fs_${XIR_NATIVE_OS}.c)
 target_link_libraries(xray_host_toolchain PUBLIC xray_toolchain_process xray_xir_target)
+if(WIN32)
+    target_link_libraries(xray_host_toolchain PRIVATE shell32 ole32 uuid)
+endif()
 target_include_directories(xray_host_toolchain PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(xray_host_toolchain PUBLIC c_std_11)
 set_target_properties(xray_host_toolchain PROPERTIES C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -1471,6 +1482,12 @@ endif()
 add_library(xray_cli_lir STATIC src/app/cli/xcli_lir.c src/app/cli/xcli_lir_native.c)
 target_link_libraries(xray_cli_lir PUBLIC xray_source_compile xray_lir_lower xray_lir_c
     xray_host_toolchain xray_xir_workspace xray_xir_publication xray_cli_toolchain_config)
+if(APPLE OR WIN32)
+    target_link_libraries(xray_cli_lir PRIVATE xray_toolchain_dependencies)
+endif()
+if(WIN32)
+    target_sources(xray_cli_lir PRIVATE src/app/cli/xcli_pe_scalar.c)
+endif()
 target_include_directories(xray_cli_lir PUBLIC "${PROJECT_SOURCE_DIR}/src"
     PRIVATE "${PROJECT_BINARY_DIR}/generated")
 target_compile_features(xray_cli_lir PUBLIC c_std_11)

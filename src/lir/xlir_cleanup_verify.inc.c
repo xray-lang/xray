@@ -1033,7 +1033,8 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
     for (uint32_t b = 0; b < body->block_count; ++b)
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
-            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) return true;
+            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op)) return true;
         }
     return false;
 }
@@ -1127,7 +1128,7 @@ static bool lir_cleanup_private_children(const XrLirModule *m, const XrLirFuncti
                 if (!spawn || spawn->op != XR_LIR_GO) return false;
             } else if (op->op != XR_LIR_TASK_RELEASE && op->op != XR_LIR_TASK_WAIT_RESULT) {
                 for (uint32_t a = 0; a < op->operand_count; ++a)
-                    if (xr_lir_task_type(cleanup->values[op->operands[a] - 1].type)) return false;
+                    if (xr_lir_task_handle(cleanup->values[op->operands[a] - 1].type)) return false;
             }
         }
     }

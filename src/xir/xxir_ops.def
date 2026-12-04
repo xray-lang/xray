@@ -262,3 +262,6 @@ XR_XIR_OP(TASK_LOCAL_POP,7,UNIT,0,0,0)
 XR_XIR_OP(GO_MAIN,7,OWNED,0,0,0)
 XR_XIR_OP(SCOPED_GO_MAIN,7,OWNED,0,0,0)
 XR_XIR_OP(TASK_IS_MAIN,7,BOOL,0,0,0)
+/* Borrows the input Task and duration. Type is the checked business-error
+ * bound. A queued timer contender starts the deadline on its own entry. */
+XR_XIR_OP(TASK_TIMEOUT,7,ERROR_BOUND,2,2,1)

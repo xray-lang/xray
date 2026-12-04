@@ -568,6 +568,18 @@ XR_RBC_CASE(TASK_AWAIT) {
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
+    uint32_t source = XR_RBC_SOURCE();
+    XrtTaskResult result = {0};
+    if (!rbc_timeout_poll(module,stack,(XrtTaskId)XR_RBC_REG(XR_RBC_B()),XR_RBC_REG(XR_RBC_C()),source,&result)) {
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    XrtTaskId observation = stack->timeout_wait;
+    stack->timeout_wait = 0;
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_task_timeout_unit_finish(observation,result,source);
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
     uint32_t source = XR_RBC_SOURCE();
     XrtTaskId task = (XrtTaskId)XR_RBC_REG(XR_RBC_B());

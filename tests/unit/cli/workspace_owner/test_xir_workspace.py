@@ -2,14 +2,17 @@ from pathlib import Path
 import hashlib, os, subprocess, sys, tempfile
 
 parent = Path(tempfile.mkdtemp(prefix='workspace-fixture-', dir=Path(sys.argv[1]).resolve().parent))
-result = subprocess.run([sys.argv[1], str(parent)], timeout=220, capture_output=True)
-sys.stdout.buffer.write(result.stdout)
-sys.stderr.buffer.write(result.stderr)
-if result.returncode:
-    print('retained failure directory:', parent, flush=True)
-    raise SystemExit(result.returncode)
-assert list(parent.iterdir()) == [], list(parent.iterdir())
-process = subprocess.Popen([sys.argv[1], str(parent), '--compiler'], stdin=subprocess.PIPE,
+assert sys.argv[3:] in ([], ['--restricted-compiler'])
+mode = sys.argv[3] if len(sys.argv) > 3 else '--compiler'
+if mode == '--compiler':
+    result = subprocess.run([sys.argv[1], str(parent)], timeout=220, capture_output=True)
+    sys.stdout.buffer.write(result.stdout)
+    sys.stderr.buffer.write(result.stderr)
+    if result.returncode:
+        print('retained failure directory:', parent, flush=True)
+        raise SystemExit(result.returncode)
+    assert list(parent.iterdir()) == [], list(parent.iterdir())
+process = subprocess.Popen([sys.argv[1], str(parent), mode], stdin=subprocess.PIPE,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
 paths = {}
 while len(paths) < 3:

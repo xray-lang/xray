@@ -162,7 +162,8 @@
     X(SCOPE_SUBMIT_FAILED, AB) \
     X(SCOPE_OPEN_STATUS, AB) \
     X(SCOPE_RAISE_OPEN, AB) \
-    X(SCOPE_RAISE_DRAINED, A)
+    X(SCOPE_RAISE_DRAINED, A) \
+    X(TASK_TIMEOUT_UNIT, ABC)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -318,11 +319,14 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING, XR_RBC_CAPTURED_CELL, XR_RBC_CAPTURED_CELL_BORROW,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_SET_I64, XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64
+    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64, XR_RBC_TASK_UNIT_ERROR
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64;
+}
+static inline bool xr_rbc_task_handle(XrRbcRegisterKind kind) {
+    return xr_rbc_task_kind(kind) || kind == XR_RBC_TASK_UNIT_ERROR;
 }
 
 typedef enum XrRbcArrayOperation {

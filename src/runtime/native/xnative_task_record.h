@@ -46,7 +46,11 @@ struct XrtSingleTask {
     /* A private event promise cannot also be a lexical GO member. */
     union {
         struct { XrtSingleTask *next, **link; } member;
-        struct { XrtTaskFrameDrop revoke; void *context; } promise;
+        struct {
+            XrtTaskFrameDrop revoke;
+            /* Resolution consumes the revoke context before publishing an outcome. */
+            union { void *context; bool timeout_expired; };
+        } promise;
     } registration;
     uint32_t name_length;
     bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;

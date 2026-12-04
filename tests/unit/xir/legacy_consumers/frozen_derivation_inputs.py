@@ -9,20 +9,32 @@ COHORT = '8bbf31427772e0a9245a5126144ce421cd6b8e86'
 
 
 def resolve(root: Path, relative: str, expected_lf_sha256: str) -> Path:
+    return _resolve(root, relative, expected_lf_sha256, model_sources=False)
+
+
+def resolve_model_input(root: Path, relative: str, expected_lf_sha256: str) -> Path:
+    """Read original derivation evidence for the historical coroutine models."""
+    return _resolve(root, relative, expected_lf_sha256, model_sources=True)
+
+
+def _resolve(root: Path, relative: str, expected_lf_sha256: str, *, model_sources: bool) -> Path:
     path = PurePosixPath(relative)
     if (not relative or '\\' in relative or ':' in relative or path.is_absolute()
             or '..' in path.parts or str(path) != relative):
         raise ValueError('Derivation input requires a canonical repository path')
     raw_manifest = (HERE / 'frozen_derivation_inputs.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '1a17b136e6a176540db1c59d64c47b6490962cc4591c046aaa45b097ef83408d':
+    if hashlib.sha256(raw_manifest).hexdigest() != '9fbe10e8ace2381275718077199d17cba5320e39c371933785880cbd9279a278':
         raise ValueError('Frozen provenance manifest changed')
     manifest = json.loads(raw_manifest)
     if manifest.get('schema') != 1 or manifest.get('source_commit') != COHORT:
         raise ValueError('Derivation evidence lost its fixed source identity')
     entry = manifest['entries'].get(relative)
-    if entry is None:
+    source_fixture = relative.endswith('.xr') and relative.startswith((
+        'tests/regression/11_coroutine/', 'tests/diff/cases/semantics/coro/',
+        'tests/unit/xir/legacy_consumers/fixtures/'))
+    if entry is None or (source_fixture and not model_sources):
         return root / relative
-    if (not (relative.startswith(('spec/', 'stdlib/', 'src/'))
+    if (not (source_fixture or relative.startswith(('spec/', 'stdlib/', 'src/'))
              or (relative.startswith('tests/unit/xir/legacy_consumers/') and relative.endswith('.py'))
              or relative == 'tests/unit/xir/product_consumers/legacy_responsibilities.json')
             or not re.fullmatch('[0-9a-f]{64}', expected_lf_sha256)
@@ -31,7 +43,7 @@ def resolve(root: Path, relative: str, expected_lf_sha256: str) -> Path:
         raise ValueError('Derivation evidence cannot change an independent input expectation')
     snapshot = HERE / entry['snapshot']
     if (snapshot.is_symlink() or (hasattr(snapshot, 'is_junction') and snapshot.is_junction())
-            or not snapshot.resolve(strict=True).is_relative_to(HERE / 'frozen_derivation_inputs')):
+            or not snapshot.resolve(strict=True).is_relative_to((HERE.resolve(strict=True) / 'frozen_derivation_inputs'))):
         raise ValueError('Derivation evidence escaped its owned data directory')
     raw = snapshot.read_bytes()
     if (hashlib.sha256(raw).hexdigest() != entry['raw_sha256']

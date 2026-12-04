@@ -175,7 +175,10 @@ static void task_drop_frame_root(XrtSingleTask *t) {
     if (t->frame_root) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
         "an owned task frame root retires outside each native call");
 }
+static void timeout_abandon(void *context);
 static void destroy(XrtSingleScheduler *s,XrtSingleTask *t) {
+    if (s->disposing && t->state == TASK_PROMISE && t->registration.promise.revoke == timeout_abandon)
+        timeout_abandon(t->registration.promise.context);
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
     task_drop_frame_root(t);
@@ -266,7 +269,8 @@ static XrtManagedStatus release_owner(XrtSingleScheduler *s, XrtTaskId id) {
     --t->owners;
     if (!t->owners && t->state==TASK_PROMISE) {
         if (t->registration.promise.revoke == race_cancel_observation ||
-            t->registration.promise.revoke == all_cancel_observation)
+            t->registration.promise.revoke == all_cancel_observation ||
+            t->registration.promise.revoke == timeout_abandon)
             t->registration.promise.revoke(t->registration.promise.context);
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_CANCELLED};
         finish(s,t);
@@ -358,6 +362,9 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
 static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     task_drop_frame_root(t);
     t->state=TASK_DONE;
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_complete(s,t);
+#endif
     binding_clear(s,&t->bindings);
     t->completion_order=++s->completions;
     if (!t->private_event) {
@@ -403,16 +410,19 @@ static XrtManagedStatus promise_copy_result(XrtSingleTask *t, XrtTaskResult *res
     if (xrt_task_managed_kind(result->kind) && !xrt_managed_retain(result->managed)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
 }
-XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+static XrtManagedStatus resolve_promise(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result, bool timeout_expired) {
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners || t->state!=TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=promise_copy_result(t,&result);
     if (status!=XRT_MANAGED_OK) return status;
     t->registration.promise.revoke=NULL;
-    t->registration.promise.context=NULL;
+    t->registration.promise.timeout_expired=timeout_expired;
     t->step.result=result;
     finish(s,t);
     return XRT_MANAGED_OK;
+}
+XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result) {
+    return resolve_promise(s,id,result,false);
 }
 typedef struct XrtTaskFailureSnapshot {
     XrtManagedHeader header;
@@ -852,6 +862,7 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 }
 #include "xnative_task_array.inc.c"
 #include "xnative_task_first.inc.c"
+#include "xnative_task_timeout.inc.c"
 #include "xnative_task_all.inc.c"
 
 XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
@@ -1029,6 +1040,61 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult 
     }
     xrt_execution_rethrow_take(&failure);
 }
+XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t milliseconds, uint32_t source,
+    void *fresh_frame, XrtTaskFrameDrop drop) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtTaskId observation = 0;
+    XrtManagedStatus status = xrt_single_task_timeout(s,input,milliseconds,source,&observation);
+    if (status != XRT_MANAGED_OK && s && fresh_frame && drop) {
+        /* Before the first successful return the native activation owns its
+         * frame. Retire it without replacing the registration failure. */
+        bool driving = s->driving;
+        s->driving = true;
+        drop(fresh_frame);
+        s->driving = driving;
+    }
+    check_status(status,source);
+    return observation;
+}
+
+static unsigned timeout_result(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    if (result.failure || (result.kind != XRT_TASK_VALUE && result.kind != XRT_TASK_ERROR))
+        xrt_native_task_await_raise(observation,result,source);
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtSingleTask *task = lookup(s,observation);
+    if (!task || !task->private_event || task->state != TASK_DONE)
+        xrt_native_task_await_raise(observation,result,source);
+    bool expired = task->registration.promise.timeout_expired;
+    check_status(release_owner(s,observation),source);
+    if (value) *value = expired ? 0 : result.value;
+    return expired ? XRT_TASK_TIMEOUT_EXPIRED :
+        result.kind == XRT_TASK_ERROR ? XRT_TASK_TIMEOUT_ERROR : XRT_TASK_TIMEOUT_VALUE;
+}
+
+static uint8_t timeout_finish_scalar(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    unsigned outcome = timeout_result(observation,result,value,source);
+    if (outcome == XRT_TASK_TIMEOUT_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    return outcome == XRT_TASK_TIMEOUT_EXPIRED;
+}
+
+XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
+    return timeout_finish_scalar(observation,result,NULL,source);
+}
+
+XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+    return timeout_finish_scalar(observation,result,value,source);
+}
+
+XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskId observation, XrtTaskResult result,
+    uint32_t variants, uint32_t *ordinal, uint32_t source) {
+    int64_t value=0;
+    unsigned outcome=timeout_result(observation,result,&value,source);
+    if (!ordinal || !variants || (outcome==XRT_TASK_TIMEOUT_ERROR && (value<0 || value>=variants)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    *ordinal=outcome==XRT_TASK_TIMEOUT_ERROR ? (uint32_t)value : 0;
+    return outcome;
+}
+
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
     XrtTaskResult result={0};
     check_status(xrt_single_await(xrt_execution_tasks(),id,&result),source);

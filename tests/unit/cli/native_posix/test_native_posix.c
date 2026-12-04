@@ -66,6 +66,10 @@ static void workspace(void) {
     CHECK(xtc_xir_workspace_new(resources, &relative, &owner) == XTC_XIR_WORKSPACE_INVALID && !owner);
     XtcXirWorkspaceRequest request = {parent, {4096, 8, 4096}};
     CHECK(xtc_xir_workspace_new(resources, &request, &owner) == XTC_XIR_WORKSPACE_OK);
+    CHECK(xtc_xir_workspace_create_restricted(owner) == XTC_XIR_WORKSPACE_UNSUPPORTED);
+    CHECK(!xtc_xir_workspace_paths(owner)->root && entries(parent) == 0);
+    CHECK(xtc_xir_workspace_close(&owner, 16) == XTC_XIR_WORKSPACE_OK && !owner);
+    CHECK(xtc_xir_workspace_new(resources, &request, &owner) == XTC_XIR_WORKSPACE_OK);
     CHECK(xtc_xir_workspace_create(owner) == XTC_XIR_WORKSPACE_OK);
     CHECK(xtc_xir_workspace_create(owner) == XTC_XIR_WORKSPACE_INVALID);
     const XtcXirWorkspacePaths *paths = xtc_xir_workspace_paths(owner);

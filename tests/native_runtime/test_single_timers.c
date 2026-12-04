@@ -299,7 +299,186 @@ static void sleep_contract_test(void) {
     CHECK(xrt_run_embedded(locations, &failure, sleep_contract, &clock) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
 }
+static XrtTaskStep timeout_value(void *context) {
+    Clock *clock = context;
+    clock->now += 20 * MS;
+    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=42}};
+}
+
+typedef struct TimeoutInput {
+    Clock *clock;
+    XrtSleepWait wait;
+    bool cancelled;
+} TimeoutInput;
+
+static void timeout_input_drop(void *context) {
+    TimeoutInput *input = context;
+    xrt_native_sleep_drop(&input->wait);
+}
+
+static XrtTaskStep timeout_input_resume(void *context, XrtTaskResult dependency) {
+    TimeoutInput *input = context;
+    if (dependency.kind == XRT_TASK_CANCELLED) {
+        input->cancelled = true;
+        return (XrtTaskStep){.result=dependency};
+    }
+    xrt_native_sleep_finish(&input->wait,1);
+    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=42}};
+}
+
+static XrtTaskStep timeout_input_start(void *context) {
+    TimeoutInput *input = context;
+    input->clock->now += 20 * MS;
+    xrt_native_sleep_park_begin(4,&input->wait,1);
+    return (XrtTaskStep){.wait_for=input->wait.ready,.resume=timeout_input_resume,
+        .frame=input,.drop_frame=timeout_input_drop};
+}
+
+static XrtTaskStep timeout_start_queued_input(void *context, uint32_t function,
+    const int64_t *arguments, uint32_t count) {
+    (void)function; (void)arguments; (void)count;
+    return timeout_input_start(context);
+}
+
+static XrtTaskStep timeout_start_queued_value(void *context, uint32_t function,
+    const int64_t *arguments, uint32_t count) {
+    (void)function; (void)arguments; (void)count;
+    return timeout_value(context);
+}
+
+typedef struct TimeoutStartFrame {
+    XrtTaskId input;
+    bool *dropped;
+} TimeoutStartFrame;
+
+static void timeout_start_drop(void *context) {
+    TimeoutStartFrame *frame = context;
+    xrt_native_task_unwind_release(frame->input,1);
+    *frame->dropped = true;
+    xrt_native_task_frame_free(frame);
+}
+
+static void timeout_start_fails(void *context) {
+    TimeoutStartFrame *frame = context;
+    (void)xrt_native_task_timeout_start(frame->input,100,1,frame,timeout_start_drop);
+}
+
+static XrtTaskStep timeout_start_business_error(void *context, uint32_t worker,
+    const int64_t *arguments, uint32_t count) {
+    (void)context; (void)worker; (void)arguments; (void)count;
+    return (XrtTaskStep){.result={.kind=XRT_TASK_ERROR,.value=0}};
+}
+
+static void timeout_contract(void *context) {
+    Clock *clock = context;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    OK(xrt_single_timer_clock(s,(XrtTimerClock){read_time,sleep_time,clock}));
+    XrtTaskResult result = {0};
+    XrtTaskId task = 0, observation = 0;
+    bool ready = false;
+    OK(xrt_single_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(xrt_single_await(s,task,&result));
+    uint64_t start = clock->now;
+    OK(xrt_single_task_timeout(s,task,0,1,&observation));
+    OK(xrt_single_poll(s,observation,&ready,&result));
+    CHECK(!ready);
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_await(s,observation,&result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start);
+    OK(xrt_single_release(s,observation));
+    OK(xrt_single_drain(s));
+    CHECK(!s->live);
+
+    task = 0; observation = 0;
+    uint32_t ordinal = UINT32_MAX;
+    OK(xrt_single_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
+    OK(xrt_single_task_timeout(s,task,0,1,&observation));
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_await(s,observation,&result));
+    CHECK(result.kind == XRT_TASK_ERROR && result.value == 0);
+    CHECK(xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1) == XRT_TASK_TIMEOUT_ERROR);
+    CHECK(ordinal == 0);
+    OK(xrt_single_drain(s));
+    CHECK(!s->live && !xrt_single_timer_pending(s));
+
+    const int64_t delays[] = {0, 3, 5};
+    for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+        task = 0; observation = 0;
+        TimeoutInput input = {.clock=clock};
+        start = clock->now;
+        OK(xrt_single_spawn(s,timeout_start_queued_input,&input,0,NULL,0,&task));
+        OK(xrt_single_task_timeout(s,task,delays[i],1,&observation));
+        OK(xrt_single_release(s,task));
+        OK(xrt_single_await(s,observation,&result));
+        CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_ERROR));
+        CHECK(clock->now == start + (uint64_t)(20 + (i == 2 ? 4 : delays[i])) * MS);
+        unsigned outcome = xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1);
+        CHECK(outcome == (i == 2 ? XRT_TASK_TIMEOUT_VALUE : XRT_TASK_TIMEOUT_EXPIRED));
+        OK(xrt_single_drain(s));
+        CHECK(input.cancelled == (i != 2));
+        CHECK(!s->live && !xrt_single_timer_pending(s));
+    }
+
+    task = 0; observation = 0;
+    OK(xrt_single_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(xrt_single_cancel(s,task,6));
+    OK(xrt_single_task_timeout(s,task,100,1,&observation));
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_await(s,observation,&result));
+    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 6);
+    OK(xrt_single_release(s,observation));
+    OK(xrt_single_drain(s));
+    CHECK(!s->live && !xrt_single_timer_pending(s));
+
+    task = 0;
+    bool fresh_dropped = false;
+    OK(xrt_single_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+    OK(xrt_single_retain(s,task));
+    TimeoutStartFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame),1);
+    *frame = (TimeoutStartFrame){.input=task,.dropped=&fresh_dropped};
+    XrtExecutionFailure failed_start = {0};
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(timeout_start_fails,frame,&failed_start));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(fresh_dropped && !s->frames && failed_start.kind == XRT_FAILURE_VALUE &&
+        failed_start.detail.value.status == XR_XIR_VALUE_OOM && failed_start.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failed_start);
+    OK(xrt_single_await(s,task,&result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 42);
+    OK(xrt_single_release(s,task));
+    OK(xrt_single_drain(s));
+    CHECK(!s->live);
+
+    for (size_t budget = 0; budget < 5; ++budget) {
+        task = 0; observation = 0;
+        OK(xrt_single_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
+        xrt_billing_owner_fail_after(s->billing,budget);
+        XrtManagedStatus status = xrt_single_task_timeout(s,task,20,1,&observation);
+        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+        if (status == XRT_MANAGED_OK) {
+            CHECK(observation);
+            OK(xrt_single_release(s,observation));
+        } else CHECK(status == XRT_MANAGED_OOM && !observation);
+        OK(xrt_single_await(s,task,&result));
+        CHECK(result.kind == (status == XRT_MANAGED_OK ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
+        OK(xrt_single_release(s,task));
+        OK(xrt_single_drain(s));
+        CHECK(!s->live && !xrt_single_timer_pending(s));
+    }
+}
+
+static void task_timeout_contract_test(void) {
+    XrtSourceLocation source = {.path="timeout.xr",.path_length=10,.line=1,.column=1};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(&source,1,&locations) == XRT_LOCATION_OK);
+    Clock clock = {.now=10 * MS};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(locations,&failure,timeout_contract,&clock) == XRT_EXECUTION_COMPLETED);
+    xrt_locations_release(locations);
+}
+
 int main(void) {
+    task_timeout_contract_test();
     sleep_contract_test();
     XrtBillingOwner *billing = NULL;
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
@@ -321,6 +500,10 @@ int main(void) {
     scheduler = (XrtSingleScheduler){.values=&values, .billing=billing};
     OK(xrt_single_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
     due_after_cascade(&scheduler,&clock);
+    XrtTaskId input = 0, pending = 0;
+    OK(xrt_single_spawn(&scheduler,timeout_start_queued_value,&clock,0,NULL,0,&input));
+    OK(xrt_single_task_timeout(&scheduler,input,100,1,&pending));
+    CHECK(pending);
     xrt_single_dispose(&scheduler);
     XrtBillingStats final = xrt_billing_owner_stats(billing);
     CHECK(final.blocks == initial.blocks && final.bytes == initial.bytes);

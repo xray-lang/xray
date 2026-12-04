@@ -1,0 +1,82 @@
+// 协程系统综合测试
+// 作者：xingleixu@gmail.com
+// 展示：go, await, task.cancel(), task.done, task.status, TaskResult, Channel, select
+
+fn recv_int(r: Recv<i64>) -> i64 {
+    return match (r) {
+        Recv.Value { value: v } -> v
+        _ -> -1
+    }
+}
+
+fn blocked(ch: Channel<i64>) -> i64 {
+    return match (ch.recv()) {
+        Recv.Value { value: v } -> v
+        _ -> -1
+    }
+}
+
+@test
+fn test_main() {
+    // === 1. 基本 go/await ===
+    print("=== go/await ===")
+    var task1 = go fn() -> i64 { return 42 }()
+    print("task1 result:", await task1)
+
+    // === 2. 状态检查（await 后确定性） ===
+    print("=== status ===")
+    var task2 = go fn() -> i64 { return 100 }()
+    var task2_result = await task2
+    print("done:", task2.done)
+    print("status:", task2.status)
+    print("result:", task2_result)
+
+    // === 3. 取消协程（channel-blocked 保证未完成） ===
+    print("=== cancel ===")
+    const cancel_ch = Channel<i64>(0)
+    var task3 = go blocked(cancel_ch)
+    task3.cancel()
+    var result3 = task3.awaitResult()
+    print("cancelled:", match (result3) {
+        TaskResult.Cancelled -> true
+        _ -> false
+    })
+    print("cancelled status:", task3.status)
+    cancel_ch.close()
+
+    // === 4. Channel 通信 ===
+    print("=== channel ===")
+    const ch = Channel<i64>(3)
+    ch.trySend(1)
+    ch.trySend(2)
+    ch.trySend(3)
+    print("recv:", recv_int(ch.tryRecv()), recv_int(ch.tryRecv()), recv_int(ch.tryRecv()))
+
+    // === 5. defer 清理 ===
+    print("=== defer ===")
+    fn cleanup() { print("cleanup!") }
+    fn with_defer() -> i64 {
+        defer { cleanup() }
+        print("working...")
+        return 42
+    }
+    with_defer()
+
+    // === 6. await all ===
+    print("=== await all ===")
+    var t1 = go fn() -> i64 { return 1 }()
+    var t2 = go fn() -> i64 { return 2 }()
+    var t3 = go fn() -> i64 { return 3 }()
+    var results = await all [t1, t2, t3]
+    print("all results:", results)
+
+    // === 7. await any (single task = deterministic) ===
+    print("=== await any ===")
+    var t4 = go fn() -> string { return "winner" }()
+    var first = await any [t4]
+    print("first result:", first)
+
+    print("=== done ===")
+}
+
+test_main()

@@ -1,0 +1,29 @@
+import time
+
+fn descend(n: i64, pauseAt: i64, seed: i64) -> i64 {
+    if (n < 3) {
+        if (n == pauseAt) {
+            time.sleep(1)
+            print(n + 100)
+        }
+        return n + seed
+    }
+    return descend(n - 1, pauseAt, seed) + descend(n - 3, pauseAt, seed)
+}
+
+fn changing(n: i64, pauseAt: i64) -> i64 {
+    if (n < 2) {
+        if (n == pauseAt) {
+            time.sleep(1)
+            print(n + 200)
+        }
+        return n
+    }
+    return changing(n - 1, pauseAt - 1) + changing(n - 2, pauseAt - 1)
+}
+
+print(descend(6, 3, 1))
+print(descend(6, -1, 1))
+print(descend(6, 2, 1))
+print(descend(-5, -5, 1))
+print(changing(4, 3))

@@ -363,6 +363,7 @@ set_tests_properties(test_xir_module_overlay PROPERTIES LABELS "unit;xir;ownersh
 # Count the actual compiler-resource allocator used by the linked Source owner.
 add_executable(test_xir_source_text xir/test_xir_source_text.c)
 target_link_libraries(test_xir_source_text PRIVATE xray_xir_source)
+target_compile_definitions(test_xir_source_text PRIVATE XR_SOURCE_TEXT_STDLIB="${CMAKE_SOURCE_DIR}/stdlib")
 if(MSVC)
     target_compile_options(test_xir_source_text PRIVATE /W4 /WX)
 else()
@@ -1215,6 +1216,14 @@ add_test(NAME test_native_package_vm_authority
             $<TARGET_FILE:xray> ${XRAY_HOST_TARGET_ABI} $<TARGET_FILE:test_rbc_package_bindings>)
 set_tests_properties(test_native_package_vm_authority PROPERTIES
     LABELS "integration;cli;native-package;vm" TIMEOUT 30)
+if(XRAY_HOST_TARGET_ABI STREQUAL "x86_64-windows-msvc" AND CMAKE_C_COMPILER_ID STREQUAL "MSVC"
+        AND NOT (ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_SANITIZERS))
+    add_test(NAME test_native_package_msvc_products
+        COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_vm_authority.py
+                $<TARGET_FILE:xray> --msvc-products)
+    set_tests_properties(test_native_package_msvc_products PROPERTIES
+        LABELS "integration;cli;native-package;aot;vm" TIMEOUT 90)
+endif()
 add_test(NAME test_native_package_aot
     COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_aot.py
             $<TARGET_FILE:xray>)

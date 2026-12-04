@@ -1,0 +1,67 @@
+/*
+** 1131_syscall_handoff.xr - P handoff test
+**
+** Verify coroutines don't starve when one coroutine blocks.
+** Spawns one slow coroutine (sleep) and multiple fast coroutines.
+** Fast coroutines should complete while slow one is sleeping.
+*/
+
+import time
+
+enum HandoffErr { Failed { message: string } }
+
+fn recv_string(ch: Channel<string>) -> string {
+    return match (ch.recv()) {
+        Recv.Value { value: v } -> v
+        _ -> ""
+    }
+}
+
+fn slow_worker(ch: Channel<string>) {
+    time.sleep(200)
+    ch.send("slow done")
+}
+fn fast_worker(id: i64, ch: Channel<string>) {
+    var sum = 0
+    for (var i = 0; i < 100; i++) {
+        sum = sum + i
+    }
+    ch.send("fast " + string(id) + " done")
+}
+
+@test
+fn test_syscall_handoff() {
+
+    const FAST_COUNT = 8
+    const resultCh = Channel<string>(9)
+
+
+
+    // Spawn slow coroutine first
+    go slow_worker(resultCh)
+
+    // Spawn fast coroutines
+    for (var i = 0; i < FAST_COUNT; i++) {
+        go fast_worker(i, resultCh)
+    }
+
+    // Collect all results
+    var fast_done = 0
+    var slow_done = false
+    for (var i = 0; i < FAST_COUNT + 1; i++) {
+        var msg = recv_string(resultCh)
+        if (msg == "slow done") {
+            slow_done = true
+        } else {
+            fast_done++
+        }
+    }
+
+    print("fast completed: " + string(fast_done))
+    print("slow completed: " + string(slow_done))
+    if (fast_done == FAST_COUNT && slow_done) {
+        print("handoff test passed")
+    } else {
+        throw HandoffErr.Failed { message: "handoff test failed" }
+    }
+}

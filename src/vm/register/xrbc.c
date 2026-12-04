@@ -99,9 +99,11 @@ typedef struct {
 typedef struct {
     XrRbcExecution *task_owner;
     XrtSingleScheduler *scheduler;
-    XrtTaskId task_wait;
+    XrtTaskId task_wait, timeout_wait;
     uint32_t task_wait_source;
     bool await_result;
+    bool worker_failed;
+    uint32_t worker_error_type, worker_error_ordinal;
     XrtChannelI64Wait channel_wait;
     XrtChannelI64Select selection;
     XrtSleepWait sleep;
@@ -299,9 +301,9 @@ static bool xr_rbc_function_valid(const XrRbcFunction *function) {
             xr_rbc_array_ref_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT) return false;
     }
     for (uint32_t i = 0; function->register_kinds && i < function->register_count; ++i)
-        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_ARRAY_I64 ||
+        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_UNIT_ERROR ||
             (i < function->parameter_count &&
-                (function->register_kinds[i] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(function->register_kinds[i]) ||
+                (function->register_kinds[i] == XR_RBC_TASK_GROUP || xr_rbc_task_handle(function->register_kinds[i]) ||
                  function->register_kinds[i] == XR_RBC_CALL_WINDOW ||
                  function->register_kinds[i] == XR_RBC_STATE_REF || function->register_kinds[i] == XR_RBC_VIEW_FRAME ||
                  (function->register_kinds[i] == XR_RBC_STATE && i + 1 != function->parameter_count)))) return false;
@@ -534,6 +536,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_TASK_TIMEOUT_UNIT:
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && a < registers && b < registers && c < registers &&
+            rbc_register_kind(function,a) == XR_RBC_BITS && rbc_register_kind(function,b) == XR_RBC_TASK_UNIT &&
+            rbc_register_kind(function,c) == XR_RBC_BITS;
     case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
         return xr_rbc_module_code_owner(module) && a < registers && b < registers && !c &&
             rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b));
@@ -564,7 +570,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_RELEASE:
     case XR_RBC_TASK_UNWIND_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
-            !xr_rbc_task_kind(function->register_kinds[a]) ||
+            !xr_rbc_task_handle(function->register_kinds[a]) ||
             (op == XR_RBC_TASK_UNWIND_RELEASE && !xr_rbc_module_code_owner(module))) return false;
         break;
     case XR_RBC_CALL:
@@ -740,6 +746,10 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
+    if (stack->timeout_wait) {
+        (void)xrt_single_unwind_release(stack->scheduler,stack->timeout_wait);
+        stack->timeout_wait = 0;
+    }
 }
 static void rbc_deliver_cancel(XrRbcStack *stack, XrtTaskResult cancelled, uint32_t source) {
     rbc_drop_waits(stack);
@@ -757,6 +767,24 @@ static void rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint3
     if (!rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled))
         rbc_deliver_cancel(stack, cancelled, source);
 }
+static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskId input,
+    uint64_t duration, uint32_t source, XrtTaskResult *result) {
+    rbc_cancel_point(module,stack,source);
+    if (!stack->timeout_wait) {
+        int64_t milliseconds;
+        memcpy(&milliseconds,&duration,sizeof(milliseconds));
+        stack->timeout_wait = xrt_native_task_timeout_start(input,milliseconds,source,NULL,NULL);
+    }
+    bool ready = false;
+    XrtManagedStatus status = xrt_single_poll(stack->scheduler,stack->timeout_wait,&ready,result);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (!ready) {
+        stack->task_wait = stack->timeout_wait;
+        stack->task_wait_source = source;
+    }
+    return ready;
+}
+
 /* A pending channel operation owns the endpoint and queued message until
  * this same bytecode word resumes. Keep only the token in the activation:
  * a result register or typed value home may move between VM calls. */
@@ -792,7 +820,7 @@ typedef struct {
 typedef struct RbcTaskArguments {
     XrRbcExecution *root;
     XrtBillingOwner *billing;
-    uint32_t count, worker, source, references;
+    uint32_t count, worker, source, references, error_type;
     size_t bytes;
 } RbcTaskArguments;
 
@@ -942,7 +970,10 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         rbc_register_kind(function, function->parameter_count - 1) == XR_RBC_STATE;
     bool inject_state = !owned && module->state_spec && (entry == module->state_entry || session_state);
     const XrRbcValueCode *value_code=xr_rbc_module_value_code(module,entry);
-    if (value_code && value_code->error_type) return XR_RBC_INVALID;
+    uint32_t worker_error_type = request->task_arguments ? request->task_arguments->error_type : 0;
+    if (worker_error_type != (value_code ? value_code->error_type : 0) ||
+        (worker_error_type && (!value_code->error_unit || !xr_rbc_module_code_owner(module))))
+        return XR_RBC_INVALID;
     for (uint32_t p=0;value_code && value_code->parameters && p<value_code->parameter_count;++p)
         if (rbc_value_i64_ref(module,value_code,value_code->parameters[p])) return XR_RBC_INVALID;
     const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -990,6 +1021,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     }
     XrRbcExecution *execution = xr_calloc(1, sizeof(*execution));
     if (!execution) return XR_RBC_OUT_OF_MEMORY;
+    execution->stack.worker_error_type=worker_error_type;
     if (owned) {
         execution->owned_function=*request->owned_function;
         *request->owned_function=(XrtFunction){0};
@@ -1282,7 +1314,10 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
      * it once the callback returns or unwinds to the task landing pad. */
     XrOsIoStatus retired = xrt_value_root_drain(&child->values);
     if (ok && status == XR_RBC_OK && retired == XR_OS_IO_OK) {
-        if (child->pending->result_kind == XR_RBC_STRING) {
+        if (child->stack.worker_failed) {
+            done.result.kind=XRT_TASK_ERROR;
+            done.result.value=child->stack.worker_error_ordinal;
+        } else if (child->pending->result_kind == XR_RBC_STRING) {
             done.result.kind = XRT_TASK_STRING;
             if (!xr_rbc_outcome_take_string(child->pending, &done.result.string)) status = XR_RBC_INVALID;
         } else if (child->pending->result_kind == XR_RBC_ARRAY_I64) {
@@ -1353,8 +1388,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(billing, bytes, &block);
     if (status != XRT_MANAGED_OK) return status;
     RbcTaskArguments *args = block;
+    const XrRbcValueCode *worker=xr_rbc_module_value_code(stack->task_owner->module,access.index);
     *args = (RbcTaskArguments){.root=stack->task_owner, .billing=billing, .count=0, .worker=access.index,
-        .source=source, .references=1, .bytes=bytes};
+        .source=source, .references=1, .bytes=bytes, .error_type=worker ? worker->error_type : 0};
     const uint32_t *values = rbc_value_arguments(activation->code, access);
     for (uint32_t p = 0; p < count; ++p) {
         RbcTaskArgument *arg = &rbc_task_args(args)[p];

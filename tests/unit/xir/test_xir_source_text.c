@@ -1,8 +1,10 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_compile_memory.h"
+#include "xir/xxir_checked.h"
 #include "xir/xxir_class_method_internal.h"
 #include "xir/xxir_comptime_pending_internal.h"
 #include "xir/xxir_construction_internal.h"
+#include "xir/xxir_effects.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_types.h"
@@ -251,6 +253,65 @@ static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 
+static void timeout_shape(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    XrXirEffects *effects = NULL;
+    CHECK(module && xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
+    unsigned unit = 0, scalar = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *body = &module->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_TASK_TIMEOUT) continue;
+            const XrXirTypeNode *task = xr_xir_type_node(module->types, xr_xir_operand_type(body, op->args[0]));
+            const XrXirTypeNode *bound = xr_xir_type_node(module->types, op->type);
+            CHECK(task && task->kind == XR_XIR_TYPE_TASK && bound);
+            CHECK(xr_xir_operand_type(body, op->args[1]) == XR_XIR_I64);
+            const XrXirInstruction *ok = &body->instructions[body->blocks[op->targets[0]].first];
+            const XrXirInstruction *error = &body->instructions[body->blocks[op->targets[1]].first];
+            CHECK(error->op == XR_XIR_INVOKE_ERROR && error->immediate == i);
+            CHECK(op->type == body->error_type);
+            CHECK(xr_xir_effects_read(effects, f).control.suspend == XR_XIR_EFFECT_MAY);
+            if (task->element == XR_XIR_UNIT) {
+                CHECK(task->result != XR_XIR_NEVER && bound->kind == XR_XIR_TYPE_UNION && bound->parameter_count == 2);
+                CHECK(xr_xir_error_bound_accepts(module->types, task->result, op->type));
+                CHECK(ok->op != XR_XIR_INVOKE_RESULT && ok->op != XR_XIR_INVOKE_ERROR);
+                ++unit;
+            } else {
+                CHECK(task->element == XR_XIR_I64 && task->result == XR_XIR_NEVER && bound->kind == XR_XIR_TYPE_NOMINAL);
+                CHECK(ok->op == XR_XIR_INVOKE_RESULT && ok->immediate == i && ok->type == XR_XIR_I64);
+                ++scalar;
+            }
+        }
+    }
+    CHECK(unit == 1 && scalar == 1);
+    xr_xir_compile_effects_free(effects);
+}
+
+static void timeout_checked(const XrXirSourceRequest *prototype) {
+    static const char text[] =
+        "enum Failure { Bad }\n"
+        "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {try Task.timeout(task, 5)}\n"
+        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return try Task.timeout(task, 5)}\n";
+    XrXirSourceRequest request = *prototype;
+    request.stdlib_path = XR_SOURCE_TEXT_STDLIB;
+    XrXirSourceResult source = {0};
+    CHECK(text_check(&request, NULL, text, sizeof(text) - 1, text_limits(), &source) == XR_XIR_OK);
+    timeout_shape(source.checked);
+    XrXirCheckedPacket packet = {0};
+    XrXirArtifact *decoded = NULL, *closed = NULL;
+    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
+    CHECK(xr_xir_compile_checked_read(xr_xir_compile_artifact_context(source.checked), packet.bytes,
+        packet.length, &decoded, NULL) == XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_xir_compile_source_result_free(&source);
+    CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(decoded);
+    timeout_shape(closed);
+    xr_xir_compile_artifact_free(closed);
+    text_physical_zero();
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--facts")));
     XrXirSourceResult absent = {0}; XrXirSourceDiagnostic diagnostic = {0};
@@ -302,6 +363,7 @@ int main(int argc,char **argv) {
         class_method_index_program(&memory_request,false);
         class_method_index_program(&memory_request,true);
         class_method_index_evaluation(&memory_request);
+        timeout_checked(&memory_request);
     }
     CHECK(xr_test_rmdir(directory) == 0);
     puts("Entry bytes: fixed bindings/ranges, disk shadow, absent entry, producer death and failures passed");
