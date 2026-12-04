@@ -947,23 +947,19 @@ static bool drive_done(const XrtSingleScheduler *s, const XrtSingleTask *until, 
 static bool bound_here(const XrtSingleScheduler *s);
 
 /* Under the lock: every worker sleeps or waits for a processor, and no
- * task is queued or shared. A timer may still be armed. */
-static bool multi_idle(XrtSingleScheduler *s) {
+ * task is queued, shared or timed. */
+static bool multi_quiescent(XrtSingleScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     return !atomic_load_explicit(&m->spinning, memory_order_seq_cst) &&
         atomic_load_explicit(&m->idle, memory_order_seq_cst) + m->spares == m->started &&
-        !s->first && !s->main_first && multi_queues_empty(s);
-}
-/* Idle, and no task is timed either. */
-static bool multi_quiescent(XrtSingleScheduler *s) {
-    return multi_idle(s) && !xrt_single_timer_pending(s);
+        !s->first && !s->main_first && multi_queues_empty(s) && !xrt_single_timer_pending(s);
 }
 
 /* The root, or the attached main thread, drives until its wait completes.
  * It runs main-domain tasks and the task in its own slot, and leaves other
  * ordinary ones to the workers unless no thread holds a processor and none
  * can be started. Without a target it drains: it returns once nothing is
- * queued or running. A wait that nothing can complete any more
+ * queued, running or timed. A wait that nothing can complete any more
  * returns the same way, and the caller reports it as SINGLE does. */
 static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until, bool root) {
     XrtMultiRuntime *m = s->multi;
@@ -972,10 +968,6 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
     xrt_multi_lock(m);
     XR_CHECK(m->depth == 1, "the root drives outside every scheduler operation");
     if (until) task_watch(until);
-    /* A drain after the root finished ends once nothing is queued or
-     * running, as SINGLE ends it once nothing is ready: a worker may still
-     * be settling the step that put its task to sleep when the root asks. */
-    bool drain = !until && !root;
     while (s->fault == XRT_MANAGED_OK && !m->failed && !drive_done(s, until, root)) {
         if (s->unobserved && bound_here(s)) break;
         XrtSingleTask *t = NULL;
@@ -1009,7 +1001,7 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
         }
         m->main_until = until;
         atomic_store_explicit(&m->main_quiet, true, memory_order_seq_cst);
-        if (drain ? multi_idle(s) : multi_quiescent(s)) {
+        if (multi_quiescent(s)) {
             atomic_store_explicit(&m->main_quiet, false, memory_order_relaxed);
             m->main_until = NULL;
             break;
@@ -1017,7 +1009,7 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
         m->main_spinning = true;
         bool woken = multi_spin(m, &m->main_signal);
         m->main_spinning = false;
-        if (!woken && !m->failed && !drive_done(s, until, root) && !(drain ? multi_idle(s) : multi_quiescent(s))) {
+        if (!woken && !m->failed && !drive_done(s, until, root) && !multi_quiescent(s)) {
             m->main_waiting = true;
             multi_wait(m, &m->main, multi_timer_wait_ns(s));
             m->main_waiting = false;
@@ -1033,10 +1025,10 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
     return status;
 }
 
-/* As under SINGLE, a task that only waits for its timer does not keep a
- * finished root's execution alive; it is reported at shutdown. */
+/* A task that waits only for its timer keeps a finished root's execution
+ * alive: every started task runs to its terminal state. */
 static bool multi_has_runnable(XrtSingleScheduler *s) {
-    return !multi_idle(s);
+    return !multi_quiescent(s);
 }
 
 /* Retire every worker before the scheduler records they reference. A worker
