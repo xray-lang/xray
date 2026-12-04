@@ -1,4 +1,7 @@
-"""Measure whole-process native Xray and single-P Go channel round trips or task creation and joins."""
+"""Measure whole-process native Xray and Go channel round trips or task creation and joins.
+
+The single cases pin Go to one P and run Xray with one worker. The default
+cases leave Go its default P count and run Xray with --workers workers."""
 
 import argparse
 import datetime
@@ -14,7 +17,8 @@ from pathlib import Path
 from run import CASES, HERE, ROOT, digest, expected, prepare_go
 
 
-SOURCES = {"ping-single": "ping_pong.xr", "spawn-single": "spawn_await.xr"}
+SOURCES = {"ping-single": "ping_pong.xr", "spawn-single": "spawn_await.xr",
+           "ping-default": "ping_pong.xr", "spawn": "spawn_await.xr"}
 EXEC_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
@@ -38,7 +42,7 @@ def sample(program, executable, case, env=None):
         data = json.loads(proc.stdout)
         checksum = data["checksum"]
         if (checksum != expected(case.work, case.size) or data["unit"] != case.unit or
-                data["details"]["gomaxprocs"] != case.procs):
+                (case.procs and data["details"]["gomaxprocs"] != case.procs)):
             raise ValueError(f"unexpected Go result: {data}")
     else:
         checksum = check_xray_output(proc.stdout, program, case)
@@ -52,7 +56,7 @@ def check_xray_output(output, program, case):
     return int(output)
 
 
-def measure(build, go, repeats, directory, report, case, source):
+def measure(build, go, repeats, directory, report, case, source, workers):
     xray = (build / ("xray" + EXEC_SUFFIX)).resolve()
     native = directory / (source.stem + EXEC_SUFFIX)
     generated = directory / (source.stem + ".c")
@@ -76,10 +80,11 @@ def measure(build, go, repeats, directory, report, case, source):
     report["source_sha256"].update({p.name: digest(p) for p in sources})
     programs = {"native": native, "go": go_binary}
     report["executable_sha256"] = {name: digest(path) for name, path in programs.items()}
-    single_go = {**os.environ, "GOMAXPROCS": str(case.procs)}
+    go_env = {**os.environ, "GOMAXPROCS": str(case.procs)} if case.procs else None
+    native_env = {**os.environ, "XRAY_WORKERS": str(workers)}
     for i in range(repeats + 1):
         order = ("native", "go") if i % 2 == 0 else ("go", "native")
-        rows = [sample(p, programs[p], case, single_go if p == "go" else None) for p in order]
+        rows = [sample(p, programs[p], case, go_env if p == "go" else native_env) for p in order]
         if i:
             report["pairs"].append(rows)
     rate = case.unit.replace("/", "_per_")
@@ -96,11 +101,14 @@ def main():
     parser.add_argument("--build", type=Path, default=ROOT / "build")
     parser.add_argument("--go", default="go")
     parser.add_argument("--samples", type=int, default=9, help="number of measured pairs")
+    parser.add_argument("--workers", type=int, default=1, help="Xray workers for the default cases")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
     case = CASES[args.case]
+    if args.workers < 1 or (case.procs and args.workers != case.procs):
+        parser.error("--workers applies to the default cases")
     source = HERE.parent / SOURCES[args.case]
     count_name = "roundtrips" if case.work == "ping" else "tasks"
     report = {
@@ -108,7 +116,7 @@ def main():
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "host": platform.platform(), "machine": platform.machine(), "processor": platform.processor(),
         "logical_cpus": os.cpu_count(), count_name: case.size, "expected_checksum": expected(case.work, case.size),
-        "warmup_pairs": 1, "unit": case.unit, "clock": "whole fresh process wall time",
+        "warmup_pairs": 1, "unit": case.unit, "native_workers": args.workers, "clock": "whole fresh process wall time",
         "source_sha256": {p.name: digest(p) for p in (source, Path(__file__), HERE / "run.py")},
         "pairs": [],
     }
@@ -116,7 +124,7 @@ def main():
         revision = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
         report["checkout_revision"] = revision.stdout.strip() if revision.returncode == 0 else None
         with tempfile.TemporaryDirectory(prefix=f"xray-product-{case.work}-") as folder:
-            measure(args.build, args.go, args.samples, Path(folder), report, case, source)
+            measure(args.build, args.go, args.samples, Path(folder), report, case, source, args.workers)
         report["status"] = "passed"
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         report.update(status="failed", error=str(error))

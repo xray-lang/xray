@@ -231,6 +231,8 @@ static void report_task_source(const XrtScheduler *s, uint32_t source, const cha
     int size = snprintf(point, sizeof(point), ":%" PRIu32 ":%" PRIu32, loc->line, loc->column);
     if (size > 0 && (size_t)size < sizeof(point)) (void)xrt_io_write(2, point, (size_t)size);
 }
+static void multi_halt_update(XrtScheduler *);
+static bool multi_halted(const XrtScheduler *);
 /* An unobserved panic belongs to the root execution. Hold its original
  * failure until a safe scheduler boundary, outside any worker landing pad. */
 static void report_unobserved(XrtScheduler *s,XrtTask *t) {
@@ -255,11 +257,10 @@ static void report_unobserved(XrtScheduler *s,XrtTask *t) {
     if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
         ++t->pins;
         s->unobserved=t;
+        multi_halt_update(s);
         xrt_multi_wake_root(s);
     }
 }
-static void multi_halt_update(XrtScheduler *);
-static bool multi_halted(const XrtScheduler *);
 static void raise_unobserved(XrtScheduler *s) {
     /* The halt flag follows the unobserved failure. A failure this thread
      * recorded is visible to it; one recorded elsewhere is raised at a
@@ -1231,25 +1232,20 @@ static void root_body(void *context) {
     XrtScheduler *s=r->scheduler;
     while (r->step.wait_for) {
         XrtTaskStep step=r->step;
+        bool parked=step.wait_for==XRT_TASK_PARKED;
         if (!r->waiting) {
             if (!step.resume || (!!step.frame!=!!step.drop_frame)) { root_fail(r,XRT_MANAGED_ARGUMENT); return; }
-            if (step.wait_for==XRT_TASK_PARKED) {
-                xrt_sched_lock(s);
-                if (!s->root_woken) ++s->suspensions;
-                xrt_sched_unlock(s);
-            } else {
+            if (!parked) {
                 XrtManagedStatus status=xrt_sched_retain(s,step.wait_for);
                 if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
                 r->retained=true;
-                xrt_sched_lock(s);
-                if (task_of(s,step.wait_for)->state!=TASK_DONE) ++s->suspensions;
-                xrt_sched_unlock(s);
             }
-            r->waiting=true;
         }
         xrt_sched_lock(s);
-        XrtTask *dependency=step.wait_for==XRT_TASK_PARKED ? NULL : task_of(s,step.wait_for);
+        XrtTask *dependency=parked ? NULL : task_of(s,step.wait_for);
+        if (!r->waiting && (parked ? !s->root_woken : dependency->state!=TASK_DONE)) ++s->suspensions;
         xrt_sched_unlock(s);
+        r->waiting=true;
         r->dispatch.driving=true;
         XrtManagedStatus status=drive_tasks(s,dependency,!dependency);
         r->dispatch.driving=false;

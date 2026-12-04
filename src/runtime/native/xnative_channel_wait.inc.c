@@ -154,8 +154,9 @@ static void held_revoke(void *context) {
 static bool channel_i64_blocked(XrtManagedStatus status, XrtChannelResult result) {
     return status == XRT_MANAGED_OK && (result == XRT_CHANNEL_FULL || result == XRT_CHANNEL_EMPTY);
 }
-/* Entered with the queue locked after an attempt that blocked and changed
- * nothing; keeps the lock. Links a pooled held waiter for the caller, whose
+/* Entered holding the scheduler lock, once the runtime exists, and the
+ * queue lock after an attempt that blocked and changed nothing; keeps both.
+ * Links a pooled held waiter for the caller, whose
  * queue has no watcher left to complete. Otherwise changes nothing and
  * returns NULL: with an empty pool why stays OK, and a caller that cannot
  * park gets the reason. */
@@ -164,12 +165,16 @@ static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtScheduler *s, Channel
     XR_DCHECK(!s->multi || xrt_multi_lock_held(s->multi), "a queue lock never waits for the scheduler lock");
     ChannelHeld *h = s->channel_waits.head;
     if (XR_UNLIKELY(!h)) return NULL;
-    if (XR_UNLIKELY(!xr_signed_rc_retain(&end->header.references))) {
+    /* The positive count of a thread-local endpoint, inline. */
+    int32_t references = xr_signed_rc_read(&end->header.references);
+    if (XR_LIKELY(references > 0 && references < INT32_MAX))
+        atomic_store_explicit(&end->header.references, references + 1, memory_order_relaxed);
+    else if (XR_UNLIKELY(!xr_signed_rc_retain(&end->header.references))) {
         *why = XRT_MANAGED_REFCOUNT;
         return NULL;
     }
     XrtTaskPark park = {0};
-    XrtManagedStatus status = xrt_sched_park(s, held_revoke, &h->wait, &park);
+    XrtManagedStatus status = s->disposing ? XRT_MANAGED_ARGUMENT : sched_park_locked(s, held_revoke, &h->wait, &park);
     if (XR_UNLIKELY(status != XRT_MANAGED_OK)) {
         /* The caller's reference remains, so this cannot release the last. */
         (void)xr_signed_rc_release(&end->header.references);
@@ -411,6 +416,20 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtScheduler *s, XrtM
         channel_i64_deliver_held((ChannelHeld *)peer);
         return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN, .value=sending ? 0 : value};
     }
+    /* While no other thread can reach the runtime, the scheduler lock is a
+     * count, so taking it under the queue lock cannot invert the order. */
+    if (XR_LIKELY(step == CHANNEL_I64_BLOCKED) && xrt_sched_solo(s)) {
+        xrt_sched_lock(s);
+        XrtManagedStatus why = XRT_MANAGED_OK;
+        XrtChannelWait *parked = channel_i64_park_link(s, end, sending, value, &why);
+        if (XR_LIKELY(parked != NULL)) {
+            channel_unlock(q);
+            *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
+            xrt_sched_unlock(s);
+            return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN};
+        }
+        xrt_sched_unlock(s);
+    }
     return (ChannelI64Begun){.step=CHANNEL_I64_REST};
 }
 XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
@@ -492,7 +511,7 @@ static XR_NORET XR_NOINLINE void channel_i64_resume_failed(XrtTaskResult depende
     xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
 }
 /* Resumes a parked operation once its dependency is known to be a value. */
-static XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wait *wait, XrtManagedRoot *root,
+static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wait *wait, XrtManagedRoot *root,
     XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
     if (*parked) {
         XrtManagedStatus status = xrt_managed_frame_attach(root, parked, homes);
@@ -512,5 +531,38 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
     if (XR_UNLIKELY(dependency.kind != XRT_TASK_VALUE || dependency.failure)) channel_i64_resume_failed(dependency, source);
     XR_DCHECK(homes && xrt_managed_frame_locations_empty(homes), "a resumed frame fills empty homes");
-    return channel_i64_resume_parked(wait, root, parked, homes, source);
+    XrtChannelWait *w = wait->operation;
+    XrtManagedFrame *frame = *parked;
+    if (XR_UNLIKELY(!w || !w->held || w->state != WAIT_DONE || !wait->ready ||
+        (frame && (frame->root || !root || root->busy))))
+        return channel_i64_resume_parked(wait, root, parked, homes, source);
+    ChannelHeld *h = (ChannelHeld *)w;
+    XrtScheduler *s = h->scheduler;
+    XrtTask *t = h->park.task;
+    ChannelEndpoint *end = w->endpoint;
+    /* While no other thread can reach the runtime, recycling stays inline
+     * unless it retires the task, overflows the pool or releases the
+     * endpoint's last reference. */
+    if (XR_UNLIKELY(!xrt_sched_solo(s) || s->disposing || (t && t->pins == 1u && !t->owners) ||
+        s->channel_waits.count >= XRT_METADATA_POOL_LIMIT || xr_signed_rc_read(&end->header.references) <= 1))
+        return channel_i64_resume_parked(wait, root, parked, homes, source);
+    if (frame) {
+        /* The checks above are the attach's own. */
+        frame->root = root;
+        frame->previous = root->top;
+        root->top = frame;
+        *parked = NULL;
+        *homes = xrt_managed_frame_locations(frame);
+    }
+    bool sending = h->sending;
+    XrtChannelResult outcome = w->result;
+    int64_t value = h->scalar;
+    if (t) --t->pins;
+    xrt_metadata_pool_push(s->billing, &s->channel_waits, h);
+    atomic_store_explicit(&end->header.references, xr_signed_rc_read(&end->header.references) - 1,
+        memory_order_relaxed);
+    *wait = (XrtChannelI64Wait){0};
+    if (XR_LIKELY(outcome == (sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE)))
+        return (XrtChannelI64Result){.value=sending ? 0 : value};
+    return xrt_channel_i64_outcome(sending, outcome, value, source);
 }
