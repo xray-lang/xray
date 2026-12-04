@@ -281,6 +281,9 @@ static void all_result_publication(void *context) {
     CHECK(result.kind == XRT_TASK_ARRAY_I64 && xr_signed_rc_read(&result.managed->references) == -1);
     xrt_native_task_release(all,1);
     for (size_t i = 0; i < 2; ++i) xrt_native_task_release(tasks[i],1);
+    /* The last input's runner resolves the group before its own run ends:
+     * the records retire once every runner has settled. */
+    CHECK(xrt_single_drain(scheduler) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !scheduler->live);
 }
 static void string_task_array_owners(void *context) {
@@ -524,6 +527,8 @@ static void ordinary_worker_resume(void *unused) {
     CHECK(xrt_native_task_await(scalar,1).value == expected && atomic_load(&scalar_returned));
     xrt_native_task_release(scalar,1);
     xrt_native_task_release(id,1);
+    /* A worker resolves its waiter before its own run ends. */
+    CHECK(xrt_single_drain(s) == XRT_MANAGED_OK);
     CHECK(!s->live && !s->frames);
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
@@ -570,6 +575,8 @@ static void ordinary_frame_root_failure(void *context) {
     XrtManagedHeader *after = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&after) == XRT_MANAGED_OK && before == after);
     xrt_native_task_release(task,1);
+    /* A worker resolves its waiter before its own run ends. */
+    CHECK(xrt_single_drain(s) == XRT_MANAGED_OK);
     CHECK(!s->live && !s->frames);
     CHECK(xrt_managed_frame_leave(probe.entry,frame) == XRT_MANAGED_OK);
 }
