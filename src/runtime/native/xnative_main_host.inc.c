@@ -13,7 +13,7 @@
  */
 
 static void main_host_offer(XrtBlockingPool *pool) {
-    XrtSingleScheduler *s = pool->execution.tasks;
+    XrtScheduler *s = pool->execution.tasks;
     if (!pool->host->failure.pending && blocking_demand(s) && !blocking_ensure_monitor(pool))
         s->fault = XRT_MANAGED_OOM;
     blocking_offer(pool,0);
@@ -31,7 +31,7 @@ static void main_park_failure(XrtMainFailure *slot, XrtExecutionFailure *owned) 
 }
 
 XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     uint64_t thread = xr_thread_current_id();
     XR_CHECK(loop && loop->post && loop->quit && s && thread && !blocking_host_callback &&
         xrt_execution_root_driver(s) && !xrt_task_current(s) && !s->disposing &&
@@ -58,26 +58,26 @@ XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
     xr_mutex_unlock(&pool->lock);
 }
 
-static void main_host_raise(XrtSingleScheduler *s) {
+static void main_host_raise(XrtScheduler *s) {
     xrt_blocking_rethrow();
     if (s->fault != XRT_MANAGED_OK) xrt_native_managed_failure(s->fault,0);
     raise_unobserved(s);
 }
 
 static void main_host_dispatch(void *context) {
-    XrtSingleScheduler *s = context;
+    XrtScheduler *s = context;
     run_one(s,claim_ready(&s->main_first,&s->main_last));
 }
 
 typedef struct XrtMainDrain {
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     const XrtMainHost *host;
     uint64_t start, budget;
 } XrtMainDrain;
 
 static void main_host_drive(void *context) {
     const XrtMainDrain *drain = context;
-    XrtSingleScheduler *s = drain->scheduler;
+    XrtScheduler *s = drain->scheduler;
     main_host_raise(s);
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     dispatch->driving = true;
@@ -94,7 +94,7 @@ static void main_host_drive(void *context) {
 }
 
 XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     if (blocking_host_callback || !s || !s->main_thread || s->main_thread != xr_thread_current_id()) return false;
     XrtBlockingPool *pool = s->blocking_pool;
     if (!pool) return false;
@@ -161,7 +161,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
 }
 
 XRAY_API void xrt_main_uninstall(void) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     XR_CHECK(!blocking_host_callback && s && s->main_thread == xr_thread_current_id() &&
         s->blocking_pool,"the execution driver uninstalls its host loop");
     XrtBlockingPool *pool = s->blocking_pool;
@@ -183,6 +183,6 @@ XRAY_API void xrt_main_uninstall(void) {
     main_host_raise(s);
 }
 
-XR_FUNC void xrt_single_require_host_uninstalled(const XrtSingleScheduler *s) {
+XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *s) {
     XR_CHECK(!s->blocking_pool || !s->blocking_pool->host,"the foreign host loop uninstalls before its execution returns");
 }

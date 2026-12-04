@@ -164,7 +164,7 @@ and the ratio between the two requested configurations.
 
 ### First multi-worker integration boundary
 
-On the single-worker path, `xrt_single_enqueue` in
+On the single-worker path, `xrt_sched_enqueue` in
 `src/runtime/native/xnative_task_record.h` links a ready task into one FIFO.
 `run_one` in `src/runtime/native/xnative_task.c` takes the item, installs
 the scheduler's single `current` pointer, calls its start/resume function

@@ -779,7 +779,7 @@ XRAY_API void xrt_native_task_poll_into(XrtTaskId task, const XrtValueImage *ima
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = native_value_plan(image, optional, &plan);
     if (status == XRT_MANAGED_OK)
-        status = xrt_single_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
+        status = xrt_sched_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, uint32_t source) {

@@ -9,14 +9,14 @@
 
 static unsigned sends, receives, pending, spills, finishes, ordinary_frames;
 
-static XrtChannelI64Result observed_send(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint, int64_t value,
+static XrtChannelI64Result observed_send(XrtScheduler *tasks, XrtManagedHeader *endpoint, int64_t value,
     XrtChannelI64Wait *wait, uint32_t source) {
     XrtChannelI64Result result = xrt_native_channel_i64_send_begin(tasks, endpoint, value, wait, source);
     ++sends;
     if (wait->ready) ++pending;
     return result;
 }
-static XrtChannelI64Result observed_recv(XrtSingleScheduler *tasks, XrtManagedHeader *endpoint,
+static XrtChannelI64Result observed_recv(XrtScheduler *tasks, XrtManagedHeader *endpoint,
     XrtChannelI64Wait *wait, uint32_t source) {
     XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(tasks, endpoint, wait, source);
     ++receives;

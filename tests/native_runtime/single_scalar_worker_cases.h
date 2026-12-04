@@ -27,72 +27,72 @@ static XrtTaskResult scalar_constant(const int64_t *args,uint32_t count) {
 }
 static void scalar_handoff(void *unused) {
     (void)unused;
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     int64_t zero=0,one=1;
     for (unsigned round=0;round<8;++round) {
         atomic_store(&scalar_arrivals,0);
         XrtTaskId a=xrt_native_task_spawn_scalar(scalar_meet,&zero,1,1);
         XrtTaskId b=xrt_native_task_spawn_scalar(scalar_meet,&one,1,1);
-        if (round&1) CHECK(xrt_single_release(s,a)==XRT_MANAGED_OK);
+        if (round&1) CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK);
         XrtTaskResult result={0};
-        CHECK(xrt_single_await(s,b,&result)==XRT_MANAGED_OK && result.value==31);
+        CHECK(xrt_sched_await(s,b,&result)==XRT_MANAGED_OK && result.value==31);
         if (!(round&1)) {
-            CHECK(xrt_single_await(s,a,&result)==XRT_MANAGED_OK && result.value==30);
-            CHECK(xrt_single_release(s,a)==XRT_MANAGED_OK);
+            CHECK(xrt_sched_await(s,a,&result)==XRT_MANAGED_OK && result.value==30);
+            CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK);
         }
-        CHECK(xrt_single_release(s,b)==XRT_MANAGED_OK);
-        CHECK(xrt_single_drain(s)==XRT_MANAGED_OK && !xrt_single_has_runnable(s));
+        CHECK(xrt_sched_release(s,b)==XRT_MANAGED_OK);
+        CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK && !xrt_sched_has_runnable(s));
         CHECK(scalar_thread_markers[0]!=scalar_thread_markers[1]);
     }
     /* No runner claims a between its spawn and its cancellation. */
-    xrt_single_lock(s);
+    xrt_sched_lock(s);
     XrtTaskId a=xrt_native_task_spawn_scalar(scalar_constant,&zero,1,1);
-    CHECK(xrt_single_cancel(s,a,1)==XRT_MANAGED_OK);
-    xrt_single_unlock(s);
+    CHECK(xrt_sched_cancel(s,a,1)==XRT_MANAGED_OK);
+    xrt_sched_unlock(s);
     XrtTaskId b=xrt_native_task_spawn_scalar(scalar_constant,&one,1,1);
     XrtTaskResult result={0};
-    CHECK(xrt_single_await(s,a,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
-    CHECK(xrt_single_await(s,b,&result)==XRT_MANAGED_OK && result.value==1);
-    CHECK(xrt_single_release(s,a)==XRT_MANAGED_OK && xrt_single_release(s,b)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_await(s,a,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
+    CHECK(xrt_sched_await(s,b,&result)==XRT_MANAGED_OK && result.value==1);
+    CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK && xrt_sched_release(s,b)==XRT_MANAGED_OK);
 }
 
 static void scalar_scope_handoff(void *unused) {
     (void)unused;
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
-    CHECK(xrt_single_start(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t), 1);
     int64_t zero = 0, one = 1, cancelled_index = 0;
     atomic_store(&scalar_arrivals, 0);
     XrtTaskId a = xrt_native_scope_submit_scalar(scope, scalar_meet, &zero, 1, 1);
     XrtTaskId b = xrt_native_scope_submit_scalar(scope, scalar_meet, &one, 1, 1);
     /* No runner claims the third member before its cancellation. */
-    xrt_single_lock(scheduler);
+    xrt_sched_lock(scheduler);
     XrtTaskId cancelled = xrt_native_scope_submit_scalar(scope, scalar_meet, &cancelled_index, 1, 1);
     CHECK(a && b && cancelled);
-    CHECK(xrt_single_cancel(scheduler, cancelled, 1) == XRT_MANAGED_OK);
-    xrt_single_unlock(scheduler);
+    CHECK(xrt_sched_cancel(scheduler, cancelled, 1) == XRT_MANAGED_OK);
+    xrt_sched_unlock(scheduler);
 
     void *frame = NULL;
     XrtTaskResult result = {0};
     XrtTaskId join = xrt_native_scope_poll(scope, &frame, &result, 1);
     /* Once both members run they meet at once, possibly before this poll. */
     CHECK(!join == !frame);
-    if (join) CHECK(xrt_single_await(scheduler, join, &result) == XRT_MANAGED_OK);
+    if (join) CHECK(xrt_sched_await(scheduler, join, &result) == XRT_MANAGED_OK);
     xrt_native_scope_finish(scope, result, 1);
     xrt_native_task_frame_free(frame);
 
-    CHECK(xrt_single_await(scheduler, a, &result) == XRT_MANAGED_OK && result.value == 30);
-    CHECK(xrt_single_await(scheduler, b, &result) == XRT_MANAGED_OK && result.value == 31);
-    CHECK(xrt_single_await(scheduler, cancelled, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
+    CHECK(xrt_sched_await(scheduler, a, &result) == XRT_MANAGED_OK && result.value == 30);
+    CHECK(xrt_sched_await(scheduler, b, &result) == XRT_MANAGED_OK && result.value == 31);
+    CHECK(xrt_sched_await(scheduler, cancelled, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
     CHECK(scalar_thread_markers[0] != scalar_thread_markers[1]);
-    CHECK(xrt_single_release(scheduler, a) == XRT_MANAGED_OK);
-    CHECK(xrt_single_release(scheduler, b) == XRT_MANAGED_OK);
-    CHECK(xrt_single_release(scheduler, cancelled) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(scheduler, a) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(scheduler, b) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(scheduler, cancelled) == XRT_MANAGED_OK);
     /* The last member's runner resolves the join before its own run ends. */
-    CHECK(xrt_single_drain(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_drain(scheduler) == XRT_MANAGED_OK);
     CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
 }
 
@@ -118,9 +118,9 @@ static XrtTaskResult scalar_observe_start(const int64_t *args,uint32_t count) {
     return (XrtTaskResult){.value=args[0]};
 }
 static void scalar_cancel_inflight(void *detach) {
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     int64_t argument=17;
     atomic_store(&scalar_started,false);
     atomic_store(&scalar_continue,false);
@@ -128,16 +128,16 @@ static void scalar_cancel_inflight(void *detach) {
     XrtTaskId held=xrt_native_task_spawn_scalar(scalar_hold,&argument,1,1);
     XrtTaskId fast=xrt_native_task_spawn(scalar_observe_start,&argument,1,1);
     XrtTaskResult result={0};
-    CHECK(xrt_single_await(s,fast,&result)==XRT_MANAGED_OK && result.value==17);
+    CHECK(xrt_sched_await(s,fast,&result)==XRT_MANAGED_OK && result.value==17);
     bool ready=true;
-    CHECK(xrt_single_poll(s,held,&ready,&result)==XRT_MANAGED_OK && !ready);
-    CHECK(xrt_single_cancel(s,held,1)==XRT_MANAGED_OK);
-    CHECK(xrt_single_release(s,fast)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_poll(s,held,&ready,&result)==XRT_MANAGED_OK && !ready);
+    CHECK(xrt_sched_cancel(s,held,1)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(s,fast)==XRT_MANAGED_OK);
     atomic_store(&scalar_continue,true);
     /* Already entered scalar work has no cooperative cancellation point. Its
      * copied argument survives the last user handle until the root drains it. */
-    if (!detach) CHECK(xrt_single_await(s,held,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==17);
-    CHECK(xrt_single_release(s,held)==XRT_MANAGED_OK);
+    if (!detach) CHECK(xrt_sched_await(s,held,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==17);
+    CHECK(xrt_sched_release(s,held)==XRT_MANAGED_OK);
 }
 static atomic_uint scalar_lane_bits;
 static const void *scalar_lane_markers[8];
@@ -156,9 +156,9 @@ static XrtTaskResult scalar_meet_group(const int64_t *args,uint32_t count) {
 }
 static void scalar_handoff_group(void *context) {
     unsigned lanes=*(unsigned *)context;
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=(uint8_t)lanes;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     XrtTaskId ids[8];
     for (unsigned round=0;round<5;++round) {
         atomic_store(&scalar_lane_bits,0);
@@ -168,8 +168,8 @@ static void scalar_handoff_group(void *context) {
         }
         for (unsigned i=0;i<lanes;++i) {
             XrtTaskResult result={0};
-            CHECK(xrt_single_await(s,ids[i],&result)==XRT_MANAGED_OK && result.value==(int64_t)i+300);
-            CHECK(xrt_single_release(s,ids[i])==XRT_MANAGED_OK);
+            CHECK(xrt_sched_await(s,ids[i],&result)==XRT_MANAGED_OK && result.value==(int64_t)i+300);
+            CHECK(xrt_sched_release(s,ids[i])==XRT_MANAGED_OK);
         }
         for (unsigned i=0;i<lanes;++i)
             for (unsigned j=0;j<i;++j) CHECK(scalar_lane_markers[i]!=scalar_lane_markers[j]);
@@ -183,21 +183,21 @@ static XrtTaskResult scalar_must_be_revoked(const int64_t *args,uint32_t count) 
 }
 static void scalar_cancel_published(void *unused) {
     (void)unused;
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_single_start(s)==XRT_MANAGED_OK && s->multi);
+    CHECK(xrt_sched_start(s)==XRT_MANAGED_OK && s->multi);
     int64_t number=13;
     atomic_store(&scalar_unclaimed_runs,0);
     /* Holding the scheduler lock keeps every runner from claiming the task
      * between its publication and its cancellation. */
-    xrt_single_lock(s);
+    xrt_sched_lock(s);
     XrtTaskId pending=xrt_native_task_spawn_scalar(scalar_must_be_revoked,&number,1,1);
-    CHECK(xrt_single_cancel(s,pending,1)==XRT_MANAGED_OK);
-    xrt_single_unlock(s);
+    CHECK(xrt_sched_cancel(s,pending,1)==XRT_MANAGED_OK);
+    xrt_sched_unlock(s);
     XrtTaskResult result={0};
-    CHECK(xrt_single_await(s,pending,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED && result.source_id==1);
+    CHECK(xrt_sched_await(s,pending,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED && result.source_id==1);
     CHECK(!atomic_load(&scalar_unclaimed_runs));
-    CHECK(xrt_single_release(s,pending)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK);
 }
 
 typedef struct ScalarOwnedFixture {
@@ -213,39 +213,39 @@ static void scalar_owned_test_drop(void *context) {
     ++*f->drops;
     xrt_native_task_frame_free(f);
 }
-static ScalarOwnedFixture *scalar_owned_prepare(XrtSingleScheduler *s,unsigned *retired_activations,int64_t value) {
+static ScalarOwnedFixture *scalar_owned_prepare(XrtScheduler *s,unsigned *retired_activations,int64_t value) {
     void *frame=NULL;
-    CHECK(xrt_single_frame_allocate(s,sizeof(ScalarOwnedFixture),&frame)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_frame_allocate(s,sizeof(ScalarOwnedFixture),&frame)==XRT_MANAGED_OK);
     ScalarOwnedFixture *f=frame;
     *f=(ScalarOwnedFixture){retired_activations,value};
     return f;
 }
 static void scalar_owned_rollback(void *unused) {
     (void)unused;
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     unsigned retired_activations=0;
     ScalarOwnedFixture *f=scalar_owned_prepare(s,&retired_activations,17);
     XrtTaskId task=0;
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,&task)==XRT_MANAGED_OOM);
+    CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,&task)==XRT_MANAGED_OOM);
     CHECK(!task && !s->frames && !s->live && !s->first && retired_activations==1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskId pending=0;
     /* No runner claims the pending task before its cancellation. */
-    xrt_single_lock(s);
-    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,11),
+    xrt_sched_lock(s);
+    CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,11),
         scalar_owned_test_drop,1,&pending)==XRT_MANAGED_OK);
-    CHECK(xrt_single_cancel(s,pending,1)==XRT_MANAGED_OK);
-    xrt_single_unlock(s);
-    CHECK(xrt_single_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,17),
+    CHECK(xrt_sched_cancel(s,pending,1)==XRT_MANAGED_OK);
+    xrt_sched_unlock(s);
+    CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,17),
         scalar_owned_test_drop,1,&task)==XRT_MANAGED_OK);
     XrtTaskResult r={0};
-    CHECK(xrt_single_await(s,task,&r)==XRT_MANAGED_OK && r.value==17);
-    CHECK(xrt_single_await(s,pending,&r)==XRT_MANAGED_OK && r.kind==XRT_TASK_CANCELLED);
-    CHECK(xrt_single_release(s,pending)==XRT_MANAGED_OK && xrt_single_release(s,task)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_await(s,task,&r)==XRT_MANAGED_OK && r.value==17);
+    CHECK(xrt_sched_await(s,pending,&r)==XRT_MANAGED_OK && r.kind==XRT_TASK_CANCELLED);
+    CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK && xrt_sched_release(s,task)==XRT_MANAGED_OK);
     /* A worker resolves its waiter before its own run ends. */
-    CHECK(xrt_single_drain(s)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK);
     CHECK(!s->frames && !s->live && retired_activations==3);
 }

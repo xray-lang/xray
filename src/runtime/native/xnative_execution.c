@@ -60,13 +60,13 @@ typedef struct XrtExecutionBinding {
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
-    XrtSingleScheduler *tasks;
+    XrtScheduler *tasks;
     XrtRootResultGuard *result_guard;
     bool root_driver;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
-XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
+XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
@@ -90,7 +90,7 @@ XRAY_API XrtModuleState *xrt_native_worker_state(void) {
         current_execution->worker_state;
 }
 
-XR_FUNC bool xrt_execution_root_driver(const XrtSingleScheduler *tasks) {
+XR_FUNC bool xrt_execution_root_driver(const XrtScheduler *tasks) {
     return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
 
@@ -102,12 +102,12 @@ static void bind_execution(const XrtExecutionBinding *binding) {
 
 /* A landing restores the scheduler hold its activation had; the failure may
  * have left from inside a scheduler operation. */
-static uint32_t landing_depth(const XrtSingleScheduler *tasks) {
-    return tasks ? xrt_single_lock_depth(tasks) : 0;
+static uint32_t landing_depth(const XrtScheduler *tasks) {
+    return tasks ? xrt_sched_lock_depth(tasks) : 0;
 }
 
-static void landing_restore(XrtSingleScheduler *tasks, uint32_t depth) {
-    if (tasks) xrt_single_lock_unwind(tasks, depth);
+static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
+    if (tasks) xrt_sched_lock_unwind(tasks, depth);
 }
 
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
@@ -137,7 +137,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
         completed = true;
     } else {
         landing_restore(loan->tasks,depth);
-        xrt_single_set_cancel_mask(loan->tasks,false);
+        xrt_sched_set_cancel_mask(loan->tasks,false);
         completed = caught(context,failure);
     }
     bind_execution(NULL);
@@ -159,7 +159,7 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *bi
     const XrtExecutionBinding binding = {.map=*map,.target=&target,.failure=failure,.strings=values,
         .previous=current_execution};
     XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=map->count});
-    XrtSingleScheduler *tasks = binding.previous ? binding.previous->tasks : NULL;
+    XrtScheduler *tasks = binding.previous ? binding.previous->tasks : NULL;
     const uint32_t depth = landing_depth(tasks);
     bind_execution(&binding);
     bool complete = false;
@@ -191,7 +191,7 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         step.strings = values;
         previous_values = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=step.map.count});
     }
-    bool *mask = xrt_single_cancel_mask_slot(step.tasks);
+    bool *mask = xrt_sched_cancel_mask_slot(step.tasks);
     bool previous_mask = mask && *mask;
     const uint32_t depth = landing_depth(step.tasks);
     bind_execution(&step);
@@ -222,10 +222,10 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     loop.previous = current_execution;
     loop.failure = failure;
     loop.target = &target;
-    XrtSingleScheduler *tasks = loop.tasks;
+    XrtScheduler *tasks = loop.tasks;
     /* The failure handler can still be unwinding a different task. Restore
      * the mask of the activation that entered this loop. */
-    bool *mask = xrt_single_cancel_mask_slot(tasks);
+    bool *mask = xrt_sched_cancel_mask_slot(tasks);
     bool previous_mask = mask && *mask;
     const uint32_t depth = landing_depth(tasks);
     bind_execution(&loop);
@@ -656,7 +656,7 @@ static void drop_guarded_result(const XrtExecutionHooks *hooks) {
 }
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
-    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtSingleScheduler *tasks) {
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks) {
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
@@ -666,21 +666,21 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
-        XrtManagedStatus started = xrt_single_start(tasks);
+        XrtManagedStatus started = xrt_sched_start(tasks);
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
         root(context);
-        xrt_single_require_host_uninstalled(tasks);
-        if (xrt_single_has_runnable(tasks)) {
-            XrtManagedStatus drained=xrt_single_drain(tasks);
+        xrt_sched_require_host_uninstalled(tasks);
+        if (xrt_sched_has_runnable(tasks)) {
+            XrtManagedStatus drained=xrt_sched_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
         }
-        if (tasks->live) xrt_single_report_shutdown(tasks);
+        if (tasks->live) xrt_sched_report_shutdown(tasks);
         result = XRT_EXECUTION_COMPLETED;
     } else {
         landing_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
-    xrt_single_dispose(tasks);
+    xrt_sched_dispose(tasks);
     /* The guarded result and a panic message outlive this execution, which
      * releases its immortal objects when its root and state retire. Every
      * other task has finished, so ordinary copies replace them in place. A
@@ -749,7 +749,7 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
     char *end=NULL;
     long requested=workers ? strtol(workers,&end,10) : 0;
-    XrtSingleScheduler tasks = {.values=strings,.sources=map,
+    XrtScheduler tasks = {.values=strings,.sources=map,
         .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1,
         .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
         .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),

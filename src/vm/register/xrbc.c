@@ -98,7 +98,7 @@ typedef struct {
 
 typedef struct {
     XrRbcExecution *task_owner;
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtTaskId task_wait, timeout_wait;
     uint32_t task_wait_source;
     bool await_result;
@@ -754,7 +754,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
     if (stack->timeout_wait) {
-        (void)xrt_single_unwind_release(stack->scheduler,stack->timeout_wait);
+        (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
     }
 }
@@ -783,7 +783,7 @@ static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTa
         stack->timeout_wait = xrt_native_task_timeout_start(input,milliseconds,source,NULL,NULL);
     }
     bool ready = false;
-    XrtManagedStatus status = xrt_single_poll(stack->scheduler,stack->timeout_wait,&ready,result);
+    XrtManagedStatus status = xrt_sched_poll(stack->scheduler,stack->timeout_wait,&ready,result);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     if (!ready) {
         stack->task_wait = stack->timeout_wait;
@@ -903,13 +903,13 @@ static void rbc_scalar_activation_drop(void *context) {
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
     const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *output, bool main) {
     if (main)
-        return xrt_single_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
+        return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
-        return xrt_single_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
+        return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
     const XrRbcFunction *function=&module->functions[worker];
     if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
     void *storage=NULL;
-    XrtManagedStatus status=xrt_single_frame_allocate(stack->scheduler,
+    XrtManagedStatus status=xrt_sched_frame_allocate(stack->scheduler,
         sizeof(RbcScalarActivation)+(size_t)function->register_count*sizeof(XrRbcRegister),&storage);
     if (status!=XRT_MANAGED_OK) return status;
     RbcScalarActivation *activation=storage;
@@ -920,7 +920,7 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     *activation=(RbcScalarActivation){.module=module,.function=worker};
     XrRbcRegister *registers=(XrRbcRegister *)(activation+1);
     for (uint32_t i=0;i<count;++i) memcpy(&registers[i].bits,&arguments[i],sizeof(arguments[i]));
-    return xrt_single_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
+    return xrt_sched_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
         rbc_scalar_activation_drop,source,output);
 }
 static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
@@ -1237,7 +1237,7 @@ static void rbc_root_complete_waits(void *context) {
     XrRbcExecution *execution = context;
     do {
         XrtTaskResult completed = {0};
-        rbc_task_status(xrt_single_await(execution->stack.scheduler,
+        rbc_task_status(xrt_sched_await(execution->stack.scheduler,
             execution->stack.task_wait, &completed), execution->stack.task_wait_source);
         if (execution->stack.guarded_wait) execution->stack.guarded_dependency = completed;
         xr_rbc_dispatch_task(execution);
@@ -1254,7 +1254,7 @@ static void rbc_root_unwind_groups(void *context) {
     for (;;) {
         rbc_scope_unwind(execution);
         XrtTaskResult done = {0};
-        rbc_task_status(xrt_single_await(execution->stack.scheduler, execution->stack.task_wait, &done),
+        rbc_task_status(xrt_sched_await(execution->stack.scheduler, execution->stack.task_wait, &done),
             execution->stack.task_wait_source);
     }
 }
@@ -1273,7 +1273,7 @@ static void xr_rbc_root(void *context) {
     execution->stack.task_owner = execution;
     /* Every ordinary task of this execution shares the root's interpreter
      * owner, so under MULTI their steps and the root take turns. */
-    xrt_single_serialize_tasks(xrt_execution_tasks());
+    xrt_sched_serialize_tasks(xrt_execution_tasks());
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
     XrtManagedHeader **result = rbc_root_result(execution);
@@ -1473,9 +1473,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
             return status;
         }
     }
-    status = access.window ? xrt_single_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
+    status = access.window ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
         args, rbc_task_args_drop, access.index, source, empty) :
-        xrt_single_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
+        xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
             access.index, source, empty);
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
     if (status == XRT_MANAGED_OK && callee->task_name_length)

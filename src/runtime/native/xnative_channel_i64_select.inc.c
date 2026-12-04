@@ -45,7 +45,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
     case XRT_CHANNEL_IMPOSSIBLE: xrt_typed_panic(XR_ERR_CORO_DEADLOCK, source);
-    case XRT_CHANNEL_STOPPED: xrt_single_raise_wait_cancelled(xrt_execution_tasks(), source);
+    case XRT_CHANNEL_STOPPED: xrt_sched_raise_wait_cancelled(xrt_execution_tasks(), source);
     case XRT_CHANNEL_CLOCK_FAILED: xrt_execution_timer_clock_failure(source);
     default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
@@ -63,7 +63,7 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
 
 XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source) {
     if (!count || count >= 65536) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtScheduler *scheduler = xrt_execution_tasks();
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
     void *arms = NULL;
@@ -84,7 +84,7 @@ static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64Sel
         xrt_native_channel_i64_select_arms_drop(owned, count);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtScheduler *scheduler = xrt_execution_tasks();
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
     XrtChannelArm local[8];
@@ -139,7 +139,7 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(Xrt
 XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *token, uint32_t source) {
     if (!token || !token->selection || !token->watch || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     void *frame = NULL;
-    XrtManagedStatus status = xrt_single_frame_allocate(xrt_execution_tasks(), size, &frame);
+    XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(token);
         xrt_native_managed_failure(status, source);

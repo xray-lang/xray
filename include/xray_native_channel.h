@@ -38,7 +38,7 @@ typedef struct XrtChannelI64Result {
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *, XrtManagedHeader *,
     XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
 /* A lexical cleanup landing retains the precise reason before running guest
  * cleanups. Both terminal reasons are scalar and own no managed values. */
@@ -58,7 +58,7 @@ XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, 
 XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin(XrtManagedHeader *, XrtManagedHeader *,
@@ -73,9 +73,9 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChanne
  * one registration and records the step's cancellation mask. Move the token to
  * the task frame and await its borrowed ready ID before taking the result.
  * Drop it on unwind. The result has tag 0 (Sent/Value) or 3 (Recv.Closed). */
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtSingleScheduler *, XrtManagedHeader *,
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtScheduler *, XrtManagedHeader *,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtSingleScheduler *, XrtManagedHeader *,
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *, uint32_t source_id);
 /* Resume a step parked on the token: check the dependency as the step's

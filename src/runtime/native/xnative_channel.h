@@ -8,7 +8,7 @@
 #include "xnative_value_plan.h"
 #include "xray_native_channel.h"
 
-struct XrtSingleScheduler;
+struct XrtScheduler;
 
 typedef struct XrtChannelTypes {
     XrtBillingOwner *billing;
@@ -82,7 +82,7 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send
 XR_FUNC bool xrt_channel_i64_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *, XrtManagedHeader **empty,
     bool *ready, bool *sending, XrtChannelResult *);
-XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtSingleScheduler *, XrtManagedHeader *, bool sending,
+XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
     bool *sending, XrtChannelResult *);

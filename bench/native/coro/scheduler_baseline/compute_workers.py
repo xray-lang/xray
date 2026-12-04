@@ -5,7 +5,7 @@ import subprocess
 
 from run import ROOT
 
-ENTRY = "static XrtTaskStep invoke(XrtSingleTask *t) {"
+ENTRY = "static XrtTaskStep invoke(XrtTask *t) {"
 SCALAR_ENTRY = "static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *arguments, uint32_t count) {"
 OWNED_SCALAR_ENTRY = "static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *context) {"
 TRACE = """

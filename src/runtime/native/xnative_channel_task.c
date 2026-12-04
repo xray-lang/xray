@@ -16,7 +16,7 @@
 
 typedef struct ChannelPromise ChannelPromise;
 struct XrtChannelDeadline {
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtTimerEntry timer;
     uint64_t generation;
     unsigned references;
@@ -24,7 +24,7 @@ struct XrtChannelDeadline {
     ChannelPromise *subscriber;
 };
 struct ChannelPromise {
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtBillingOwner *billing;
     XrtTaskId id;
     unsigned references;
@@ -58,18 +58,18 @@ static void deadline_notify(void *context, XrtTimerEvent event) {
 /* Deadlines and promises are scheduler records: each entry point takes the
  * scheduler lock, and a channel wake reaches them only after the queue lock
  * is released. */
-static XrtManagedStatus deadline_new_locked(XrtSingleScheduler *, int64_t, XrtChannelDeadline **);
-XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtSingleScheduler *scheduler, int64_t ms,
+static XrtManagedStatus deadline_new_locked(XrtScheduler *, int64_t, XrtChannelDeadline **);
+XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *scheduler, int64_t ms,
     XrtChannelDeadline **empty) {
     if (!scheduler || scheduler->disposing || !scheduler->values || !empty || *empty)
         return XRT_MANAGED_ARGUMENT;
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
-    xrt_single_lock(scheduler);
+    xrt_sched_lock(scheduler);
     XrtManagedStatus status = deadline_new_locked(scheduler,ms,empty);
-    xrt_single_unlock(scheduler);
+    xrt_sched_unlock(scheduler);
     return status;
 }
-static XrtManagedStatus deadline_new_locked(XrtSingleScheduler *scheduler, int64_t ms,
+static XrtManagedStatus deadline_new_locked(XrtScheduler *scheduler, int64_t ms,
     XrtChannelDeadline **empty) {
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
@@ -79,38 +79,38 @@ static XrtManagedStatus deadline_new_locked(XrtSingleScheduler *scheduler, int64
     if (status != XRT_MANAGED_OK) return status;
     XrtChannelDeadline *deadline = storage;
     *deadline = (XrtChannelDeadline){.scheduler=scheduler, .references=1, .state=XRT_CHANNEL_DEADLINE_WAITING};
-    status = xrt_single_timer_arm(scheduler, &deadline->timer, ms, deadline_notify, deadline, &deadline->generation);
+    status = xrt_sched_timer_arm(scheduler, &deadline->timer, ms, deadline_notify, deadline, &deadline->generation);
     if (status == XRT_MANAGED_OK) *empty = deadline;
     else xrt_channel_deadline_drop(deadline);
     return status;
 }
 XR_FUNC void xrt_channel_deadline_drop(XrtChannelDeadline *deadline) {
     if (!deadline) return;
-    XrtSingleScheduler *s = deadline->scheduler;
-    xrt_single_lock(s);
+    XrtScheduler *s = deadline->scheduler;
+    xrt_sched_lock(s);
     if (!--deadline->references) {
-        xrt_single_timer_cancel(&deadline->timer, deadline->generation);
+        xrt_sched_timer_cancel(&deadline->timer, deadline->generation);
         xrt_managed_metadata_free(s->billing, deadline, sizeof(*deadline));
     }
-    xrt_single_unlock(s);
+    xrt_sched_unlock(s);
 }
 
 static bool promise_retain(void *context) {
     ChannelPromise *promise = context;
-    XrtSingleScheduler *s = promise->scheduler;
-    xrt_single_lock(s);
+    XrtScheduler *s = promise->scheduler;
+    xrt_sched_lock(s);
     bool retained = promise->references != UINT_MAX;
     if (retained) ++promise->references;
-    xrt_single_unlock(s);
+    xrt_sched_unlock(s);
     return retained;
 }
 static void promise_drop_locked(ChannelPromise *promise);
 static void promise_drop(void *context) {
     ChannelPromise *promise = context;
-    XrtSingleScheduler *s = promise->scheduler;
-    xrt_single_lock(s);
+    XrtScheduler *s = promise->scheduler;
+    xrt_sched_lock(s);
     promise_drop_locked(promise);
-    xrt_single_unlock(s);
+    xrt_sched_unlock(s);
 }
 static void promise_drop_locked(ChannelPromise *promise) {
     if (--promise->references) return;
@@ -119,8 +119,8 @@ static void promise_drop_locked(ChannelPromise *promise) {
         xrt_channel_deadline_drop(promise->deadline);
     }
     if (!promise->scheduler->disposing) {
-        xrt_single_close_wait(promise->scheduler,promise->id);
-        XrtManagedStatus status = xrt_single_release(promise->scheduler, promise->id);
+        xrt_sched_close_wait(promise->scheduler,promise->id);
+        XrtManagedStatus status = xrt_sched_release(promise->scheduler, promise->id);
         XR_CHECK(status == XRT_MANAGED_OK, "channel registration owns its promise");
     }
     if (promise->scheduler->disposing) xrt_managed_metadata_free(promise->billing, promise, sizeof(*promise));
@@ -129,29 +129,29 @@ static void promise_drop_locked(ChannelPromise *promise) {
 static void promise_ready_locked(ChannelPromise *promise);
 static void promise_ready(void *context) {
     ChannelPromise *promise = context;
-    XrtSingleScheduler *s = promise->scheduler;
-    xrt_single_lock(s);
+    XrtScheduler *s = promise->scheduler;
+    xrt_sched_lock(s);
     promise_ready_locked(promise);
-    xrt_single_unlock(s);
+    xrt_sched_unlock(s);
 }
 static void promise_ready_locked(ChannelPromise *promise) {
     if (promise->deadline) {
         promise->deadline->subscriber = NULL;
         if (promise->timed_operation)
-            xrt_single_timer_cancel(&promise->deadline->timer, promise->deadline->generation);
+            xrt_sched_timer_cancel(&promise->deadline->timer, promise->deadline->generation);
     }
     if (promise->scheduler->disposing) return;
-    XrtManagedStatus status = xrt_single_resolve(promise->scheduler, promise->id, (XrtTaskResult){0});
+    XrtManagedStatus status = xrt_sched_resolve(promise->scheduler, promise->id, (XrtTaskResult){0});
     XR_CHECK(status == XRT_MANAGED_OK, "a channel operation resolves its promise exactly once");
 }
-static XrtManagedStatus promise_new(XrtSingleScheduler *scheduler, ChannelPromise **output) {
+static XrtManagedStatus promise_new(XrtScheduler *scheduler, ChannelPromise **output) {
     XrtTaskId ready = 0;
-    XrtManagedStatus status = xrt_single_promise(scheduler, &ready);
+    XrtManagedStatus status = xrt_sched_promise(scheduler, &ready);
     if (status != XRT_MANAGED_OK) return status;
     void *storage = NULL;
     status = xrt_metadata_spare_acquire(scheduler->billing, &scheduler->channel_promise, sizeof(ChannelPromise), &storage);
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_single_release(scheduler, ready);
+        (void)xrt_sched_release(scheduler, ready);
         return status;
     }
     ChannelPromise *promise = storage;
@@ -167,17 +167,17 @@ static void promise_cancel_wait(void *context) {
 static XrtChannelWake promise_wake(ChannelPromise *promise) {
     return (XrtChannelWake){.ready=promise_ready, .lease={promise, promise_retain, promise_drop}};
 }
-static XrtManagedStatus channel_task_wait_locked(XrtSingleScheduler *, XrtManagedHeader *,
+static XrtManagedStatus channel_task_wait_locked(XrtScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, const void *, bool, const int64_t *, XrtChannelTaskWait *);
-static XrtManagedStatus channel_task_wait(XrtSingleScheduler *scheduler, XrtManagedHeader *endpoint,
+static XrtManagedStatus channel_task_wait(XrtScheduler *scheduler, XrtManagedHeader *endpoint,
     const XrtValuePlan *element, const void *message, bool send, const int64_t *ms, XrtChannelTaskWait *empty) {
     if (!scheduler || !empty || empty->operation || empty->ready) return XRT_MANAGED_ARGUMENT;
-    xrt_single_lock(scheduler);
+    xrt_sched_lock(scheduler);
     XrtManagedStatus status = channel_task_wait_locked(scheduler,endpoint,element,message,send,ms,empty);
-    xrt_single_unlock(scheduler);
+    xrt_sched_unlock(scheduler);
     return status;
 }
-static XrtManagedStatus channel_task_wait_locked(XrtSingleScheduler *scheduler, XrtManagedHeader *endpoint,
+static XrtManagedStatus channel_task_wait_locked(XrtScheduler *scheduler, XrtManagedHeader *endpoint,
     const XrtValuePlan *element, const void *message, bool send, const int64_t *ms, XrtChannelTaskWait *empty) {
     XrtChannelDeadline *deadline = NULL;
     XrtManagedStatus status = ms ? xrt_channel_deadline_new(scheduler, *ms, &deadline) : XRT_MANAGED_OK;
@@ -196,25 +196,25 @@ static XrtManagedStatus channel_task_wait_locked(XrtSingleScheduler *scheduler, 
         deadline ? deadline->state : XRT_CHANNEL_DEADLINE_WAITING, &operation);
     promise->operation = operation;
     if (status == XRT_MANAGED_OK) {
-        xrt_single_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
+        xrt_sched_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
         *empty = (XrtChannelTaskWait){operation, promise->id};
     }
     promise_drop(promise);
     return status;
 }
-XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtSingleScheduler *scheduler, XrtManagedHeader *sender,
+XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtScheduler *scheduler, XrtManagedHeader *sender,
     const XrtValuePlan *element, const void *message, XrtChannelTaskWait *empty) {
     return channel_task_wait(scheduler, sender, element, message, true, NULL, empty);
 }
-XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtSingleScheduler *scheduler, XrtManagedHeader *receiver,
+XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtScheduler *scheduler, XrtManagedHeader *receiver,
     const XrtValuePlan *element, XrtChannelTaskWait *empty) {
     return channel_task_wait(scheduler, receiver, element, NULL, false, NULL, empty);
 }
-XR_FUNC XrtManagedStatus xrt_channel_task_send_timeout(XrtSingleScheduler *scheduler, XrtManagedHeader *sender,
+XR_FUNC XrtManagedStatus xrt_channel_task_send_timeout(XrtScheduler *scheduler, XrtManagedHeader *sender,
     const XrtValuePlan *element, const void *message, int64_t ms, XrtChannelTaskWait *empty) {
     return channel_task_wait(scheduler, sender, element, message, true, &ms, empty);
 }
-XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtSingleScheduler *scheduler, XrtManagedHeader *receiver,
+XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtScheduler *scheduler, XrtManagedHeader *receiver,
     const XrtValuePlan *element, int64_t ms, XrtChannelTaskWait *empty) {
     return channel_task_wait(scheduler, receiver, element, NULL, false, &ms, empty);
 }
@@ -229,26 +229,26 @@ XR_FUNC void xrt_channel_task_wait_drop(XrtChannelTaskWait *wait) {
 XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *selection,
     XrtChannelDeadline *deadline, uint64_t entropy, XrtChannelWinner *winner) {
     if (!deadline) return XRT_MANAGED_ARGUMENT;
-    XrtSingleScheduler *s = deadline->scheduler;
-    xrt_single_lock(s);
-    xrt_single_timer_refresh(s, &deadline->timer);
+    XrtScheduler *s = deadline->scheduler;
+    xrt_sched_lock(s);
+    xrt_sched_timer_refresh(s, &deadline->timer);
     XrtManagedStatus status = xrt_channel_select_deadline(selection, entropy, deadline->state, winner);
     if (status == XRT_MANAGED_OK && winner->choice != XRT_CHANNEL_PENDING && winner->choice != XRT_CHANNEL_REROLL)
-        xrt_single_timer_cancel(&deadline->timer, deadline->generation);
-    xrt_single_unlock(s);
+        xrt_sched_timer_cancel(&deadline->timer, deadline->generation);
+    xrt_sched_unlock(s);
     return status;
 }
-static XrtManagedStatus task_watch_locked(XrtSingleScheduler *, XrtChannelSelection *, XrtChannelDeadline *,
+static XrtManagedStatus task_watch_locked(XrtScheduler *, XrtChannelSelection *, XrtChannelDeadline *,
     XrtChannelTaskWatch *);
-XR_FUNC XrtManagedStatus xrt_channel_task_watch_until(XrtSingleScheduler *scheduler,
+XR_FUNC XrtManagedStatus xrt_channel_task_watch_until(XrtScheduler *scheduler,
     XrtChannelSelection *selection, XrtChannelDeadline *deadline, XrtChannelTaskWatch *empty) {
     if (!scheduler || !empty || empty->registration || empty->ready) return XRT_MANAGED_ARGUMENT;
-    xrt_single_lock(scheduler);
+    xrt_sched_lock(scheduler);
     XrtManagedStatus status = task_watch_locked(scheduler,selection,deadline,empty);
-    xrt_single_unlock(scheduler);
+    xrt_sched_unlock(scheduler);
     return status;
 }
-static XrtManagedStatus task_watch_locked(XrtSingleScheduler *scheduler,
+static XrtManagedStatus task_watch_locked(XrtScheduler *scheduler,
     XrtChannelSelection *selection, XrtChannelDeadline *deadline, XrtChannelTaskWatch *empty) {
     ChannelPromise *promise = NULL;
     XrtManagedStatus status = promise_new(scheduler, &promise);
@@ -258,7 +258,7 @@ static XrtManagedStatus task_watch_locked(XrtSingleScheduler *scheduler,
             promise_drop(promise);
             return XRT_MANAGED_ARGUMENT;
         }
-        xrt_single_timer_refresh(scheduler, &deadline->timer);
+        xrt_sched_timer_refresh(scheduler, &deadline->timer);
         ++deadline->references;
         deadline->subscriber = promise;
         promise->deadline = deadline;
@@ -268,13 +268,13 @@ static XrtManagedStatus task_watch_locked(XrtSingleScheduler *scheduler,
         deadline && deadline->state != XRT_CHANNEL_DEADLINE_WAITING, &watch);
     promise->watch = watch;
     if (status == XRT_MANAGED_OK) {
-        xrt_single_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
+        xrt_sched_on_wait_cancel(scheduler,promise->id,promise_cancel_wait,promise);
         *empty = (XrtChannelTaskWatch){watch, promise->id};
     }
     promise_drop(promise);
     return status;
 }
-XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtSingleScheduler *scheduler, XrtChannelSelection *selection,
+XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtScheduler *scheduler, XrtChannelSelection *selection,
     XrtChannelTaskWatch *empty) {
     return xrt_channel_task_watch_until(scheduler, selection, NULL, empty);
 }
@@ -301,7 +301,7 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart wo
     if (!worker || !borrowed || (!xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_RECEIVER_I64) &&
         !xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_SENDER_I64)))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtScheduler *scheduler = xrt_execution_tasks();
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
     void *storage = NULL;
@@ -406,7 +406,7 @@ static XrtTaskId spawn_arguments(XrtNativeTaskOwnedStart worker,
         }
         if (!atomic) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     }
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
     void *memory = NULL;
@@ -436,7 +436,7 @@ static XrtTaskId spawn_arguments(XrtNativeTaskOwnedStart worker,
          * with this one leave the local band before it can. */
         if (s->requested_workers > 1) xrt_atomic_task_publish_arguments(values);
         XrtTaskId task = 0;
-        status = xrt_single_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,source,&task);
+        status = xrt_sched_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,source,&task);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         return task;
     }
@@ -494,7 +494,7 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wa
 XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_string_finish(wait, true, source);
 }
-static XrtChannelStringResult channel_string_begin(XrtSingleScheduler *scheduler, XrtManagedHeader *endpoint,
+static XrtChannelStringResult channel_string_begin(XrtScheduler *scheduler, XrtManagedHeader *endpoint,
     bool sending, XrtManagedHeader *value, const int64_t *ms, XrtChannelI64Wait *empty, uint32_t source) {
     if (!scheduler || !empty || empty->operation || empty->ready || (sending && !xrt_backing_string_matches(value)))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -529,17 +529,17 @@ static XrtChannelStringResult channel_string_begin(XrtSingleScheduler *scheduler
     XrtManagedStatus status = channel_task_wait(scheduler, endpoint, plan, sending ? &value : NULL, sending, ms, &wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     *empty = (XrtChannelI64Wait){.operation=wait.operation, .ready=wait.ready,
-        .masked=xrt_single_cancel_masked(scheduler)};
+        .masked=xrt_sched_cancel_masked(scheduler)};
     bool ready = false;
     XrtTaskResult dependency;
-    status = xrt_single_poll(scheduler, wait.ready, &ready, &dependency);
+    status = xrt_sched_poll(scheduler, wait.ready, &ready, &dependency);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_wait_drop(empty);
         xrt_native_managed_failure(status, source);
     }
     return ready ? channel_string_finish(empty, ms != NULL, source) : (XrtChannelStringResult){0};
 }
-XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtSingleScheduler *scheduler, XrtManagedHeader *endpoint,
+XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *scheduler, XrtManagedHeader *endpoint,
     bool sending, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
     return channel_string_begin(scheduler, endpoint, sending, value, NULL, empty, source);
 }
@@ -551,12 +551,12 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(Xrt
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     return channel_string_begin(xrt_execution_tasks(), endpoint, false, NULL, &ms, empty, source);
 }
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSingleScheduler *scheduler,
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *scheduler,
     XrtManagedHeader *endpoint, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
     xrt_native_task_checkpoint(source);
     return xrt_channel_string_begin(scheduler, endpoint, true, value, empty, source);
 }
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSingleScheduler *scheduler,
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *scheduler,
     XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
     xrt_native_task_checkpoint(source);
     return xrt_channel_string_begin(scheduler, endpoint, false, NULL, empty, source);
@@ -576,7 +576,7 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     }
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(endpoint,
         sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    XrtScheduler *scheduler = xrt_execution_tasks();
     XrtChannelTaskWait wait = {0};
     XrtManagedStatus status = sending ? xrt_channel_task_send_timeout(scheduler, endpoint, plan, &value, ms, &wait) :
         xrt_channel_task_recv_timeout(scheduler, endpoint, plan, ms, &wait);
@@ -584,7 +584,7 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     *empty = (XrtChannelI64Wait){.operation=wait.operation, .ready=wait.ready};
     bool ready = false;
     XrtTaskResult dependency;
-    status = xrt_single_poll(scheduler, wait.ready, &ready, &dependency);
+    status = xrt_sched_poll(scheduler, wait.ready, &ready, &dependency);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_wait_drop(empty);
         xrt_native_managed_failure(status, source);
@@ -603,7 +603,7 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManage
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait, uint32_t source) {
     if (!wait || !wait->operation || !wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     void *frame = NULL;
-    XrtManagedStatus status = xrt_single_frame_allocate(xrt_execution_tasks(), size, &frame);
+    XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_wait_drop(wait);
         xrt_native_managed_failure(status, source);
@@ -752,9 +752,9 @@ static XrtTaskId scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedSt
     XrtTaskArgument arg = {.as.endpoint=endpoint};
     ScopeArgumentSubmission call = {.worker=worker,.arguments=&arg,.count=1,.source=source,.affinity_main=affinity_main};
     /* The child waits outside the run queues until it is a member. */
-    xrt_single_hold_submission(true);
+    xrt_sched_hold_submission(true);
     bool submitted = xrt_native_scope_guard(scope,scope_spawn_endpoint,&call);
-    xrt_single_hold_submission(false);
+    xrt_sched_hold_submission(false);
     if (!submitted) return 0;
     xrt_native_scope_member(scope,call.child,source);
     return call.child;
@@ -779,9 +779,9 @@ static XrtTaskId scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedS
     ScopeArgumentSubmission call = {.worker=worker,.arguments=arguments,.count=count,.source=source,
         .affinity_main=affinity_main};
     /* The child waits outside the run queues until it is a member. */
-    xrt_single_hold_submission(true);
+    xrt_sched_hold_submission(true);
     bool submitted = xrt_native_scope_guard(scope,scope_spawn_arguments,&call);
-    xrt_single_hold_submission(false);
+    xrt_sched_hold_submission(false);
     if (!submitted) return 0;
     xrt_native_scope_member(scope,call.child,source);
     return call.child;

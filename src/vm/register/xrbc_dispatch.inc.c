@@ -496,7 +496,7 @@ XR_RBC_CASE(SCOPE_JOIN_CHECK) {
     }
     bool ready = false;
     XrtTaskResult result = {0};
-    rbc_task_status(xrt_single_poll(stack->scheduler, group->join, &ready, &result), source);
+    rbc_task_status(xrt_sched_poll(stack->scheduler, group->join, &ready, &result), source);
     if (!ready) {
         stack->task_wait = group->join;
         stack->task_wait_source = source;
@@ -544,7 +544,7 @@ XR_RBC_CASE(TASK_AWAIT) {
     XrtTaskId id = (XrtTaskId)XR_RBC_REG(XR_RBC_B());
     XrtTaskResult value = {0};
     bool ready = false;
-    rbc_task_status(xrt_single_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
+    rbc_task_status(xrt_sched_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
         stack->await_result = XR_RBC_C() == XR_RBC_AWAIT_COMPLETION;
@@ -690,19 +690,19 @@ XR_RBC_CASE(TASK_IS_MAIN) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_CANCEL) {
-    rbc_task_status(xrt_single_cancel(stack->scheduler,(XrtTaskId)XR_RBC_REG(XR_RBC_A()),XR_RBC_SOURCE()),XR_RBC_SOURCE());
+    rbc_task_status(xrt_sched_cancel(stack->scheduler,(XrtTaskId)XR_RBC_REG(XR_RBC_A()),XR_RBC_SOURCE()),XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_RELEASE) {
     if (!XR_RBC_REG(XR_RBC_A()) && stack->group && stack->group->checked && stack->group->depth == stack->depth &&
         pc >= 2 && xr_rbc_word_op(code[pc - 2]) == XR_RBC_SCOPE_MEMBER && xrt_native_scope_body_failed(stack->group->handle))
         XR_RBC_NEXT();
-    rbc_task_status(xrt_single_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
+    rbc_task_status(xrt_sched_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_UNWIND_RELEASE) {
-    rbc_task_status(xrt_single_unwind_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
+    rbc_task_status(xrt_sched_unwind_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;
     XR_RBC_NEXT();
 }

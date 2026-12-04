@@ -180,7 +180,7 @@ static void main_callback_hosted(void *unused) {
     MainCallbackProbe probe = {.hosted=true};
     main_callback_probe_begin(&probe);
     XrtTaskId worker = 0;
-    CHECK(xrt_single_spawn(xrt_execution_tasks(),main_callback_worker,&probe,0,NULL,0,&worker) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn(xrt_execution_tasks(),main_callback_worker,&probe,0,NULL,0,&worker) == XRT_MANAGED_OK);
     xr_thread_t observer = {0};
     CHECK(xr_thread_create(&observer,main_callback_release_worker,&probe));
     main_host_probe_install(&probe.loop);
@@ -206,7 +206,7 @@ static void main_callback_hosted_guest(void *unused) {
     MainHostProbe loop = {0};
     main_host_probe_init(&loop);
     XrtTaskId task = 0;
-    CHECK(xrt_single_spawn_main_at(xrt_execution_tasks(),main_callback_guest,NULL,0,NULL,0,1,&task) ==
+    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_callback_guest,NULL,0,NULL,0,1,&task) ==
         XRT_MANAGED_OK);
     main_host_probe_install(&loop);
     main_host_probe_posts(&loop,1);
