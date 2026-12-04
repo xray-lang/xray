@@ -26,29 +26,29 @@ static void check_invalid_catalog_name(const XrXirCompileContext *context, const
     CHECK(publish(context, &source, &binding, 1, &catalog) == XR_XIR_BAD_STRUCTURE && !catalog);
 }
 
-static XrXirLibraryCatalog *syntax_catalog(const XrXirCompileContext *context, const char *source_root,
-    const char *syntax_path, const char *bound_root) {
+static XrXirLibraryCatalog *source_catalog(const XrXirCompileContext *context, const char *source_root,
+    const char *provider_path, const char *bound_root, const char *const *paths, size_t count) {
     XrModuleIdentityAuthority owner = {XR_MODULE_IDENTITY_STDLIB, "json", source_root};
     XrModuleIdentityAuthority bound = {XR_MODULE_IDENTITY_STDLIB, "json", bound_root};
     XrXirSourceResult source = {0};
-    CHECK(source_check(context, &owner, syntax_path, source_root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
-    const char *paths[] = {"json/syntax.xr", "json/lexical-string.xr", "json/number-decoding.xr"};
+    CHECK(source_check(context, &owner, provider_path, source_root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
     XrXirLibraryModuleInput bindings[3] = {0};
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
-    CHECK(module && module->declarations && module->declarations->module_count == 3);
-    for (size_t i = 0; i < 3; ++i) {
+    CHECK(count <= sizeof(bindings) / sizeof(*bindings));
+    CHECK(module && module->declarations && module->declarations->module_count == count);
+    for (size_t i = 0; i < count; ++i) {
         char *identity = NULL;
         CHECK(xr_compile_module_identity_from_logical(context->resources, &owner, paths[i], &identity) == XR_MODULE_OK);
-        for (size_t n = 0; n < 3; ++n) {
+        for (size_t n = 0; n < count; ++n) {
             const XrXirSourceModule *actual = &module->declarations->modules[n];
             if (actual->name_length == strlen(identity) && !memcmp(actual->name, identity, actual->name_length))
                 bindings[n] = (XrXirLibraryModuleInput){bound, paths[i]};
         }
         xr_compile_resources_free(identity);
     }
-    for (size_t n = 0; n < 3; ++n) CHECK(bindings[n].logical_path);
+    for (size_t n = 0; n < count; ++n) CHECK(bindings[n].logical_path);
     XrXirLibraryCatalog *catalog = NULL;
-    CHECK(publish(context, &source, bindings, 3, &catalog) == XR_XIR_OK);
+    CHECK(publish(context, &source, bindings, count, &catalog) == XR_XIR_OK);
     return catalog;
 }
 
@@ -56,7 +56,8 @@ int main(int argc, char **argv) {
     CHECK(argc == 7);
     bool embedded = !strcmp(argv[1], "embedded");
     bool cold = !strcmp(argv[1], "catalog");
-    CHECK(embedded || cold || !strcmp(argv[1], "disk"));
+    bool inspection = !strcmp(argv[1], "inspection-catalog");
+    CHECK(embedded || cold || inspection || !strcmp(argv[1], "disk"));
 #if XR_OS_WINDOWS
     CHECK(_setmode(_fileno(stdout), _O_BINARY) >= 0);
     CHECK(_setmode(_fileno(stderr), _O_BINARY) >= 0);
@@ -70,7 +71,14 @@ int main(int argc, char **argv) {
         check_invalid_catalog_name(&context, argv[4], "json/scan-.xr");
         check_invalid_catalog_name(&context, argv[4], "json/scan--number.xr");
     }
-    XrXirLibraryCatalog *catalog = cold ? syntax_catalog(&context, argv[2], argv[3], argv[4]) : NULL;
+    XrXirLibraryCatalog *catalog = NULL;
+    if (cold) {
+        static const char *paths[] = {"json/syntax.xr", "json/lexical-string.xr", "json/number-decoding.xr"};
+        catalog = source_catalog(&context, argv[2], argv[3], argv[4], paths, sizeof(paths) / sizeof(*paths));
+    } else if (inspection) {
+        static const char *paths[] = {"json/inspection.xr"};
+        catalog = source_catalog(&context, argv[2], argv[3], argv[4], paths, sizeof(paths) / sizeof(*paths));
+    }
     size_t size = 0;
     char *code = xr_file_read_all(argv[5], "rb", &size);
     CHECK(code);

@@ -12,6 +12,10 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     bool construct = op->op == XR_XIR_ENUM_NEW, tag = op->op == XR_XIR_ENUM_TAG;
     XrXirType type = construct ? op->type : xr_xir_operand_type(function, op->args[0]);
     const XrXirTypes *types = context->module->types;
+    if (tag && type == XR_XIR_JSON_VALUE) {
+        XrXirStatus status = local_operand(types, function, op, op->args[0], 0);
+        return status == XR_XIR_OK ? value_use(function, graph, instruction, op->args[0], type) : status;
+    }
     XrXirTypeDescription description = {0};
     XrXirStatus status = xr_xir_compile_type_description(&context->remaining, types, type, &description);
     if (status != XR_XIR_OK) return status;

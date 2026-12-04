@@ -888,6 +888,50 @@ static uint32_t stage_packet_read_word(const XrXirCheckedPacket *packet, size_t 
     *cursor += 4;
     return word;
 }
+static void json_tag_checked(void) {
+    XrXirBlock block = {0, 3, 0, 0};
+    XrXirInstruction instructions[] = {
+        {.op=XR_XIR_JSON_NULL, .type=XR_XIR_JSON_VALUE},
+        {.op=XR_XIR_ENUM_TAG, .type=XR_XIR_I64, .args={0}},
+        {.op=XR_XIR_RETURN, .type=XR_XIR_UNIT, .args={1}},
+    };
+    XrXirFunction function = {.name="json_tag", .name_length=8, .result=XR_XIR_I64,
+        .blocks=&block, .block_count=1, .instructions=instructions, .instruction_count=3,
+        .error_type=XR_XIR_NEVER};
+    XrXirModule module = {.stage=XR_XIR_BUILT, .functions=&function, .function_count=1,
+        .linkage_kind=XR_XIR_PROGRAM};
+    XrXirArtifact *checked = NULL, *decoded = NULL;
+    CHECK(xir_fixture_check(&stage_context, &module, &checked, NULL) == XR_XIR_OK);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
+    CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(decoded);
+    decoded = NULL;
+
+    /* The old header uses the same field layout but lacks this admission rule. */
+    stage_packet_word(packet.bytes + 12, XR_XIR_CHECKED_CONTRACT - 1);
+    XrSHA256Context hash;
+    xr_sha256_init(&hash);
+    xr_sha256_update(&hash, packet.bytes, 32);
+    xr_sha256_update(&hash, packet.bytes + 64, packet.length - 64);
+    xr_sha256_final(&hash, packet.bytes + 32);
+    CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &decoded, NULL)
+        == XR_XIR_BAD_STRUCTURE && !decoded);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_xir_compile_artifact_free(checked);
+
+    instructions[1].op = XR_XIR_ENUM_GET;
+    checked = NULL;
+    CHECK(xir_fixture_check(&stage_context, &module, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
+    instructions[1].op = XR_XIR_ENUM_TAG;
+    instructions[0] = (XrXirInstruction){.op=XR_XIR_CONST_INT, .type=XR_XIR_I64};
+    CHECK(xir_fixture_check(&stage_context, &module, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
+    instructions[0] = (XrXirInstruction){.op=XR_XIR_ENUM_TAG, .type=XR_XIR_I64, .args={1}};
+    instructions[1] = (XrXirInstruction){.op=XR_XIR_JSON_NULL, .type=XR_XIR_JSON_VALUE};
+    instructions[2].args[0] = 0;
+    CHECK(xir_fixture_check(&stage_context, &module, &checked, NULL) != XR_XIR_OK && !checked);
+}
+
 static void error_filter_packets(const XrXirArtifact *checked) {
     XrXirCheckedPacket packet = {0}; XrXirArtifact *decoded = NULL;
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
@@ -1110,6 +1154,7 @@ int main(int argc, char **argv) {
     method_owner_cases();
     class_core_cases();
     class_array_core_cases();
+    json_tag_checked();
     panic_handler_structure();
     error_filter_guards();
     nominal_kind_boundaries();

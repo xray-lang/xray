@@ -1536,13 +1536,26 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_from_utf8_lossy.inc.c"
 #include "xxir_source_task_aggregate.inc.c"
 static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
-    if (!ctx->json_syntax_module || !source_json_member(ctx, member, "isValid")) return NULL;
-    SourceName *target = source_json_declaration(ctx, ctx->json_syntax_module, "jsonValid");
+    if (!member || member->type!=AST_MEMBER_ACCESS) return NULL;
+    const MemberAccessNode *access=&member->as.member_access;
+    if (!access->object || access->object->type!=AST_VARIABLE ||
+        !source_text_same(ctx, member, access->object->as.variable.name, "JSON")) return NULL;
+    bool syntax=source_text_same(ctx, member, access->name, "isValid");
+    const SourceJsonInspector *inspector=syntax ? NULL : source_json_inspector(ctx, access->name);
+    if ((!syntax && !inspector) || !source_json_namespace_available(ctx)) return NULL;
+    uint32_t owner=syntax ? ctx->json_syntax_module : ctx->json_inspection_module;
+    if (!owner) return NULL;
+    const char *declaration=syntax ? "jsonValid" : inspector->declaration;
+    const char *label=syntax ? "text" : "value";
+    size_t label_length=syntax ? 4 : 5;
+    XrXirType parameter=syntax ? XR_XIR_STRING : XR_XIR_JSON_VALUE;
+    XrXirType result=syntax ? XR_XIR_BOOL : inspector->result;
+    SourceName *target = source_json_declaration(ctx, owner, declaration);
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
         uint32_t index = target->index;
         const XrXirFunction *function = &ctx->functions[index];
-        if (function->parameter_count == 1 && function->parameters[0] == XR_XIR_STRING &&
-            function->result == XR_XIR_BOOL && function->error_type == XR_XIR_NEVER &&
+        if (function->parameter_count == 1 && function->parameters[0] == parameter &&
+            function->result == result && function->error_type == XR_XIR_NEVER &&
             !function->consume_parameter_count && !ctx->generics[index].parameter_count &&
             !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
             const XrXirDefaultBinding *default_value = NULL;
@@ -1550,15 +1563,17 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
             XrHirCallDeclarationNames names = {0};
             XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
             if (status != XR_XIR_OK) {
-                source_fail(ctx, member, status, "JSON.isValid requires a named text parameter");
+                source_fail(ctx, member, status, syntax ? "JSON.isValid requires a named text parameter" :
+                    "JSON inspection requires a named value parameter");
                 return NULL;
             }
             if (!source_default_binding_get(ctx, member, index, 0, &default_value)) return NULL;
-            if (!default_value && names.count == 1 && names.parameters && names.parameters[0].length == 4 &&
-                source_span_same(ctx, member, names.parameters[0].bytes, "text", 4)) return target;
+            if (!default_value && names.count == 1 && names.parameters && names.parameters[0].length == label_length &&
+                source_span_same(ctx, member, names.parameters[0].bytes, label, label_length)) return target;
         }
     }
-    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.isValid requires its exported string validator");
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, syntax ? "JSON.isValid requires its exported string validator" :
+        "JSON inspection requires its exported declaration");
     return NULL;
 }
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
@@ -2155,16 +2170,24 @@ static bool source_block_functions(SourceContext *ctx,AstNode *block);
  * one tag comparison for a scalar/string member set, one nominal identity read
  * when every member is a Class handle (no stored tag there). The target must be
  * one of the canonical members. Narrowing the scrutinee is NOT performed; only
- * the Boolean test is produced. */
+ * the Boolean test is produced. JSON category tests use the canonical arm. */
 static bool source_is_expression(SourceContext *ctx, AstNode *node, SourceValue *value) {
     IsExprNode *check=&node->as.is_expr;
+    bool null_target=check->type && check->type->kind==XR_TREF_NULL;
     XrXirType target=XR_XIR_UNIT;
-    if (!source_type(ctx,check->type,&target)) return false;
+    if (!null_target && !source_type(ctx,check->type,&target)) return false;
     SourceValue input;
     SourceExpressionPlan *plan=ctx->active_expression;
     if (!plan || !plan->left)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"is expression has no collected operand");
     if (!source_plan_complete(ctx,plan->left,&input)) return false;
+    if (input.type==XR_XIR_JSON_VALUE) {
+        XrXirJsonArm arm=null_target ? XR_XIR_JSON_NULL_ARM : xr_xir_json_inject_arm(&ctx->types,target);
+        if (arm==XR_XIR_JSON_ARM_COUNT)
+            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"this JSON.Value type test is not implemented");
+        return source_json_test_arm(ctx,input,arm,value);
+    }
+    if (null_target && !source_type(ctx,check->type,&target)) return false;
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,input.type);
     if (!shape || shape->kind!=XR_XIR_TYPE_DATA_UNION || !xr_xir_data_union_shape(&ctx->types,input.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"is requires a closed data-union operand");

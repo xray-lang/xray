@@ -16,7 +16,12 @@ static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t m
 typedef enum SourceDiscoveryKind {
     SOURCE_DISCOVER_PRELUDE, SOURCE_DISCOVER_PATH, SOURCE_DISCOVER_JSON
 } SourceDiscoveryKind;
-enum { SOURCE_JSON_TYPES = 1, SOURCE_JSON_SYNTAX = 2 };
+enum {
+    SOURCE_JSON_TYPES = 1,
+    SOURCE_JSON_SYNTAX = 2,
+    SOURCE_JSON_INSPECTION = 4,
+    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION,
+};
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
     uint32_t depth;
@@ -33,7 +38,7 @@ static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (scan->kind == SOURCE_DISCOVER_JSON) {
         if (!strncmp(name, "JSON.", 5) && source_json_enum_name(scan->ctx, name + 5))
             scan->json_owners |= SOURCE_JSON_TYPES;
-        scan->needed = scan->json_owners == (SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX);
+        scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
     if(scan->kind == SOURCE_DISCOVER_PATH){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
@@ -239,6 +244,30 @@ static bool source_attach_json_owner(SourceContext *ctx, const unsigned *consume
     return true;
 }
 
+static bool source_attach_json_file_owner(SourceContext *ctx, const unsigned *consumers,
+    uint32_t count, unsigned flag, const char *logical, uint32_t *owner) {
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+    char *canonical = NULL;
+    XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority, logical, &canonical);
+    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON declaration identity failed");
+    bool ok = source_attach_json_owner(ctx, consumers, count, flag, -1, logical, canonical, NULL, owner);
+    xr_compile_resources_free(canonical);
+    return ok;
+}
+
+/* Discovery precedes relocation, so consult only the authenticated visible names.
+ * Resolving a name here would create a dependency before normal semantic lookup. */
+static bool source_json_history_shadow(SourceContext *ctx, uint32_t module) {
+    if (!ctx->history || module != (uint32_t)ctx->graph->entry_index) return false;
+    const SourceSemanticEnvironment *previous = ctx->history->unit->semantic;
+    for (uint32_t i = 0; i < previous->latest_count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        const SourceName *binding = previous->latest[i];
+        if (binding && source_text_same(ctx, NULL, binding->name, "JSON")) return true;
+    }
+    return false;
+}
+
 static bool source_json_discover(SourceContext *ctx) {
     uint32_t count = (uint32_t)ctx->graph->spec_count;
     unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
@@ -263,7 +292,8 @@ static bool source_json_discover(SourceContext *ctx) {
             }
         }
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
-        if (source_owned_checked(spec)) continue;
+        if (source_owned_checked(spec) || source_json_history_shadow(ctx, i)) continue;
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (!spec->ast_borrowed && spec->source_text && !source_text_find(ctx, spec->source_text, 'J')) {
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             continue;
@@ -276,17 +306,10 @@ static bool source_json_discover(SourceContext *ctx) {
     }
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
-    if (used & SOURCE_JSON_SYNTAX) {
-        const char *logical = "json/syntax.xr";
-        XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
-        char *canonical = NULL;
-        XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority, logical, &canonical);
-        if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON syntax identity failed");
-        bool ok = source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_SYNTAX, -1, logical, canonical,
-            NULL, &ctx->json_syntax_module);
-        xr_compile_resources_free(canonical);
-        if (!ok) return false;
-    }
+    if ((used & SOURCE_JSON_SYNTAX) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_SYNTAX, "json/syntax.xr", &ctx->json_syntax_module)) return false;
+    if ((used & SOURCE_JSON_INSPECTION) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_INSPECTION, "json/inspection.xr", &ctx->json_inspection_module)) return false;
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 

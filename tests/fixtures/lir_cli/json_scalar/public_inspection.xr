@@ -1,0 +1,31 @@
+var evaluations: i64 = 0
+
+fn produce(choice: i64) -> JSON.Value {
+    evaluations += 1
+    if (choice == 0) { return null }
+    if (choice == 1) { return false }
+    if (choice == 2) { return 9007199254740993 }
+    return -0.0
+}
+
+fn observe(value: JSON.Value) {
+    print(JSON.kindOf(value: value))
+    print(JSON.isNull(value))
+    print(JSON.isBool(value: value))
+    print(JSON.isInt(value))
+    print(JSON.isFloat(value: value))
+    print(JSON.isString(value))
+    print(JSON.isArray(value: value))
+    print(JSON.isObject(value))
+}
+
+fn main() {
+    observe(produce(0))
+    observe(produce(1))
+    observe(produce(2))
+    observe(produce(3))
+    print(JSON.kindOf(produce(2)))
+    print(JSON.isFloat(value: produce(3)))
+    print(evaluations)
+}
+main()

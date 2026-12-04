@@ -336,7 +336,7 @@ def main() -> None:
         json_fixtures = fixtures / "json_scalar"
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
         json_cases = [(original, original.with_suffix(".xr.expected"))]
-        for name in ("scalar_contract", "joins", "standalone_null", "shadow_class"):
+        for name in ("scalar_contract", "joins", "standalone_null", "shadow_class", "public_inspection"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         for source, oracle in json_cases:
@@ -353,6 +353,7 @@ def main() -> None:
         assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
         for case, diagnostic in (
             ("bad_mode_ref", b"JSON.value requires one READ value and at most one type argument"),
+            ("public_inspection_ref_reject", b"direct call arguments must use the declared READ contract"),
             ("partial_string", b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
             ("partial_global", b"module slot payload type is not supported by LIR lowering yet"),
             ("checked_optional_layers", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),

@@ -1,0 +1,5 @@
+fn main() {
+    var value: JSON.Value = 7
+    print(JSON.isInt(ref value))
+}
+main()
