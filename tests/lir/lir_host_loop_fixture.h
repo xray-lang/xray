@@ -9,6 +9,10 @@
 #ifndef LIR_HOST_LOOP_FIXTURE_H
 #define LIR_HOST_LOOP_FIXTURE_H
 
+#if defined(XR_LIR_APPKIT_LOOP)
+#include "lir_appkit_loop.h"
+#else
+
 #include "os/os_native_output.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
@@ -103,5 +107,7 @@ static void host_loop_run(void *context) {
     const char end[] = "host return\n";
     host_loop_require(!xrt_io_write(1, end, sizeof(end) - 1).failed, "cannot report loop return");
 }
+
+#endif // XR_LIR_APPKIT_LOOP
 
 #endif /* LIR_HOST_LOOP_FIXTURE_H */

@@ -357,6 +357,10 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_TASK_OWNED || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
+        case XR_RBC_TASK_TIMEOUT_UNIT:
+            if (s->state[v.b] != RBC_TASK_OWNED || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
         case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
             if (s->state[v.b] != RBC_TASK_OWNED || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;

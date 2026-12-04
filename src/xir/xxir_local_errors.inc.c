@@ -138,12 +138,12 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
         const XrXirTypeNode *task=xr_xir_type_node(&cfg->terms.types,cfg->types[op->args[0]]);
         if(!task||task->kind!=XR_XIR_TYPE_TASK||task->element!=XR_XIR_UNIT||task->result==XR_XIR_UNIT)return XR_XIR_BAD_TYPE;
         *output=task->result;return XR_XIR_OK;
-    } else if (op->op==XR_XIR_TASK_AWAIT) {
+    } else if (op->op==XR_XIR_TASK_AWAIT || op->op==XR_XIR_TASK_TIMEOUT) {
         if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;
         const XrXirTypeNode *task=xr_xir_type_node(&cfg->terms.types,cfg->types[op->args[0]]);
         if (!task || task->kind!=XR_XIR_TYPE_TASK || task->result==XR_XIR_UNIT)
             return XR_XIR_BAD_TYPE;
-        *output=task->result;return XR_XIR_OK;
+        *output=op->op==XR_XIR_TASK_TIMEOUT ? op->type : task->result;return XR_XIR_OK;
     }
     else if (op->op==XR_XIR_ITERATOR_HAS_NEXT || op->op==XR_XIR_ITERATOR_NEXT || op->op==XR_XIR_ITERATOR_NTH) {
         if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;

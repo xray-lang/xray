@@ -363,6 +363,7 @@ set_tests_properties(test_xir_module_overlay PROPERTIES LABELS "unit;xir;ownersh
 # Count the actual compiler-resource allocator used by the linked Source owner.
 add_executable(test_xir_source_text xir/test_xir_source_text.c)
 target_link_libraries(test_xir_source_text PRIVATE xray_xir_source)
+target_compile_definitions(test_xir_source_text PRIVATE XR_SOURCE_TEXT_STDLIB="${CMAKE_SOURCE_DIR}/stdlib")
 if(MSVC)
     target_compile_options(test_xir_source_text PRIVATE /W4 /WX)
 else()

@@ -1,0 +1,14 @@
+import time
+fn completed() { time.sleep(1) }
+fn waiting() { time.sleep(10000) }
+fn run(n: i64) {
+    const text = "held ${n}"
+    const first = go completed()
+    try { Task.timeout(first, 10000) }
+    catch(e: Timeout) { print("unexpected-timeout") }
+    print(text)
+    const second = go waiting()
+    try { Task.timeout(second, 0); print("unexpected-success") }
+    catch(e: Timeout) { print(text) }
+}
+run(12)

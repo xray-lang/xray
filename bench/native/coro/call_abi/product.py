@@ -59,6 +59,14 @@ def product_kernel(case, source):
                 entries.append("xrl_fresh" + name.removeprefix("xrl_compact"))
             if any(re.search(r"\b" + re.escape(entry) + r"\(", body) for entry in entries):
                 names.append(name)
+        # A recursive range clone handles the timed input while its matching
+        # continuation body still handles real suspension and resumption.
+        range_entries = [name for name in names if name.startswith("xrl_recursive_range")]
+        if len(range_entries) == 1 and len(names) == 2:
+            range_entry = range_entries[0]
+            continuation = "xrl_compact" + range_entry.removeprefix("xrl_recursive_range")
+            if continuation in names:
+                names = range_entries
     else:
         # Take the address of the loop that calls through the stored entry.
         # Its caller constructs the environment outside the timed interval.

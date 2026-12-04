@@ -590,6 +590,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_TASK_LOCAL_PUSH: access.operation = XR_RBC_VALUE_TASK_LOCAL_PUSH; break;
     case XR_LIR_TASK_LOCAL_POP: access.operation = XR_RBC_VALUE_TASK_LOCAL_POP; break;
     case XR_LIR_TASK_POLL: access.operation=XR_RBC_VALUE_TASK_POLL; break;
+    case XR_LIR_TASK_TIMEOUT_I64: access.operation=XR_RBC_VALUE_TASK_TIMEOUT_I64; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
     case XR_LIR_CHANNEL_IS_CLOSED: access.operation=XR_RBC_VALUE_CHANNEL_IS_CLOSED; break;

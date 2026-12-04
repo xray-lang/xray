@@ -162,7 +162,8 @@
     X(SCOPE_SUBMIT_FAILED, AB) \
     X(SCOPE_OPEN_STATUS, AB) \
     X(SCOPE_RAISE_OPEN, AB) \
-    X(SCOPE_RAISE_DRAINED, A)
+    X(SCOPE_RAISE_DRAINED, A) \
+    X(TASK_TIMEOUT_UNIT, ABC)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

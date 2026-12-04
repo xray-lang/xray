@@ -207,20 +207,16 @@ static bool source_task_expression(SourceContext *ctx, AstNode *node, SourceExpe
     SourceExpressionPlan *plan = source_plan_collect(ctx, node, expected);
     return plan && source_task_result_hint(ctx, plan, task_context, 0) && source_plan_complete(ctx, plan, value);
 }
-static bool source_task_await_emit(SourceContext *ctx, AstNode *node, SourceValue task, SourceValue *value,bool marked) {
-    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, task.type);
-    if (!type || type->kind != XR_XIR_TYPE_TASK)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires an admitted Task value");
-    XrXirType element = type->element,declared_error=type->result;
-    if (type->result==XR_XIR_UNIT)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task error declaration is not yet supported");
+static bool source_task_invoke(SourceContext *ctx, AstNode *node, XrXirInstruction op,
+    XrXirType element, XrXirType declared_error, bool marked, SourceValue *value) {
     if (!source_local_accept(ctx,node,declared_error,marked,ctx->bodies[ctx->function].local_handler,
         ctx->bodies[ctx->function].error_context && ctx->bodies[ctx->function].error_context->asserted)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t origin = body->count, error = body->block_count;
     if (error == UINT32_MAX) return source_fail(ctx, node, XR_XIR_BUDGET, "await block identity exhausted");
-    XrXirInstruction op = {XR_XIR_TASK_AWAIT, XR_XIR_UNIT, {task.id, 0}, {error + 1, error}, 0, {0}};
+    op.targets[0] = error + 1;
+    op.targets[1] = error;
     if (!source_recipe_append(ctx, op, NULL) || !begin_block(ctx)) return false;
     SourceValue caught;
     if (!source_recipe_append(ctx, (XrXirInstruction) {XR_XIR_INVOKE_ERROR, XR_XIR_ERROR, {0}, {0}, origin, {0}}, &caught))
@@ -234,6 +230,15 @@ static bool source_task_await_emit(SourceContext *ctx, AstNode *node, SourceValu
     if (element == XR_XIR_UNIT) { *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}}; return true; }
     return source_recipe_append(ctx,
         (XrXirInstruction) {XR_XIR_INVOKE_RESULT, element, {0}, {0}, origin, {0}}, value);
+}
+static bool source_task_await_emit(SourceContext *ctx, AstNode *node, SourceValue task, SourceValue *value,bool marked) {
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, task.type);
+    if (!type || type->kind != XR_XIR_TYPE_TASK)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires an admitted Task value");
+    if (type->result==XR_XIR_UNIT)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task error declaration is not yet supported");
+    XrXirInstruction op = {.op=XR_XIR_TASK_AWAIT,.type=XR_XIR_UNIT,.args={task.id}};
+    return source_task_invoke(ctx,node,op,type->element,type->result,marked,value);
 }
 static bool source_task_await_value(SourceContext *ctx,AstNode *node,SourceValue task,SourceValue *value) {
     return source_task_await_emit(ctx,node,task,value,source_local_marked(ctx));

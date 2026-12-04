@@ -760,7 +760,7 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_JUMP: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE:
         case XR_XIR_CLEANUP_ERROR:
             return XR_LIR_BR;
-        case XR_XIR_BRANCH: return XR_LIR_CONDBR;
+        case XR_XIR_BRANCH: case XR_XIR_TASK_TIMEOUT: return XR_LIR_CONDBR;
         case XR_XIR_INVOKE: return XR_LIR_INVOKE;
         case XR_XIR_TASK_AWAIT: return XR_LIR_TASK_AWAIT;
         case XR_XIR_TASK_AWAIT_RESULT: return XR_LIR_TASK_WAIT_RESULT;
@@ -1700,6 +1700,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     return propagated || asserted;
 }
 
+static XrLirType lower_timeout_task(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
+    XrLirType type = lower_type(c,xr_xir_operand_type(f,term->args[0]));
+    return (type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_I64) && lower_is_scalar_error_enum(c,term->type) ?
+        type : XR_LIR_TYPE_INVALID;
+}
+
 static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *marker, bool error) {
     if (marker->immediate < 0 || (uint64_t)marker->immediate >= f->instruction_count) return NULL;
@@ -1711,6 +1717,11 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
         marker == &f->instructions[f->blocks[block].first] &&
         xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
         marker->op == XR_XIR_INVOKE_RESULT && marker->type == xr_xir_task_element(c->source->types, xr_xir_operand_type(f, call->args[0]))) return call;
+    if (call->op == XR_XIR_TASK_TIMEOUT) {
+        XrLirType task = lower_timeout_task(c,f,call);
+        return task && (error || task == XR_LIR_TASK_I64) && call->targets[error ? 1 : 0] == block &&
+            marker == &f->instructions[f->blocks[block].first] ? call : NULL;
+    }
     return call->op == XR_XIR_INVOKE && call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
@@ -1986,6 +1997,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT)
         return xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, op->args[0]))) ||
             lower_unsupported(c, "await Task result or error type");
+    if (op->op == XR_XIR_TASK_TIMEOUT)
+        return (lower_timeout_task(c, f, op) && lower_receive_type(c, op->type)) ||
+            lower_unsupported(c, "Task.timeout suspension");
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
     if (op->op == XR_XIR_JSON_VALUE_INJECT &&
@@ -2913,6 +2927,7 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
     }
     if (start->op != XR_XIR_INVOKE_ERROR) return XR_LIR_TYPE_INVALID;
     const XrXirInstruction *invoke=&f->source->instructions[start->immediate];
+    if (invoke->op == XR_XIR_TASK_TIMEOUT) return lower_type(f->owner,invoke->type);
     return lower_type(f->owner,f->owner->source->functions[invoke->immediate].error_type);
 }
 
@@ -4933,7 +4948,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
         if (term->op != XR_XIR_RETURN && term->op != XR_XIR_JUMP && term->op != XR_XIR_BRANCH &&
             term->op != XR_XIR_TASK_AWAIT && term->op != XR_XIR_TASK_AWAIT_RESULT && term->op != XR_XIR_SCOPE_JOIN &&
             term->op != XR_XIR_CLEANUP_REGISTER && term->op != XR_XIR_CLEANUP_LEAVE &&
-            term->op != XR_XIR_INVOKE && term->op != XR_XIR_THROW) {
+            term->op != XR_XIR_INVOKE && term->op != XR_XIR_TASK_TIMEOUT && term->op != XR_XIR_THROW) {
             good = lower_unsupported(f->owner, "task owner across an exceptional exit"); break;
         }
         for (uint32_t i = 0; i < block->count; ++i) {
@@ -4969,6 +4984,39 @@ static bool lower_release_tasks(LowerFunction *f, uint32_t b) {
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &release))) return false;
     }
     return true;
+}
+
+static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
+    Lower *c = f->owner;
+    XrLirValue operands[2] = {{0}}, expired = {0}, error = {0}, value = {0}, carrier = {0};
+    XrLirSource site = lower_source_at(c,true);
+    bool scalar = lower_timeout_task(c,f->source,term) == XR_LIR_TASK_I64;
+    XrLirType result = XR_LIR_I1;
+    if (scalar) {
+        const XrLirRecordField fields[] = {{.type=XR_LIR_I64},{.type=XR_LIR_I1}};
+        if (!lower_build(c,xr_lir_tuple_type(c->module,fields,2,&result))) return false;
+    }
+    XrLirInstruction probe = {.op=scalar ? XR_LIR_TASK_TIMEOUT_I64 : XR_LIR_TASK_TIMEOUT_UNIT,.type=result,.source=site,
+        .operands=operands,.operand_count=2};
+    XrLirInstruction make_error = {.op=XR_LIR_SUM_NEW,.type=lower_type(c,term->type),.source=site};
+    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.source=site,
+        .operands=&expired,.operand_count=1,.edge_count=2};
+    bool ok = lower_value(f,term->args[0],&operands[0]) && lower_value(f,term->args[1],&operands[1]) &&
+        lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&probe,&carrier));
+    if (ok && scalar) {
+        XrLirInstruction get = {.op=XR_LIR_RECORD_FIELD,.type=XR_LIR_I64,.source=site,.operands=&carrier,.operand_count=1};
+        ok = lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&get,&value));
+        get.type = XR_LIR_I1;
+        get.bits = 1;
+        ok = ok && lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&get,&expired));
+    } else expired = carrier;
+    ok = ok && lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&make_error,&error)) &&
+        lower_invoke_forward(f,b,term->targets[1],error,&branch.edges[0]) &&
+        lower_invoke_forward(f,b,term->targets[0],value,&branch.edges[1]) && lower_selected_edges(f,b,&branch) &&
+        lower_managed_release_block(f,b,&branch) && lower_lexical_terminator(f,b,NULL) &&
+        lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&branch));
+    for (uint32_t e=0; e<branch.edge_count; ++e) xr_free((void *)branch.edges[e].arguments);
+    return ok;
 }
 
 static bool lower_guarded_discard_await(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
@@ -5073,6 +5121,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         return good;
     }
     if (term->op == XR_XIR_INVOKE) return lower_invoke_terminator(f,b,term);
+    if (term->op == XR_XIR_TASK_TIMEOUT) return lower_timeout_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;
     XrLirValue value = {0};
@@ -5605,6 +5654,7 @@ static XrXirType lower_initializer_throw_type(const Lower *c,const XrXirFunction
     if (exit->args[0]!=f->parameter_count+first || marker->op!=XR_XIR_INVOKE_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count) return XR_XIR_ERROR;
     const XrXirInstruction *origin=&f->instructions[marker->immediate];
+    if (origin->op == XR_XIR_TASK_TIMEOUT && origin->targets[1] == block) return origin->type;
     if (origin->op!=XR_XIR_INVOKE || origin->targets[1]!=block ||
         origin->immediate<0 || (uint64_t)origin->immediate>=c->source->function_count) return XR_XIR_ERROR;
     return c->source->functions[origin->immediate].error_type;
@@ -5632,6 +5682,9 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
         const XrXirInstruction *term=lower_term(c,f,block);
         if (!term) { good=false; break; }
         c->instruction=f->blocks[block].first + f->blocks[block].count - 1;
+        /* An unsupported timeout has no executable continuation. Leave its
+         * refusal to ordinary lowering after the earlier storage checks. */
+        if (term->op == XR_XIR_TASK_TIMEOUT && !lower_timeout_task(c,f,term)) continue;
         if (term->op==XR_XIR_THROW) {
             XrXirType received=lower_initializer_throw_type(c,f,block,term);
             if (*error!=XR_XIR_NEVER && *error!=received)
