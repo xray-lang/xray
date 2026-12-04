@@ -52,8 +52,12 @@ export fn jsonScalarEnd(bytes: Array<u8>, start: i64) -> i64 {
     if (first == 110) { return jsonLiteralEnd(bytes, start, "null") }
     return jsonNumberEnd(bytes, start)
 }
-// A negative command closes a container; commands above ten open one.
-fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
+// Each step validates one grammar transition. A nonnegative command stores
+// the next state. An open packs parent and child states, using four bits each.
+// -1 closes a container and -2 completes the document at end of input.
+export fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
+    if(state==1){return ((start==len(bytes))?start:-1,-2)}
+    if(start<0 || start>=len(bytes)){return (-1,0)}
     const first=bytes[start] as i64
     if(state==2 && first==93){return (start+1,-1)}
     if(state==3) {
@@ -75,14 +79,14 @@ fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
         if(first==58){return (start+1,7)}
         return (-1,0)
     }
-    if(first==91){return (start+1,12)}
-    if(first==123){return (start+1,15)}
-    return (jsonScalarEnd(bytes,start),(state==0)?1:((state==7)?8:3))
+    const parent = (state==0)?1:((state==7)?8:3)
+    if(first==91){return (start+1,(parent << 4) | 2)}
+    if(first==123){return (start+1,(parent << 4) | 5)}
+    return (jsonScalarEnd(bytes,start),parent)
 }
 // Container states use an explicit stack so input depth does not consume calls.
 export fn jsonValid(text:string)->bool {
     const bytes=text.copyBytes()
-    const size=len(bytes)
     var stack:Array<i64>=[0]
     var depth:i64=1
     var i:i64=0
@@ -90,15 +94,16 @@ export fn jsonValid(text:string)->bool {
         i=jsonWhitespaceEnd(bytes,i)
         const top=depth-1
         const state=stack[top]
-        if(state==1){return i==size}
-        if(i>=size){return false}
         const step=jsonFrameStep(bytes,i,state)
         if(step.0<0){return false}
         i=step.0
-        if(step.1<0){depth=depth-1;continue}
-        if(step.1>=10) {
-            stack[top]=(state==0)?1:((state==7)?8:3)
-            const next=step.1-10
+        if(step.1<0){
+            if(step.1 == -2){return true}
+            depth=depth-1;continue
+        }
+        if(step.1>=16) {
+            stack[top]=step.1 >> 4
+            const next=step.1 & 15
             if(depth==len(stack)){stack.push(next)}else{stack[depth]=next}
             depth=depth+1;continue
         }
@@ -106,3 +111,6 @@ export fn jsonValid(text:string)->bool {
     }
     return false
 }
+
+// Only an accepted member name transitions to the colon state.
+export fn jsonKeyCompleted(command: i64) -> bool { return command == 6 }

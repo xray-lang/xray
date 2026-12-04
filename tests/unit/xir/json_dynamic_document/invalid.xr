@@ -1,0 +1,22 @@
+import {jsonValid} from "./json/syntax"
+import {jsonCheckDynamicDocument} from "./json/dynamic-document"
+fn observe(text: string) -> string {
+    try { return jsonCheckDynamicDocument(text) ? "object" : "other" }
+    catch (e: JSON.ParseError) {
+        if (e == JSON.ParseError.DuplicateField) { return "duplicate" }
+        if (e == JSON.ParseError.InvalidSyntax) { return "syntax" }
+        return "unexpected"
+    }
+}
+
+fn show(text: string) {
+    print(string(jsonValid(text)) + " " + observe(text))
+}
+
+show("{\"a\":null,\"\\u0061\":1}")
+show("{\"n\":[{\"𝄞\":1,\"\\ud834\\udd1e\":2}]}")
+show("{\"x\\u0000\":1,\"\\u0078\\u0000\":2}")
+show("{\"x\":{\"x\":1},\"\\u0078\":2}")
+show("{\"x\":1,\"x\":2,}")
+show("{\"\\uDEAD\":1}")
+show("{\"next\":1}")

@@ -1,0 +1,86 @@
+import {jsonFrameStep, jsonWhitespaceEnd, jsonKeyCompleted} from "./syntax"
+import {jsonUnquote} from "./string-decoding"
+
+fn decodedKey(bytes: Array<u8>, start: i64, end: i64) -> string {
+    const token = try! string.fromUtf8(bytes[start:end])
+    return jsonUnquote(token)!
+}
+
+fn recordKey(key: string, level: i64, latest: ref Map<string, i64>,
+             keys: ref Array<string>, previous: ref Array<i64>) -> bool {
+    const outer = latest.get(key)
+    if (outer != null && outer! == level) { return false }
+    previous.push(outer ?? -1)
+    keys.push(key)
+    latest.set(key, level)
+    return true
+}
+
+fn restoreKeys(mark: i64, latest: ref Map<string, i64>, keys: ref Array<string>, previous: ref Array<i64>) {
+    while (len(keys) > mark) {
+        const key = keys.pop()!
+        const level = previous.pop()!
+        if (level < 0) { latest.delete(key) }
+        else { latest.set(key, level) }
+    }
+}
+
+// Keep one binding for a decoded name and restore its outer binding when the
+// current object closes. A sibling object starts with its own empty scope.
+enum DynamicRoot { Object, Other, Invalid, Duplicate }
+
+fn checkDocument(text: string) -> DynamicRoot {
+    const bytes = text.copyBytes()
+    var frames: Array<i64> = [0]
+    var latest = Map<string, i64>()
+    var marks: Array<i64> = []
+    var keys: Array<string> = []
+    var previous: Array<i64> = []
+    var depth: i64 = 1
+    var end: i64 = 0
+    var rootIsObject = false
+    var duplicate = false
+    while (depth > 0) {
+        const start = jsonWhitespaceEnd(bytes, end)
+        const top = depth - 1
+        const step = jsonFrameStep(bytes, start, frames[top])
+        if (step.0 < 0) { return DynamicRoot.Invalid }
+        end = step.0
+        const command = step.1
+        if (command < 0) {
+            if (command == -2) {
+                if (duplicate) { return DynamicRoot.Duplicate }
+                return rootIsObject ? DynamicRoot.Object : DynamicRoot.Other
+            }
+            if (bytes[start] == 125) {
+                const mark = marks.pop()!
+                restoreKeys(mark, ref latest, ref keys, ref previous)
+            }
+            depth--
+        } else if (command >= 16) {
+            if (bytes[start] == 123) {
+                if (depth == 1) { rootIsObject = true }
+                marks.push(len(keys))
+            }
+            frames[top] = command >> 4
+            const next = command & 15
+            if (depth == len(frames)) { frames.push(next) }
+            else { frames[depth] = next }
+            depth++
+        } else {
+            frames[top] = command
+            if (jsonKeyCompleted(command)) {
+                const key = decodedKey(bytes, start, end)
+                if (!recordKey(key, len(marks), ref latest, ref keys, ref previous)) { duplicate = true }
+            }
+        }
+    }
+    return DynamicRoot.Invalid
+}
+
+export fn jsonCheckDynamicDocument(text: string) throws(JSON.ParseError) -> bool {
+    const result = checkDocument(text)
+    if (result == DynamicRoot.Invalid) { throw JSON.ParseError.InvalidSyntax }
+    if (result == DynamicRoot.Duplicate) { throw JSON.ParseError.DuplicateField }
+    return result == DynamicRoot.Object
+}
