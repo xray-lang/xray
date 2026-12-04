@@ -1,0 +1,66 @@
+import {jsonScalarObject} from "./json/scalar-object-decoding"
+import {jsonBoolean} from "./json/scalar-object-decoding"
+fn check(text: string, keys: Array<string>) {
+    const result = jsonScalarObject(text, keys)
+    if (result == null) { print("reject"); return }
+    const row = result!
+    print(len(row))
+    for (var i = 0; i < len(row); i++) { print(row[i]) }
+}
+check("{\"label\":\"x\",\"active\":true,\"count\":42}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":42}", ["count", "label", "active"])
+check(" \t{\"count\":1.25E+999999,\"active\":false,\"la\\u0062el\":\"汉😀\"}\r\n", ["label", "active", "count"])
+check(" \t{\"count\":1.25E+999999,\"active\":false,\"la\\u0062el\":\"汉😀\"}\r\n", ["count", "label", "active"])
+check("{\"label\":\"\\u6c49\\ud83d\\ude00\",\"active\":null,\"count\":-0}", ["label", "active", "count"])
+check("{\"label\":\"\\u6c49\\ud83d\\ude00\",\"active\":null,\"count\":-0}", ["count", "label", "active"])
+check("{\"label\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\",\"active\":true,\"count\":9223372036854775808}", ["label", "active", "count"])
+check("{\"label\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\",\"active\":true,\"count\":9223372036854775808}", ["count", "label", "active"])
+check("", ["label", "active", "count"])
+check(" ", ["label", "active", "count"])
+check("null", ["label", "active", "count"])
+check("[]", ["label", "active", "count"])
+check("{}", ["label", "active", "count"])
+check("{\"label\":\"x\"}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"extra\":42}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":42,\"count\":43}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"la\\u0062el\":\"y\",\"active\":true,\"count\":42}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":True,\"count\":42}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":truex,\"count\":42}", ["label", "active", "count"])
+check("{\"label\":\"\\ud800\",\"active\":true,\"count\":42}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":01}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":+1}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":1e}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":[]}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":{}}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":42,}", ["label", "active", "count"])
+check("{\"label\":\"x\",\"active\":true,\"count\":42}x", ["label", "active", "count"])
+const raw = "{\"label\":\"x\",\"active\":true,\"count\":42}".copyBytes()
+for (var i=0;i<len(raw);i++) { check(try! string.fromUtf8(raw[:i]), ["label", "active", "count"]) }
+for (var i=0;i<128;i++) {
+    const one: Array<u8> = [i as u8]
+    const c = try! string.fromUtf8(one[:])
+    check("{\"label\":\"x\","+c+"\"active\":true,\"count\":42}", ["label", "active", "count"])
+}
+check("{\"\\ud83d\\ude00\":null,\"\\u6c49\":\"汉\"}", ["汉", "😀"])
+check(" \r{ }\n", [])
+check("{\"label\":0}", [])
+check("{\"label\":0}", ["label", "label"])
+fn checkBool(text:string){const b=jsonBoolean(text);if(b==null){print("reject");return};print(b!)}
+checkBool("true")
+checkBool("false")
+checkBool("")
+checkBool("True")
+checkBool("False")
+checkBool("TRUE")
+checkBool("FALSE")
+checkBool("null")
+checkBool("0")
+checkBool("1")
+checkBool(" true")
+checkBool("true ")
+checkBool("false\n")
+checkBool("truefalse")
+checkBool("tru")
+checkBool("fals")
+checkBool("\"true\"")
