@@ -32,6 +32,15 @@ static inline void xr_signed_rc_initialize(_Atomic(int32_t) *references) {
     atomic_init(references, 1);
 }
 
+/* The publishing owner holds a live reference and is the only thread
+ * allowed to access a local count. The receiving queue or binding publishes
+ * the completed graph separately. A shared count needs no transition. */
+static inline bool xr_signed_rc_promote(_Atomic(int32_t) *references) {
+    int32_t count = xr_signed_rc_read(references);
+    if (count > 0) atomic_store_explicit(references, -count, memory_order_release);
+    return count != 0 && count != INT32_MIN;
+}
+
 static inline bool xr_signed_rc_retain(_Atomic(int32_t) *references) {
     int32_t count = xr_signed_rc_read(references);
     if (count > 0) {
