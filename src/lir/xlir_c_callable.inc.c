@@ -519,7 +519,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     if (c_i64_ref_point(c,v)) {
         uint32_t reference = v->operands[0];
         c_text(c,"    { XrlI64Ref ref = "); c_value(c,reference); c_text(c,";\n");
-        c_format(c,"    if (ref.flags && (*ref.flags & ref.required_flags) != ref.required_flags)\n"
+        c_format(c,"    if (ref.module && !xrt_module_reference_ready(ref.module))\n"
             "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n",source);
         if (v->op == XR_LIR_CELL_READ) c_format(c,"    v%" PRIu32 " = *ref.address;\n",v->result);
         else {

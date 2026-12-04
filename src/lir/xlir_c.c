@@ -333,7 +333,7 @@ static void c_call_argument(LirC *c, XrLirType formal, uint32_t actual) {
     }
     if (c_value_type(c,actual) == XR_LIR_STATE_REF) {
         c_format(c,"(XrlI64Ref){(int64_t *)xrl_access%" PRIu32 ".payload, xrl_access%" PRIu32
-            ".flags, xrl_access%" PRIu32 ".required_flags}",actual,actual,actual);
+            ".reference}",actual,actual);
     } else {
         c_text(c,"(XrlI64Ref){.address="); c_value(c,actual); c_text(c,"}");
     }
@@ -2384,7 +2384,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
-        c_text(c,"typedef struct { int64_t *address; const uint8_t *flags; uint8_t required_flags; } XrlI64Ref;\n");
+        c_text(c,"typedef struct { int64_t *address; const XrtModuleRef *module; } XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
     if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n");
     if (c->arrays || c->task_arrays) c_text(c, "#include \"xray_native_task_array.h\"\n\n");
