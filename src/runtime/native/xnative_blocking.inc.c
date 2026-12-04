@@ -531,11 +531,11 @@ static bool blocking_release(XrtBlockingPool *pool, XrtBlockingCall *call) {
     call->pool = pool;
     call->task = s->current;
     call->ordinary_worker = s->ordinary_worker;
-    call->mask = s->native_cancel_mask;
+    call->root_cancel_mask = s->root_cancel_mask;
     call->driving = s->driving;
     s->current = NULL;
     s->ordinary_worker = 0;
-    s->native_cancel_mask = false;
+    s->root_cancel_mask = false;
     blocking_merge_peer_ready(s);
     pool->owner = 0;
     return true;
@@ -550,7 +550,7 @@ static void blocking_acquire(XrtBlockingCall *call) {
         "the returning thread restores its own native frame chain");
     s->current = call->task;
     s->ordinary_worker = call->ordinary_worker;
-    s->native_cancel_mask = call->mask;
+    s->root_cancel_mask = call->root_cancel_mask;
     s->driving = call->driving;
     call->pool = NULL;
 }

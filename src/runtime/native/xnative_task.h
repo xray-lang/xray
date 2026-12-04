@@ -44,7 +44,7 @@ struct XrtSingleScheduler {
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
     uint64_t main_thread, ordinary_worker;
-    bool driving, disposing, native_cancel_mask, root_woken;
+    bool driving, disposing, root_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;
     XrtMetadataSpare event_record, channel_promise;

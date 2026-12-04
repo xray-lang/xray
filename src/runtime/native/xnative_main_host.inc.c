@@ -135,7 +135,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
      * to register when handing the lease back to the foreign loop. */
     XR_CHECK(pool->owner == s->main_thread && !s->current,"the completed host turn owns the lease");
     pool->owner = 0;
-    s->native_cancel_mask = false;
+    s->root_cancel_mask = false;
     host->draining = false;
     host->quitting = !completed;
     XrtHostLoop loop = host->loop;
