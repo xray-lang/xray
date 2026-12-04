@@ -176,6 +176,16 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
          * race from a real failure. The parent instead waits on the report
          * pipe, which closes only at exec, after this call has succeeded. */
         if (o->new_process_group && setpgid(0, 0) != 0) goto child_failed;
+        /* A child starts from default signal handling: a standalone parent
+         * ignores SIGPIPE, and the forking thread may hold signals blocked. */
+        struct sigaction pipe_default;
+        memset(&pipe_default, 0, sizeof(pipe_default));
+        pipe_default.sa_handler = SIG_DFL;
+        sigemptyset(&pipe_default.sa_mask);
+        sigset_t unblocked;
+        sigemptyset(&unblocked);
+        if (sigaction(SIGPIPE, &pipe_default, NULL) != 0 ||
+            sigprocmask(SIG_SETMASK, &unblocked, NULL) != 0) goto child_failed;
         if (proc_dup_stdio(o) != 0 || (o->cwd && *o->cwd && chdir(o->cwd) != 0)) goto child_failed;
         if (o->complete_environment) execve(prog, (char *const *)argv, environment);
         else {

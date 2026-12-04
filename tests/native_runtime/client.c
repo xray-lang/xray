@@ -16,6 +16,7 @@
 #if defined(XR_OS_WINDOWS)
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -69,6 +70,25 @@ static int close_output(void) {
 
 static void empty_root(void *context) { (void)context; }
 
+#if !defined(XR_OS_WINDOWS)
+/* Leaves SIGPIPE unblocked: Darwin may deliver a write's SIGPIPE here rather
+ * than to the writing thread. */
+static void *idle_thread(void *context) {
+    (void)context;
+    for (;;) pause();
+    return NULL;
+}
+#endif
+static int start_idle_thread(void) {
+#if defined(XR_OS_WINDOWS)
+    return 0;
+#else
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, idle_thread, NULL)) return 1;
+    return pthread_detach(thread) ? 1 : 0;
+#endif
+}
+
 static int run_client(int argc, char **argv) {
     if (argc < 2) return 90;
     bool string_output = strncmp(argv[1], "string-", 7) == 0;
@@ -118,7 +138,10 @@ static int run_client(int argc, char **argv) {
     if (atexit(exit_callback)) return 92;
     bool stale = strcmp(mode, "stale-flush-error") == 0;
     bool buffered = stale || strcmp(mode, "flush-error") == 0 || strcmp(mode, "pipe-flush") == 0;
-    bool pipe = strcmp(mode, "pipe") == 0 || strcmp(mode, "pipe-flush") == 0 || strcmp(mode, "empty-pipe") == 0;
+    bool threaded = strcmp(mode, "threaded-pipe") == 0;
+    bool pipe = threaded || strcmp(mode, "pipe") == 0 || strcmp(mode, "pipe-flush") == 0 ||
+        strcmp(mode, "empty-pipe") == 0;
+    if (threaded && start_idle_thread()) return 98;
     if (buffered && fputs("buffered prefix", stdout) < 0) return 93;
     if (!pipe && close_output()) return 94;
     if (stale) {

@@ -21,6 +21,10 @@ typedef struct XrtIoResult {
     uint32_t code;
 } XrtIoResult;
 
+/* A standalone program owns its process, so a write to a closed pipe fails with
+ * EPIPE on every thread instead of raising SIGPIPE. Embedded runtimes leave the
+ * host's signal handling alone and rely on the per-call containment. */
+XR_FUNC void xrt_io_standalone_begin(void);
 XR_FUNC XrtIoResult xrt_io_flush_stdout(void);
 XR_FUNC XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t length);
 #endif // OS_NATIVE_OUTPUT_H
