@@ -12,7 +12,8 @@ fn show(result: TaskResult<i64,Never>) {
         TaskResult.Cancelled => print("cancelled"),
     }
 }
-fn cancelledChild(n: i64) -> i64 { return n }
+// The child waits a day, so the request always finds it unfinished.
+fn cancelledChild(n: i64) -> i64 { time.sleep(86400000); return n }
 fn observe(n: i64) -> i64 {
     var bad = go fail(n)
     show(bad.awaitResult())
