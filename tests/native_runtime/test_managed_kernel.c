@@ -831,12 +831,27 @@ static void explicit_alignment_retirement(void) {
     puts("explicit alignment allocation passed");
 }
 
+static void signed_count_publication(void) {
+    _Atomic(int32_t) count;
+    xr_signed_rc_initialize(&count);
+    CHECK(xr_signed_rc_retain(&count));
+    CHECK(xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == -2);
+    CHECK(xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == -2);
+    CHECK(xr_signed_rc_release(&count) == XR_SIGNED_RC_ALIVE);
+    CHECK(xr_signed_rc_unique(&count) && xr_signed_rc_read(&count) == 1);
+    CHECK(xr_signed_rc_release(&count) == XR_SIGNED_RC_LAST);
+    CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == 0);
+    atomic_store(&count, INT32_MIN);
+    CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == INT32_MIN);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "deep-chain")) {
         deep_chain_retirement();
         return 0;
     }
     CHECK(argc == 1);
+    signed_count_publication();
     default_provider_retirement();
     dynamic_retirement();
     failure_atomicity();
