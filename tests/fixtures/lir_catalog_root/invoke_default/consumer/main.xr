@@ -1,0 +1,5 @@
+import "std/time/catalog_count" as provider
+
+print(provider.omitted())
+print(provider.explicit())
+print(provider.rejectsNegative())

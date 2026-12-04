@@ -1,0 +1,18 @@
+enum Fault { Negative }
+
+fn choose(base: i64, value: i64 = 42) throws(Fault) -> i64 {
+    if (base < 0 || value < 0) { throw Fault.Negative }
+    return base + value
+}
+
+export fn omitted() -> i64 { return try! choose(7) }
+export fn explicit() -> i64 { return try! choose(7, 73) }
+
+export fn rejectsNegative() -> bool {
+    try {
+        choose(-1)
+        return false
+    } catch (error: Fault) {
+        return error == Fault.Negative
+    }
+}

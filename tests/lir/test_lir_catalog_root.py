@@ -92,6 +92,19 @@ def run_json_parse(args, work, fixtures):
              b"42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n", closure="json-parse")
 
 
+def run_invoke_defaults(args, work, fixtures):
+    cases = (
+        ("invoke_default", None, b"49\n80\ntrue\n"),
+        ("json_comptime_default", "json-parse", b"42\n-0.0\n"),
+    )
+    for name, closure, expected in cases:
+        source = work / f"{name}-fixtures"
+        shutil.copytree(fixtures / name, source)
+        provider = source / "provider"
+        (provider / "time").mkdir(parents=True)
+        run_case(args, work / name, source, "native", provider, expected, closure=closure)
+
+
 COLD_RANGE = struct.Struct("<6I")
 COLD_ASSERTIONS = ((13, 18, 13, 38), (14, 19, 14, 40))
 COLD_CASES = {
@@ -365,6 +378,7 @@ def main():
     run_transitive(args, work)
     run_generic_forward(args, work, fixtures)
     run_json_parse(args, work, fixtures)
+    run_invoke_defaults(args, work, fixtures)
     run_cold_assertions(args, work, fixtures)
     run_cold_scalar_format(args, work, fixtures)
     run_cold_maps(args, work, fixtures)

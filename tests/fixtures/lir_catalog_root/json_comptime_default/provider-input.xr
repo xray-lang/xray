@@ -1,0 +1,7 @@
+export fn foldedInteger() -> i64 {
+    return comptime (try! JSON.parse<i64>("42"))
+}
+
+export fn foldedFloat() -> f64 {
+    return comptime (try! JSON.parse<f64>("-1e-400"))
+}

@@ -265,11 +265,13 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library requirement declaration is not mapped");
         result.targets[0]=map->unit->interfaces[result.targets[0]];
         break;
-    case XR_XIR_CALL_DEFAULT:
-        if (result.targets[0] >= map->function_count || map->functions[result.targets[0]] == UINT32_MAX)
+    case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
+        uint32_t *default_owner = result.op == XR_XIR_INVOKE_DEFAULT ? result.args : result.targets;
+        if (*default_owner >= map->function_count || map->functions[*default_owner] == UINT32_MAX)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library default owner identity is invalid");
-        result.targets[0] = map->functions[result.targets[0]];
+        *default_owner = map->functions[*default_owner];
         break;
+    }
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_STORE:
     case XR_XIR_SLOT_PLACE: case XR_XIR_SLOT_GROUP_INIT:
         if (!source_library_slot_instruction(ctx,map,&result)) return false;

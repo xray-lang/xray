@@ -1,0 +1,4 @@
+import "std/time/catalog_count" as provider
+
+print(provider.foldedInteger())
+print(provider.foldedFloat())
