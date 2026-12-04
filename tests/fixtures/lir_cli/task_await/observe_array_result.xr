@@ -1,7 +1,14 @@
 import time
-fn child(n: i64) -> Array<i64> {
-    time.sleep(1)
+// The child waits for the root's release, so the first poll always finds it
+// unfinished.
+fn child(n: i64, gate: Receiver<i64>) -> Array<i64> {
+    gate.recv()
     return [n, n + 1]
+}
+// The child waits a day, so the cancel request always finds it unfinished.
+fn stuck() -> Array<i64> {
+    time.sleep(86400000)
+    return [0]
 }
 fn show(result: TaskResult<Array<i64>, Never>) {
     match (result) {
@@ -21,15 +28,17 @@ fn failures(n: i64) {
     var failed = go fail(n)
     show(failed.awaitResult())
     show(failed.poll()!)
-    var stopped = go child(5)
+    var stopped = go stuck()
     stopped.cancel()
     show(stopped.awaitResult())
 }
 fn run() {
     var saved: TaskResult<Array<i64>, Never>? = null
     {
-        var t = go child(17)
+        const (release, gate) = Channel<i64>(1)
+        var t = go child(17, gate)
         print(t.poll() == null)
+        release.send(0)
         show(t.awaitResult())
         saved = t.poll()
         show(t.awaitResult())
