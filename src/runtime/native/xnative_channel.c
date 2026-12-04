@@ -62,6 +62,7 @@ struct XrtChannelWait {
 
 static XrtChannelWait *channel_peer(ChannelWaitList *, XrtChannelSelection *exclude, bool claim);
 static void offer_delivery(XrtChannelWait *, XrtChannelResult);
+static void offer_reject(XrtChannelWait *);
 static void wait_complete_all_locked(ChannelWaitList *, XrtChannelResult, XrtChannelWait **);
 static void wait_notify(XrtChannelWait *);
 
@@ -302,7 +303,10 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
         if (q->stride) {
             XrtManagedStatus status = copy_send(q, value, peer->value, publication, admitted_string);
             if (status != XRT_MANAGED_OK) {
-                if (peer->offer) wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_EMPTY, notify);
+                if (peer->offer) {
+                    offer_reject(peer);
+                    wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_EMPTY, notify);
+                }
                 return status;
             }
         }
@@ -353,7 +357,10 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
         if (q->stride) {
             XrtManagedStatus status = queue_move(q, peer->value, empty);
             if (status != XRT_MANAGED_OK) {
-                if (peer->offer) wait_finish_locked(&q->senders, peer, XRT_CHANNEL_FULL, notify);
+                if (peer->offer) {
+                    offer_reject(peer);
+                    wait_finish_locked(&q->senders, peer, XRT_CHANNEL_FULL, notify);
+                }
                 return status;
             }
         }

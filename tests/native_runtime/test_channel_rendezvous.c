@@ -4,6 +4,8 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_channel.h"
+#include "os/os_thread.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -133,6 +135,78 @@ static void select_rendezvous(const XrtChannelTypes *types, XrtValuePlan *elemen
     CHECK(received == message);
     xrt_channel_select_drop(s);
     xrt_managed_drop(p.receiver); xrt_managed_drop(p.sender);
+}
+
+typedef struct SelectSender {
+    XrtManagedHeader *sender;
+    XrtValuePlan *element;
+    _Atomic(unsigned) *arrived;
+    _Atomic(bool) *release;
+    int64_t message;
+    XrtChannelResult result;
+} SelectSender;
+
+static void *send_to_selection(void *context) {
+    SelectSender *sender = context;
+    atomic_fetch_add_explicit(sender->arrived, 1, memory_order_release);
+    while (!atomic_load_explicit(sender->release, memory_order_acquire)) xr_thread_yield();
+    OK(xrt_channel_try_send(sender->sender, sender->element, &sender->message, &sender->result));
+    return NULL;
+}
+
+static void parallel_select_peers(const XrtChannelTypes *types, XrtValuePlan *element) {
+    XrtBillingStats before = xrt_billing_owner_stats(types->billing);
+    XrtChannelPair pairs[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) OK(xrt_channel_new(types, element, 0, pairs + i));
+    XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, pairs[0].receiver, element, NULL},
+        {XRT_CHANNEL_ARM_RECEIVE, pairs[1].receiver, element, NULL}};
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        XrtChannelSelection *selection = NULL;
+        XrtChannelWinner winner;
+        OK(xrt_channel_select_new(types->billing, arms, 2, XRT_CHANNEL_AFTER, &selection));
+        OK(xrt_channel_select_poll(selection, attempt, false, &winner));
+        CHECK(winner.choice == XRT_CHANNEL_PENDING);
+        XrtChannelSelectWatch *watches[2] = {0};
+        Note notes[] = {{.endpoint=pairs[0].receiver}, {.endpoint=pairs[1].receiver}};
+        for (unsigned i = 0; i < 2; ++i) OK(xrt_channel_select_watch(selection, observe(notes + i), watches + i));
+
+        _Atomic(unsigned) arrived = 0;
+        _Atomic(bool) release = false;
+        SelectSender senders[] = {{pairs[0].sender, element, &arrived, &release, 41, XRT_CHANNEL_EMPTY},
+            {pairs[1].sender, element, &arrived, &release, 42, XRT_CHANNEL_EMPTY}};
+        xr_thread_t threads[2] = {0};
+        for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_create(threads + i, send_to_selection, senders + i));
+        while (atomic_load_explicit(&arrived, memory_order_acquire) != 2) xr_thread_yield();
+        atomic_store_explicit(&release, true, memory_order_release);
+        bool cancel = attempt % 2 != 0;
+        if (cancel) OK(xrt_channel_select_deadline(selection, 0, XRT_CHANNEL_DEADLINE_CANCELLED, &winner));
+        for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(threads[i], NULL) == 0);
+        if (!cancel) OK(xrt_channel_select_poll(selection, 0, false, &winner));
+
+        if (winner.choice == XRT_CHANNEL_STOPPED) {
+            CHECK(cancel && winner.result == XRT_CHANNEL_CANCELLED);
+            CHECK(senders[0].result == XRT_CHANNEL_FULL && senders[1].result == XRT_CHANNEL_FULL);
+        } else {
+            CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm < 2 && winner.result == XRT_CHANNEL_VALUE);
+            CHECK(senders[winner.arm].result == XRT_CHANNEL_SENT);
+            CHECK(senders[1 - winner.arm].result == XRT_CHANNEL_FULL);
+            int64_t value = 0;
+            OK(xrt_channel_select_take(selection, element, &value));
+            CHECK(value == senders[winner.arm].message);
+        }
+        CHECK(xrt_channel_select_poll(selection, 0, false, &winner) == XRT_MANAGED_ARGUMENT);
+        xrt_channel_select_drop(selection);
+        for (unsigned i = 0; i < 2; ++i) {
+            xrt_channel_select_watch_drop(watches[i]);
+            CHECK(!notes[i].references);
+        }
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        xrt_managed_drop(pairs[i].sender);
+        xrt_managed_drop(pairs[i].receiver);
+    }
+    XrtBillingStats after = xrt_billing_owner_stats(types->billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
 }
 
 static void select_watch_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
@@ -294,6 +368,7 @@ void channel_wait_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     parked_select_send(types, element, false);
     parked_select_send(types, element, true);
     select_to_select(types, element);
+    parallel_select_peers(types, element);
     select_watch_cases(types, element);
     exchange(types, element, false);
     exchange(types, element, true);
