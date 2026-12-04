@@ -1,0 +1,1716 @@
+# Per-symbol allowlist of accepted private native leaves.
+#
+# `scripts/stdlib_symbol_inventory.py` writes the authoritative `leaf_class`
+# column from this file and nothing else. A leaf with no record here stays
+# `unclassified` and keeps failing `stdlib_native_leaf_allowlist`, so the file
+# is the place a native C boundary is accepted -- not a description of one that
+# was accepted somewhere else.
+#
+# Each record answers five questions:
+#
+#   class            which boundary the leaf crosses, from the closed set in
+#                    `scripts/stdlib_symbol_inventory.py:LEAF_CLASSES`. The
+#                    class says what kind of boundary this is; it does not
+#                    claim the boundary is minimal or permanent.
+#   abi              the external entry point the leaf ultimately reaches,
+#                    named precisely enough to look up. "none" spells out a
+#                    leaf that crosses no host ABI at all.
+#   ownership        what the return does with ownership. When the `.def`
+#                    entry declares `return_ownership`, this must repeat it
+#                    verbatim -- the declaration is the authority, and the
+#                    inventory rejects a record that contradicts it.
+#   effect           comma-separated tokens from `LEAF_EFFECT_TOKENS`, plus
+#                    any `Enum.Variant` the `.def` entry declares it raises. A
+#                    leaf the `.def` binds as `yieldable` must carry
+#                    `suspends`. `nothrow` excludes throwing effects but can suspend.
+#   deletion_trigger the decidable condition under which this leaf can be
+#                    deleted. It has to be checkable by reading the repository
+#                    or by asking whether a named capability exists -- never a
+#                    schedule and never an intention.
+#
+# A record is keyed by the (module, symbol) pair rather than by one dotted
+# string, because a class-method symbol already carries a dot and splitting it
+# back apart would be guesswork. One record covers every `.def` entry with that
+# name, which is what an arity overload is: `os.__kill`, `regex.__compile` and
+# `regex.__split` each have two entries over one leaf, and the boundary they
+# cross does not change with the argument count. A second record for the same
+# pair is refused rather than resolved by file order.
+#
+# The distinction that makes `deletion_trigger` load-bearing: several leaves
+# below cross a host ABI through a loop or a branch that belongs in Xray. Their
+# class is honest about which boundary they cross; their deletion trigger names
+# the capability gap that keeps the loop in C. `analysis/a-stdlib-native-leaf-
+# dossier.md` records which of them are not minimal boundaries.
+
+schema = 1
+
+# ============================================================================
+# crypto
+# ============================================================================
+
+[[leaf]]
+module = "crypto"
+symbol = "__fillRandomBytes"
+class = "security_provider_leaf"
+abi = "Linux getrandom(2), retried on EINTR, falling back to reading /dev/urandom and aborting if that also fails; macOS and BSD arc4random_buf(3); Windows BCryptGenRandom with BCRYPT_USE_SYSTEM_PREFERRED_RNG"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform CSPRNG through src/os/os_random.h xr_random_bytes (src/os/unix/random_unix.c, src/os/win/random_win.c). Xray allocates and sizes the destination array before either backend enters the provider, so the leaf owns no memory policy"
+deletion_trigger = "never on security grounds: a CSPRNG reimplemented in Xray would replace an audited kernel entropy source with unaudited code. The leaf changes only when the platform's entropy interface changes"
+
+[[leaf]]
+module = "crypto"
+symbol = "__timingSafeEqualBytes"
+class = "security_provider_leaf"
+abi = "none; a hand-written constant-time comparison, not OpenSSL CRYPTO_memcmp(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "src/shared/xr_byte_compare_core.h xr_crypto_core_timing_safe_equal, a static inline both backends call. It ORs the per-byte differences into a volatile accumulator so no branch can leak where the buffers diverge. Both backends reject non-u8 and malformed array representations before calling it"
+deletion_trigger = "when Xray can express a comparison the optimiser is forbidden to short-circuit; until the language can state that constraint, an Xray body would be free to return early on the first differing byte and would silently stop being constant-time"
+
+# ============================================================================
+# io -- filesystem and standard streams
+# ============================================================================
+#
+# Two facts govern this module. First, a handle is a file descriptor. It used
+# to be a `FILE*` cast to i64, which meant an arbitrary integer written in
+# `.xr` source could be dereferenced; a descriptor is validated by the kernel
+# and answers EBADF instead, and it is the only handle form io_uring accepts.
+# 0, 1 and 2 are reserved for the standard streams, and reads on 0 and writes
+# on 1 and 2 go through the C runtime's own stdin/stdout/stderr so they stay
+# ordered against print(), which writes the same FILE*. The write-side half of
+# the triple requested in
+# `blockers/a-stdlib-no-write-side-file-descriptor-leaf.md` now exists, so the
+# drain loop, the no-progress-is-failure rule and the failed-close rule live in
+# `io.xr` and `__appendFile`, `__copyFile`, `__writeFile`, `__writeFileBytes`,
+# `__writeStdout` and `__writeStderr` are gone. Second, the VM and AOT halves
+# of this module are two independent implementations that share only the pure
+# loop helpers in `src/shared/xr_io_core.h`; where they reach different
+# syscalls the provider field says so, because a leaf with two meanings cannot
+# be reduced to one Xray body until they agree.
+
+[[leaf]]
+module = "io"
+symbol = "__FileStat"
+class = "native_record_shape_leaf"
+abi = "none; a record layout, not a call"
+ownership = "none"
+effect = "nothrow"
+provider = "declaration only (stdlib/defs/core.def). VM materialises it via xr_stdlib_record_class_get(X, \"io\", \"__FileStat\") in stdlib/io/io.c; AOT ignores the class and builds an anonymous struct object in src/aot/xrt_io.h"
+deletion_trigger = "when a .def entry can return a structural record declared by io.xr, so the ten stat fields can cross the host boundary without a native record class"
+
+[[leaf]]
+module = "io"
+symbol = "__chdir"
+class = "host_abi_leaf"
+abi = "chdir(2); Win32 SetCurrentDirectory"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_chdir -> src/os/unix/fs_unix.c xr_fs_chdir; AOT src/aot/xrt_io.h calls chdir directly. Same syscall, two call paths"
+deletion_trigger = "when Xray source can issue the chdir(2) call itself; the leaf is already the minimal form of this boundary, so nothing smaller has to exist first"
+
+[[leaf]]
+module = "io"
+symbol = "__chmod"
+class = "host_abi_leaf"
+abi = "chmod(2); Win32 CRT _chmod"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_chmod; AOT src/aot/xrt_io.h xrt_io_chmod_value. Both range-check the mode through xr_io_core_chmod_mode() in src/shared/xr_io_core.h, which is a cast and a bounds test"
+deletion_trigger = "when Xray source can issue the chmod(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__dirClose"
+class = "host_abi_leaf"
+abi = "closedir(3); Win32 FindClose"
+ownership = "none"
+effect = "nothrow"
+provider = "libc or Win32. VM stdlib/io/io.c io_dirClose and AOT src/aot/xrt_io.h xrt_io_dir_close release the opaque iterator token created by io.__dirOpen. io.xr owns lexical cleanup with defer, including early returns from the entry loop"
+deletion_trigger = "when Xray has a native opaque resource type whose deterministic destroy hook can own a directory iterator directly; the close operation itself is already the minimal boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__dirNext"
+class = "host_abi_leaf"
+abi = "readdir(3); Win32 FindNextFileA, with the first FindFirstFileA result consumed before advancing"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc or Win32. VM stdlib/io/io.c io_dirNext and AOT src/aot/xrt_io.h xrt_io_dir_next return one freshly owned entry name, or null at end/error. Entry filtering, deterministic sorting, and array growth are source-owned in io.xr"
+deletion_trigger = "when Xray source can issue the platform directory-iteration ABI itself; one-entry-at-a-time advancement is already the minimal boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__dirOpen"
+class = "host_abi_leaf"
+abi = "opendir(3); Win32 FindFirstFileA"
+ownership = "none"
+effect = "nothrow"
+provider = "libc or Win32. VM stdlib/io/io.c io_dirOpen and AOT src/aot/xrt_io.h xrt_io_dir_open allocate an opaque iterator token, returning 0 on failure. No directory aggregation policy remains native"
+deletion_trigger = "when Xray has a native opaque resource type whose deterministic destroy hook can own a directory iterator directly; the open operation itself is already the minimal boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__fileClose"
+class = "host_abi_leaf"
+abi = "close(2); Win32 CRT _close"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_fileClose; AOT src/aot/xrt_io.h xrt_io_file_close. Both refuse handle <= 2, because 0, 1 and 2 are the reserved standard streams and closing one would cost the process its output"
+deletion_trigger = "when a .def entry can declare an opaque handle type io.xr owns, so the descriptor stops travelling as a bare i64 that any arithmetic can produce; the syscall underneath is already the minimal form of this boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__fileFlush"
+class = "host_abi_leaf"
+abi = "fflush(3) on stdout or stderr, reaching write(2); no call at all for any other handle"
+ownership = "none"
+effect = "nothrow"
+provider = "libc stdio. VM stdlib/io/io.c io_fileFlush; AOT src/aot/xrt_io.h xrt_io_file_flush. Only handles 1 and 2 reach a syscall: a plain descriptor carries no C-runtime buffering, so flushing one is a no-op that reports success"
+deletion_trigger = "when writes to the standard streams no longer pass through C-runtime buffering -- that is, when nothing else in the process writes stdout through a FILE* and the ordering this leaf exists to preserve stops mattering. print() is the one that does today (src/runtime/value/xvalue_print.c on the VM, xrt_print on the AOT side)"
+
+[[leaf]]
+module = "io"
+symbol = "__fileOpen"
+class = "host_abi_leaf"
+abi = "open(2) with O_RDONLY|O_CLOEXEC; Win32 CRT _open with _O_BINARY|_O_NOINHERIT"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_fileOpen; AOT src/aot/xrt_io.h xrt_io_file_open. The returned i64 is a file descriptor, so a bogus integer from Xray source answers EBADF rather than being dereferenced. A descriptor landing on 0, 1 or 2 is lifted above the reserved range with F_DUPFD_CLOEXEC, and a failed lift refuses the open"
+deletion_trigger = "when a .def entry can declare an opaque handle type io.xr owns, so the descriptor stops travelling as a bare i64; the open(2) call itself is already the minimal form of this boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__fileOpenWrite"
+class = "host_abi_leaf"
+abi = "open(2) with O_WRONLY|O_CREAT|O_CLOEXEC plus O_APPEND or O_TRUNC; Win32 CRT _open with _O_BINARY|_O_NOINHERIT"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_fileOpenWrite; AOT src/aot/xrt_io.h xrt_io_file_open_write. The write-side half of the handle triple requested in blockers/a-stdlib-no-write-side-file-descriptor-leaf.md. Same descriptor discipline as io.__fileOpen, and the append flag is the whole of the difference between a truncating write and an appending one -- which is why io.xr needs no second entry point for it"
+deletion_trigger = "same as io.__fileOpen: when a .def entry can declare an opaque handle type io.xr owns. The truncate-or-append choice is one open(2) flag and has no smaller form"
+
+[[leaf]]
+module = "io"
+symbol = "__fileRead"
+class = "host_abi_leaf"
+abi = "read(2), retried on EINTR; fread(3) for handle 0. Win32 CRT _read"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_fileRead; AOT src/aot/xrt_io.h xrt_io_read_handle_chunk. One read into a freshly allocated byte array, no drain loop; a zero-length result is EOF. Handle 0 is read through the C runtime's stdin stream on both sides. io.xr owns whole-file and whole-stdin aggregation, the 2 GiB ceiling and UTF-8 validation"
+deletion_trigger = "same as io.__fileOpen: when a .def entry can declare an opaque handle type io.xr owns. The chunked-read shape itself is already what io.xr's BufReader is built on and does not need to change"
+
+[[leaf]]
+module = "io"
+symbol = "__fileWrite"
+class = "host_abi_leaf"
+abi = "write(2), retried on EINTR, or one io_uring WRITE submission on Linux; fwrite(3) for handles 1 and 2. Win32 CRT _write"
+ownership = "none"
+effect = "suspends"
+provider = "kernel plus the Xray runtime's io_uring completion path on the VM (src/os/netpoll/netpoll_iouring.c); plain write(2) on the AOT side, which has no coroutine to park. One write, reporting what the stream accepted; the drain loop, the no-progress-is-failure rule and the failed-close rule are in stdlib/io/io.xr. The uring submission passes offset -1 so the descriptor's own file position advances, which is what lets an appending handle keep appending"
+deletion_trigger = "when Xray source can issue the write(2) call itself. Two smaller boundaries are already gone: the retry loop and the close rule moved to io.xr with this leaf, so what remains is one syscall and the coroutine parking around it"
+
+[[leaf]]
+module = "io"
+symbol = "__fileWriteStr"
+class = "host_abi_leaf"
+abi = "same as io.__fileWrite: write(2) or an io_uring WRITE submission, fwrite(3) for handles 1 and 2"
+ownership = "none"
+effect = "suspends"
+provider = "kernel plus the Xray runtime's io_uring completion path on the VM; plain write(2) on the AOT side. It exists next to io.__fileWrite because arg_spec \"s\" lowers a string to a borrowed (data, len) pair, so a string write copies nothing; routing strings through the Array<u8> leaf would cost a full copy of every file written"
+deletion_trigger = "when a .def entry can name one parameter type that both a string and an Array<u8> satisfy without copying either, collapsing this leaf into io.__fileWrite; failing that, when Xray source can issue the write(2) call itself"
+
+[[leaf]]
+module = "io"
+symbol = "__makeTempDir"
+class = "host_abi_leaf"
+abi = "mkdtemp(3); Win32 GetTempFileNameA plus DeleteFileA plus CreateDirectoryA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc. VM stdlib/io/io.c io_make_temp_dir; AOT src/aot/xrt_io.h xrt_io_make_temp_dir. Both build the same \"%s/xray_XXXXXX\" template and neither uses src/os/os_temp.h"
+deletion_trigger = "when Xray source can issue the mkdtemp(3) call itself; the atomic create-and-name step cannot be split into smaller Xray-expressible parts without reintroducing the race mkdtemp exists to avoid"
+
+[[leaf]]
+module = "io"
+symbol = "__makeTempFile"
+class = "host_abi_leaf"
+abi = "mkstemp(3) plus close(2); Win32 GetTempFileNameA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc. VM stdlib/io/io.c io_make_temp_file; AOT src/aot/xrt_io.h xrt_io_make_temp_file"
+deletion_trigger = "when Xray source can issue the mkstemp(3) call itself; as with __makeTempDir the create-and-name step is atomic by design and has no smaller form"
+
+[[leaf]]
+module = "io"
+symbol = "__mkdir"
+class = "host_abi_leaf"
+abi = "mkdir(2), plus a second stat(2) on EEXIST"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel. VM stdlib/io/io.c io_mkdir -> src/os/unix/fs_unix.c xr_fs_mkdir; AOT src/aot/xrt_io.h inlines mkdir and its own EEXIST fallback. The EEXIST-is-success rule is errno classification, which is policy the module body should own"
+deletion_trigger = "when a leaf can report its errno to Xray source, so io.xr can express \"EEXIST over an existing directory counts as success\" instead of the C side deciding it"
+
+[[leaf]]
+module = "io"
+symbol = "__readlink"
+class = "host_abi_leaf"
+abi = "readlink(2); Win32 CreateFileA with FILE_FLAG_OPEN_REPARSE_POINT plus GetFinalPathNameByHandleA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel. VM stdlib/io/io.c io_readlink and AOT src/aot/xrt_io.h xrt_io_readlink each inline the call into a PATH_MAX buffer; neither goes through src/os"
+deletion_trigger = "when Xray source can issue the readlink(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__realpath"
+class = "host_abi_leaf"
+abi = "realpath(3); Win32 CRT _fullpath"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc. VM stdlib/io/io.c io_realpath -> src/os/unix/fs_unix.c xr_fs_realpath, which lets realpath allocate and copies the result back; AOT src/aot/xrt_io.h passes a stack buffer to realpath directly"
+deletion_trigger = "when Xray source can issue the realpath(3) call itself; symlink resolution against the live filesystem has no smaller boundary to reduce to"
+
+[[leaf]]
+module = "io"
+symbol = "__remove"
+class = "host_abi_leaf"
+abi = "remove(3), reaching unlink(2) or rmdir(2); Win32 VM path additionally SetFileAttributesA(FILE_ATTRIBUTE_NORMAL) first"
+ownership = "none"
+effect = "nothrow"
+provider = "libc. VM stdlib/io/io.c io_remove; AOT src/aot/xrt_io.h xrt_io_remove. Identical on POSIX; on Windows only the VM clears the read-only attribute before the call"
+deletion_trigger = "when Xray source can issue the remove(3) call itself, and the Windows read-only clearing step is either adopted by both backends or dropped"
+
+[[leaf]]
+module = "io"
+symbol = "__rename"
+class = "host_abi_leaf"
+abi = "rename(2)"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_rename and AOT src/aot/xrt_io.h xrt_io_rename both call rename directly with no errno branch"
+deletion_trigger = "when Xray source can issue the rename(2) call itself; the atomic rename has no smaller form"
+
+[[leaf]]
+module = "io"
+symbol = "__rmdir"
+class = "host_abi_leaf"
+abi = "rmdir(2); Win32 RemoveDirectoryA"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel via libc. VM stdlib/io/io.c io_rmdir and AOT src/aot/xrt_io.h xrt_io_rmdir both call it directly"
+deletion_trigger = "when Xray source can issue the rmdir(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "io"
+symbol = "__stat"
+class = "host_abi_leaf"
+abi = "stat(2) plus lstat(2) -- the second call only to derive the symlink flag, since stat follows links; Win32 CRT stat plus GetFileAttributesA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel. VM stdlib/io/io.c io_stat and AOT src/aot/xrt_io.h xrt_io_stat execute the same stat(2)/lstat(2) pair and pack ten scalar fields into the private __FileStat boundary shape. io.xr alone projects that shape into public FileStat and derives exists, fileSize, isFile, isDir and isSymlink"
+deletion_trigger = "when Xray source can issue the stat(2)/lstat(2) pair itself; every path-metadata policy above that pair already lives in io.xr"
+
+[[leaf]]
+module = "io"
+symbol = "__symlink"
+class = "host_abi_leaf"
+abi = "symlink(2); Win32 CreateSymbolicLinkA, preceded by GetFileAttributesA to choose SYMBOLIC_LINK_FLAG_DIRECTORY"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel. VM stdlib/io/io.c io_symlink and AOT src/aot/xrt_io.h xrt_io_symlink both call it directly"
+deletion_trigger = "when Xray source can issue the symlink(2) call itself; on Windows the directory-flag probe would additionally have to become expressible, since it reads the target before creating the link"
+
+[[leaf]]
+module = "io"
+symbol = "__utimeNow"
+class = "host_abi_leaf"
+abi = "utime(3) with a NULL time argument, which the C library lowers to utimensat(2) or utimes(2); Win32 CRT _utime"
+ownership = "none"
+effect = "nothrow"
+provider = "libc reaching the kernel. VM stdlib/io/io.c io_utime_now and AOT src/aot/xrt_io.h xrt_io_utime_now both call utime directly; neither uses the futimens-based xr_fs_touch in src/os/unix/fs_unix.c"
+deletion_trigger = "when Xray source can issue the utimensat(2) call itself; the \"now\" default is one NULL argument and carries no policy that could move to io.xr first"
+
+[[leaf]]
+module = "mem"
+symbol = "__alloc"
+class = "alloc_leaf"
+abi = "malloc(3)"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the system heap -- plain libc malloc, or mimalloc where the build selects it. The byte block always comes from the system heap; only the handle holding it is managed. VM stdlib/mem/mem.c enters runtime/object/xbuffer.c, whose native body destructor frees the block when the coroutine heap's refcount reaches zero; AOT src/aot/xrt_mem.h allocates an ARC cell marked XRT_ARC_KIND_BUFFER whose builtin destructor does the same"
+deletion_trigger = "when the provider ABI can bind this allocation to a verified Xray drop target; the public Buffer type already remains source-owned and needs no user destructor syntax"
+
+[[leaf]]
+module = "mem"
+symbol = "__allocAligned"
+class = "alloc_leaf"
+abi = "posix_memalign(3); Win32 _aligned_malloc, or mi_malloc_aligned under mimalloc"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the system heap through runtime/object/xbuffer.c xr_malloc_aligned on the VM and XRT_MALLOC's aligned form on AOT, with the same managed-handle arrangement as mem.__alloc"
+deletion_trigger = "same as mem.__alloc: when provider drop can target verified Xray code. The alignment argument is one parameter of the same allocation and does not need a separate step"
+
+[[leaf]]
+module = "mem"
+symbol = "__allocZeroed"
+class = "alloc_leaf"
+abi = "calloc(3)"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the system heap, with the same managed-handle arrangement as mem.__alloc. The zeroing is calloc's, which lets the allocator hand back pages the kernel already zeroed instead of writing them again"
+deletion_trigger = "when provider drop can target verified Xray code and the allocator provider exposes zeroed allocation; writing zeroes in source would lose calloc's ability to skip that write"
+
+[[leaf]]
+module = "mem"
+symbol = "__BufferStorage"
+class = "alloc_leaf"
+abi = "none; private runtime object shape carrying an owned byte allocation and its reclamation hook"
+ownership = "none"
+effect = "nothrow"
+provider = "runtime/object/xbuffer.c on the VM and the XRT_ARC_KIND_BUFFER builtin destructor on AOT; mem.Buffer in mem.xr is the only public owner of this handle"
+deletion_trigger = "when opaque provider storage can bind its structural drop entry to verified Xray code; the public source class must remain independent of any user destructor hook"
+
+[[leaf]]
+module = "mem"
+symbol = "__bufferLength"
+class = "runtime_leaf"
+abi = "none; reads the length field of the private Buffer storage handle"
+ownership = "none"
+effect = "nothrow"
+provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_length on AOT"
+deletion_trigger = "when Xray can declare the private provider-storage layout and its structural drop entry directly"
+
+[[leaf]]
+module = "mem"
+symbol = "__bufferAsBytes"
+class = "runtime_leaf"
+abi = "none; projects a readonly borrowed Slice<u8> over the private Buffer storage handle"
+ownership = "borrowed_param:0"
+effect = "nothrow"
+provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_as_bytes on AOT; mem.Buffer.asBytes in source owns the public operation"
+deletion_trigger = "when Xray can project a borrow from an opaque owned allocation without exposing the allocation handle publicly"
+
+[[leaf]]
+module = "mem"
+symbol = "__bufferBorrowPtr"
+class = "runtime_leaf"
+abi = "none; projects a borrowed MutPtr<u8> from the private Buffer storage handle"
+ownership = "none"
+effect = "nothrow"
+provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_borrow_ptr on AOT; the analyzer retains the unsafe and owner-borrow rules"
+deletion_trigger = "when Xray can project a raw pointer borrow from an opaque owned allocation without exposing the allocation handle publicly"
+
+[[leaf]]
+module = "mem"
+symbol = "__bufferResize"
+class = "alloc_leaf"
+abi = "realloc(3), or allocate-copy-free for explicitly aligned storage"
+ownership = "none"
+effect = "nothrow"
+provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_resize on AOT; mem.Buffer.resize in source owns size normalization and the public result"
+deletion_trigger = "when the provider ABI exposes fallible realloc and a verified Xray structural drop target"
+
+[[leaf]]
+module = "mem"
+symbol = "__cacheFlush"
+class = "machine_intrinsic_leaf"
+abi = "x86 clflush through inline assembly, once per 64-byte line, followed by a C11 atomic_thread_fence(seq_cst). On every other architecture only the fence remains"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler and the hardware on AOT (src/aot/xrt_mem.h xrt_mem_cache_maintain_range); nothing at all on the VM, where stdlib/mem/mem.c discards both arguments and returns. On arm64 the AOT path emits no cache maintenance either -- there is no dc civac in the tree -- so the leaf is a fence there"
+deletion_trigger = "when Xray can express a cache-maintenance instruction with its own ordering guarantee. Before that the VM's no-op and the AOT fence have to be reconciled, because a program that depends on this leaf is already relying on a behaviour only one backend provides"
+
+[[leaf]]
+module = "mem"
+symbol = "__cacheLineSize"
+class = "build_identity_leaf"
+abi = "none; a compile-time constant, not sysconf(3) _SC_LEVEL1_DCACHE_LINESIZE and not sysctlbyname(3) hw.cachelinesize"
+ownership = "none"
+effect = "nothrow"
+provider = "the preprocessor. The VM returns XR_CACHE_LINE from src/base/xplatform.h, which is literally 64; AOT returns the literal 64. The two agree and both are wrong on Apple Silicon, whose line is 128 bytes"
+deletion_trigger = "when the compiler exposes the target's cache line size to Xray source as a constant -- at which point the wrong value becomes a build-configuration question rather than a leaf. If it is ever made a runtime query instead, it becomes a host_abi_leaf and this record has to be rewritten"
+
+[[leaf]]
+module = "mem"
+symbol = "__fence"
+class = "machine_intrinsic_leaf"
+abi = "C11 atomic_thread_fence, with the ordering argument mapped 0 relaxed, 1 acquire, 2 release, 3 acq_rel, 4 seq_cst"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler. Both backends call src/shared/xr_sync_core.h xr_sync_core_fence -- the one leaf in this module whose halves are the same code. They differ only in the fallback for a non-integer argument, which mem.xr's typed signature makes unreachable"
+deletion_trigger = "when Xray's own memory model can state a standalone fence with an ordering; a fence has no observable value, so nothing smaller can stand in for it"
+
+[[leaf]]
+module = "mem"
+symbol = "__move"
+class = "host_abi_leaf"
+abi = "memmove(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "libc. VM stdlib/mem/mem.c mem_move; AOT src/aot/xrt_mem.h xrt_mem_move. Two call sites, one entry point"
+deletion_trigger = "when Xray can express an overlap-tolerant byte-range copy the compiler lowers to memmove; an Xray loop would have to choose its direction from the pointer comparison, which is exactly what memmove already does"
+
+[[leaf]]
+module = "mem"
+symbol = "__nontemporalStore"
+class = "machine_intrinsic_leaf"
+abi = "x86 movnti through inline assembly followed by sfence, taken only when the size is 4 or 8 and the address is naturally aligned; otherwise a volatile store plus a seq_cst fence"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler and the hardware on AOT (src/aot/xrt_mem.h). The VM does not implement it: stdlib/mem/mem.c forwards to mem_volatile_store, an ordinary memcpy with no fence at all. The missing fence is an ordering difference a concurrent program can observe, not only a performance one"
+deletion_trigger = "when Xray can express a store that bypasses the cache together with its release ordering. Ahead of that the VM has to at least emit the fence, or the same program has two memory-ordering behaviours"
+
+[[leaf]]
+module = "mem"
+symbol = "__pageAlloc"
+class = "host_abi_leaf"
+abi = "mmap(2); Win32 VirtualAlloc with MEM_RESERVE | MEM_COMMIT"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_map; AOT src/aot/xrt_mem.h calls mmap directly. Protection uses Xray's stable bits and one exact two-argument entry. Under the freestanding profile it reaches xr_hook_page_alloc"
+deletion_trigger = "when Xray source can issue the host page-mapping call itself; allocation is the smallest host boundary, while the protection default and lifetime policy already live in mem.xr"
+
+[[leaf]]
+module = "mem"
+symbol = "__pageFree"
+class = "host_abi_leaf"
+abi = "munmap(2); Win32 VirtualFree with MEM_RELEASE"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_unmap; AOT src/aot/xrt_mem.h calls munmap directly, bypassing src/os. Under the freestanding profile neither is reached: src/aot/xrt_core_freestanding.h calls xr_hook_page_free, which the embedder must supply"
+deletion_trigger = "when Xray source can issue the munmap(2) call itself; releasing a mapping is the boundary and has no smaller form"
+
+[[leaf]]
+module = "mem"
+symbol = "__pageProtect"
+class = "host_abi_leaf"
+abi = "mprotect(2); Win32 VirtualProtect"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_protect; AOT src/aot/xrt_mem.h calls mprotect directly. The protection bits are Xray's own abstraction (0 none, 1 read, 2 write, 4 exec) translated by two independent but equivalent tables. Under the freestanding profile it reaches xr_hook_page_protect instead"
+deletion_trigger = "when Xray source can issue the mprotect(2) call itself; changing host page-table permissions is the smallest host boundary"
+
+[[leaf]]
+module = "mem"
+symbol = "__prefetch"
+class = "machine_intrinsic_leaf"
+abi = "__builtin_prefetch(ptr, rw, 3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler on AOT (src/aot/xrt_mem.h), and nothing on the VM, where stdlib/mem/mem.c discards both arguments. Outside GCC and Clang the AOT path is also a no-op"
+deletion_trigger = "when Xray can express a prefetch hint. This is the one leaf here whose VM/AOT difference is genuinely unobservable -- a prefetch has no semantics beyond timing -- so it needs no reconciliation first"
+
+[[leaf]]
+module = "mem"
+symbol = "__volatileLoad"
+class = "machine_intrinsic_leaf"
+abi = "none external; a volatile load of 1, 2, 4 or 8 bytes in native byte order, which is a code-generation guarantee rather than a call"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler on AOT, where src/aot/xrt_mem.h dereferences *(volatile uintN_t *). The VM uses memcpy instead, which produces the same bytes for a single access but is not a volatile access, and tolerates a misaligned address the AOT path would fault on. Neither side checks alignment or rejects a size outside {1,2,4,8}"
+deletion_trigger = "when Xray can mark a load as one the optimiser may not elide or reorder -- the whole point of the leaf is a guarantee about what the compiler will not do, which no ordinary Xray expression can carry. The alignment difference has to be settled at the same time"
+
+[[leaf]]
+module = "mem"
+symbol = "__volatileStore"
+class = "machine_intrinsic_leaf"
+abi = "none external; a volatile store of 1, 2, 4 or 8 bytes in native byte order, which is a code-generation guarantee rather than a call"
+ownership = "none"
+effect = "nothrow"
+provider = "the compiler on AOT (*(volatile uintN_t *) = v in src/aot/xrt_mem.h); the VM uses memcpy, with the same non-volatile and misalignment differences as mem.__volatileLoad"
+deletion_trigger = "when Xray can mark a store as one the optimiser may not elide or reorder, with the alignment difference between the two backends settled at the same time"
+
+# ============================================================================
+# net -- sockets, DNS and TLS
+# ============================================================================
+#
+# The VM half (src/io/xnet_provider.c) and the AOT half (src/aot/xrt_net.h) are two
+# independent implementations. They share only the header-only socket shims in
+# `src/os/os_net.h` and, under a coroutine, one netpoll instance. Where a leaf
+# reaches different syscalls or offers a capability on one backend only, the
+# provider field records it; TLS is the largest such split and is filed as
+# divergence 3 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md.
+#
+# A third of this module's leaves cross no host ABI at all: they read a field
+# of a runtime-owned socket handle, or a per-worker thread-local. Those are
+# `runtime_leaf`, because calling them `host_abi_leaf` would claim a syscall
+# boundary that is not there.
+
+[[leaf]]
+module = "net"
+symbol = "__NetConnStorage"
+class = "host_abi_leaf"
+abi = "close(2) (Win32 closesocket), Xray netpoll deregistration, and OpenSSL SSL_shutdown(3)/SSL_free(3) when the private storage owns a TLS transport"
+ownership = "none"
+effect = "nothrow"
+provider = "the netconn_body_destroy hook in src/io/xnet_handle.c on the VM and the XRT_ARC_KIND_NET_CONN builtin destructor on AOT; net.NetConn in net.xr is the only public owner of this private handle"
+deletion_trigger = "when a generic opaque-provider resource can bind socket, netpoll and TLS teardown to verified structural drop code; the public source class must remain independent of any user destructor syntax"
+
+[[leaf]]
+module = "net"
+symbol = "__NetListenerStorage"
+class = "host_abi_leaf"
+abi = "close(2) (Win32 closesocket) plus Xray netpoll deregistration when the private storage is reclaimed"
+ownership = "none"
+effect = "nothrow"
+provider = "the netlistener_body_destroy hook in src/io/xnet_handle.c on the VM and the XRT_ARC_KIND_NET_LISTENER builtin destructor on AOT; net.NetListener in net.xr is the only public owner of this private handle"
+deletion_trigger = "when a generic opaque-provider resource can bind listener and netpoll teardown to verified structural drop code; the public source class must remain independent of any user destructor syntax"
+
+[[leaf]]
+module = "net"
+symbol = "__accept"
+class = "host_abi_leaf"
+abi = "accept(2) -- on the Linux io_uring path with SOCK_NONBLOCK, i.e. accept4(2) semantics -- plus fcntl(2) F_SETFL and setsockopt(2) TCP_NODELAY on the accepted descriptor"
+ownership = "fresh"
+effect = "suspends"
+provider = "kernel accept(2); the wait is the Xray netpoll (kqueue/epoll/io_uring/IOCP-AFD) on the VM and, under a coroutine, on AOT too. VM src/io/xnet_provider.c -> src/coro/xsocket.c xr_socket_accept_try; AOT src/aot/xrt_net.h xrt_net_accept_try under a coroutine and a select(2) wait otherwise"
+deletion_trigger = "when Xray source can issue the accept(2) call itself and register the resulting descriptor with the netpoll; the descriptor's non-blocking and TCP_NODELAY setup would move to net.xr at the same time"
+
+[[leaf]]
+module = "net"
+symbol = "__closeConn"
+class = "host_abi_leaf"
+abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE; on the VM a TLS connection first runs OpenSSL SSL_shutdown(3) and SSL_free(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "libc close plus Xray netpoll deregistration, plus OpenSSL for a TLS connection on the VM. VM src/io/xnet_provider.c -> src/io/xnet_handle.c; AOT src/aot/xrt_net.h -> xr_aot_netpoll_close_fd in src/coro/xaot_runtime.c"
+deletion_trigger = "when the runtime offers a typed socket handle whose release Xray source can express, so the descriptor close, the netpoll deregistration and the TLS teardown stop having to happen together inside one C call"
+
+[[leaf]]
+module = "net"
+symbol = "__closeListener"
+class = "host_abi_leaf"
+abi = "close(2) (Win32 closesocket), preceded on the AOT side by shutdown(2) SHUT_RDWR; netpoll deregistration is epoll_ctl(2) EPOLL_CTL_DEL or kevent(2) EV_DELETE"
+ownership = "none"
+effect = "nothrow"
+provider = "libc close plus Xray netpoll deregistration. VM src/io/xnet_provider.c -> src/io/xnet_handle.c; AOT src/aot/xrt_net.h -> xr_aot_netpoll_close_fd in src/coro/xaot_runtime.c"
+deletion_trigger = "when the runtime offers a typed listener handle whose release Xray source can express, so descriptor close and netpoll deregistration stop having to happen together inside one C call"
+
+[[leaf]]
+module = "net"
+symbol = "__connectFd"
+class = "host_abi_leaf"
+abi = "socket(2), fcntl(2) F_SETFL, setsockopt(2) TCP_NODELAY, non-blocking connect(2), then getsockopt(2) SO_ERROR for the verdict; the io_uring path uses IORING_OP_CONNECT and reads the verdict from the completion instead"
+ownership = "fresh"
+effect = "suspends"
+provider = "kernel connect(2); the writability wait is the Xray netpoll on the VM and select(2) on the non-coroutine AOT path. The address differs: VM resolves through src/io/xdns.c, AOT through its own inet_pton(3) wrapper in src/aot/xrt_net.h"
+deletion_trigger = "when Xray source can issue the connect(2) call itself and await writability through the netpoll; the SO_ERROR round trip is the connect verdict and cannot be split off first"
+
+[[leaf]]
+module = "net"
+symbol = "__connIsTLS"
+class = "runtime_leaf"
+abi = "none; reads the transport-kind field of a runtime-owned connection handle"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_conn_is_tls; AOT src/aot/xrt_net.h xrt_net_is_tls"
+deletion_trigger = "when the connection handle representation is declared in Xray, so the TLS transport tag is an ordinary field read"
+
+[[leaf]]
+module = "net"
+symbol = "__connFd"
+class = "runtime_leaf"
+abi = "none; reads the descriptor field of a runtime-owned socket handle, answering -1 once the handle is closed"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own connection-storage memory. VM src/io/xnet_provider.c net_fd_handle; AOT src/aot/xrt_net.h xrt_net_fd. Semantically equivalent"
+deletion_trigger = "when the socket handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
+
+[[leaf]]
+module = "net"
+symbol = "__listenerFd"
+class = "runtime_leaf"
+abi = "none; reads the descriptor field of a runtime-owned listener handle, answering -1 once the handle is closed"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own listener-storage memory. VM src/io/xnet_provider.c net_fd_handle; AOT src/aot/xrt_net.h xrt_net_fd. Semantically equivalent"
+deletion_trigger = "when the listener handle's representation is declared in Xray rather than owned by the runtime, so reading its descriptor is a field access instead of a native call"
+
+[[leaf]]
+module = "net"
+symbol = "__hasTLS"
+class = "build_identity_leaf"
+abi = "none; reports whether a TLS provider was linked into this build"
+ownership = "none"
+effect = "nothrow"
+provider = "build configuration. The VM answers from XR_ENABLE_TLS in src/io/xnet_provider.c; the standalone AOT runtime links no TLS engine and src/aot/xrt_net.h returns false unconditionally"
+deletion_trigger = "when the TLS provider is present in every supported build, so the question has one answer and net.xr can stop asking it -- or when build configuration becomes readable from Xray source"
+
+[[leaf]]
+module = "net"
+symbol = "__tlsNegotiatedProtocol"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_get0_alpn_selected(3); the VM copies the provider-owned byte view into an Xray string"
+ownership = "fresh"
+effect = "nothrow"
+provider = "OpenSSL's negotiated TLS session state. VM src/io/xnet_provider.c returns the exact length-bearing ALPN protocol selected for a NetConn; standalone AOT has no TLS provider and src/aot/xrt_net.h returns null"
+deletion_trigger = "never while the TLS engine owns session negotiation state; this is the generic provider query used by any ALPN-based protocol"
+
+[[leaf]]
+module = "net"
+symbol = "__TlsContextStorage"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_CTX_free(3) through the native-body destroy hook"
+ownership = "none"
+effect = "nothrow"
+provider = "an immutable private handle whose native body owns one OpenSSL SSL_CTX; server ALPN preference storage is attached to the SSL_CTX lifetime, and source TlsClientContext and TlsServerContext values retain the handle without exposing provider state"
+deletion_trigger = "when the language has a generic opaque-provider resource declaration that can bind a native destroy hook without a module-specific native class"
+
+[[leaf]]
+module = "net"
+symbol = "__newTlsClientContext"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_CTX_new(3), trust-store loading, optional certificate/private-key loading and SSL_CTX_set_alpn_protos(3)"
+ownership = "fresh"
+effect = "nothrow"
+provider = "OpenSSL context construction behind an immutable managed Xray resource; net.xr validates paths, chooses verification policy and encodes the protocol list into ALPN wire format"
+deletion_trigger = "never while OpenSSL owns TLS policy objects; this remains the resource factory for an audited security provider"
+
+[[leaf]]
+module = "net"
+symbol = "__newTlsServerContext"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_CTX_new(3), server certificate/private-key loading, optional peer trust-store loading and SSL_CTX_set_alpn_select_cb(3)"
+ownership = "fresh"
+effect = "nothrow"
+provider = "OpenSSL context construction behind an immutable managed Xray resource; net.xr validates paths, chooses verification policy and encodes the server-preference ALPN list, while the provider owns the wire bytes for the complete SSL_CTX lifetime"
+deletion_trigger = "never while OpenSSL owns TLS policy objects; this remains the resource factory for an audited security provider"
+
+[[leaf]]
+module = "net"
+symbol = "__connLastCode"
+class = "runtime_leaf"
+abi = "none; reads the portable XR_NETERR_* code cached on the handle by whichever call last failed"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own connection-storage memory; the code is written by net_error_from_errno (VM) or xrt_net_error_from_errno (AOT), which normalise errno into one portable vocabulary"
+deletion_trigger = "when a failing net leaf returns its error code in its own result instead of leaving it on the handle for a second call to collect"
+
+[[leaf]]
+module = "net"
+symbol = "__listenerLastCode"
+class = "runtime_leaf"
+abi = "none; reads the portable XR_NETERR_* code cached on the listener by whichever call last failed"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own listener-storage memory; the code is written by net_error_from_errno (VM) or xrt_net_error_from_errno (AOT), which normalise errno into one portable vocabulary"
+deletion_trigger = "when a failing listener leaf returns its error code in its own result instead of leaving it on the handle for a second call to collect"
+
+[[leaf]]
+module = "net"
+symbol = "__lastConnectCode"
+class = "runtime_leaf"
+abi = "none; reads a per-worker thread-local integer, used because a failed connect has no handle to attach the code to"
+ownership = "none"
+effect = "nothrow"
+provider = "an XR_THREAD_LOCAL slot in the Xray runtime. VM src/io/xnet_provider.c g_last_connect_code; AOT src/aot/xrt_net.h g_xrt_last_connect_code. Two separate slots with the same contract"
+deletion_trigger = "when net.__connectFd returns its error code in its own result, so no thread-local has to carry it between two calls"
+
+[[leaf]]
+module = "net"
+symbol = "__connLastErrno"
+class = "runtime_leaf"
+abi = "none; reads the errno snapshot cached on the handle at the point of failure, not the live errno"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own connection-storage memory. VM src/io/xnet_provider.c net_last_errno; AOT src/aot/xrt_net.h xrt_net_last_errno"
+deletion_trigger = "when a failing net leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
+
+[[leaf]]
+module = "net"
+symbol = "__listenerLastErrno"
+class = "runtime_leaf"
+abi = "none; reads the errno snapshot cached on the listener at the point of failure, not the live errno"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own listener-storage memory. VM src/io/xnet_provider.c net_last_errno; AOT src/aot/xrt_net.h xrt_net_last_errno"
+deletion_trigger = "when a failing listener leaf returns the platform errno in its own result, so it does not have to be snapshotted onto the handle for a later call"
+
+[[leaf]]
+module = "net"
+symbol = "__listenFd"
+class = "host_abi_leaf"
+abi = "socket(2), setsockopt(2) SO_REUSEADDR, setsockopt(2) IPV6_V6ONLY=0 for dual stack, bind(2), listen(2), fcntl(2) F_SETFL, and getsockname(2) to read back a kernel-assigned port"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel socket/bind/listen. VM src/io/xnet_provider.c delegates platform setup to the generic xr_socket_listen helper in src/coro/xsocket.c; AOT uses xrt_net_listen_fd in src/aot/xrt_net.h. Equivalent behaviour, two implementations"
+deletion_trigger = "when Xray source can issue the socket(2)/bind(2)/listen(2) sequence itself; the sequence is one atomic setup from the caller's point of view and cannot be usefully split first"
+
+[[leaf]]
+module = "net"
+symbol = "__listenerPort"
+class = "runtime_leaf"
+abi = "none; reads the bound-port field of a runtime-owned listener handle"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_listener_port; AOT src/aot/xrt_net.h xrt_net_listener_port"
+deletion_trigger = "when the listener handle representation is declared in Xray, so the port cached after bind is an ordinary field read"
+
+[[leaf]]
+module = "net"
+symbol = "__readInto"
+class = "host_abi_leaf"
+abi = "read(2) (Win32 recv(2)) through the xr_socket_recv shim, or IORING_OP_RECV on the io_uring path; on the VM a TLS connection instead uses OpenSSL SSL_read(3) and SSL_get_error(3)"
+ownership = "none"
+effect = "suspends"
+provider = "kernel read; the readability wait is the Xray netpoll on the VM and under an AOT coroutine, select(2) otherwise. TLS exists on the VM only -- the AOT helper returns NETERR_TLS for a TLS connection"
+deletion_trigger = "when Xray source can issue the read(2) call itself and await readability through the netpoll, and the TLS branch has one implementation both backends share"
+
+[[leaf]]
+module = "net"
+symbol = "__resolveAll"
+class = "host_abi_leaf"
+abi = "getaddrinfo(3) and freeaddrinfo(3), with an inet_pton(3) fast path for literal addresses and inet_ntop(3) on the way out"
+ownership = "fresh"
+effect = "suspends"
+provider = "the platform resolver. The VM wraps it in the runtime's per-runtime DNS LRU cache and offloads the blocking call to the async thread pool so the coroutine parks (src/io/xdns.c); AOT calls getaddrinfo synchronously with no cache and no offload"
+deletion_trigger = "when Xray source can issue the getaddrinfo(3) call itself, and the cache and the thread-pool offload are expressed once rather than existing on one backend only"
+
+[[leaf]]
+module = "net"
+symbol = "__setAcceptDeadline"
+class = "runtime_leaf"
+abi = "none; writes an absolute monotonic-millisecond field on the listener handle. It is not setsockopt(2) SO_RCVTIMEO"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory; the field is consumed by the netpoll timer wheel on the VM and by the select(2) timeval on AOT"
+deletion_trigger = "when the socket handle's representation is declared in Xray, so setting a deadline is a field assignment rather than a native call"
+
+[[leaf]]
+module = "net"
+symbol = "__setDeadlineDirection"
+class = "runtime_leaf"
+abi = "none; writes the selected read, write, or both deadline fields on the connection handle"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_set_deadline_direction; AOT src/aot/xrt_net.h xrt_net_set_deadline_direction"
+deletion_trigger = "when the socket handle's representation is declared in Xray, so setting a deadline is a field assignment rather than a native call"
+
+[[leaf]]
+module = "net"
+symbol = "__shutdownDirection"
+class = "host_abi_leaf"
+abi = "shutdown(2) with SHUT_RD, SHUT_WR, or SHUT_RDWR selected by the primitive direction argument"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel shutdown(2). VM src/io/xnet_provider.c net_shutdown_direction records errno on the handle; AOT src/aot/xrt_net.h xrt_net_shutdown_direction returns only a bool"
+deletion_trigger = "when Xray source can issue shutdown(2) itself; the public direction-specific API is already source-owned and this is the single remaining syscall boundary"
+
+[[leaf]]
+module = "net"
+symbol = "__tlsHandshake"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_CTX_set_alpn_protos(3), SSL_new(3), SSL_set_fd(3), SSL_set_tlsext_host_name(3) for SNI, SSL_connect(3) (the client-side SSL_do_handshake), SSL_get_error(3), and SSL_shutdown(3)/SSL_free(3) plus close(2) on failure"
+ownership = "none"
+effect = "suspends"
+provider = "OpenSSL, on the VM only (src/io/xnet_provider.c configures the Xray-encoded ALPN offer before src/io/xtls_provider.c xr_tls_conn_handshake_try; WANT_READ/WANT_WRITE park the coroutine on the netpoll). The standalone AOT runtime links no TLS engine and src/aot/xrt_net.h closes the connection and returns NETERR_TLS -- divergence 3 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md"
+deletion_trigger = "never on the security grounds alone: a TLS handshake reimplemented in Xray would move certificate validation and the record layer out of an audited provider. The leaf changes only when the provider changes, and it can narrow once both backends link the same one"
+
+[[leaf]]
+module = "net"
+symbol = "__tlsClientHandshakeWithContext"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_new(3), SNI and hostname verification setup, SSL_connect(3), SSL_get_error(3), plus the scheduler netpoll wait ABI"
+ownership = "none"
+effect = "suspends"
+provider = "the generic non-blocking NetConn TLS provider parameterized by an immutable TlsClientContext managed by Xray source"
+deletion_trigger = "never while OpenSSL owns client TLS handshakes; it may merge with the default-context leaf when both backends share one provider ABI"
+
+[[leaf]]
+module = "net"
+symbol = "__tlsServerHandshakeWithContext"
+class = "security_provider_leaf"
+abi = "OpenSSL SSL_new(3), SSL_accept(3), SSL_select_next_proto(3), SSL_get_error(3), plus the scheduler netpoll wait ABI"
+ownership = "none"
+effect = "suspends"
+provider = "the generic non-blocking NetConn TLS provider parameterized by an immutable TlsServerContext managed by Xray source; server ALPN selection follows the context's preference order"
+deletion_trigger = "never while OpenSSL owns server TLS handshakes; it remains the audited security-provider boundary"
+
+[[leaf]]
+module = "net"
+symbol = "__udpBind"
+class = "host_abi_leaf"
+abi = "socket(2) SOCK_DGRAM, inet_pton(3), bind(2) and fcntl(2) F_SETFL"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel socket/bind. VM src/io/xnet_provider.c net_udp_bind_handle; AOT src/aot/xrt_net.h xrt_net_udp_bind. Equivalent behaviour, two implementations"
+deletion_trigger = "when Xray source can issue the socket(2)/bind(2) pair itself; the setup is atomic from the caller's point of view and has no smaller form"
+
+[[leaf]]
+module = "net"
+symbol = "__udpMulticastBind"
+class = "host_abi_leaf"
+abi = "socket(2) AF_INET/SOCK_DGRAM, bind(2), setsockopt(2) IP_ADD_MEMBERSHIP / IP_MULTICAST_TTL / IP_MULTICAST_LOOP"
+ownership = "fresh"
+effect = "nothrow"
+provider = "kernel multicast socket setup. VM src/io/xnet_provider.c net_udp_multicast_bind_handle and AOT src/aot/xrt_net.h xrt_net_udp_multicast_bind perform the same generic socket construction; net.xr owns IPv4 multicast address validation and option ranges"
+deletion_trigger = "when Xray source can issue the multicast socket setup calls itself; the leaf is generic net host ABI and contains no cluster protocol policy"
+
+[[leaf]]
+module = "net"
+symbol = "__udpFromHost"
+class = "runtime_leaf"
+abi = "none; reads the sender-address string cached on the handle. The inet_ntop(3) that formatted it ran inside net.__udpRecvInto, not here"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory; the VM interns the string, AOT copies it into a fresh allocation"
+deletion_trigger = "when net.__udpRecvInto returns the sender address in its own result, so it does not have to be parked on the handle for a second call to collect"
+
+[[leaf]]
+module = "net"
+symbol = "__udpFromPort"
+class = "runtime_leaf"
+abi = "none; reads the sender-port field on the handle. The ntohs(3) that produced it ran inside net.__udpRecvInto, not here"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own object memory. VM src/io/xnet_provider.c net_udp_from_port; AOT src/aot/xrt_net.h xrt_net_udp_from_port"
+deletion_trigger = "when net.__udpRecvInto returns the sender port in its own result, so it does not have to be parked on the handle for a second call to collect"
+
+[[leaf]]
+module = "net"
+symbol = "__udpRecvInto"
+class = "host_abi_leaf"
+abi = "recvfrom(2), then inet_ntop(3) and ntohs(3) to record the sender"
+ownership = "none"
+effect = "suspends"
+provider = "kernel recvfrom; the readability wait is the Xray netpoll on the VM and select(2) on AOT. VM src/io/xnet_provider.c net_udp_recv_step; AOT src/aot/xrt_net.h xrt_net_udp_recv_into"
+deletion_trigger = "when Xray source can issue the recvfrom(2) call itself and await readability through the netpoll; the sender formatting would move to net.xr with it"
+
+[[leaf]]
+module = "net"
+symbol = "__udpSendTo"
+class = "host_abi_leaf"
+abi = "sendto(2)"
+ownership = "none"
+effect = "suspends"
+provider = "kernel sendto; the writability wait is the Xray netpoll on the VM and select(2) on AOT. The destination address differs: VM goes through src/io/xdns.c (literals only), AOT through its own inet_pton(3) wrapper"
+deletion_trigger = "when Xray source can issue the sendto(2) call itself and await writability through the netpoll"
+
+[[leaf]]
+module = "net"
+symbol = "__writeBytes"
+class = "host_abi_leaf"
+abi = "write(2) (Win32 send(2)) through the xr_socket_send shim, or IORING_OP_SEND on the io_uring path; on the VM a TLS connection instead uses OpenSSL SSL_write(3) and SSL_get_error(3)"
+ownership = "none"
+effect = "suspends"
+provider = "kernel write; the writability wait is the Xray netpoll on the VM and under an AOT coroutine, select(2) otherwise. TLS exists on the VM only -- the AOT helper returns NETERR_TLS for a TLS connection"
+deletion_trigger = "when Xray source can issue the write(2) call itself and await writability through the netpoll, and the TLS branch has one implementation both backends share"
+
+# ============================================================================
+# os
+# ============================================================================
+#
+# The AOT halves of this module live in `src/aot/xrt_os.h`, a freestanding
+# header-only runtime whose helpers are all `static inline`. It does not link
+# `src/os/`, so with one exception -- os.__getpid, which both backends reach
+# through `src/shared/xr_os_core.h` -- every leaf here has two independent
+# implementations. Where they reach different entry points the provider field
+# says which.
+
+[[leaf]]
+module = "os"
+symbol = "__arch"
+class = "build_identity_leaf"
+abi = "none; a compile-time constant string chosen by an #if ladder over XR_ARCH_*"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the preprocessor. VM stdlib/os/os.c os_arch; AOT src/aot/xrt_os.h xrt_os_arch_cstr. Two copies of the same ladder; neither calls uname(2) or sysctl(3)"
+deletion_trigger = "when the compiler exposes the target architecture to Xray source as a constant, at which point os.xr can name it without a call"
+
+[[leaf]]
+module = "os"
+symbol = "__cpuCount"
+class = "host_abi_leaf"
+abi = "sysconf(3) _SC_NPROCESSORS_ONLN; Win32 GetSystemInfo"
+ownership = "none"
+effect = "nothrow"
+provider = "libc and the Win32 API. VM stdlib/os/os.c os_cpuCount; AOT src/aot/xrt_os.h xrt_os_cpu_count. Both return the raw host count; os.xr alone normalizes non-positive answers to one"
+deletion_trigger = "when Xray source can issue the sysconf(3) call itself; normalization already lives in os.xr and the leaf is otherwise minimal"
+
+[[leaf]]
+module = "os"
+symbol = "__environBlock"
+class = "host_abi_leaf"
+abi = "reads the libc global `environ` array -- not a syscall; Win32 GetEnvironmentStringsA on the VM and GetEnvironmentStringsW plus UTF-8 transcoding on AOT"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the C library's process-global environment block. VM stdlib/os/os.c; AOT src/aot/xrt_os.h. The two agree on POSIX and reach different Win32 entry points"
+deletion_trigger = "when os.xr can iterate the environment over a smaller pair of leaves (a count and an index read) instead of receiving the whole block flattened by C, and the two Windows spellings are reconciled"
+
+[[leaf]]
+module = "os"
+symbol = "__exit"
+class = "host_abi_leaf"
+abi = "exit(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "libc. VM stdlib/os/os.c os_exit; AOT src/aot/xrt_os.h xrt_os_exit. One line each"
+deletion_trigger = "when Xray source can terminate the process itself; process exit runs the C library's atexit handlers and flushes its streams, which no Xray-side construct currently stands for"
+
+[[leaf]]
+module = "os"
+symbol = "__freeMemory"
+class = "host_abi_leaf"
+abi = "macOS mach_host_self() plus host_statistics64(HOST_VM_INFO64), a Mach trap rather than a POSIX call; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_freeMemory; AOT src/aot/xrt_os.h xrt_os_free_memory. Two implementations, same per-platform entry points"
+deletion_trigger = "when Xray source can issue the per-platform memory query itself; there is no smaller boundary, since each platform answers this through a different mechanism"
+
+[[leaf]]
+module = "os"
+symbol = "__getcwd"
+class = "host_abi_leaf"
+abi = "getcwd(3); Win32 GetCurrentDirectoryA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc. VM stdlib/os/os.c -> src/os/unix/fs_unix.c xr_fs_getcwd; AOT src/aot/xrt_os.h calls getcwd directly, because it does not link fs_unix.c"
+deletion_trigger = "when Xray source can issue the platform working-directory query directly. os is the sole native owner today; io.cwd composes os.getcwd instead of carrying a duplicate leaf"
+
+[[leaf]]
+module = "os"
+symbol = "__getenv"
+class = "host_abi_leaf"
+abi = "getenv(3); Win32 GetEnvironmentVariableA on the VM and the CRT getenv on AOT"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the C library's process-global environment. VM stdlib/os/os.c, which on Windows reads the Win32 environment block into a 32 KB thread-local buffer; AOT src/aot/xrt_os.h, which uses the CRT view. The two can disagree on Windows, where the CRT copy and the Win32 block are not the same store"
+deletion_trigger = "when Xray source can read the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
+
+[[leaf]]
+module = "os"
+symbol = "__getpid"
+class = "host_abi_leaf"
+abi = "getpid(2); Win32 CRT _getpid(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. This is the one leaf in this allowlist whose VM and AOT halves and the direct target-leaf path all call the same function: src/shared/xr_os_core.h xr_os_core_getpid"
+deletion_trigger = "when Xray source can issue the getpid(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__gid"
+class = "host_abi_leaf"
+abi = "getgid(2); Windows has no equivalent and both backends answer 0"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_gid; AOT src/aot/xrt_os.h xrt_os_gid. One line each"
+deletion_trigger = "when Xray source can issue the getgid(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__hostname"
+class = "host_abi_leaf"
+abi = "gethostname(2); on Windows the VM uses the Winsock gethostname behind WSAStartup/WSACleanup while AOT uses GetComputerNameA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the kernel on POSIX. VM stdlib/os/os.c os_hostname; AOT src/aot/xrt_os.h xrt_os_hostname. The Windows halves cross different ABIs and can return different names"
+deletion_trigger = "when Xray source can issue the gethostname(2) call itself, and the two Windows spellings are reconciled so the leaf has one meaning"
+
+[[leaf]]
+module = "os"
+symbol = "__kill"
+class = "host_abi_leaf"
+abi = "kill(2); Windows does not support it and both backends answer false"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. One exact two-argument .def entry reaches VM os_kill and AOT xrt_os_kill_signal; the SIGTERM default exists only on the public os.xr function"
+deletion_trigger = "when Xray source can issue the kill(2) call itself; the leaf is already the minimal exact-arity boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__loadavg"
+class = "host_abi_leaf"
+abi = "getloadavg(3) on the VM for every non-Windows platform; on AOT, getloadavg(3) except on Linux, where it reads sysinfo(2) si.loads scaled by 65536"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc on the VM (stdlib/os/os.c os_loadavg) and, on Linux, the kernel directly on AOT (src/aot/xrt_os.h xrt_os_loadavg). The two cross different ABIs on Linux"
+deletion_trigger = "when the two backends agree on one entry point for the load average and Xray source can issue it; until then the leaf has two meanings on Linux"
+
+[[leaf]]
+module = "os"
+symbol = "__platform"
+class = "build_identity_leaf"
+abi = "none; a compile-time constant string chosen by an #if ladder over XR_OS_*"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the preprocessor. VM stdlib/os/os.c os_platform; AOT src/aot/xrt_os.h xrt_os_platform_cstr. Two copies of the same ladder; neither queries the host. os.xr derives sep() and eol() from this value rather than asking again"
+deletion_trigger = "when the compiler exposes the target platform to Xray source as a constant, at which point os.xr can name it without a call"
+
+[[leaf]]
+module = "os"
+symbol = "__ppid"
+class = "host_abi_leaf"
+abi = "getppid(2); Win32 CreateToolhelp32Snapshot plus Process32First/Process32Next and GetCurrentProcessId"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_ppid; AOT src/aot/xrt_os.h xrt_os_ppid. Two implementations, same per-platform entry points"
+deletion_trigger = "when Xray source can issue the getppid(2) call itself; on Windows the snapshot walk would additionally have to become expressible, since there is no direct call for it"
+
+[[leaf]]
+module = "os"
+symbol = "__setenv"
+class = "host_abi_leaf"
+abi = "setenv(3) with overwrite=1; on Windows the VM writes both SetEnvironmentVariableA and the CRT _putenv_s, while AOT writes only _putenv_s"
+ownership = "none"
+effect = "nothrow"
+provider = "the C library's process-global environment. VM stdlib/os/os.c os_setenv; AOT src/aot/xrt_os.h xrt_os_setenv. The single-write AOT path leaves the Win32 block stale"
+deletion_trigger = "when Xray source can write the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
+
+[[leaf]]
+module = "os"
+symbol = "__systemHomedir"
+class = "host_abi_leaf"
+abi = "getuid(2) then getpwuid(3), reading pw_dir; Windows has no equivalent path here and both backends answer null"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc's password database. VM stdlib/os/os.c os_system_homedir; AOT src/aot/xrt_os.h xrt_os_system_homedir. Two implementations, same entry points"
+deletion_trigger = "when Xray source can issue the getpwuid(3) lookup itself; the uid-then-lookup pair is one query and has no smaller form"
+
+[[leaf]]
+module = "os"
+symbol = "__systemUsername"
+class = "host_abi_leaf"
+abi = "getuid(2) then getpwuid(3), reading pw_name; Win32 GetUserNameA"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc's password database. VM stdlib/os/os.c returns null when getpwuid fails; AOT src/aot/xrt_os.h then falls back to the USER and LOGNAME variables, so it can answer non-null where the VM answers null -- divergence 2 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md"
+deletion_trigger = "when the compiler owner picks whether the environment fallback is canonical (divergence 2 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md), after which the fallback is an os.xr branch over a leaf that only does the getpwuid(3) lookup"
+
+[[leaf]]
+module = "os"
+symbol = "__totalMemory"
+class = "host_abi_leaf"
+abi = "macOS sysctlbyname(3) \"hw.memsize\"; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_totalMemory; AOT src/aot/xrt_os.h xrt_os_total_memory. Two implementations, same per-platform entry points"
+deletion_trigger = "when Xray source can issue the per-platform memory query itself; each platform answers this through a different mechanism, so there is no smaller shared boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__uid"
+class = "host_abi_leaf"
+abi = "getuid(2); Windows has no equivalent and both backends answer 0"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_uid; AOT src/aot/xrt_os.h xrt_os_uid. One line each"
+deletion_trigger = "when Xray source can issue the getuid(2) call itself; the leaf is already the minimal form of this boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__unsetenv"
+class = "host_abi_leaf"
+abi = "unsetenv(3); on Windows the VM writes both SetEnvironmentVariableA(NULL) and _putenv_s, while AOT writes only _putenv_s with an empty value"
+ownership = "none"
+effect = "nothrow"
+provider = "the C library's process-global environment. VM stdlib/os/os.c os_unsetenv; AOT src/aot/xrt_os.h xrt_os_unsetenv. The single-write AOT path leaves the Win32 block stale"
+deletion_trigger = "when Xray source can write the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
+
+[[leaf]]
+module = "os"
+symbol = "__uptime"
+class = "host_abi_leaf"
+abi = "macOS sysctlbyname(3) \"kern.boottime\" with time(2), falling back to clock_gettime(2) CLOCK_MONOTONIC; Linux sysinfo(2) with the same fallback; Win32 GetTickCount64"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/os/os.c os_uptime; AOT src/aot/xrt_os.h xrt_os_uptime. Two implementations, same per-platform entry points"
+deletion_trigger = "when Xray source can issue the boot-time query itself; the boot-time-to-uptime subtraction could move to os.xr first, but only once the leaf reports the boot instant rather than the difference"
+
+# ============================================================================
+# regex -- Unicode table ABI leaves
+# ============================================================================
+#
+# The engine is no longer here. Parsing, compilation, NFA simulation and the
+# whole top-level API moved to stdlib/regex/regex.xr; the C files that held
+# them (xregex.c, xregex_parse.c, xregex_compile.c, xregex_nfa.c, xregex_dfa.c)
+# are deleted, and so is the DFA, whose unsynchronised shared cache was a data
+# race on any Regex shared between coroutines.
+#
+# Regex construction, flag parsing and the compiled-program cache are source
+# declarations in regex.xr. Only Unicode table queries cross the native ABI.
+
+[[leaf]]
+module = "regex"
+symbol = "__unicodePropId"
+class = "native_engine_leaf"
+abi = "none; a table lookup by name"
+ownership = "none"
+effect = "nothrow"
+provider = "src/base/xunicode.c xr_unicode_property_lookup, over the property name table at :232-266"
+deletion_trigger = "rewriting it would fork a shared definition: the set of names \\p{...} accepts is unicode's, not regex's, and copying the table into regex.xr would give one question two answers. It goes when the unicode tables themselves are Xray"
+
+[[leaf]]
+module = "regex"
+symbol = "__unicodeHasProp"
+class = "native_engine_leaf"
+abi = "none; a binary search over a static range table"
+ownership = "none"
+effect = "nothrow"
+provider = "src/base/xunicode.c xr_unicode_is_property"
+deletion_trigger = "rewriting it would fork a shared definition: several hundred code-point ranges whose owner is the unicode tables. It goes with __unicodePropId, when those tables are Xray"
+
+# ============================================================================
+# runtime -- reclamation-domain introspection
+# ============================================================================
+#
+# None of these crosses a host ABI. They read counters the runtime maintains,
+# and their AOT bindings are `xr_aot_runtime_*` in `src/coro/xaot_runtime.c`
+# rather than an `xrt_*` helper: the code generator special-cases them by name
+# instead of routing them through the AOT method table.
+
+[[leaf]]
+module = "runtime"
+symbol = "__liveBytes"
+class = "runtime_leaf"
+abi = "none; reads a live-byte counter"
+ownership = "none"
+effect = "nothrow"
+provider = "the reclamation domain. The VM reads the TLS-active execution allocation context's local_heap->totalbytes; AOT (src/coro/xaot_runtime.c xr_aot_runtime_live_bytes) prefers the execution arena's live_bytes and falls back to its coroutine-heap counter when the arena is absent"
+deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+
+[[leaf]]
+module = "runtime"
+symbol = "__liveObjects"
+class = "runtime_leaf"
+abi = "none; reads a live-object counter"
+ownership = "none"
+effect = "nothrow"
+provider = "the reclamation domain. The VM reads heap->object_count; AOT (src/coro/xaot_runtime.c xr_aot_runtime_live_objects) prefers the execution arena's live_objects with the same fallback as __liveBytes"
+deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+
+[[leaf]]
+module = "runtime"
+symbol = "__finalizerCount"
+class = "runtime_leaf"
+abi = "none; reads a registered-finalizer counter"
+ownership = "none"
+effect = "nothrow"
+provider = "the reclamation domain. The VM reads heap->finalizer_count; AOT (src/coro/xaot_runtime.c xr_aot_runtime_finalizer_count) prefers the execution arena's finalizer_count with the same fallback as __liveBytes"
+deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+
+[[leaf]]
+module = "runtime"
+symbol = "__sharedLiveBytes"
+class = "runtime_leaf"
+abi = "none; a relaxed atomic load of a process-wide counter"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/mem/xsystem_heap.c xr_sysheap_shared_live_bytes_total. Both backends call it: the AOT wrapper ignores its context argument and forwards to the same function"
+deletion_trigger = "when the system heap's shared-object counter is readable from Xray source; it is process-wide state with no coroutine-local form, so it needs a runtime surface of its own"
+
+[[leaf]]
+module = "runtime"
+symbol = "__staticAllocBytes"
+class = "runtime_leaf"
+abi = "none; a relaxed atomic load of a process-wide counter"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/mem/xsystem_heap.c xr_sysheap_static_alloc_bytes_total. Both backends call it; the AOT wrapper forwards directly"
+deletion_trigger = "when the module-static arena's counter is readable from Xray source; it is process-wide state with no coroutine-local form, so it needs a runtime surface of its own"
+
+# ============================================================================
+# sys -- processes, pipes, signals and dynamic libraries
+# ============================================================================
+#
+# As with os, the AOT halves are freestanding `static inline` helpers in
+# `src/aot/xrt_sys.h` that do not link `src/os/`. Two leaves here park the
+# coroutine on the VM and block the OS thread on AOT; that is recorded per
+# leaf, because a leaf with two concurrency behaviours cannot be reduced to one
+# Xray body until they agree.
+
+[[leaf]]
+module = "sys"
+symbol = "__threadYield"
+class = "host_abi_leaf"
+abi = "sched_yield(2); Win32 SwitchToThread"
+ownership = "none"
+effect = "nothrow"
+provider = "the host OS scheduler through src/os/os_thread.h"
+deletion_trigger = "none while yielding an OS thread remains a host operation"
+
+[[leaf]]
+module = "sys"
+symbol = "__pinToCpu"
+class = "host_abi_leaf"
+abi = "pthread_setaffinity_np(3); Win32 SetThreadAffinityMask"
+ownership = "none"
+effect = "nothrow"
+provider = "the host OS affinity API through src/os/os_thread.h"
+deletion_trigger = "none while thread affinity remains an operating-system capability"
+
+[[leaf]]
+module = "sys"
+symbol = "__dylibClose"
+class = "host_abi_leaf"
+abi = "dlclose(3); Win32 FreeLibrary"
+ownership = "none"
+effect = "nothrow"
+provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_close, which returns void so the VM always answers true; AOT src/aot/xrt_sys.h returns dlclose's own result. The return values mean different things"
+deletion_trigger = "when the two backends agree on whether the return reports the unload result, and Xray source can issue the dlclose(3) call itself"
+
+[[leaf]]
+module = "sys"
+symbol = "__dylibLastError"
+class = "host_abi_leaf"
+abi = "dlerror(3) on the VM; on AOT no call at all -- it reads a thread-local buffer the open/symbol/close wrappers filled, using FormatMessageA on Windows"
+ownership = "fresh"
+effect = "nothrow"
+provider = "libc on the VM (src/os/unix/dylib_unix.c, a bare dlerror whose one-shot result another caller can consume first) and an XR_THREAD_LOCAL char buffer in src/aot/xrt_sys.h on AOT. The mechanisms are unrelated"
+deletion_trigger = "when a failing dylib leaf returns its error text in its own result, so neither a one-shot dlerror nor a thread-local buffer has to carry it between two calls"
+
+[[leaf]]
+module = "sys"
+symbol = "__dylibOpen"
+class = "host_abi_leaf"
+abi = "dlopen(3) with RTLD_NOW|RTLD_LOCAL; Win32 LoadLibraryA"
+ownership = "none"
+effect = "nothrow"
+provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_open; AOT src/aot/xrt_sys.h carries its own copy"
+deletion_trigger = "when Xray source can issue the dlopen(3) call itself; loading a foreign image is the boundary and has no smaller form"
+
+[[leaf]]
+module = "sys"
+symbol = "__dylibSymbol"
+class = "host_abi_leaf"
+abi = "dlerror(3) to clear, then dlsym(3); Win32 GetProcAddress"
+ownership = "none"
+effect = "nothrow"
+provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_sym; AOT src/aot/xrt_sys.h carries its own copy"
+deletion_trigger = "when Xray source can issue the dlsym(3) call itself; the clear-then-lookup pair is one query, because dlsym reports failure only through dlerror"
+
+[[leaf]]
+module = "sys"
+symbol = "__onSignal"
+class = "host_abi_leaf"
+abi = "sigaction(2) with sigemptyset(3), restricted to SIGTERM and SIGINT; Win32 signal(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel installs the handler, but delivery is the Xray runtime's. The VM spawns a dedicated C-function coroutine that polls the pending bits on the timer wheel every 10 ms and calls the closure; AOT stores the closure in a global slot whose pending bits are consumed only inside threadYield, so an AOT program that never yields the OS thread may never run the handler"
+deletion_trigger = "when signal delivery is a scheduler surface both backends share -- a channel or an awaitable the runtime posts to -- so sys.xr can receive signals instead of registering a C-side callback"
+
+[[leaf]]
+module = "sys"
+symbol = "__pipeClose"
+class = "host_abi_leaf"
+abi = "close(2); Win32 CloseHandle"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/pipe_unix.c xr_pipe_close; AOT src/aot/xrt_sys.h xrt_sys_pipe_close_handle carries its own copy"
+deletion_trigger = "when the runtime offers a typed descriptor handle whose release Xray source can express, which is the same capability blockers/a-stdlib-no-write-side-file-descriptor-leaf.md asks for on the io side"
+
+[[leaf]]
+module = "sys"
+symbol = "__pipeOpen"
+class = "host_abi_leaf"
+abi = "pipe(2) plus fcntl(2) F_GETFD/F_SETFD to set FD_CLOEXEC; Win32 CreatePipe"
+ownership = "fresh"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/pipe_unix.c xr_pipe_create; AOT src/aot/xrt_sys.h xrt_sys_pipe_create carries its own copy"
+deletion_trigger = "when Xray source can issue the pipe(2) call itself; the FD_CLOEXEC step has to stay attached to the creation, because splitting it reintroduces the fork race it exists to close"
+
+[[leaf]]
+module = "sys"
+symbol = "__pipeRead"
+class = "host_abi_leaf"
+abi = "read(2); the VM additionally uses fcntl(2) to set O_NONBLOCK for the attempt and restore the original flags afterwards"
+ownership = "fresh"
+effect = "suspends"
+provider = "the kernel read, plus the Xray scheduler on the VM: stdlib/sys/sys.c retries through xr_pipe_try_read and yields for 1 ms on EAGAIN, except on Windows where it degrades to a blocking read. AOT src/aot/xrt_sys.h blocks unconditionally"
+deletion_trigger = "when a pipe descriptor can be registered with the netpoll and awaited from Xray source, so the retry loop is Xray code and the AOT half stops blocking its worker"
+
+[[leaf]]
+module = "sys"
+symbol = "__pipeWrite"
+class = "host_abi_leaf"
+abi = "write(2); the VM additionally uses fcntl(2) to set O_NONBLOCK for the attempt and restore the original flags afterwards"
+ownership = "none"
+effect = "suspends"
+provider = "the kernel write, plus the Xray scheduler on the VM (stdlib/sys/sys.c, yielding for 1 ms on EAGAIN). AOT src/aot/xrt_sys.h blocks unconditionally"
+deletion_trigger = "when a pipe descriptor can be registered with the netpoll and awaited from Xray source, so the retry loop is Xray code and the AOT half stops blocking its worker"
+
+[[leaf]]
+module = "sys"
+symbol = "__processKill"
+class = "host_abi_leaf"
+abi = "kill(2); Win32 TerminateProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_kill, which signals the whole process group with kill(-pid) for a detached child; AOT src/aot/xrt_sys.h has no negative-pid branch, so it signals only the child"
+deletion_trigger = "when the two backends agree on whether a detached child is signalled as a group, and Xray source can issue the kill(2) call itself"
+
+[[leaf]]
+module = "sys"
+symbol = "__processSpawn"
+class = "host_abi_leaf"
+abi = "fork(2), then dup2(2), chdir(2), setenv(3), execvp(3) and waitpid(2); a detached spawn adds pipe(2), setsid(2) and a second fork(2). Win32 uses the CreateProcessW family. It is a hand-written fork/exec, not posix_spawn(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel process syscalls. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_spawn_ex; AOT src/aot/xrt_sys.h xrt_sys_process_spawn is an independent copy of the same sequence"
+deletion_trigger = "when Xray source can run code between fork(2) and execvp(3) -- the redirections, the directory change and the environment writes all happen in the child, where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
+
+[[leaf]]
+module = "sys"
+symbol = "__processTryWait"
+class = "host_abi_leaf"
+abi = "waitpid(2) with WNOHANG; Win32 WaitForSingleObject with a zero timeout plus GetExitCodeProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_try_wait; AOT src/aot/xrt_sys.h carries its own copy"
+deletion_trigger = "when Xray source can issue the waitpid(2) call itself; the non-blocking poll is already the minimal form of this boundary"
+
+[[leaf]]
+module = "sys"
+symbol = "__threadLocalAlive"
+class = "runtime_leaf"
+abi = "none; a lookup in the runtime's live-id table under a spinlock, whose backoff uses sched_yield(3) or Sleep(0)"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own registry. VM src/coro/xthread_obj.c xr_thread_obj_threadlocal_id_alive; AOT src/aot/xrt_sys.h xrt_sys_thread_local_alive. Two independent registries; both answer true on allocation failure"
+deletion_trigger = "when the thread-local registry is one surface both backends share and Xray source can query it; today the two id spaces are disjoint, so the same program can get different answers"
+
+[[leaf]]
+module = "sys"
+symbol = "__threadLocalId"
+class = "runtime_leaf"
+abi = "none; reads a thread-local slot and an atomically incremented counter. The C11 _Thread_local ABI is the compiler's, not pthread_key_create(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the Xray runtime's own registry. VM src/coro/xthread_obj.c xr_thread_obj_threadlocal_current_id; AOT src/aot/xrt_sys.h xrt_threadlocal_current_id. Two independent registries whose id spaces do not agree"
+deletion_trigger = "when the thread-local registry is one surface both backends share and Xray source can query it"
+
+# ============================================================================
+# time
+# ============================================================================
+#
+# All four leaves read a clock. `time.__utcOffsetAt` is the only leaf in the
+# whole allowlist whose VM and AOT halves call the same function.
+
+[[leaf]]
+module = "time"
+symbol = "__sleep"
+class = "runtime_leaf"
+abi = "Xray scheduler timer-wheel suspension and coroutine resumption"
+ownership = "none"
+effect = "nothrow,suspends"
+provider = "the runtime timer wheel; time.xr owns validation and maximum-duration policy"
+deletion_trigger = "none while source-level sleep requires scheduler integration"
+
+[[leaf]]
+module = "time"
+symbol = "__cpuNanos"
+class = "host_abi_leaf"
+abi = "clock_gettime(2) CLOCK_PROCESS_CPUTIME_ID, falling back to clock(3) where that clock id is absent; Win32 GetProcessTimes"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel clock via libc. VM stdlib/time/time.c -> src/os/os_time.h xr_time_process_cpu_ns; AOT src/aot/xrt_time.h xrt_platform_process_cpu_ns, which reuses the same shared clock on a native build and inlines clock_gettime on a cross target"
+deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers the raw counter and applies no policy, so nothing has to move to time.xr first"
+
+[[leaf]]
+module = "time"
+symbol = "__monotonicNanos"
+class = "host_abi_leaf"
+abi = "clock_gettime(2) CLOCK_MONOTONIC; Win32 QueryPerformanceCounter"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel clock via libc, but through different paths: the VM calls src/coro/xworker.c xr_runtime_current_monotonic_ns, which returns the runtime's virtual tick under deterministic mode, while AOT calls src/aot/xrt_time.h xrt_platform_monotonic_ns and always reads the real clock. Deterministic mode therefore exists on the VM only"
+deletion_trigger = "when deterministic mode is expressible on both backends -- until then the leaf is the only place the virtual clock can be substituted -- and Xray source can issue the clock_gettime(2) call itself"
+
+[[leaf]]
+module = "time"
+symbol = "__realtimeNanos"
+class = "host_abi_leaf"
+abi = "clock_gettime(2) CLOCK_REALTIME; Win32 GetSystemTimePreciseAsFileTime"
+ownership = "none"
+effect = "nothrow"
+provider = "kernel clock via libc. VM stdlib/time/time.c -> src/os/os_time.h xr_time_realtime_ns; AOT src/aot/xrt_time.h xrt_platform_realtime_ns, sharing the same implementation on a native build and inlining clock_gettime on a cross target"
+deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers nanoseconds and applies no policy, so the epoch and unit choices already live in time.xr"
+
+[[leaf]]
+module = "time"
+symbol = "__utcOffsetAt"
+class = "host_abi_leaf"
+abi = "localtime_r(3) and gmtime_r(3), then mktime(3) and difftime(3) over the two broken-down times; Win32 localtime_s and gmtime_s"
+ownership = "none"
+effect = "nothrow"
+provider = "libc, reading the process-global time-zone state that tzset(3) installs. Both backends call the same function -- xr_time_utc_offset_at in src/shared/xr_time_offset.h -- which makes this the one leaf here with a single implementation"
+deletion_trigger = "when Xray gains a time-zone database surface, so the local-minus-UTC delta can be computed in time.xr instead of through the C library's process-global TZ state"
+
+[[leaf]]
+module = "math"
+symbol = "__abs"
+class = "machine_intrinsic_leaf"
+abi = "fabs(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_abs; AOT emits the C call from the math.abs intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the magnitude of a double to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__acos"
+class = "machine_intrinsic_leaf"
+abi = "acos(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_acos; AOT emits the C call from the math.acos intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the inverse cosine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__asin"
+class = "machine_intrinsic_leaf"
+abi = "asin(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_asin; AOT emits the C call from the math.asin intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the inverse sine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__atan"
+class = "machine_intrinsic_leaf"
+abi = "atan(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_atan; AOT emits the C call from the math.atan intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the inverse tangent to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__atan2"
+class = "machine_intrinsic_leaf"
+abi = "atan2(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_atan2; AOT emits the C call from the math.atan2 intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the inverse tangent of a quotient, with the quadrant taken from both signs to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__cbrt"
+class = "machine_intrinsic_leaf"
+abi = "cbrt(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_cbrt; AOT emits the C call from the math.cbrt intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the real cube root, exact for negative inputs where pow(x, 1.0/3.0) is not to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__ceil"
+class = "machine_intrinsic_leaf"
+abi = "ceil(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_ceil; AOT emits the C call from the math.ceil intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the smallest integral value not below the operand to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__cos"
+class = "machine_intrinsic_leaf"
+abi = "cos(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_cos; AOT emits the C call from the math.cos intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the cosine, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__cosh"
+class = "machine_intrinsic_leaf"
+abi = "cosh(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_cosh; AOT emits the C call from the math.cosh intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the hyperbolic cosine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__exp"
+class = "machine_intrinsic_leaf"
+abi = "exp(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_exp; AOT emits the C call from the math.exp intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the base-e exponential to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__expm1"
+class = "machine_intrinsic_leaf"
+abi = "expm1(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_expm1; AOT emits the C call from the math.expm1 intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state exp(x) - 1 without the cancellation that subtracting 1 afterwards causes near zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__floor"
+class = "machine_intrinsic_leaf"
+abi = "floor(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_floor; AOT emits the C call from the math.floor intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the largest integral value not above the operand to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__fmod"
+class = "machine_intrinsic_leaf"
+abi = "fmod(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_fmod; AOT emits the C call from the math.fmod intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the exact floating-point remainder of a division to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__hypot"
+class = "machine_intrinsic_leaf"
+abi = "hypot(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_hypot; AOT emits the C call from the math.hypot intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the Euclidean distance without the intermediate overflow that squaring causes to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__log"
+class = "machine_intrinsic_leaf"
+abi = "log(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_log; AOT emits the C call from the math.log intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the natural logarithm to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__log10"
+class = "machine_intrinsic_leaf"
+abi = "log10(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_log10; AOT emits the C call from the math.log10 intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the base-10 logarithm, more accurate than dividing by log(10) to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__log1p"
+class = "machine_intrinsic_leaf"
+abi = "log1p(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_log1p; AOT emits the C call from the math.log1p intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state log(1 + x) without the cancellation that adding 1 first causes near zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__log2"
+class = "machine_intrinsic_leaf"
+abi = "log2(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_log2; AOT emits the C call from the math.log2 intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the base-2 logarithm, more accurate than dividing by log(2) to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__pow"
+class = "machine_intrinsic_leaf"
+abi = "pow(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_pow; AOT emits the C call from the math.pow intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state exponentiation, including the many special cases IEEE-754 fixes for zero, one and infinity operands to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__round"
+class = "machine_intrinsic_leaf"
+abi = "round(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_round; AOT emits the C call from the math.round intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state rounding to nearest with halfway cases away from zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__sin"
+class = "machine_intrinsic_leaf"
+abi = "sin(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_sin; AOT emits the C call from the math.sin intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the sine, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__sinh"
+class = "machine_intrinsic_leaf"
+abi = "sinh(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_sinh; AOT emits the C call from the math.sinh intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the hyperbolic sine to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__sqrt"
+class = "machine_intrinsic_leaf"
+abi = "sqrt(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_sqrt; AOT emits the C call from the math.sqrt intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the correctly rounded square root, which IEEE-754 requires to be exact to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__tan"
+class = "machine_intrinsic_leaf"
+abi = "tan(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_tan; AOT emits the C call from the math.tan intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the tangent, with argument reduction over a correctly rounded pi to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__tanh"
+class = "machine_intrinsic_leaf"
+abi = "tanh(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_tanh; AOT emits the C call from the math.tanh intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state the hyperbolic tangent to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__trunc"
+class = "machine_intrinsic_leaf"
+abi = "trunc(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "the platform's libm. VM stdlib/math/math.c math_trunc; AOT emits the C call from the math.trunc intrinsic identity, so both halves reach the same routine"
+deletion_trigger = "when Xray arithmetic can state rounding toward zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
+
+[[leaf]]
+module = "math"
+symbol = "__random"
+class = "host_abi_leaf"
+abi = "getentropy(2) / getrandom(2); Win32 BCryptGenRandom, reached through src/os/os_random.h xr_random_bytes"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel's entropy pool. VM stdlib/math/math.c math_random; AOT src/aot/xrt_math.h xrt_math_random. Both draw bytes and reduce them with the one shared mapping in src/shared/xr_math_core.h xr_math_core_random_f64, so the bit pattern to double conversion has a single owner"
+deletion_trigger = "when Xray source can ask the operating system for entropy itself. A deterministic generator written in Xray would not replace this leaf, it would be a different function: the boundary here is the kernel's entropy pool, not the arithmetic that shapes it"
+
+[[leaf]]
+module = "math"
+symbol = "__randomInt"
+class = "host_abi_leaf"
+abi = "the same entropy source as math.__random; the rejection sampling that makes the range uniform is in src/shared/xr_math_core.h xr_math_core_random_i64"
+ownership = "none"
+effect = "nothrow"
+provider = "the kernel's entropy pool. VM stdlib/math/math.c math_randomInt; AOT src/aot/xrt_math.h xrt_math_random_int. The bound handling is shared, so an inclusive range means the same thing on both backends"
+deletion_trigger = "when Xray source can ask the operating system for entropy itself, together with math.__random -- these two describe one entropy source and neither can leave alone"

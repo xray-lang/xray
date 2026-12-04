@@ -1,0 +1,46 @@
+// EXPECTED: ok
+// Raw VM recv lowering must keep payload status separate from payload bits.
+// In particular, 0 and null are legal Channel<T> values and are not closed.
+
+@test
+fn test_recv_match_keeps_payload_status() {
+    const ch: Channel<i64?> = Channel(2)
+    ch.send(0)
+    ch.send(null)
+
+    var zero = match (ch.recv()) {
+        Recv.Value { value: v } -> v
+        _ -> -1
+    }
+    assertEqual(zero, 0)
+
+    var nil = match (ch.recv()) {
+        Recv.Value { value: v } -> v
+        _ -> 7
+    }
+    assertEqual(nil, null)
+
+    ch.close()
+    var closed = match (ch.recv()) {
+        Recv.Value { value: _ } -> false
+        _ -> true
+    }
+    assertEqual(closed, true)
+}
+
+@test
+fn test_select_keeps_null_payload_ready() {
+    const ch: Channel<i64?> = Channel(1)
+    ch.send(null)
+
+    var saw_null = false
+    select {
+        msg from ch -> { saw_null = (msg == null) }
+    }
+    assertEqual(saw_null, true)
+    ch.close()
+}
+
+test_recv_match_keeps_payload_status()
+test_select_keeps_null_payload_ready()
+print("ok")

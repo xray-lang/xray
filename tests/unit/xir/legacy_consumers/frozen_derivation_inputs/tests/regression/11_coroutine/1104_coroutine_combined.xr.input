@@ -1,0 +1,66 @@
+// 综合测试：协程功能组合使用
+// 测试 Channel 参数传递、go/await、defer
+
+fn recv_value(r: Recv<i64>) -> i64 {
+    return match (r) {
+        Recv.Value { value: v } -> v
+        _ -> 0
+    }
+}
+
+// 生产者：向 Channel 发送数据（使用类型注解）
+fn producer(ch: Channel<i64>) -> string {
+    ch.trySend(1)
+    ch.trySend(2)
+    ch.trySend(3)
+    return "producer done"
+}
+
+// 消费者：从 Channel 接收数据（使用 Recv<T>）
+fn consumer(ch: Channel<i64>) -> i64 {
+    var sum = 0
+    sum = sum + recv_value(ch.tryRecv())
+    sum = sum + recv_value(ch.tryRecv())
+    sum = sum + recv_value(ch.tryRecv())
+    return sum
+}
+
+fn cleanup() { print("cleanup done") }
+
+@test
+fn test_combined() {
+    print("=== 协程综合测试 ===")
+
+    // 1. 创建缓冲 Channel
+    const ch = Channel<i64>(5)
+
+    // 2. defer 清理
+    defer { cleanup() }
+
+    // 3. go/await + Channel 参数传递
+    var prod_task = go producer(ch)
+    var prod_result = await prod_task
+    print(prod_result)  // "producer done"
+
+    var cons_task = go consumer(ch)
+    var sum = await cons_task
+    print(sum)  // 6
+
+    // 4. cancelled 检查
+    print(cancelled())  // false
+
+    // 5. 关闭 Channel
+    ch.close()
+
+    print("=== 测试完成 ===")
+}
+
+// 期望输出：
+// === 协程综合测试 ===
+// producer done
+// 6
+// false
+// === 测试完成 ===
+// cleanup done
+
+test_combined()

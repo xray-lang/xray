@@ -22,7 +22,7 @@ def load(name: str):
     if (manifest.get('schema') != 1 or manifest.get('source_commit') != COHORT
             or manifest.get('scope') != 'FROZEN_ORIGINAL_CENSUS_DERIVATION_DATA_NOT_PRODUCT_IMPLEMENTATION'):
         raise ValueError('Original census lost its fixed derivation identity')
-    root = DATA_ROOT
+    root = DATA_ROOT.parent.resolve(strict=True) / DATA_ROOT.name
     for relative, item in manifest['files'].items():
         path = root / relative
         if (path.is_symlink() or (hasattr(path, 'is_junction') and path.is_junction())

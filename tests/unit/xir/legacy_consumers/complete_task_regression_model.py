@@ -4,7 +4,7 @@ This is a finite completion diagram for reviewed pure actions and channel reads,
 not a scheduler or an execution engine. Timing, wakeups, resources, ownership,
 provider behavior and real cancellation checkpoints require product evidence.
 """
-from frozen_derivation_inputs import resolve as resolve_derivation
+from frozen_derivation_inputs import resolve_model_input as resolve_derivation
 from pathlib import Path
 import copy,hashlib,itertools,re
 from complete_async_events_model import Channel,Scope,TypedError

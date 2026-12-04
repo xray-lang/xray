@@ -1,0 +1,61 @@
+/*
+** 测试 Task.awaitTimeout(N) 超时功能
+** 作者：xingleixu@gmail.com
+*/
+
+import time
+
+// 快速完成的任务
+
+fn fast_task() -> i64 {
+    return 42
+}
+
+fn slow_task() -> i64 {
+    time.sleep(50)
+    return 7
+}
+
+@test
+fn test_await_timeout() {
+
+    // 测试1：正常完成（在超时前完成）
+    print("test1: fast task with timeout")
+    var task1 = go fast_task()
+    var result1 = task1.awaitTimeout(1000)
+    print("  result:", match (result1) {
+        TaskResult.Success { value: v } -> v
+        _ -> -1
+    })
+
+    // 测试2：立即完成的任务
+    print("test2: immediate completion")
+    var task2 = go fast_task()
+    var result2 = task2.awaitTimeout(100)
+    print("  result:", match (result2) {
+        TaskResult.Success { value: v } -> v
+        _ -> -1
+    })
+
+    // 测试3：已完成的任务使用超时等待
+    print("test3: already done task")
+    var task3 = go fast_task()
+    await task3  // 先等待完成
+    var result3 = task3.awaitTimeout(100)  // 再用超时等待已完成的任务
+    print("  result:", match (result3) {
+        TaskResult.Success { value: v } -> v
+        _ -> -1
+    })
+
+    // 测试4：超时返回 TaskResult.Timeout
+    print("test4: timeout returns TaskResult.Timeout")
+    var task4 = go slow_task()
+    var result4 = task4.awaitTimeout(1)
+    print("  timeout:", match (result4) {
+        TaskResult.Timeout -> true
+        _ -> false
+    })
+    await task4
+}
+
+test_await_timeout()

@@ -1,5 +1,5 @@
 """Whole timed-channel original through finite FIFO and single-winner events."""
-from frozen_derivation_inputs import resolve as resolve_derivation
+from frozen_derivation_inputs import resolve_model_input as resolve_derivation
 from pathlib import Path
 import hashlib
 from complete_async_events_model import Channel
@@ -91,7 +91,8 @@ def output_options():
 def validate_inputs():
     if set(_INPUTS)!={SOURCE,*AUTHORITIES}:raise ValueError('Whole channel timeout source or authority dropped')
     for name,digest in _INPUTS.items():
-        if hashlib.sha256(resolve_derivation(ROOT, name, digest).read_bytes().replace(b'\r\n',b'\n')).hexdigest()!=digest:
+        evidence = resolve_derivation(ROOT, name, digest)
+        if hashlib.sha256(evidence.read_bytes().replace(b'\r\n',b'\n')).hexdigest()!=digest:
             raise ValueError('Complete channel timeout input changed: '+name)
 
 

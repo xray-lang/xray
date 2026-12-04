@@ -1,5 +1,5 @@
 """Complete Task status trace with both unstarted and started pending shapes."""
-from frozen_derivation_inputs import resolve as resolve_derivation
+from frozen_derivation_inputs import resolve_model_input as resolve_derivation
 from pathlib import Path
 import hashlib
 

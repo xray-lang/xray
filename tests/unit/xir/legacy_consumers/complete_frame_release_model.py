@@ -1,5 +1,5 @@
 """Whole frame-drop original; arithmetic observations and its required meter bound."""
-from frozen_derivation_inputs import resolve as resolve_derivation
+from frozen_derivation_inputs import resolve_model_input as resolve_derivation
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[4]
