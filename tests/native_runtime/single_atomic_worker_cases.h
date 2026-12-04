@@ -71,7 +71,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     xrt_native_task_release(publisher,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!s->live && !s->frames);
+    CHECK(!xrt_sched_live(s) && !s->frames);
     CHECK(xrt_managed_frame_leave(entry,frame) == XRT_MANAGED_OK);
 }
 
@@ -118,5 +118,5 @@ static void ordinary_atomic_argument_failure(void *unused) {
     CHECK(xrt_sched_await(s,cancelled,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
     CHECK(xr_signed_rc_read(&phase->references) == -refs);
     xrt_native_task_release(cancelled,1);
-    CHECK(!s->live && xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
+    CHECK(!xrt_sched_live(s) && xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
 }

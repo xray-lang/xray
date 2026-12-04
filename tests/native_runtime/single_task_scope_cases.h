@@ -95,7 +95,7 @@ static void scope_ordered_panics(XrtScheduler *s) {
     CHECK(result.failure->detail.panic.code == first_panic);
     xrt_native_task_release(shared,1);
     xrt_native_scope_drop(scope);
-    CHECK(!s->live && !s->scopes);
+    CHECK(!xrt_sched_live(s) && !s->scopes);
 }
 
 static void scope_owned_body_failure(XrtScheduler *s) {
@@ -119,7 +119,7 @@ static void scope_owned_body_failure(XrtScheduler *s) {
     CHECK(message && message->length == 11 && !memcmp(message->bytes,"scope panic",11));
     CHECK(xr_signed_rc_read(&message->managed.references) == 1);
     xrt_native_task_release(join,1);
-    CHECK(!s->live && !s->scopes);
+    CHECK(!xrt_sched_live(s) && !s->scopes);
 }
 
 typedef struct ScopeFinishProbe {
@@ -135,7 +135,7 @@ static void scope_finish_probe(void *context) {
 /* Deny all further allocations after the first accepted child. Both a
  * synchronous failure (no children) and a parked drain retain the same OOM. */
 static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
-    CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
+    CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
     const int64_t argument = 12;
     unsigned started = runs;
@@ -161,7 +161,7 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     CHECK(caught.kind == XRT_FAILURE_VALUE && caught.detail.value.source_id == 1 &&
         caught.detail.value.status == XR_XIR_VALUE_OOM);
     xrt_execution_failure_drop(&caught);
-    CHECK(runs == started && !scheduler->live && !scheduler->frames && !scheduler->scopes);
+    CHECK(runs == started && !xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }
 
@@ -179,7 +179,7 @@ static void scope_open_oom(XrtScheduler *scheduler) {
         CHECK(!xrt_execution_task_guard(scope_open_probe,NULL,&failure));
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
         xrt_execution_failure_drop(&failure);
-        CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
+        CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
     }
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }
@@ -226,7 +226,7 @@ static void scope_kernel(void *context) {
     xrt_native_task_release(join,1);
     xrt_native_task_release(worker.input,1);
     xrt_native_task_release(worker.cleanup,1);
-    CHECK(!s->live && !s->scopes);
+    CHECK(!xrt_sched_live(s) && !s->scopes);
 
     /* A pure cancellation of a member does not fail the group. The mask
      * preserves its original waiter and leaves the request for a checkpoint. */
@@ -248,7 +248,7 @@ static void scope_kernel(void *context) {
     xrt_native_task_release(worker.input,1);
     xrt_native_task_release(worker.cleanup,1);
     xrt_native_scope_drop(scope);
-    CHECK(!s->live && !s->scopes);
+    CHECK(!xrt_sched_live(s) && !s->scopes);
 
     /* An already-published child panic overrides a later return or body
      * error, but an actual parent cancellation dominates the group. */
@@ -264,7 +264,7 @@ static void scope_kernel(void *context) {
         if (n == 2) CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
         else CHECK(result.kind == XRT_TASK_PANIC && result.value == 420);
         xrt_native_scope_drop(scope);
-        CHECK(!s->live && !s->scopes);
+        CHECK(!xrt_sched_live(s) && !s->scopes);
     }
 
     /* Dropping an unfinished scope from a frame still releases captured
@@ -280,5 +280,5 @@ static void scope_kernel(void *context) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     CHECK(!adopted.started && adopted.released == 1 && independent.started == 1 && independent.released == 1);
     xrt_native_task_release(outside,1);
-    CHECK(!s->live && !s->scopes);
+    CHECK(!xrt_sched_live(s) && !s->scopes);
 }
