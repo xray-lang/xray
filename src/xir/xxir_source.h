@@ -16,6 +16,7 @@
 #include "../module/xmodule_overlay.h"
 struct XrCompilerSession;
 struct XrLockfile;
+struct XrNativePackagePlan;
 struct XrXirLibraryCatalog;
 struct AstNode;
 typedef struct XrXirSourceRequest {
@@ -37,6 +38,11 @@ typedef struct XrXirSourceRequest {
  * one-based compiler bytes. Release failure with source_failure_free. */
 XR_FUNC XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
+/* The file entry borrows its exact project-owned native package plan.
+ * A validation-only call supplies no result receiver. */
+XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest *request,
+    const struct XrNativePackagePlan *package, XrXirSourceResult *output,
+    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure);
 /* Validate a file-backed Program without publishing the final query snapshot.
  * The checked artifact stays private to the operation. Failures retain the
  * same diagnostic ownership as a Source check. */

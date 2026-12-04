@@ -250,6 +250,12 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
     }
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];
+        if (access.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) {
+            size_t count = access.source;
+            if (count > SIZE_MAX / sizeof(XrtTaskId)) return false;
+            size_t bytes = count * sizeof(XrtTaskId);
+            if (bytes > *snapshots) *snapshots = bytes;
+        }
         if (access.operation == XR_RBC_VALUE_CLASS_NEW) {
             const XrLirValueHome *home=rbc_value_home(code,access.result);
             if (!image || !image->types || !home || !home->type || home->type>image->type_count) return false;
@@ -433,7 +439,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     if (!code) return XR_RBC_OK;
     if (!stack->depth || function >= module->function_count || stack->frames[stack->depth - 1].function != function)
         return XR_RBC_INVALID;
-    if (checked && (!code->homes || !code->homes->owned_frame_needed || code->string_binding_setup))
+    if (checked && code->string_binding_setup)
         return XR_RBC_INVALID;
     if (code->directory_frame_source) source = code->directory_frame_source;
     XrtManagedStatus status = rbc_value_runtime(stack,source);
@@ -1762,6 +1768,34 @@ static XrtManagedStatus rbc_value_checked_receive(XrRbcStack *stack, const XrRbc
     return XRT_MANAGED_OK;
 }
 
+static XrtManagedStatus rbc_value_checked_task_aggregate(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
+    if (access.source > activation->snapshot_capacity / sizeof(XrtTaskId)) return XRT_MANAGED_ARGUMENT;
+    const XrRbcValueCode *code = activation->code;
+    XrtTaskId *items = (XrtTaskId *)activation->snapshots;
+    for (uint32_t i = 0; i < access.source; ++i) {
+        XrRbcRegister *input = rbc_value_register(stack, activation, code->arguments[access.first + i]);
+        if (!input || input->bits > UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+        items[i] = (XrtTaskId)input->bits;
+    }
+    XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+    if (!output) return XRT_MANAGED_ARGUMENT;
+    const XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+    const XrRbcFunction *function = &module->functions[frame->function];
+    XrRbcRegisterKind result = rbc_register_kind(function, code->locations[access.result].index);
+    XrtValueKind item = result == XR_RBC_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
+        result == XR_RBC_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_TASK_I64;
+    XrtTaskId task = 0;
+    XrtManagedStatus status = xrt_native_task_array_aggregate_checked(item,
+        access.index == XR_LIR_ARRAY_OP_TASK_FIRST, items, access.source, source, &task);
+    if (status == XRT_MANAGED_OK) {
+        output->bits = task;
+        stack->scheduler = xrt_execution_tasks();
+    }
+    stack->slots[frame->base + access.window].bits = (uint64_t)status;
+    return XRT_MANAGED_OK;
+}
+
 static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrRbcFrame *frame,
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
@@ -2123,7 +2157,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             (uint64_t)value : rbc_value_register(stack,activation,access.other)->bits;
         return XRT_MANAGED_OK;
     }
-    case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
+    case XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD: case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
         bool failed;
         bool text = kind == XRT_VALUE_SENDER_STRING;
         if (stack->guarded_wait) {
@@ -2133,7 +2167,10 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             stack->guarded_wait = stack->resuming_wait = false;
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
-            if (text) {
+            if (access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD) {
+                failed = xrt_native_channel_i64_recv_discard_guard(endpoint, &stack->channel_wait,
+                    &activation->send_failure, source);
+            } else if (text) {
                 const XrtStringBacking *value = NULL;
                 status = rbc_value_string_borrow(activation, access.other, &value);
                 if (status != XRT_MANAGED_OK) return status;
@@ -2353,14 +2390,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
             (code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-             rbc_value_checked_channel(code->accesses[operation.index].operation))) {
+             rbc_value_checked_channel(code->accesses[operation.index].operation) ||
+             code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE)) {
             if (rbc_value_checked_receive(stack,frame,code,operation) != XRT_MANAGED_OK) return XR_RBC_INVALID;
             frame->pc = pc;
             return XR_RBC_OK;
         }
         XrtManagedStatus preparation = XRT_MANAGED_OK;
         XrRbcStatus status = (operation.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-            rbc_value_checked_channel(operation.operation)) ?
+            rbc_value_checked_channel(operation.operation) || operation.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
         if (status!=XR_RBC_OK) return status;
@@ -2391,7 +2429,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if ((access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) ||
-        (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
+        (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD ||
+            access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
             access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)
@@ -2413,7 +2452,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
         XrtTaskId task=0;
         XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source, &task);
-        if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        rbc_scope_submit_status(stack,&module->functions[stack->frames[stack->depth-1].function],pc,status,source);
         rbc_value_register(stack,activation,access.result)->bits=task;
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
@@ -2625,6 +2664,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
         status = rbc_value_checked_empty_array(module,stack,activation,access);
+        break;
+    case XR_RBC_VALUE_CHECKED_TASK_AGGREGATE:
+        status = rbc_value_checked_task_aggregate(module,stack,activation,access,source);
         break;
     case XR_RBC_VALUE_CHECKED_ARRAY_PUSH: {
         XrRbcRegister *output = rbc_value_register(stack,activation,access.result);

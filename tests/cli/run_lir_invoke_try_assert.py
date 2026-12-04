@@ -12,6 +12,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
+from xraytest.diagnostics import fixture_stderr
 
 
 def main() -> None:
@@ -156,14 +157,8 @@ def main() -> None:
                 failures.append((label, "lowering refusal published artifacts", artifacts))
             continue
 
-        # Cancellation escapes the path. Assertion stack locations print the original bytes.
-        diagnostic_source = "".join(
-            f"\\x{ord(ch):02x}" if ch == "\\" or ord(ch) < 32 or ord(ch) == 127 else ch
-            for ch in str(source)
-        )
         expected_results = {
-            name: (case["exit"], case[stdout_key].encode("utf-8"),
-                   case[stderr_key].replace("{source}", diagnostic_source).replace("{raw_source}", str(source)).encode("utf-8"))
+            name: (case["exit"], case[stdout_key].encode("utf-8"), fixture_stderr(case[stderr_key], source))
             for name, case in variants
         }
         if checked != (0, b"", b""):

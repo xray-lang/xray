@@ -10,7 +10,7 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
-       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED };
+       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A held view register borrows the backing of an owner that stays in its home.
  * Only hold and growth produce it, MOV copies it between bits registers, and
@@ -194,6 +194,7 @@ static bool rbc_strings_cell(RbcStringAdmission *s, XrRbcOperands v) {
     return true;
 }
 #include "xrbc_state_transfer.inc.c"
+static bool rbc_string_exit(const RbcStringAdmission *);
 #include "xrbc_value_transfer.inc.c"
 
 static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
@@ -244,7 +245,7 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
 }
 static bool rbc_group_live(const RbcStringAdmission *s) {
     for (uint32_t r = 0; r < s->function->register_count; ++r)
-        if (s->state[r] == RBC_GROUP_OWNED) return true;
+        if (s->state[r] == RBC_GROUP_OWNED || s->state[r] == RBC_GROUP_DRAINED) return true;
     return false;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
@@ -309,10 +310,36 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_MEMBER:
             if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_TASK_OWNED) return false;
             break;
+        case XR_RBC_SCOPE_OPEN_FAILED: case XR_RBC_SCOPE_SUBMIT_FAILED: case XR_RBC_SCOPE_OPEN_STATUS:
+            if (s->state[v.a] != RBC_GROUP_OWNED || !rbc_bits_destination(s,v.b)) return false;
+            s->state[v.b] = RBC_BITS;
+            break;
+        case XR_RBC_SCOPE_RAISE_OPEN:
+            if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_BITS) return false;
+            s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
         case XR_RBC_SCOPE_JOIN:
             if (s->state[v.a] != RBC_GROUP_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             break;
+        case XR_RBC_SCOPE_DRAIN_SLEEP:
+        case XR_RBC_SCOPE_DRAIN_SUBMIT:
+        case XR_RBC_SCOPE_JOIN_CHECK:
+            if (s->state[v.a] != RBC_GROUP_OWNED) return false;
+            s->state[v.a] = RBC_GROUP_DRAINED;
+            if (v.op == XR_RBC_SCOPE_JOIN_CHECK) {
+                if (!rbc_bits_destination(s,v.b)) return false;
+                s->state[v.b] = RBC_BITS;
+            }
+            break;
+        case XR_RBC_SCOPE_FINISH_OK:
+            if (s->state[v.a] != RBC_GROUP_DRAINED) return false;
+            s->state[v.a] = RBC_EMPTY;
+            break;
+        case XR_RBC_SCOPE_RAISE_DRAINED:
+            if (s->state[v.a] != RBC_GROUP_DRAINED) return false;
+            s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
         case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN: {
             if (s->state[v.a] != RBC_EMPTY) return false;
             const XrRbcFunction *worker = &s->module->functions[v.immediate];
@@ -330,6 +357,14 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_TASK_OWNED || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
+        case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
+            if (s->state[v.b] != RBC_TASK_OWNED || !rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
+        case XR_RBC_TASK_AWAIT_RAISE:
+            if (s->state[v.a] != RBC_TASK_OWNED) return false;
+            s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
         case XR_RBC_SLEEP_GUARD:
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
@@ -343,12 +378,15 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TASK_CANCEL:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             break;
-        case XR_RBC_TASK_RELEASE:
+        case XR_RBC_TASK_RELEASE: case XR_RBC_TASK_UNWIND_RELEASE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             break;
         case XR_RBC_CALL: case XR_RBC_CALLN:
             if (!rbc_strings_call(s, v)) return false;
+            break;
+        case XR_RBC_PACKAGE_CALL_I64:
+            if (s->state[v.a] != RBC_BITS) return false;
             break;
         case XR_RBC_RET: case XR_RBC_RET0:
             if (f->result_kind == XR_RBC_FUNCTION) {
@@ -848,6 +886,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK;
     }
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
+    bool package_call = false;
     for (uint32_t r = 0; f->register_kinds && r < f->register_count; ++r)
         managed |= f->register_kinds[r] == XR_RBC_TASK_GROUP || xr_rbc_task_kind(f->register_kinds[r]) || rbc_managed_kind(f->register_kinds[r]) || f->register_kinds[r] == XR_RBC_MAP_STRING_I64_REF || f->register_kinds[r] == XR_RBC_STRING_CELL ||
             f->register_kinds[r] == XR_RBC_STRING_REF || f->register_kinds[r] == XR_RBC_STATE || f->register_kinds[r] == XR_RBC_STATE_REF ||
@@ -861,6 +900,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;
+        package_call |= op == XR_RBC_PACKAGE_CALL_I64;
         if (op == XR_RBC_CALL) {
             const XrRbcFunction *callee = &module->functions[word >> 16];
             // Even a scalar caller must prove each spill argument run complete.
@@ -873,12 +913,12 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         }
     }
     if (!managed && !range && !f->spill_count && !numeric_conversion && !f->aggregate_value_count &&
-        !f->environment_count && !scalar_cells && !typed_native && !spill_arguments)
+        !f->environment_count && !scalar_cells && !typed_native && !spill_arguments && !package_call)
         return XR_RBC_OK;
     if (!f->register_kinds && (managed || f->reference_spill_count)) return XR_RBC_INVALID;
     RbcStringGraph g = {.work = {.module = module, .function = f},
         .head = UINT32_MAX, .tail = UINT32_MAX,
-        .parameters_only = rbc_value_code(module, f) != NULL || range || numeric_conversion ||
+        .parameters_only = rbc_value_code(module, f) != NULL || range || numeric_conversion || package_call ||
             f->spill_count != 0 || f->aggregate_value_count != 0 ||
             f->environment_count != 0};
     XrRbcStatus status = rbc_string_graph_build(&g);

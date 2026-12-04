@@ -71,6 +71,7 @@ struct XrRbcProgram {
     XrRbcValueCode **value_codes;
     XrLirValueImage *value_image;
     XrLirStateProjection *state_projection;
+    XrRbcPackageI64Bindings *package_i64;
     XrRbcCallableEntry *callable_entries;
     size_t callable_entry_count;
     uint32_t *type_callables;
@@ -79,8 +80,10 @@ struct XrRbcProgram {
 #define RBC_LIR_PRINT_STRING (UINT32_MAX - 1)
 #define RBC_LIR_ASSERT_ENTRY (UINT32_MAX - 2)
 #define RBC_LIR_NATIVE_BASE (RBC_LIR_ASSERT_ENTRY - XR_RBC_NATIVE_COUNT)
+#define RBC_LIR_PACKAGE_BASE (RBC_LIR_NATIVE_BASE - 65536u)
 XR_STATIC_ASSERT(RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_COUNT <= RBC_LIR_ASSERT_ENTRY,
     "native mappings do not overlap the special call entries");
+XR_STATIC_ASSERT(RBC_LIR_PACKAGE_BASE > 65536u, "package bindings do not overlap physical functions");
 
 static XrRbcNativeKind rbc_lir_math_native(XrLirExternKind kind) {
     switch (kind) {
@@ -96,6 +99,9 @@ static XrRbcNativeKind rbc_lir_math_native(XrLirExternKind kind) {
 
 static bool rbc_lir_native(uint32_t mapping) {
     return mapping >= RBC_LIR_NATIVE_BASE && mapping < RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_COUNT;
+}
+static bool rbc_lir_package(uint32_t mapping) {
+    return mapping >= RBC_LIR_PACKAGE_BASE && mapping < RBC_LIR_NATIVE_BASE;
 }
 
 typedef struct {
@@ -613,17 +619,22 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_DIRECTORY ||
         i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
-        xr_lir_checked_channel(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
+        xr_lir_checked_managed(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
         xr_lir_atomic_op(i->op) ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||
         i->op == XR_LIR_CHANNEL_SEND_TIMEOUT || i->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
-        i->op == XR_LIR_CHANNEL_SEND_GUARD || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
+        xr_lir_channel_wait_guard(i->op) || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
+        i->op == XR_LIR_SCOPE_DRAIN_SLEEP || i->op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        i->op == XR_LIR_SCOPE_JOIN_CHECK || i->op == XR_LIR_SCOPE_FINISH_OK ||
+        i->op == XR_LIR_SCOPE_OPEN_FAILED || i->op == XR_LIR_SCOPE_RAISE_OPEN ||
+        i->op == XR_LIR_SCOPE_SUBMIT_FAILED || i->op == XR_LIR_SCOPE_DRAIN_SUBMIT || i->op == XR_LIR_SCOPE_OPEN_STATUS ||
         i->op == XR_LIR_SLEEP_GUARD || i->op == XR_LIR_SLEEP_RAISE ||
         i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
+        i->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || i->op == XR_LIR_TASK_AWAIT_RAISE ||
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
-        i->op == XR_LIR_MANAGED_FAILURE) return true;
+        i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
         i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
     if (rbc_lir_captured_cell_point(input, function, i)) return true;
@@ -765,6 +776,42 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     }
 }
 
+static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
+    const XrRbcLirPackageI64Provider *provider, uint32_t *mapping, XrRbcProgram *program,
+    XrRbcCompileDiagnostic *d) {
+    if (!provider) return XR_RBC_COMPILE_OK;
+    if (!provider->symbols || !provider->symbol_count || provider->symbol_count > 65536u)
+        return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid package C binding directory", (XrLirSource){0});
+    XrRbcPackageI64Entry *entries = xr_malloc(provider->symbol_count * sizeof(*entries));
+    if (!entries)
+        return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot copy package C bindings", (XrLirSource){0});
+    XrRbcStatus bound = XR_RBC_INVALID;
+    size_t index = 0;
+    for (; index < provider->symbol_count; ++index) {
+        const XrRbcLirPackageI64Symbol *symbol = &provider->symbols[index];
+        XrLirFunction declaration = symbol->declaration;
+        XrLirFunctionView view;
+        if (xr_lir_function_view(input, declaration, &view) != XR_LIR_OK ||
+            view.kind != XR_LIR_FUNCTION_EXTERNAL || view.extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64 ||
+            view.parameter_count != 1 || view.parameter_types[0] != XR_LIR_I64 || view.result != XR_LIR_I64 ||
+            mapping[declaration.id - 1] || !symbol->symbol || !symbol->bridge ||
+            symbol->symbol_length != view.name_length || memcmp(symbol->symbol, view.name, view.name_length))
+            break;
+        mapping[declaration.id - 1] = RBC_LIR_PACKAGE_BASE + (uint32_t)index;
+        entries[index] = (XrRbcPackageI64Entry){symbol->bridge, view.package_main_only};
+    }
+    if (index == provider->symbol_count)
+        bound = xr_rbc_package_i64_bindings_new(entries, index, provider->lease, &program->package_i64);
+    xr_free(entries);
+    if (bound == XR_RBC_OK) return XR_RBC_COMPILE_OK;
+    if (bound == XR_RBC_OUT_OF_MEMORY)
+        return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own package C bindings", (XrLirSource){0});
+    if (bound == XR_RBC_VALUE_FAILURE)
+        return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "cannot retain package C provider", (XrLirSource){0});
+    return rbc_lir_error(d, XR_RBC_COMPILE_INVALID,
+        "package C binding does not match an exact external declaration", (XrLirSource){0});
+}
+
 static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *mapping,
     uint32_t *count, XrRbcCompileDiagnostic *d) {
     XrLirCallableFacts *facts = NULL;
@@ -832,8 +879,14 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                     rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, message, i.source);
                     goto rejected;
                 }
-                if ((i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF) &&
-                    !mapping[i.callee - 1]) {
+                if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
+                    i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF) {
+                    uint32_t mapped = mapping[i.callee - 1];
+                    if (rbc_lir_package(mapped) && i.op != XR_LIR_CALL) {
+                        rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "package C binding requires a direct call", i.source);
+                        goto rejected;
+                    }
+                    if (mapped) continue;
                     XrLirFunctionView callee;
                     xr_lir_function_view(input, (XrLirFunction) {input, i.callee}, &callee);
                     if (callee.kind != XR_LIR_FUNCTION_DEFINITION) {
@@ -857,7 +910,9 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             (callee.extern_kind < XR_LIR_EXTERN_PRINT_I64 ||
                              callee.extern_kind > XR_LIR_EXTERN_UTC_OFFSET_AT)) {
                             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                                "native call has no registered runtime leaf", i.source);
+                                callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64 ?
+                                    "package C call has no verified VM binding" : "native call has no registered runtime leaf",
+                                i.source);
                             goto rejected;
                         }
                         mapping[i.callee - 1] = callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING ?
@@ -1000,7 +1055,8 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_task_key_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING) return true;
+        if (xr_lir_task_key_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ||
+            type == XR_LIR_ARRAY || type == XR_LIR_STRING || type == XR_LIR_ATOMIC_I64) return true;
     }
     return false;
 }
@@ -1012,7 +1068,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
 static bool rbc_lir_direct_scalar_call(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->op != XR_LIR_CALL || rbc_lir_aggregate_call(c->input, i)) return false;
     uint32_t mapped = c->functions[i->callee - 1];
-    if (mapped == RBC_LIR_PRINT_STRING || rbc_lir_native(mapped)) return false;
+    if (mapped == RBC_LIR_PRINT_STRING || rbc_lir_native(mapped) || rbc_lir_package(mapped)) return false;
     for (uint32_t a = 0; a < i->operand_count; ++a)
         if (!rbc_lir_scalar(rbc_lir_value_type(c, i->operands[a]))) return false;
     return true;
@@ -1135,12 +1191,13 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 if(c->temporary_arrays[a]<arrays[a])c->temporary_arrays[a]=(uint32_t)arrays[a];
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
-            if ((i.op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || i.op == XR_LIR_CHECKED_EMPTY_ARRAY || xr_lir_checked_channel(i.op)) && !window) window = 1;
+            if ((i.op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || i.op == XR_LIR_CHECKED_EMPTY_ARRAY || xr_lir_checked_managed(i.op)) && !window) window = 1;
             if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if((i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) && c->functions[i.callee-1]!=RBC_LIR_PRINT_STRING) {
                 uint32_t mapped=c->functions[i.callee-1];
+                if (rbc_lir_package(mapped)) continue;
                 uint32_t physical=rbc_lir_native(mapped)?
                     xr_rbc_native_shape((XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE)).window_inputs :
                     rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input, &i));
@@ -1166,8 +1223,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
-                if (c->functions[i.callee - 1] == RBC_LIR_PRINT_STRING) continue;
                 uint32_t mapped = c->functions[i.callee - 1];
+                if (mapped == RBC_LIR_PRINT_STRING || rbc_lir_package(mapped)) continue;
                 uint32_t physical = rbc_lir_native(mapped) ?
                     xr_rbc_native_shape((XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE)).window_inputs :
                     rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input, &i));
@@ -1477,10 +1534,28 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_SCOPE_BEGIN:
-        return rbc_lir_emit(c, XR_RBC_SCOPE_BEGIN, result, 0, 0, 0);
+        return rbc_lir_emit(c, XR_RBC_SCOPE_BEGIN, result, (uint32_t)i->bits, 0, 0);
+    case XR_LIR_SCOPE_OPEN_FAILED:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_OPEN_FAILED, c->slots[i->operands[0]], result, 0, 0);
+    case XR_LIR_SCOPE_OPEN_STATUS:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_OPEN_STATUS, c->slots[i->operands[0]], result, 0, 0);
+    case XR_LIR_SCOPE_SUBMIT_FAILED:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_SUBMIT_FAILED, c->slots[i->operands[0]], result, 0, 0);
+    case XR_LIR_SCOPE_RAISE_OPEN:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_SCOPE_JOIN:
         return rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
             rbc_lir_edge(c, i->edges[0], 1);
+    case XR_LIR_SCOPE_DRAIN_SLEEP:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SLEEP, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SCOPE_DRAIN_SUBMIT:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SUBMIT, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SCOPE_JOIN_CHECK:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_JOIN_CHECK, c->slots[i->operands[0]], result, 0, 0);
+    case XR_LIR_SCOPE_FINISH_OK:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_FINISH_OK, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SCOPE_RAISE_DRAINED:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_DRAINED, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPED_GO: {
         XrLirInstructionView spawn = *i;
         spawn.op = XR_LIR_GO;
@@ -1526,6 +1601,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TASK_CANCEL, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_RELEASE:
         return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_TASK_UNWIND_RELEASE:
+        return rbc_lir_emit(c, XR_RBC_TASK_UNWIND_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_TASK_AWAIT_DISCARD_GUARD:
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT_DISCARD_GUARD, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_TASK_AWAIT_RAISE:
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT_RAISE, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_WAIT_RESULT:
         return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
             rbc_lir_edge(c, i->edges[0], 1);
@@ -1635,13 +1716,17 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             i->operand_count ? c->slots[i->operands[0]] : 0, 0, 0, 0);
     case XR_LIR_CALL: {
         if (rbc_lir_aggregate_call(c->input, i)) return rbc_lir_aggregate_call_emit(c, i);
-        if (c->functions[i->callee - 1] == RBC_LIR_PRINT_STRING) {
+        uint32_t mapped = c->functions[i->callee - 1];
+        if (rbc_lir_package(mapped))
+            return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0) &&
+                rbc_lir_emit(c, XR_RBC_PACKAGE_CALL_I64, result, 0, 0, mapped - RBC_LIR_PACKAGE_BASE);
+        if (mapped == RBC_LIR_PRINT_STRING) {
             uint32_t ordinal;
             return rbc_lir_literal(c, c->output.literals[i->operands[0]], &ordinal) &&
                 rbc_lir_emit(c, XR_RBC_PRINT_LITERAL, 0, 0, 0, ordinal);
         }
-        if (rbc_lir_native(c->functions[i->callee - 1])) {
-            XrRbcNativeKind kind = (XrRbcNativeKind)(c->functions[i->callee - 1] - RBC_LIR_NATIVE_BASE);
+        if (rbc_lir_native(mapped)) {
+            XrRbcNativeKind kind = (XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE);
             const XrRbcProgram *program = c->literals->program;
             uint32_t target = 0;
             while (target < program->module.native_count && program->natives[target] != kind)
@@ -1672,8 +1757,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             if (!(n < window ? rbc_lir_emit(c, XR_RBC_MOV, destination + n + 1, source, 0, 0) :
                     rbc_lir_emit(c, XR_RBC_SPILL_ARG, source, 0, 0, n - window))) return false;
         }
-        if (!rbc_lir_emit(c, XR_RBC_CALL, destination, 0, 0,
-                c->functions[i->callee - 1] - 1)) return false;
+        if (!rbc_lir_emit(c, XR_RBC_CALL, destination, 0, 0, mapped - 1)) return false;
         return !i->result || rbc_lir_array_move(c,
             rbc_lir_register_kind(c,i->result,i->type), result, destination);
     }
@@ -2217,6 +2301,7 @@ static void rbc_code_retire(XrRbcCodeOwner *owner) {
     xr_free(image->callable_entries);
     xr_free(image->type_callables);
     xr_free(image->uncaught_error_roots);
+    xr_rbc_package_i64_bindings_free(owner->package_i64);
     xr_free(image);
 }
 static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunction *actions,
@@ -2268,6 +2353,8 @@ static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunctio
     image->code.values = image->value_image ? xr_lir_value_image_view(image->value_image) : NULL;
     image->code.module=&image->module;
     image->code.locations=image->locations;
+    image->code.package_i64 = program->package_i64;
+    program->package_i64 = NULL;
     image->code.entries=image->callable_entries;
     image->code.entry_count=program->callable_entry_count;
     image->code.type_callables=image->type_callables;
@@ -2298,6 +2385,7 @@ XR_FUNC void xr_rbc_program_destroy(XrRbcProgram *program) {
         xr_lir_value_image_destroy(program->value_image);
         rbc_value_homes_clear(program->value_homes, program->module.function_count);
         rbc_code_clear(program->module, program->locations);
+        xr_rbc_package_i64_bindings_free(program->package_i64);
         xr_free(program->callable_entries);
         xr_free(program->type_callables);
     }
@@ -2624,9 +2712,17 @@ static XrRbcCompileStatus rbc_lir_aggregate_types(const XrLirModule *input,
 
 #include "xrbc_lir_callable_types.inc.c"
 
+typedef struct RbcLirCompileSelection {
+    const XrLirFunction *actions;
+    uint32_t action_count, *action_entries;
+    const XrRbcLirPackageI64Provider *provider;
+} RbcLirCompileSelection;
+
 static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunction entry,
-    const XrLirFunction *actions, uint32_t action_count, uint32_t *action_entries,
+    RbcLirCompileSelection selection,
     XrRbcProgram **output, XrRbcCompileDiagnostic *d) {
+    const XrLirFunction *actions = selection.actions;
+    uint32_t action_count = selection.action_count, *action_entries = selection.action_entries;
     RbcValuePreparation preparation = {0};
     *d = (XrRbcCompileDiagnostic) {0};
     XrLirFunctionView root;
@@ -2708,6 +2804,8 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
         }
         action_entries[i] = mapping[id - 1] - 1;
     }
+    status = rbc_lir_bind_package(input, selection.provider, mapping, p, d);
+    if (status != XR_RBC_COMPILE_OK) goto done;
     if (!rbc_lir_closure(input, ids, mapping, &count, d)) {
         status = d->status;
         goto done;
@@ -2815,12 +2913,12 @@ done:
  * is reported at the first located instruction of the refused function, or of
  * the entry when no function was selected yet. Status and message are kept. */
 static XrRbcCompileStatus rbc_compile(const XrLirModule *input, XrLirFunction entry,
-    const XrLirFunction *actions, uint32_t action_count, uint32_t *action_entries,
+    RbcLirCompileSelection selection,
     XrRbcProgram **output, XrRbcCompileDiagnostic *diagnostic) {
     XrRbcCompileDiagnostic local = {0};
     XrRbcCompileDiagnostic *d = diagnostic ? diagnostic : &local;
     XrRbcCompileStatus status =
-        rbc_compile_module(input, entry, actions, action_count, action_entries, output, d);
+        rbc_compile_module(input, entry, selection, output, d);
     if (status == XR_RBC_COMPILE_OK || d->line || !input || entry.module != input) return status;
     XrLirFunction refused = d->function ? (XrLirFunction){input, d->function} : entry;
     XrLirFunctionView view;
@@ -2844,7 +2942,12 @@ static XrRbcCompileStatus rbc_compile(const XrLirModule *input, XrLirFunction en
 
 XR_FUNC XrRbcCompileStatus xr_rbc_compile(const XrLirModule *input, XrLirFunction entry,
     XrRbcProgram **output, XrRbcCompileDiagnostic *diagnostic) {
-    return rbc_compile(input, entry, NULL, 0, NULL, output, diagnostic);
+    return rbc_compile(input, entry, (RbcLirCompileSelection){0}, output, diagnostic);
+}
+
+XR_FUNC XrRbcCompileStatus xr_rbc_compile_with_package_i64(const XrLirModule *input, XrLirFunction entry,
+    const XrRbcLirPackageI64Provider *provider, XrRbcProgram **output, XrRbcCompileDiagnostic *diagnostic) {
+    return rbc_compile(input, entry, (RbcLirCompileSelection){.provider = provider}, output, diagnostic);
 }
 
 struct XrRbcTestSession {
@@ -2872,7 +2975,8 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const
     session->close_metadata = close_metadata;
     session->entries = xr_malloc((size_t)count * sizeof(*session->entries));
     XrRbcCompileStatus status = session->entries
-        ? rbc_compile(input, initializer, actions, count, session->entries, &session->program, d)
+        ? rbc_compile(input, initializer, (RbcLirCompileSelection){actions, count, session->entries, NULL},
+            &session->program, d)
         : rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate test session roles", (XrLirSource){0});
     if (status == XR_RBC_COMPILE_OK && xr_rbc_program_receives_text_result(session->program))
         status = rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "test session requires synchronous actions without host text receiving",

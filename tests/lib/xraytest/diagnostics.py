@@ -28,3 +28,13 @@ def expected_lines(path: Path) -> list[str]:
 def missing_lines(output: str, expected: Sequence[str]) -> list[str]:
     """Expected lines absent from output, in the order they were declared."""
     return [line for line in expected if line not in output]
+
+
+def fixture_stderr(expected: str, source: Path) -> bytes:
+    """Substitute an exact runtime location in a fixture's stderr."""
+    raw = str(source)
+    escaped = "".join(
+        f"\\x{ord(ch):02x}" if ch == "\\" or ord(ch) < 32 or ord(ch) == 127 else ch
+        for ch in raw
+    )
+    return expected.replace("{source}", escaped).replace("{raw_source}", raw).encode("utf-8")

@@ -1,0 +1,58 @@
+import time
+
+unsafe extern "C" {
+    safe fn mixed_wait_micros(duration: i64) -> i64 blocks
+}
+
+fn work(rounds: i64, seed: i64) -> i64 {
+    var value = seed
+    for (i in 0..rounds) {
+        value = (value * 48271 + 1) % 2147483647
+    }
+    return value
+}
+
+fn light(released: i64, rounds: i64, seed: i64, samples: Sender<i64>) {
+    const wait = (time.nanos() - released) / 1000
+    const result = work(rounds, seed) % 1000000
+    samples.send(wait * 1000000 + result)
+}
+
+fn blocked(rounds: i64, seed: i64, delay: i64, samples: Sender<i64>) {
+    const before = work(rounds / 2, seed)
+    const wait = mixed_wait_micros(delay)
+    assert(wait >= 0)
+    const result = work(rounds / 2, before) % 1000000
+    samples.send(-(wait * 1000000 + result + 1))
+}
+
+fn worker(released: i64, rounds: i64, seed: i64, delay: i64, samples: Sender<i64>) {
+    if (seed % 5 == 1) {
+        blocked(rounds, seed, delay, samples)
+    } else {
+        light(released, rounds, seed, samples)
+    }
+}
+
+fn run(batches: i64, jobs: i64, rounds: i64, gap: i64, delay: i64) {
+    const (samples, results) = Channel<i64>(batches * jobs)
+    const cpu = time.clock()
+    const start = time.nanos()
+    for (batch in 0..batches) {
+        const released = time.nanos()
+        const first = batch * jobs + 1
+        scope {
+            for (job in 0..jobs) {
+                go worker(released, rounds, first + job, delay, samples)
+            }
+        }
+        time.sleep(gap)
+    }
+    print(time.nanos() - start)
+    print(time.clock() - cpu)
+    for (job in 0..batches * jobs) {
+        print(results.recvOr(0))
+    }
+}
+
+run(2, 10, 100, 1, 100)

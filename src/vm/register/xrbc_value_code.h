@@ -110,7 +110,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_PANIC_INFO_CODE, XR_RBC_VALUE_PANIC_INFO_MESSAGE, XR_RBC_VALUE_TASK_ARRAY_RESULT,
     XR_RBC_VALUE_CHANNEL_SEND_GUARD,
     XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
-    XR_RBC_VALUE_CHECKED_CHANNEL_NEW, XR_RBC_VALUE_CHECKED_CHANNEL_FIELD
+    XR_RBC_VALUE_CHECKED_CHANNEL_NEW, XR_RBC_VALUE_CHECKED_CHANNEL_FIELD,
+    XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD, XR_RBC_VALUE_CHECKED_TASK_AGGREGATE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -161,6 +162,8 @@ typedef struct XrRbcValueAccess {
      * Its window is one for main affinity and zero for ordinary scheduling. */
     /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
      * common checked receivers use index to name their producing access. */
+    /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
+     * index for the aggregate role. count stays the selected-edge flag. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
@@ -171,7 +174,7 @@ static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
 
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-        rbc_value_checked_channel(operation);
+        rbc_value_checked_channel(operation) || operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE;
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload

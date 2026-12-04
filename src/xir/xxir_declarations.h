@@ -79,6 +79,11 @@ typedef struct XrXirFunctionIdentity {
 #define XR_XIR_FUNCTION_OVERRIDE 8u
 /* An effective obligation can also come from an interface witness or a C callback. */
 #define XR_XIR_FUNCTION_DECLARED_NO_SUSPEND 16u
+/* A bodyless declaration owned by the source project's native package. */
+#define XR_XIR_FUNCTION_PACKAGE_C 32u
+#define XR_XIR_FUNCTION_PACKAGE_C_SAFE 64u
+#define XR_XIR_FUNCTION_PACKAGE_C_MAIN 128u
+#define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | XR_XIR_FUNCTION_PACKAGE_C_SAFE | XR_XIR_FUNCTION_PACKAGE_C_MAIN)
 typedef struct XrXirSlot {
     uint32_t module;
     XrXirType type;

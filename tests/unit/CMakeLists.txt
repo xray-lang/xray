@@ -1205,6 +1205,21 @@ add_test(
 set_tests_properties(test_param_mode_diagnostics PROPERTIES
     LABELS "api;syntax;diagnostics;tooling"
 )
+add_test(NAME test_native_package_source_contract
+    COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_source_contract.py
+            $<TARGET_FILE:xray>)
+set_tests_properties(test_native_package_source_contract PROPERTIES
+    LABELS "api;syntax;native-package" TIMEOUT 30)
+add_test(NAME test_native_package_vm_authority
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_vm_authority.py
+            $<TARGET_FILE:xray> ${XRAY_HOST_TARGET_ABI} $<TARGET_FILE:test_rbc_package_bindings>)
+set_tests_properties(test_native_package_vm_authority PROPERTIES
+    LABELS "integration;cli;native-package;vm" TIMEOUT 30)
+add_test(NAME test_native_package_aot
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/api/test_native_package_aot.py
+            $<TARGET_FILE:xray>)
+set_tests_properties(test_native_package_aot PROPERTIES
+    LABELS "integration;cli;native-package;aot;generated-c" TIMEOUT 180)
 add_test(
     NAME test_param_contract_frontend
     COMMAND ${XRAY_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/api/test_param_contract_frontend.py

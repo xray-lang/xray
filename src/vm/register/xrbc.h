@@ -137,8 +137,9 @@
     X(TASK_SPAWN, ABX) \
     X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A) \
+    X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, A) \
-    X(SCOPE_BEGIN, A) \
+    X(SCOPE_BEGIN, AB) \
     X(SCOPE_MEMBER, AB) \
     X(SCOPE_JOIN, A) \
     X(TASK_CANCEL, A) \
@@ -149,7 +150,19 @@
     X(SLEEP_GUARD, AB) \
     X(SLEEP_RAISE, NONE) \
     X(TASK_SPAWN_MAIN, ABX) \
-    X(TASK_IS_MAIN, A)
+    X(TASK_IS_MAIN, A) \
+    X(PACKAGE_CALL_I64, ABX) \
+    X(TASK_AWAIT_DISCARD_GUARD, AB) \
+    X(TASK_AWAIT_RAISE, A) \
+    X(SCOPE_DRAIN_SLEEP, A) \
+    X(SCOPE_DRAIN_SUBMIT, A) \
+    X(SCOPE_JOIN_CHECK, AB) \
+    X(SCOPE_FINISH_OK, A) \
+    X(SCOPE_OPEN_FAILED, AB) \
+    X(SCOPE_SUBMIT_FAILED, AB) \
+    X(SCOPE_OPEN_STATUS, AB) \
+    X(SCOPE_RAISE_OPEN, AB) \
+    X(SCOPE_RAISE_DRAINED, A)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -258,7 +271,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
-        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE;
+        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE ||
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -600,6 +614,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // window. CALLN selects a fixed native kind with Bx. Integer output reads
 // value/id at A+1/A+2; clocks read id at A+1 and return I64 bits into A.
 // UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
+// PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
+// code owner's typed package table. Raw modules have no package call authority.
 // Callee locals may overwrite slots beyond the call window. LT/LE/EQ compare
 // A,B as signed 64-bit values, LTU/LEU compare the same bits as unsigned, and
 // each executes the following JMP only when the comparison is true.

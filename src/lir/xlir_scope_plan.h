@@ -11,6 +11,8 @@ typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
 } XrLirScopePlan;
 
+XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *, const XrXirInstruction *);
+
 /* A direct spawn carries its actual worker and operands. The source reference
  * for an immediately invoked capture-free literal can therefore be redundant. */
 static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
@@ -36,7 +38,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     if (!type || type->kind != XR_XIR_TYPE_TASK || type->element != XR_XIR_UNIT ||
         type->result != XR_XIR_NEVER) return "task scope with a non-Never error bound";
     XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier};
-    bool additional_body = false;
+    bool additional_body = false, has_timer = false, endpoint_effect = false, string_member = false;
     const XrXirBlock *join_block = NULL;
     const XrXirInstruction *join = NULL;
     for (uint32_t b = body; b < f->block_count && !join; ++b) {
@@ -48,6 +50,8 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
             if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
             if (xr_xir_op_is_scoped_spawn(op->op)) {
                 if (f->operands[op->args[0]] != plan.group) return "aliased task scope membership";
+                for (uint32_t a = 1; a < op->args[1]; ++a)
+                    string_member |= xr_xir_operand_type(f,f->operands[op->args[0] + a]) == XR_XIR_STRING;
                 ++plan.member_count;
                 continue;
             }
@@ -65,6 +69,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 additional_body |= !xr_lir_scope_worker_reference(part, f, op);
                 break;
             case XR_XIR_SLOT_LOAD:
+                endpoint_effect = true;
                 additional_body |= !xr_xir_type_is_sender(m->types,op->type) &&
                     !xr_xir_type_is_receiver(m->types,op->type);
                 break;
@@ -78,6 +83,14 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 additional_body |= xr_xir_operand_type(f,op->args[1]) != XR_XIR_I64;
                 break;
             case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
+                endpoint_effect = true;
+                break;
+            case XR_XIR_TIMER_AFTER_MS:
+                has_timer = true;
+                break;
+            case XR_XIR_CALL:
+                if (xr_lir_checked_sleep_wrapper(m, op)) has_timer = true;
+                else additional_body = true;
                 break;
             default: additional_body = true; break;
             }
@@ -111,6 +124,8 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     /* First receiving shape transfers no user handle. Any other operation can
      * observe a child, create a new obligation, or require an abrupt landing. */
     if (additional_body) return "task scope with an observed child or additional body operation";
+    if (has_timer && endpoint_effect) return "timer scope with an unguarded endpoint operation";
+    if (has_timer && string_member) return "timer scope with a managed String member argument";
     *out = plan;
     return NULL;
 }

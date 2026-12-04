@@ -147,6 +147,7 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * representation. */
 /* GO publishes independent Checked suspension and affinity facts in bits. */
 enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2 };
+enum { XR_LIR_SCOPE_CHECKED = 1 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,
@@ -186,7 +187,8 @@ typedef enum XrLirExternKind {
     XR_MATH_HOST_OPERATIONS(XR_MATH_LIR_EXTERN)
 #undef XR_MATH_LIR_EXTERN
     XR_LIR_EXTERN_MATH_RANDOM,
-    XR_LIR_EXTERN_MATH_RANDOM_INT
+    XR_LIR_EXTERN_MATH_RANDOM_INT,
+    XR_LIR_EXTERN_PACKAGE_C_I64
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {
@@ -262,6 +264,7 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    bool package_main_only;
 } XrLirFunctionView;
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
@@ -292,12 +295,18 @@ typedef struct XrLirInstructionView {
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
+static inline bool xr_lir_checked_managed(XrLirOp op) {
+    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE;
+}
+static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
+}
 
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. */
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
-    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_channel(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
 }
 

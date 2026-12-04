@@ -555,6 +555,14 @@ add_test(NAME test_lir_cli_task_check_cancelled
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-check-cancelled)
 set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
 
+add_test(NAME test_lir_cli_g11_observation
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/await_cancel --case observe --case parent_scope_cancel --case all_cancel --case first_cancel
+        --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-g11-observation)
+set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
 add_test(NAME test_lir_cli_atomic_i64
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -562,12 +570,22 @@ add_test(NAME test_lir_cli_atomic_i64
         --output ${PROJECT_BINARY_DIR}/lir-cli-atomic-i64)
 set_tests_properties(test_lir_cli_atomic_i64 PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_atomic_task_workers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_atomic_task_workers.py
+        $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/handshake.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/ready_gap.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/timer_gap.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        "${CMAKE_C_COMPILER}")
+set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
-set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+# The lane builds each native fixture serially, with a 30-second limit per command.
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine")
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}

@@ -20,6 +20,8 @@
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* Open a private value context billed to the submitting execution. */
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */
@@ -56,4 +58,6 @@ XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
+/* The scheduler calls this before publishing a retained scalar cell. */
+XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);
 #endif // XNATIVE_VALUES_H

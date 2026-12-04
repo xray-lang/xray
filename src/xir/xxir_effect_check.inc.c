@@ -1300,7 +1300,8 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             effect_check_seed(build->roots, row.root, 1,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INITIALIZER, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         if (declarations && declarations->functions &&
-            declarations->functions[f].native_callable == XR_NATIVE_CALLABLE_SYS_ON_SIGNAL)
+            (declarations->functions[f].native_callable == XR_NATIVE_CALLABLE_SYS_ON_SIGNAL ||
+             (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN)))
             effect_check_seed(build->roots, row.root, 1,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         uint32_t block = 0;

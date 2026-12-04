@@ -170,6 +170,8 @@ static XrXirArtifact *clone_module_receiving(const XrXirCompileContext *compile_
         const XrXirFunction *from = &source->functions[i];
         XrXirFunction *to = &functions[i];
         bool native=source->declarations && source->declarations->functions[i].native_callable;
+        bool package = source->declarations &&
+            (source->declarations->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C);
         if (native) {
             *allocation_status=xir_native_callable_verify(source,i);
             if (*allocation_status!=XR_XIR_OK) {xr_xir_compile_artifact_free(copy);return NULL;}
@@ -192,7 +194,7 @@ static XrXirArtifact *clone_module_receiving(const XrXirCompileContext *compile_
         if (!to->name || (to->parameter_count && !to->parameters) ||
             (to->consume_parameter_count && !to->consume_parameters) ||
             (to->escaping_parameter_count && !to->escaping_parameters) ||
-            (!native && (!to->blocks || !to->instructions)) || (to->operand_count && !to->operands)) {
+            (!native && !package && (!to->blocks || !to->instructions)) || (to->operand_count && !to->operands)) {
             if (*allocation_status==XR_XIR_OK) *allocation_status=XR_XIR_BAD_STRUCTURE;
             xr_xir_compile_artifact_free(copy);
             return NULL;

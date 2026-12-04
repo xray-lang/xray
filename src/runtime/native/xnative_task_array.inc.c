@@ -135,6 +135,26 @@ XRAY_API void xrt_native_task_array_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedStatus status=xrt_native_task_array_create_checked(frame,slot,kind,items,count);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
+XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
+    const XrtTaskId *items, size_t count, uint32_t source, XrtTaskId *empty) {
+    if (!empty || *empty || !xrt_value_kind_is_task_array(kind) || (count && !items) ||
+        (!first && kind != XRT_VALUE_ARRAY_TASK_I64)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtManagedStatus status = xrt_native_managed_root_checked(&root);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_enter(root, 1, &frame);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *owner = NULL;
+    status = xrt_native_task_array_create_checked(frame, 0, kind, items, count);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_borrow(frame, 0, &owner);
+    if (status == XRT_MANAGED_OK) {
+        status = first ? xrt_native_task_first_checked(owner, source, empty) :
+            xrt_native_task_all_i64_checked(owner, source, empty);
+    }
+    XR_CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK,
+        "the temporary task array owns only its committed elements");
+    return status;
+}
 typedef struct TaskArrayEdit {
     XrtSingleScheduler *scheduler;
     const XrtArrayBacking *source;

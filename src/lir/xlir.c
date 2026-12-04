@@ -391,6 +391,8 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
 
 static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpec *spec) {
     if (!spec || !spec->name || !spec->name_length || spec->name_length == SIZE_MAX ||
+        (spec->package_main_only && (spec->kind != XR_LIR_FUNCTION_EXTERNAL ||
+            spec->extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64)) ||
         spec->task_name_offset > spec->name_length ||
         spec->task_name_length > spec->name_length - spec->task_name_offset ||
         memchr(spec->name, 0, spec->name_length) ||
@@ -428,6 +430,8 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     if (spec->kind != XR_LIR_FUNCTION_EXTERNAL) return false;
     if (spec->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
         return xr_lir_assertion_entry_signature(spec->parameters, spec->parameter_count, spec->result);
+    if (spec->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
+        return spec->parameter_count == 1 && spec->parameters[0] == XR_LIR_I64 && spec->result == XR_LIR_I64;
     if (spec->extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
         return xr_lir_math_lerp_external_signature(spec->name, spec->name_length,
             spec->parameters, spec->parameter_count, spec->result);
@@ -467,6 +471,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->cleanup_owner = spec->cleanup_owner;
     f->kind = spec->kind;
     f->extern_kind = spec->extern_kind;
+    f->package_main_only = spec->package_main_only;
     if (spec->consumed_parameter_count) {
         f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
             sizeof(*f->consumed_parameters));
@@ -1032,7 +1037,8 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->kind,        f->extern_kind,
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
                                 f->initializer_module, f->cleanup_owner,
-                                f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset, f->task_name_length};
+                                f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
+                                f->task_name_length, f->package_main_only};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

@@ -70,6 +70,7 @@ typedef struct RbcTaskGroup {
     size_t depth;
     uint32_t slot;
     XrtTaskId join;
+    bool checked;
 } RbcTaskGroup;
 typedef union {
     RbcTaskGroup *group;
@@ -109,6 +110,7 @@ typedef struct {
     bool resuming_wait;
     bool guarded_wait;
     XrtTaskResult guarded_dependency;
+    XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
     size_t slot_capacity;
     XrRbcFrame *frames;
@@ -459,9 +461,26 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (offset < 0) return (size_t) -offset <= next;
         return (size_t) offset < function->code_count - next;
     }
+    case XR_RBC_SCOPE_DRAIN_SLEEP:
+    case XR_RBC_SCOPE_DRAIN_SUBMIT:
+    case XR_RBC_SCOPE_JOIN_CHECK:
+    case XR_RBC_SCOPE_OPEN_FAILED:
+    case XR_RBC_SCOPE_SUBMIT_FAILED:
+    case XR_RBC_SCOPE_OPEN_STATUS:
+    case XR_RBC_SCOPE_FINISH_OK:
+    case XR_RBC_SCOPE_RAISE_OPEN:
+    case XR_RBC_SCOPE_RAISE_DRAINED:
+        return xr_rbc_module_code_owner(module) && a < registers && !c &&
+            rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
+            (op == XR_RBC_SCOPE_JOIN_CHECK || op == XR_RBC_SCOPE_OPEN_FAILED || op == XR_RBC_SCOPE_SUBMIT_FAILED ||
+                op == XR_RBC_SCOPE_OPEN_STATUS || op == XR_RBC_SCOPE_RAISE_OPEN ?
+                b < registers && rbc_register_kind(function,b) == XR_RBC_BITS : !b) &&
+            (op != XR_RBC_SCOPE_DRAIN_SLEEP || function->spill_count - function->reference_spill_count -
+                function->spill_parameter_count >= XR_RBC_SLEEP_FAILURE_SLOTS);
     case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER: {
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP || c)
             return false;
+        if (op == XR_RBC_SCOPE_BEGIN) return !b || (b == 1 && xr_rbc_module_code_owner(module));
         if (op != XR_RBC_SCOPE_MEMBER) return !b;
         if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
         uint32_t prior = function->code[pc - 1];
@@ -515,6 +534,12 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
+        return xr_rbc_module_code_owner(module) && a < registers && b < registers && !c &&
+            rbc_register_kind(function, a) == XR_RBC_BITS && xr_rbc_task_kind(rbc_register_kind(function, b));
+    case XR_RBC_TASK_AWAIT_RAISE:
+        return xr_rbc_module_code_owner(module) && a < registers && !b && !c &&
+            xr_rbc_task_kind(rbc_register_kind(function, a));
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
@@ -537,8 +562,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_TASK_CANCEL:
     case XR_RBC_TASK_RELEASE:
+    case XR_RBC_TASK_UNWIND_RELEASE:
         if (a >= registers || index || !function->register_kinds ||
-            !xr_rbc_task_kind(function->register_kinds[a])) return false;
+            !xr_rbc_task_kind(function->register_kinds[a]) ||
+            (op == XR_RBC_TASK_UNWIND_RELEASE && !xr_rbc_module_code_owner(module))) return false;
         break;
     case XR_RBC_CALL:
         if (a >= registers || index >= module->function_count ||
@@ -558,6 +585,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         }
         break;
     }
+    case XR_RBC_PACKAGE_CALL_I64:
+        if (a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS ||
+            !xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), index)) return false;
+        break;
     case XR_RBC_ARITHMETIC_PANIC:
         return !a && xr_rbc_arithmetic_panic_code(index) && function->source_ids &&
             function->source_id_count == function->code_count && function->source_ids[pc] != 0;
@@ -645,7 +676,9 @@ XR_FUNC XrRbcStatus xr_rbc_module_admit(const XrRbcModule *module, const XrtLoca
         return XR_RBC_INVALID;
     XrRbcStatus status = xr_rbc_module_valid(module);
     if (status != XR_RBC_OK) return status;
-    if (!xr_rbc_source_maps_valid(module, locations)) return XR_RBC_INVALID;
+    const XrRbcCodeOwner *code = xr_rbc_module_code_owner(module);
+    if ((code && code->package_i64 && code->locations != locations) ||
+        !xr_rbc_source_maps_valid(module, locations)) return XR_RBC_INVALID;
     for (size_t i = 0; i < module->native_count; ++i)
         if (!xr_rbc_native_shape(module->natives[i]).window_inputs) return XR_RBC_INVALID;
     return XR_RBC_OK;
@@ -768,6 +801,7 @@ static RbcTaskArgument *rbc_task_args(RbcTaskArguments *args) {
 }
 XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
+static void rbc_scope_submit_status(XrRbcStack *, const XrRbcFunction *, size_t pc, XrtManagedStatus, uint32_t source);
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);

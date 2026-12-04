@@ -534,6 +534,11 @@ option(XR_XIR_PARANOID "Revalidate immutable compiler artifacts in sanitizer bui
 if(XR_XIR_PARANOID)
     add_compile_definitions(XR_XIR_PARANOID=1)
 endif()
+
+option(XR_SCHEDULER_TRACE "Build diagnostic scheduler timing for native benchmarks" OFF)
+if(XR_SCHEDULER_TRACE)
+    add_compile_definitions(XR_SCHEDULER_TRACE=1)
+endif()
 include(cmake/XrayWindowsAsanRuntime.cmake)
 xray_discover_windows_asan_runtime(XRAY_WINDOWS_ASAN_RUNTIME_DIR)
 set(_xray_windows_asan_output_dirs "${CMAKE_BINARY_DIR}")

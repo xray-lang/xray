@@ -28,6 +28,12 @@ set_tests_properties(lir_bytecode lir_bytecode_alloc PROPERTIES LABELS "unit;vm;
 add_executable(test_rbc_code_owner ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_code_owner.c)
 target_link_libraries(test_rbc_code_owner PRIVATE xray_register_vm xray_lir_value_layout xray_native_runtime)
 add_test(NAME rbc_code_owner COMMAND test_rbc_code_owner)
+add_executable(test_rbc_package_bindings
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_package_bindings.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lir_cli/native_package/fixture.c)
+target_link_libraries(test_rbc_package_bindings PRIVATE xray_lir_bytecode xray_lir_lower xray_source_compile)
+add_test(NAME rbc_package_bindings COMMAND test_rbc_package_bindings)
+set_tests_properties(rbc_package_bindings PROPERTIES LABELS "unit;vm;native-package;ownership" TIMEOUT 30)
 add_executable(test_rbc_raw_values ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_raw_values.c)
 target_link_libraries(test_rbc_raw_values PRIVATE xray_lir_bytecode)
 set_target_properties(test_rbc_raw_values PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

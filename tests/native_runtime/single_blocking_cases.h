@@ -22,6 +22,53 @@ typedef enum BlockingProbeMode {
 static const uint64_t blocking_probe_deadline_ns = UINT64_C(5000000000);
 static const uint64_t blocking_probe_stalled_ns = UINT64_C(50000000);
 
+static atomic_bool blocked_scalar_started;
+
+static XrtTaskResult blocked_scalar(const int64_t *arguments, uint32_t count) {
+    /* A detached scalar lane has no guest execution binding. */
+    CHECK(count == 2 && (xrt_execution_tasks() != NULL) == (arguments[1] != 0));
+    atomic_store(&blocked_scalar_started, true);
+    return (XrtTaskResult){.value=arguments[0]};
+}
+
+static void wait_for_blocking_compensation(XrtSingleScheduler *scheduler) {
+    XrtBlockingCall call = {.operation="scalar compensation probe", .source_id=1};
+    xrt_blocking_enter(&call);
+    CHECK(call.pool);
+    uint64_t start = xr_time_monotonic_ns();
+    while (!atomic_load(&blocked_scalar_started)) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    xrt_blocking_leave(&call);
+    xrt_blocking_rethrow();
+    CHECK(xrt_execution_tasks() == scheduler);
+}
+
+static void blocking_compensates_scalar(void *fail_pool) {
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    if (fail_pool) {
+        /* Warm the substitute separately so fault injection reaches scalar admission. */
+        int64_t warm[] = {0, 1};
+        atomic_store(&blocked_scalar_started, false);
+        XrtTaskId task = xrt_native_task_spawn(blocked_scalar, warm, 2, 1);
+        wait_for_blocking_compensation(scheduler);
+        CHECK(xrt_native_task_await(task, 1).value == 0);
+        xrt_native_task_release(task, 1);
+        CHECK(!scheduler->scalar_pool);
+    }
+    int64_t arguments[] = {42, fail_pool != NULL};
+    atomic_store(&blocked_scalar_started, false);
+    XrtTaskId task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
+    if (fail_pool) xrt_billing_owner_fail_after(scheduler->billing, 0);
+    wait_for_blocking_compensation(scheduler);
+    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    CHECK((scheduler->scalar_pool == NULL) == (fail_pool != NULL));
+    CHECK(xrt_native_task_await(task, 1).value == 42);
+    xrt_native_task_release(task, 1);
+}
+
 typedef struct BlockingProbe {
     XrtSingleScheduler *scheduler;
     xr_mutex_t lock;

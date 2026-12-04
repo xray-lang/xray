@@ -6,6 +6,7 @@
  * xnative_blocking.inc.c - Hosted scheduler lease and dormant substitutes
  */
 enum { BLOCKING_DELAY_NS = 20000, BLOCKING_RECHECK_NS = 1000000,
+    BLOCKING_SCALAR_BATCH = 4,
     BLOCKING_LIMIT = 2048, BLOCKING_MAX_LIMIT = 8192,
     BLOCKING_STALL_NS = 100000000, BLOCKING_EXHAUSTED_NS = 1000000000,
     BLOCKING_REPORT_NS = 250000000 };
@@ -156,15 +157,27 @@ static void blocking_clear_turn_frames(const XrtSingleScheduler *s) {
         "a substitute retires only the finished dispatch turn's frame chain");
 }
 
+static bool blocking_publish_scalars(XrtSingleScheduler *s) {
+    if (s->requested_workers < 2 || !s->blocking_pool->blocked) return false;
+    /* Publish only ready isolated leaves. The bound limits the time a
+     * returning host call can wait while this substitute holds the lease. */
+    unsigned published = 0;
+    while (published < BLOCKING_SCALAR_BATCH && s->first && s->first->isolated_scalar &&
+        publish_ready_scalar(s,true,false))
+        ++published;
+    return published != 0;
+}
+
 static void blocking_turn(void *context) {
     XrtSingleScheduler *s = context;
     s->driving = true;
     if (xrt_single_timer_pending(s)) xrt_single_timer_step(s,false);
     if (s->fault == XRT_MANAGED_OK && !s->unobserved) {
         XrtTaskResult result = {0};
-        XrtSingleTask *done = scalar_take(s->scalar_pool,false,false,&result);
+        XrtSingleTask *done = scalar_take(s->scalar_pool,false,&result);
         if (done) step_end(s,done,&(XrtTaskStep){.result=result});
-        else if (s->first) run_one(s,claim_ready(&s->first,&s->last));
+        else if (s->first && !blocking_publish_scalars(s))
+            run_one(s,claim_ready(&s->first,&s->last));
     }
     blocking_clear_turn_frames(s);
 }
