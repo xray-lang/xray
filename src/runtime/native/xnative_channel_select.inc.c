@@ -98,6 +98,23 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *billing, const 
             return status;
         }
     }
+    XrtManagedPublication publication = {.billing=billing};
+    for (uint32_t i = 0; i < count; ++i) {
+        OwnedArm *arm = selection_arms(s) + i;
+        ChannelQueue *q = arm->endpoint->queue;
+        if (!arm->initialized || q->element_kind == XRT_VALUE_I64) continue;
+        status = xrt_value_prepare_publication(q->element, arm->value, &publication);
+        if (status != XRT_MANAGED_OK) {
+            xrt_managed_publication_discard(&publication);
+            xrt_channel_select_drop(s);
+            return status;
+        }
+    }
+    status = xrt_managed_publication_commit(&publication);
+    if (status != XRT_MANAGED_OK) {
+        xrt_channel_select_drop(s);
+        return status;
+    }
     ChannelEndpoint **order = selection_order(s);
     qsort(order, count, sizeof(*order), queue_order);
     for (uint32_t i = 0; i < count; ++i)
@@ -161,7 +178,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
                 } else if (status == XRT_MANAGED_OK) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_SEND:
-                status = channel_send_locked(q, arm->value, &current.result, &notify, s);
+                status = channel_send_locked(q, arm->value, &current.result, &notify, s, NULL);
                 if (status == XRT_MANAGED_OK && current.result == XRT_CHANNEL_FULL) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_CLOSED:

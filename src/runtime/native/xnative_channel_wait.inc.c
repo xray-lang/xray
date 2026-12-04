@@ -124,6 +124,8 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         if (end->sender) {
             status = queue_copy(q, message, w->value);
             w->owns_value = status == XRT_MANAGED_OK;
+            if (w->owns_value && q->element_kind != XRT_VALUE_I64)
+                status = xrt_value_publish(q->element, w->value, q->billing);
         }
     }
     if (status != XRT_MANAGED_OK) { wait_release(w); return status; }
@@ -131,7 +133,7 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
     XrtChannelWait *notify = NULL;
     channel_lock(q);
     if (failed) w->result = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK ? XRT_CHANNEL_BAD_CLOCK : XRT_CHANNEL_CANCELLED;
-    else status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL) :
+    else status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL, NULL) :
         channel_recv_locked(q, w->value, &w->result, &notify, NULL);
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);

@@ -55,6 +55,18 @@ XR_FUNC XrtManagedStatus xrt_single_binding_push(XrtSingleScheduler *scheduler,X
         xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
         return status;
     }
+    if (scheduler->requested_workers > 1) {
+        XrtManagedPublication publication = {.billing=scheduler->billing};
+        (void)xrt_managed_publication_add(&publication,key);
+        (void)xrt_managed_publication_add(&publication,box);
+        status = xrt_managed_publication_commit(&publication);
+        if (status != XRT_MANAGED_OK) {
+            xrt_managed_drop(box);
+            xrt_managed_drop(key);
+            xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
+            return status;
+        }
+    }
     XrtSingleTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task);
     XrtTaskBinding *binding=storage;

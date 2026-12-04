@@ -39,7 +39,8 @@ XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *owner, XrtValueKi
 }
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *owner) {
     XR_CHECK(xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64),"a published atomic argument is a retained i64 cell");
-    XR_CHECK(xr_signed_rc_promote(&owner->references), "a published atomic cell still has owners");
+    XR_CHECK(xrt_managed_publish(owner->ops->billing,owner) == XRT_MANAGED_OK,
+        "a published atomic cell still has owners");
 }
 typedef struct AtomicInitial {
     XrtValueKind kind;
@@ -60,7 +61,7 @@ static void native_atomic_new(XrtManagedFrame *frame, size_t slot, AtomicInitial
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (!values->atomic_cell_ops) {
         XrtRuntimeTypePlan *plan = NULL;
-        status = xrt_runtime_type_plan_new(values->billing, &atomic_cell_spec, &plan);
+        status = xrt_runtime_type_plan_new_synchronized(values->billing, &atomic_cell_spec, &plan);
         if (status == XRT_MANAGED_OK)
             status = xrt_managed_ops_bind(values->billing, plan, &values->atomic_cell_ops);
         if (plan) xrt_runtime_type_plan_drop(plan);

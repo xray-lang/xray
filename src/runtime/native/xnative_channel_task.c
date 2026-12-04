@@ -260,6 +260,13 @@ XRAY_API XrtTaskId xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart wo
     }
     ChannelWorkerArguments *box = storage;
     *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
+    if (scheduler->requested_workers > 1) {
+        status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
+        if (status != XRT_MANAGED_OK) {
+            drop_channel_worker_arguments(box);
+            xrt_native_managed_failure(status, source);
+        }
+    }
     return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, source);
 }
 
@@ -375,6 +382,17 @@ static XrtTaskId spawn_arguments(XrtNativeTaskOwnedStart worker,
         status = xrt_single_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,source,&task);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         return task;
+    }
+    if (s->requested_workers > 1) {
+        XrtManagedPublication publication = {.billing=s->billing};
+        for (uint32_t i = 0; i < count; ++i)
+            if (values[i].kind != XRT_TASK_ARGUMENT_I64)
+                (void)xrt_managed_publication_add(&publication, values[i].as.managed);
+        status = xrt_managed_publication_commit(&publication);
+        if (status != XRT_MANAGED_OK) {
+            drop_task_arguments(values);
+            xrt_native_managed_failure(status, source);
+        }
     }
     return route == ARGUMENT_MAIN ? xrt_native_task_spawn_main_owned(worker,values,drop_task_arguments,source) :
         xrt_native_task_spawn_owned(worker,values,drop_task_arguments,source);

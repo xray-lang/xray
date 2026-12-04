@@ -845,6 +845,63 @@ static void signed_count_publication(void) {
     CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == INT32_MIN);
 }
 
+static void managed_graph_publication(void) {
+    enum { NODE_COUNT = 40 };
+    typedef struct GraphNode {
+        XrtManagedHeader header;
+        XrtManagedHeader *next, *alias;
+    } GraphNode;
+    const size_t fields[] = {offsetof(GraphNode, next), offsetof(GraphNode, alias)};
+    const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(GraphNode),.alignment=alignof(GraphNode),
+        .capacity_offset=SIZE_MAX,.child_offsets=fields,.child_count=2};
+    XrtBillingOwner *billing = NULL;
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    OK(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
+    XrtBillingStats empty = xrt_billing_owner_stats(billing);
+    OK(xrt_runtime_type_plan_new(billing,&spec,&plan));
+    OK(xrt_managed_ops_bind(billing,plan,&ops));
+    GraphNode *nodes[NODE_COUNT];
+    for (size_t index = 0; index < NODE_COUNT; ++index) {
+        XrtManagedPending pending = {0};
+        XrtManagedHeader *value = NULL;
+        OK(xrt_managed_prepare(ops,sizeof(GraphNode),&pending));
+        OK(xrt_managed_commit(&pending,&value));
+        nodes[index] = (GraphNode *)value;
+        if (index) nodes[index - 1]->next = value;
+    }
+    GraphNode *root = nodes[0], *last = nodes[NODE_COUNT - 1];
+    CHECK(xrt_managed_retain(&root->header) && xrt_managed_retain(&last->header));
+    last->next = &root->header;
+    root->alias = &last->header;
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+
+    xrt_billing_owner_fail_after(billing,1);
+    CHECK(xrt_managed_publish(billing,&root->header) == XRT_MANAGED_OOM);
+    for (size_t index = 0; index < NODE_COUNT; ++index)
+        CHECK(xr_signed_rc_read(&nodes[index]->header.references) ==
+            (nodes[index] == root || nodes[index] == last ? 2 : 1));
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+
+    xrt_billing_owner_fail_after(billing,SIZE_MAX);
+    OK(xrt_managed_publish(billing,&root->header));
+    xrt_billing_owner_fail_after(billing,0);
+    OK(xrt_managed_publish(billing,&root->header));
+    for (size_t index = 0; index < NODE_COUNT; ++index)
+        CHECK(xr_signed_rc_read(&nodes[index]->header.references) ==
+            (nodes[index] == root || nodes[index] == last ? -2 : -1));
+
+    last->next = NULL;
+    xrt_managed_drop(&root->header);
+    xrt_managed_drop(&root->header);
+    xrt_managed_ops_drop(ops);
+    xrt_runtime_type_plan_drop(plan);
+    XrtBillingStats retired = xrt_billing_owner_stats(billing);
+    CHECK(retired.bytes == empty.bytes && retired.blocks == empty.blocks);
+    xrt_billing_owner_drop(billing);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "deep-chain")) {
         deep_chain_retirement();
@@ -852,6 +909,7 @@ int main(int argc, char **argv) {
     }
     CHECK(argc == 1);
     signed_count_publication();
+    managed_graph_publication();
     default_provider_retirement();
     dynamic_retirement();
     failure_atomicity();

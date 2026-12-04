@@ -49,6 +49,27 @@ static inline bool xrt_managed_layout_known(const XrtManagedHeader *owner, const
  * fields. The remaining bytes are raw capacity and are never visited. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, size_t length_offset, XrtRuntimeTypePlan **);
+/* A synchronized handle publishes its private contents at their own
+ * synchronization boundary. Its physical header has no declared children. */
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtRuntimeTypePlan **);
+
+/* Collect a publication without touching any counts. The caller keeps the
+ * roots and their local owned fields stable through commit or discard. Both
+ * calls clear the preparation and return its temporary allocation. */
+typedef struct XrtManagedPublication {
+    XrtBillingOwner *billing;
+    XrtManagedHeader **storage;
+    size_t count, capacity;
+    XrtManagedStatus status;
+    XrtManagedHeader *local[16];
+} XrtManagedPublication;
+XR_FUNC XrtManagedStatus xrt_managed_publication_add(XrtManagedPublication *, XrtManagedHeader *);
+/* Apply without allocator callbacks. The caller still discards the scratch. */
+XR_FUNC XrtManagedStatus xrt_managed_publication_apply(XrtManagedPublication *);
+XR_FUNC XrtManagedStatus xrt_managed_publication_commit(XrtManagedPublication *);
+XR_FUNC void xrt_managed_publication_discard(XrtManagedPublication *);
+XR_FUNC XrtManagedStatus xrt_managed_publish(XrtBillingOwner *, XrtManagedHeader *);
 
 /* Prepare a private replacement whose scalar tail is written before its
  * logical length is published. Only the fixed prefix is initialized here.
