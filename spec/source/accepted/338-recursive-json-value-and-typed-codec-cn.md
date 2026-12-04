@@ -28,6 +28,16 @@
 
 声明中的错误集必须与 Task329／331／336 当前规则一致。`get/decode` 的普通失配返回 Optional 不代表可吞 OOM／LIMIT／取消；`require` 的 `JSON.PathError` 与 parse 的业务错误必须有真正声明、enum 身份、throws(E)、调用点 try 和普通清理运输。公开 `JSON.parse<T>` 的目标签名使用 `throws(JSON.ParseError)`，调用点按语言的类型化错误规则处理。其它入口的错误集按各自合同界定。borrow／ref／move 模式也须按真正 path mutation 与共享视图的实际写集核对，不把 READ handle 当全图写权限。
 
+### JSON 编解码资格
+
+`@derive(JSON)` 编码只选公开字段，省略未授权的私有字段。每个选中的字段都须满足 `JSON.Encodable`。解码使用现有合法构造路径，按构造和字段访问规则验证所需权限。
+
+| 目标类型 | 编码表示 | 直接解码 |
+|---|---|---|
+| `rune` | 包含一个 Unicode 标量的 JSON string | 拒绝 |
+| 元组 | 按元素顺序编码为 JSON array，每个元素类型须可编码 | 拒绝 |
+| 普通数据联合 | 编码当前活动分支的 JSON 表示，每个分支类型须可编码 | 拒绝 |
+
 ### JSON.isValid 的语法校验
 
 `JSON.isValid(text: string) -> bool` 严格校验一份完整的 JSON 文档。字符串内的裸换行返回 `false`，合法的 `\n` 转义返回 `true`。语法有效的 `1e309` 返回 `true`。显式解码为 `f64` 时，其上溢按下文的范围错误处理。

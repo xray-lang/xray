@@ -12,10 +12,15 @@
  */
 struct LowerRecordFrame { XrXirType type; uint32_t next; };
 
+/* JSON qualification belongs to the Checked declaration, not its ABI. */
+static uint32_t lower_record_flags(const XrXirTypeDescription *description) {
+    uint32_t flags = description->definition ? description->definition->flags : description->identity->flags;
+    return flags & ~XR_XIR_NOMINAL_DERIVE_JSON;
+}
 static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescription *description) {
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
         c->source->types, type, description) != XR_XIR_OK || description->kind != XR_XIR_TYPE_NOMINAL) return false;
-    uint32_t flags = description->definition ? description->definition->flags : description->identity->flags;
+    uint32_t flags = lower_record_flags(description);
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
     return description->nominal_kind == XR_XIR_NOMINAL_STRUCT && !native &&
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
@@ -120,7 +125,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     XrLirRecordIdentity identity = {.module=description->module.bytes, .module_length=description->module.length,
         .name=description->name.bytes, .name_length=description->name.length, .arguments=arguments,
         .argument_count=argument_count, .exported=description->definition ? description->definition->exported : description->identity->exported,
-        .flags=class_type ? 0 : description->definition ? description->definition->flags : description->identity->flags,
+        .flags=class_type ? 0 : lower_record_flags(description),
         .native_id=storage};
     XrLirType physical = XR_LIR_TYPE_INVALID;
     if (good && class_type) {

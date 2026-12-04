@@ -4,6 +4,8 @@
 #include "xir/xxir_types.h"
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
+#include "xir/xxir_constraint_proof_internal.h"
+#include "xir/xxir_type_description.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_library_catalog.h"
 #include "base/xsha256.h"
@@ -160,12 +162,12 @@ static void owned_receiving(void) {
 }
 typedef struct Cancel {size_t polls,trigger;} Cancel;
 static bool cancel(const void *opaque) {Cancel *state=(Cancel *)opaque;++state->polls;return state->trigger && state->polls>=state->trigger;}
-static void failures(void) {
+static void failures_for(const char *program, size_t length, bool inspect_folded) {
     size_t sites=0;
     for(size_t p=0;p<=sites;++p) {
         source_fixture_compile_attempts=0;source_fixture_compile_fail_at=p?p-1:SIZE_MAX;source_fixture_compile_injected=false;
-        XrXirSourceResult result={0};XrXirStatus status=check_text(source,sizeof(source)-1,NULL,&result);
-        if(!p) {CHECK(status==XR_XIR_OK);sites=source_fixture_compile_attempts;CHECK(sites);facts(result.checked);}
+        XrXirSourceResult result={0};XrXirStatus status=check_text(program,length,NULL,&result);
+        if(!p) {CHECK(status==XR_XIR_OK);sites=source_fixture_compile_attempts;CHECK(sites);if (inspect_folded) facts(result.checked);}
         else {CHECK(source_fixture_compile_injected && status==XR_XIR_OUT_OF_MEMORY);CHECK(!result.checked && !result.snapshot);}
         xr_xir_compile_source_result_free(&result);zero();
     }
@@ -174,7 +176,7 @@ static void failures(void) {
     for(size_t p=0;p<=polls;++p) {
         Cancel state={0,p};XrCompileRequestControl control={0};
         CHECK(xr_compile_request_control_init(&(XrCompileRequestOptions){.cancel_poll=cancel,.cancel_context=&state},&control)==XR_COMPILE_RESOURCE_OK);
-        XrXirSourceResult result={0};XrXirStatus status=check_text(source,sizeof(source)-1,&control,&result);
+        XrXirSourceResult result={0};XrXirStatus status=check_text(program,length,&control,&result);
         if(!p) {CHECK(status==XR_XIR_OK);polls=state.polls;CHECK(polls);}
         else {CHECK(status==XR_XIR_CANCELLED);CHECK(!result.checked && !result.snapshot);}
         xr_xir_compile_source_result_free(&result);zero();
@@ -199,12 +201,10 @@ static XrXirStatus check_script(const XrXirCompileContext *compile,const char *l
     xr_compile_session_free(session);return status;
 }
 #include "json_catalog_controls.inc.c"
-static void cold_catalog(void) {
+static void cold_catalog_case(const char *text, const char *body, const char *negative) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
     XrXirCompileContext producer={.limits=xr_xir_compile_default_limits()};
     CHECK(xr_compile_resources_new(&limits,&producer.resources)==XR_COMPILE_RESOURCE_OK);
-    const char text[]="export fn wrap(value:JSON.Value)->JSON.Object{return {\"value\":value}}\n"
-        "export fn empty()->JSON.Value{return null}\n";
     XrXirSourceResult source_result={0};CHECK(check_script(&producer,"library.xr",text,XR_XIR_LIBRARY,NULL,NULL,&source_result)==XR_XIR_OK);
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(source_result.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&source_result);xr_compile_resources_release(producer.resources);
@@ -213,7 +213,7 @@ static void cold_catalog(void) {
     XrXirLibraryModuleInput binding={{XR_MODULE_IDENTITY_SCRIPT,NULL,JSON_LIBRARY_ROOT},"library.xr"};
     XrXirLibraryInput input={.packet=packet.bytes,.length=packet.length,.modules=&binding,.module_count=1};
     xr_sha256(packet.bytes,packet.length,input.sha256);XrXirLibraryCatalog *catalog=NULL;
-    json_catalog_failures(&input);
+    if (!negative) json_catalog_failures(&input);
     XrXirStatus catalog_status=xr_xir_compile_library_catalog_new_v2(&receiving,&input,1,&catalog);
     if(catalog_status!=XR_XIR_OK)fprintf(stderr,"JSON cold Catalog status=%u\n",(unsigned)catalog_status);
     CHECK(catalog_status==XR_XIR_OK);
@@ -224,13 +224,33 @@ static void cold_catalog(void) {
      * consumer artifact owns its own lifetime lease when that Catalog retires. */
     const XrXirCompileContext *consumer=xr_xir_compile_library_catalog_context(catalog);
     CHECK(consumer && consumer->resources);
-    const char body[]="import {wrap,empty} from \"./library\"\nclass Map{}\n"
-        "var object:JSON.Object=wrap(\"payload\")\nvar value:JSON.Value=empty()\n";
-    json_consumer_failures(catalog,body);
+    if (negative) json_capability_catalog_refusal(consumer, catalog, negative);
+    else json_consumer_failures(catalog,body);
     CHECK(check_script(consumer,"consumer.xr",body,XR_XIR_PROGRAM,catalog,NULL,&source_result)==XR_XIR_OK);
     xr_xir_compile_library_catalog_free(catalog);
     CHECK(xr_xir_compile_artifact_verify(source_result.checked,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&source_result);zero();
+}
+static void cold_catalog(void) {
+    const char text[]="export fn wrap(value:JSON.Value)->JSON.Object{return {\"value\":value}}\n"
+        "export fn empty()->JSON.Value{return null}\n";
+    const char body[]="import {wrap,empty} from \"./library\"\nclass Map{}\n"
+        "var object:JSON.Object=wrap(\"payload\")\nvar value:JSON.Value=empty()\n";
+    cold_catalog_case(text, body, NULL);
+    const char capabilities[] =
+        "export fn encode<T>() -> i64 where T: JSON.Encodable {return 1}\n"
+        "export fn decode<T>() -> i64 where T: JSON.Decodable {return 2}\n";
+    const char positive[] =
+        "import {encode,decode} from \"./library\"\n"
+        "struct Reading<T>{value:T}\n"
+        "var a=encode<Set<i64>>()\nvar b=decode<Reading<string>>()\n";
+    const char negative[] =
+        "import {decode} from \"./library\"\n"
+        "struct Reading<T>{value:T}\nvar b=decode<Reading<Set<i64>>>()\n";
+    cold_catalog_case(capabilities, positive, negative);
+    json_cold_bound_entailment();
+    json_reject_contract_132();
+    json_recursive_budget();
 }
 static void canonical(void) {
     XrXirTypeNode nodes[]={
@@ -254,7 +274,15 @@ static void canonical(void) {
 int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
-    puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);failures();
+    puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);
+    failures_for(source, sizeof(source)-1, true);
+    const char bounded[] = "struct Reading<T>{value:T}\n"
+        "fn admit<T>() -> i64 where T: JSON.Decodable {return 1}\n"
+        "var n=admit<Reading<Array<i64>>>()\n";
+    XrXirSourceResult bounded_result = {0};
+    CHECK(check_text(bounded, sizeof(bounded)-1, NULL, &bounded_result) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&bounded_result);
+    zero();
     puts("JSON owner phase: independent cold Catalog and consumer import");fflush(stdout);cold_catalog();
     puts("Folded JSON static Source/HIR/Checked PASS; runtime and codec APIs remain unaccepted");return 0;
 }

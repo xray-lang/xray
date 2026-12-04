@@ -137,10 +137,10 @@ static XrXirStatus nominal_variants(const XrXirCompileContext *context, uint32_t
 }
 static bool nominal_flags_valid(uint32_t kind, uint32_t flags) {
     if (kind == XR_XIR_NOMINAL_CLASS)
-        return !(flags & ~(XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE));
+        return !(flags & ~(XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE | XR_XIR_NOMINAL_DERIVE_JSON));
     if (kind == XR_XIR_NOMINAL_STRUCT) {
         uint32_t declared = xr_xir_nominal_alignment(flags);
-        uint32_t rest = flags & ~XR_XIR_NOMINAL_ALIGN_MASK;
+        uint32_t rest = flags & ~(XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_DERIVE_JSON);
         return (rest == XR_XIR_NOMINAL_MODULE_LITERAL || rest == 0) &&
             declared <= XR_ALIGNMENT_LIMIT;
     }

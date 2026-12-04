@@ -19,6 +19,98 @@ def check(binary: Path, path: Path, source: str, success: bool) -> bytes:
     return result.stderr
 
 
+def check_capabilities(binary: Path, work: Path) -> None:
+    fixtures = Path(__file__).resolve().parent
+    expected = b"17\n23\n" * 5 + b"9\n9\n17\n17\n17\n23\n" + b"17\n" * 4
+    source = fixtures / "capabilities.xr"
+    image = work / ("capabilities.exe" if os.name == "nt" else "capabilities")
+    env = {**os.environ, "NO_COLOR": "1"}
+
+    def run(*args: Path | str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=30)
+
+    vm = run(binary, "run", source)
+    built = run(binary, "build", "--native", source, "-o", image)
+    assert built.returncode == 0 and not built.stderr and image.is_file(), built
+    native = run(image)
+    for result in (vm, native):
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+
+    def reject(source: Path) -> None:
+        destination = work / "refused.exe"
+        vm = run(binary, "run", source)
+        native = run(binary, "build", "--native", source, "-o", destination)
+        for result in (vm, native):
+            assert result.returncode == 1 and not result.stdout, result
+            assert b"type argument does not prove the declared constraint" in result.stderr, result
+        assert vm.stderr == native.stderr and not destination.exists()
+
+    reject(fixtures / "capabilities_reject.xr")
+    encode_only = (
+        ("", "rune"),
+        ("", "(i64, string)"),
+        ("type Wire = i64 | string\n", "Wire"),
+    )
+    for index, (declaration, subject) in enumerate(encode_only):
+        source = work / f"encode-only-{index}.xr"
+        source.write_text(
+            declaration + "fn decode<T>() -> i64 where T: JSON.Decodable {return 23}\n"
+            f"print(decode<{subject}>())\n", encoding="utf8"
+        )
+        reject(source)
+
+    source = work / "tuple-with-callback.xr"
+    source.write_text(
+        "fn encode<T>() -> i64 where T: JSON.Encodable {return 17}\n"
+        "print(encode<(i64, fn(i64)->i64)>())\n", encoding="utf8"
+    )
+    reject(source)
+
+    forms = (
+        ("fn callback(value:i64)->i64{return value}\n", "fn(i64)->i64"),
+        ("struct HasCallback{f:fn(i64)->i64}\n", "HasCallback"),
+        ("class Plain{}\n", "Plain"),
+        ("import {FileStat} from io\n", "FileStat"),
+        ("", "Map<i64, string>"),
+    )
+    for index, (declaration, subject) in enumerate(forms):
+        for marker in ("Encodable", "Decodable"):
+            program = (f"{declaration}fn require<T>() -> i64 where T: JSON.{marker} {{return 7}}\n"
+                       f"print(require<{subject}>())\n")
+            diagnostic = check(binary, work / f"{marker}-{index}.xr", program, False)
+            assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+
+    for marker in ("Encodable", "Decodable"):
+        closure = (
+            "const answer = fn() -> i64 {return 11}\n"
+            f"fn admit<T>(value:T) -> i64 where T: JSON.{marker} {{return 42}}\n"
+            "print(admit<fn() -> i64>(answer))\n"
+        )
+        diagnostic = check(binary, work / f"closure-{marker}.xr", closure, False)
+        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+
+        declaration = f"fn admit<T>() -> i64 where T: JSON.{marker} {{return 1}}\n"
+        forward = "fn unbounded<U>() -> i64 {return admit<U>()}\n"
+        diagnostic = check(binary, work / f"unbounded-{marker}.xr", declaration + forward, False)
+        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+
+        shadow = f"fn aliased<JSON,T>() -> i64 where T: JSON.{marker} {{return 0}}\n"
+        diagnostic = check(binary, work / f"shadow-{marker}.xr", shadow, False)
+        assert b"type alias cannot be used as a namespace in a qualified type name" in diagnostic, diagnostic
+
+    projections = (
+        "struct Phantom<T>{value:i64}\n"
+        "struct Pair<K:Hashable,V>{values:Map<K,Array<V?>>}\n"
+        "fn decode<T>() -> i64 where T: JSON.Decodable {return 23}\n"
+    )
+    check(binary, work / "parameters.xr", projections +
+          "print(decode<Phantom<fn()->i64>>())\nprint(decode<Pair<string,i64>>())\n", True)
+    for index, subject in enumerate(("Pair<i64,i64>", "Pair<string,Set<i64>>")):
+        diagnostic = check(binary, work / f"invalid-parameter-{index}.xr",
+                           projections + f"print(decode<{subject}>())\n", False)
+        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary",type=Path,required=True)
@@ -56,6 +148,7 @@ def main() -> int:
     ]
     with tempfile.TemporaryDirectory(prefix="xray-json-static-") as temporary:
         folder=Path(temporary)
+        check_capabilities(binary, folder)
         for i,source in enumerate(positives):check(binary,folder/f"positive-{i}.xr",source,True)
         for i,source in enumerate(negatives):check(binary,folder/f"negative-{i}.xr",source,False)
         alias_refusals=[

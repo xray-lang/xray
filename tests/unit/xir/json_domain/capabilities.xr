@@ -1,0 +1,50 @@
+struct Reading<T> { value: T }
+enum Color { Red, Green }
+@derive(JSON)
+struct Measurement { value: i64 }
+@derive(JSON)
+class Sample {
+    value: i64
+    private offset: i64
+    init(value: i64) {
+        this.value = value
+        this.offset = 1
+    }
+}
+@derive(JSON)
+struct Internal {
+    name: string
+    private callback: fn(i64) -> i64
+}
+type Wire = i64 | string
+
+fn encodes<T>() -> i64 where T: JSON.Encodable { return 17 }
+fn decodes<T>() -> i64 where T: JSON.Decodable { return 23 }
+
+fn forwardEncode<T>() -> i64 where T: JSON.Encodable { return encodes<T>() }
+fn forwardDecode<T>() -> i64 where T: JSON.Decodable { return decodes<T>() }
+fn forwardTuple<T>() -> i64 where T: JSON.Encodable { return encodes<(T, rune)>() }
+
+print(forwardEncode<i64>())
+print(forwardDecode<Array<i64>>())
+print(encodes<Set<i64>>())
+print(decodes<Map<string, Array<i64>>>())
+print(encodes<Color>())
+print(decodes<Color>())
+print(encodes<Reading<i64>>())
+print(decodes<Reading<i64>>())
+print(encodes<JSON.Value>())
+print(decodes<JSON.Object>())
+
+const measurement = Measurement{value: 9}
+const sample = Sample(9)
+print(measurement.value)
+print(sample.value)
+print(encodes<Measurement>())
+print(encodes<Sample>())
+print(encodes<Ordering>())
+print(decodes<Ordering>())
+print(encodes<Internal>())
+print(encodes<rune>())
+print(forwardTuple<i64>())
+print(encodes<Wire>())

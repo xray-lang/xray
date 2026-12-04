@@ -11,21 +11,36 @@ static bool data_union_type_parameter(XrXirType type) {
     uint32_t id=(uint32_t)type;
     return id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT;
 }
+typedef struct DataUnionShapeWork {
+    XirDataUnionShapeStep step;
+    void *context;
+    XrXirStatus status;
+} DataUnionShapeWork;
+
+static bool data_union_shape_step(DataUnionShapeWork *work) {
+    if (!work) return true;
+    if (work->status == XR_XIR_OK) work->status = work->step(work->context);
+    return work->status == XR_XIR_OK;
+}
+
+static bool data_union_shape(const XrXirTypes *types, XrXirType type, DataUnionShapeWork *work);
+
 /* The rule covers a binder anywhere inside the member, such as Array<T>, not
  * only a bare one. An unexpectedly deep type is treated as mentioning one. */
-static bool data_union_mentions_parameter(const XrXirTypes *types,XrXirType type,uint32_t depth) {
-    if(data_union_type_parameter(type))return true;
+static bool data_union_mentions_parameter(const XrXirTypes *types, XrXirType type,
+    uint32_t depth, DataUnionShapeWork *work) {
+    if (!data_union_shape_step(work) || data_union_type_parameter(type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if(!node)return false;
     if(depth>=64)return true;
-    if(node->element && data_union_mentions_parameter(types,node->element,depth+1))return true;
-    if(node->result && data_union_mentions_parameter(types,node->result,depth+1))return true;
+    if(node->element && data_union_mentions_parameter(types,node->element,depth+1,work))return true;
+    if(node->result && data_union_mentions_parameter(types,node->result,depth+1,work))return true;
     if(node->kind!=XR_XIR_TYPE_FIXED_ARRAY && node->parameters)
         for(uint32_t p=0;p<node->parameter_count;++p)
-            if(data_union_mentions_parameter(types,node->parameters[p].type,depth+1))return true;
+            if(data_union_mentions_parameter(types,node->parameters[p].type,depth+1,work))return true;
     if(node->nominal.arguments)
         for(uint32_t a=0;a<node->nominal.argument_count;++a)
-            if(data_union_mentions_parameter(types,node->nominal.arguments[a],depth+1))return true;
+            if(data_union_mentions_parameter(types,node->nominal.arguments[a],depth+1,work))return true;
     return false;
 }
 /* A member is an ordinary stored value: a built-in atom, a Class identity, a
@@ -34,7 +49,9 @@ static bool data_union_mentions_parameter(const XrXirTypes *types,XrXirType type
  * Atomics, Tasks, Channels, iterators, pointers and fixed arrays are not
  * admitted as members. Distinct final classes are told apart by nominal
  * identity, and two members of one numeric family are told apart by the tag. */
-static bool data_union_value_member(const XrXirTypes *types,XrXirType type,uint32_t depth) {
+static bool data_union_value_member(const XrXirTypes *types, XrXirType type,
+    uint32_t depth, DataUnionShapeWork *work) {
+    if (!data_union_shape_step(work)) return false;
     if(xr_xir_data_union_atom(type) || xr_xir_type_is_class(types,type))return true;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if(!node || depth>=64)return false;
@@ -44,16 +61,19 @@ static bool data_union_value_member(const XrXirTypes *types,XrXirType type,uint3
     case XR_XIR_TYPE_NOMINAL:
         return xr_xir_type_is_struct(types,type) || xr_xir_type_is_enum(types,type);
     case XR_XIR_TYPE_NULLABLE:
-        return xr_xir_data_union_shape(types,node->element) ||
-            data_union_value_member(types,node->element,depth+1);
+        return data_union_shape(types, node->element, work) ||
+            data_union_value_member(types, node->element, depth + 1, work);
     default:
         return false;
     }
 }
-static bool data_union_member(const XrXirTypes *types,XrXirType type) {
-    return data_union_value_member(types,type,0) && !data_union_mentions_parameter(types,type,0);
+static bool data_union_member(const XrXirTypes *types, XrXirType type, DataUnionShapeWork *work) {
+    return data_union_value_member(types, type, 0, work) &&
+        !data_union_mentions_parameter(types, type, 0, work);
 }
-XR_FUNC bool xr_xir_data_union_shape(const XrXirTypes *types,XrXirType type) {
+
+static bool data_union_shape(const XrXirTypes *types, XrXirType type, DataUnionShapeWork *work) {
+    if (!data_union_shape_step(work)) return false;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if(!node || node->kind!=XR_XIR_TYPE_DATA_UNION || node->parameter_count<2 ||
         !node->parameters || node->element || node->result || node->flags || node->parameter_span ||
@@ -61,11 +81,24 @@ XR_FUNC bool xr_xir_data_union_shape(const XrXirTypes *types,XrXirType type) {
         node->nominal.fields || node->nominal.field_count) return false;
     for(uint32_t p=0;p<node->parameter_count;++p) {
         XrXirCallableParameter member=node->parameters[p];
-        if(member.mode || member.escaping || !data_union_member(types,member.type) ||
+        if(member.mode || member.escaping || !data_union_member(types,member.type,work) ||
             (p && (uint32_t)node->parameters[p-1].type>=(uint32_t)member.type)) return false;
     }
     return true;
 }
+
+XR_FUNC bool xr_xir_data_union_shape(const XrXirTypes *types, XrXirType type) {
+    return data_union_shape(types, type, NULL);
+}
+
+XR_FUNC XrXirStatus xir_data_union_shape_metered(const XrXirTypes *types, XrXirType type,
+    XirDataUnionShapeStep step, void *context) {
+    if (!step) return XR_XIR_BAD_STRUCTURE;
+    DataUnionShapeWork work = {step, context, XR_XIR_OK};
+    if (data_union_shape(types, type, &work)) return XR_XIR_OK;
+    return work.status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : work.status;
+}
+
 XR_FUNC bool xr_xir_data_union_contains(const XrXirTypes *types,XrXirType target,XrXirType member) {
     if(!xr_xir_data_union_shape(types,target))return false;
     const XrXirTypeNode *node=xr_xir_type_node(types,target);
@@ -118,8 +151,8 @@ XR_FUNC XrXirStatus xr_xir_compile_data_union_detailed(const XrXirCompileContext
         if(status!=XR_XIR_OK)return status;
         const XrXirTypeNode *node=xr_xir_type_node(types,members[i]);
         bool nested=node && xr_xir_data_union_shape(types,members[i]);
-        if(node && !nested && !data_union_member(types,members[i]))
-            return data_union_reject(detail,data_union_mentions_parameter(types,members[i],0)?
+        if(node && !nested && !data_union_member(types,members[i],NULL))
+            return data_union_reject(detail,data_union_mentions_parameter(types,members[i],0,NULL)?
                 XR_XIR_DATA_UNION_MEMBER_TYPE_PARAMETER:XR_XIR_DATA_UNION_MEMBER_NOT_CLOSED,
                 members[i],XR_XIR_UNIT);
         total+=nested?node->parameter_count:1u;
@@ -136,9 +169,9 @@ XR_FUNC XrXirStatus xr_xir_compile_data_union_detailed(const XrXirCompileContext
         uint32_t n=nested?node->parameter_count:1u;
         for(uint32_t p=0;p<n;++p) {
             XrXirType member=nested?node->parameters[p].type:members[i];
-            if(!data_union_member(types,member)) {
+            if(!data_union_member(types,member,NULL)) {
                 xr_compile_resources_free(vector);
-                return data_union_reject(detail,data_union_mentions_parameter(types,member,0)?
+                return data_union_reject(detail,data_union_mentions_parameter(types,member,0,NULL)?
                     XR_XIR_DATA_UNION_MEMBER_TYPE_PARAMETER:XR_XIR_DATA_UNION_MEMBER_NOT_CLOSED,
                     member,XR_XIR_UNIT);
             }

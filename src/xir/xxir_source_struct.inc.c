@@ -1,4 +1,5 @@
 #include "xxir_native_opaque.h"
+#include "../shared/xr_derive_flags.h"
 #include "xxir_internal_storage.h"
 /*
  * xray - Lightweight typed scripting with native concurrency
@@ -282,14 +283,21 @@ static bool source_check_record_alignments(SourceContext *ctx) {
     if (status == XR_XIR_OK) return true;
     return source_alignment_failure(ctx, status, declaration);
 }
+static bool source_nominal_json_derive(const ClassDeclNode *declaration) {
+    if (declaration->attr_count != 1 || !declaration->attributes) return false;
+    const XrAttribute *attribute = declaration->attributes[0];
+    return attribute && attribute->kind == ATTR_DERIVE && attribute->derive_flags == XR_DERIVE_JSON;
+}
 static bool source_struct_declare(SourceContext *ctx, AstNode *node) {
     ClassDeclNode *decl = &node->as.struct_decl;
     if (decl->type_param_count < 0 || decl->type_param_count > 65536 || decl->super_name ||
-        decl->is_packed || decl->attr_count || decl->field_count < 0)
+        decl->is_packed || (decl->attr_count && !source_nominal_json_derive(decl)) || decl->field_count < 0)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "struct declaration contract is not admitted");
     if (!source_struct_alignment(ctx,node,decl->explicit_align)) return false;
     if (!source_nominal_declare(ctx, node, decl->name, decl->type_params,
         (uint32_t) decl->type_param_count, XR_XIR_NOMINAL_STRUCT)) return false;
+    if (decl->attr_count)
+        ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_DERIVE_JSON;
     /* The clause is part of the declaration identity, so it lands with the
      * declaration rather than in one instantiation's layout. */
     if (decl->explicit_align)
@@ -304,7 +312,7 @@ static bool source_sendable_marker(SourceContext *ctx,const XrTypeRef *ref) {
 static bool source_class_declare(SourceContext *ctx, AstNode *node) {
     ClassDeclNode *decl = &node->as.class_decl;
     if ((!decl->super_name && decl->super_module) || decl->is_packed ||
-        decl->explicit_align || decl->attr_count || decl->type_param_count < 0 ||
+        decl->explicit_align || (decl->attr_count && !source_nominal_json_derive(decl)) || decl->type_param_count < 0 ||
         decl->type_param_count > 65536 || decl->field_count < 0 || decl->interface_count<0 ||
         (decl->interface_count && !decl->interfaces))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"class declaration contract is not admitted");
@@ -319,6 +327,7 @@ static bool source_class_declare(SourceContext *ctx, AstNode *node) {
     if (!source_nominal_declare(ctx,node,decl->name,decl->type_params,
         (uint32_t)decl->type_param_count,XR_XIR_NOMINAL_CLASS)) return false;
     uint32_t flags=decl->explicit_final?XR_XIR_NOMINAL_FINAL:0;
+    if (decl->attr_count) flags |= XR_XIR_NOMINAL_DERIVE_JSON;
     for (int i=0;i<decl->interface_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (source_sendable_marker(ctx,decl->interfaces[i])) {

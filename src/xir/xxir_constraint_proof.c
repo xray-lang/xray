@@ -15,6 +15,7 @@
 #include "xxir_compile_memory.h"
 #include "xxir_interface_members.h"
 #include "xxir_types.h"
+#include "xxir_type_description.h"
 #include "xxir_task_result.h"
 #include "xxir_type_match_internal.h"
 #include "xxir_view_types_internal.h"
@@ -46,10 +47,22 @@ static const XrXirConstraint *constraint_fact(const XrXirConstraintEnvironment *
         &environment->own_constraints[parameter-environment->parent_count];
 }
 
+typedef struct ConstraintWork {
+    uint64_t remaining;
+    uint32_t rows;
+    XrCompileRequestControl *control;
+} ConstraintWork;
+static XrXirStatus constraint_step(ConstraintWork *work) {
+    if (!work) return XR_XIR_OK;
+    if (!work->remaining) return XR_XIR_BUDGET;
+    --work->remaining;
+    return xir_receive_step(work->control, &work->rows);
+}
+
 /* The independent type proof has already checked ordered arguments and their
  * declaration bounds. Phantom arguments do not acquire an Equal obligation. */
 static XrXirStatus constraint_equal_enum(const XrXirTypes *types,
-    const XrXirTypeNode *node) {
+    const XrXirTypeNode *node, ConstraintWork *work) {
 
     const XrXirNominalTable *table = types ? types->nominals : NULL;
     if (!table || node->nominal.declaration >= table->count) return XR_XIR_BAD_TYPE;
@@ -71,10 +84,14 @@ static XrXirStatus constraint_equal_enum(const XrXirTypes *types,
         (count && !variants)) return XR_XIR_BAD_TYPE;
     for (uint32_t a=0;a<arity;++a) {
 
+        XrXirStatus status = constraint_step(work);
+        if (status != XR_XIR_OK) return status;
         if (node->nominal.arguments[a]==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
     }
     for (uint32_t v=0;v<count;++v) {
 
+        XrXirStatus status = constraint_step(work);
+        if (status != XR_XIR_OK) return status;
         if (variants[v].field_begin || variants[v].field_count) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
@@ -93,7 +110,7 @@ static XrXirStatus constraint_equal(const XrXirConstraintEnvironment *environmen
         }
         const XrXirTypeNode *node = xr_xir_type_node(environment->types,type);
         if (node && node->kind==XR_XIR_TYPE_NOMINAL)
-            return constraint_equal_enum(environment->types,node);
+            return constraint_equal_enum(environment->types,node,NULL);
         if (!node || (node->kind != XR_XIR_TYPE_ARRAY && node->kind != XR_XIR_TYPE_NULLABLE)) return XR_XIR_BAD_TYPE;
         if ((uint32_t)node->element >= XR_XIR_CONSTRUCTED_TYPE_BASE &&
             (uint32_t)node->element < XR_XIR_CONSTRUCTED_TYPE_LIMIT && (uint32_t)node->element >= id)
@@ -138,6 +155,250 @@ static XrXirStatus constraint_hashable(const XrXirConstraintEnvironment *environ
     XrXirStatus status=xir_hashable_witness_read(work,&proof,type,read,environment->control);
     return status==XR_XIR_OK?environment->hashable_goals(environment->hashable_owner,type):status;
 }
+/* For a template type, its JSON obligation is the conjunction of the
+ * capabilities of the parameters actually used by its fields. Instantiating
+ * this formula follows only those arguments. Recursive instantiations need
+ * no expansion, including those that nest a container in a type argument. */
+typedef struct JsonObligation {
+    uint64_t *parameters, *string_keys;
+    uint32_t span;
+    bool reached, union_checked;
+} JsonObligation;
+
+typedef struct JsonProof {
+    const XrXirConstraintEnvironment *environment;
+    const XrXirCompileContext *work;
+    XirReadScratch *read;
+    uint32_t required;
+    ConstraintWork budget;
+    JsonObligation *nodes;
+    uint32_t *reachable, count;
+    bool changed;
+} JsonProof;
+
+static XrXirStatus json_require(JsonProof *proof, JsonObligation *result,
+    XrXirType type, const XrXirNominalType *binding, bool string_key);
+
+static XrXirStatus json_parameter(JsonProof *proof, JsonObligation *result,
+    uint32_t parameter, const XrXirNominalType *binding, bool string_key) {
+    if (binding) {
+        if (parameter >= binding->argument_count || !binding->arguments) return XR_XIR_BAD_STRUCTURE;
+        return json_require(proof, result, binding->arguments[parameter], NULL, string_key);
+    }
+    if (parameter >= result->span) return XR_XIR_BAD_STRUCTURE;
+    uint64_t bit = UINT64_C(1) << (parameter % 64);
+    uint64_t *word = &(string_key ? result->string_keys : result->parameters)[parameter / 64];
+    if (!(*word & bit)) {
+        *word |= bit;
+        proof->changed = true;
+    }
+    return XR_XIR_OK;
+}
+
+static XrXirStatus json_require(JsonProof *proof, JsonObligation *result,
+    XrXirType type, const XrXirNominalType *binding, bool string_key) {
+    XrXirStatus step = constraint_step(&proof->budget);
+    if (step != XR_XIR_OK) return step;
+    uint32_t id = (uint32_t)type;
+    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
+        return json_parameter(proof, result, id - XR_XIR_TYPE_PARAMETER_BASE, binding, string_key);
+    if (string_key) return type == XR_XIR_STRING ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    if (type == XR_XIR_BOOL || type == XR_XIR_STRING || type == XR_XIR_JSON_VALUE ||
+        xr_xir_type_is_number(type)) return XR_XIR_OK;
+    const XrXirTypeNode *node = xr_xir_type_node(proof->environment->types, type);
+    if (type == XR_XIR_RUNE)
+        return (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
+    if (!node) return XR_XIR_BAD_TYPE;
+    JsonObligation *child = &proof->nodes[id - XR_XIR_CONSTRUCTED_TYPE_BASE];
+    if (!child->reached) {
+        child->reached = true;
+        proof->reachable[proof->count++] = id - XR_XIR_CONSTRUCTED_TYPE_BASE;
+        proof->changed = true;
+    }
+    for (uint32_t parameter = 0; parameter < child->span; ++parameter) {
+        XrXirStatus status = constraint_step(&proof->budget);
+        if (status != XR_XIR_OK) return status;
+        uint64_t bit = UINT64_C(1) << (parameter % 64);
+        if (child->parameters[parameter / 64] & bit) {
+            status = json_parameter(proof, result, parameter, binding, false);
+            if (status != XR_XIR_OK) return status;
+        }
+        if (child->string_keys[parameter / 64] & bit) {
+            status = json_parameter(proof, result, parameter, binding, true);
+            if (status != XR_XIR_OK) return status;
+        }
+    }
+    return XR_XIR_OK;
+}
+
+static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirType type) {
+    XrXirTypeDescription description;
+    const XrXirTypes *types = proof->environment->types;
+    XrXirStatus status = xr_xir_compile_type_description(proof->work, types, type, &description);
+    if (status != XR_XIR_OK) return status;
+    const XrXirNominalDeclaration *declaration = description.definition;
+    const XrXirNominalIdentity *identity = description.identity;
+    uint32_t flags = declaration ? declaration->flags : identity->flags;
+    uint32_t native = declaration ? declaration->native.native_id : identity->native.native_id;
+    bool project_public_fields = (flags & XR_XIR_NOMINAL_DERIVE_JSON) &&
+        !(proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE);
+    if (description.nominal_kind == XR_XIR_NOMINAL_ENUM)
+        return constraint_equal_enum(types, description.node, &proof->budget);
+    if (native) return XR_XIR_BAD_TYPE;
+    if (description.nominal_kind == XR_XIR_NOMINAL_CLASS) {
+        if (!(flags & XR_XIR_NOMINAL_DERIVE_JSON)) return XR_XIR_BAD_TYPE;
+        /* Constructor eligibility must be proven independently of field reads. */
+        if (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) return XR_XIR_UNSUPPORTED;
+    } else if (description.nominal_kind != XR_XIR_NOMINAL_STRUCT) return XR_XIR_BAD_TYPE;
+    if (description.nominal_kind == XR_XIR_NOMINAL_STRUCT &&
+        (flags & XR_XIR_NOMINAL_MODULE_LITERAL) &&
+        (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE)) return XR_XIR_UNSUPPORTED;
+
+    const XrXirNominalType *instance = description.instance;
+    uint32_t arity = declaration ? declaration->parameter_count : identity->arity;
+    if (instance->argument_count != arity || (!!instance->arguments != !!arity))
+        return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t field = 0; field < description.field_count; ++field) {
+        status = constraint_step(&proof->budget);
+        if (status != XR_XIR_OK) return status;
+        XrXirFieldDescription member;
+        status = xr_xir_compile_description_field(proof->work, &description, field, &member);
+        if (status != XR_XIR_OK) return status;
+        if (member.flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) {
+            if (project_public_fields) continue;
+            return XR_XIR_UNSUPPORTED;
+        }
+        if (declaration && member.resolved) {
+            XirTypeMatchRead match = {types, types, instance->arguments, arity,
+                member.template_type, member.type, proof->read};
+            status = xir_type_match_read_metered(proof->work, &match,
+                proof->environment->control, NULL, NULL, &proof->budget.remaining);
+            if (status != XR_XIR_OK) return status;
+        }
+        status = member.resolved ? json_require(proof, result, member.type, NULL, false) :
+            json_require(proof, result, member.template_type, instance, false);
+        if (status != XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
+}
+
+static XrXirStatus json_shape_step(void *context) {
+    return constraint_step(context);
+}
+
+static XrXirStatus json_node(JsonProof *proof, uint32_t index) {
+    JsonObligation *result = &proof->nodes[index];
+    const XrXirTypes *types = proof->environment->types;
+    const XrXirTypeNode *node = &types->nodes[index];
+    XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index);
+    switch (node->kind) {
+    case XR_XIR_TYPE_NULLABLE:
+    case XR_XIR_TYPE_ARRAY:
+        return json_require(proof, result, node->element, NULL, false);
+    case XR_XIR_TYPE_SET:
+        if (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) return XR_XIR_BAD_TYPE;
+        return json_require(proof, result, node->element, NULL, false);
+    case XR_XIR_TYPE_MAP: {
+        XrXirStatus status = json_require(proof, result, node->element, NULL, true);
+        return status == XR_XIR_OK ? json_require(proof, result, node->result, NULL, false) : status;
+    }
+    case XR_XIR_TYPE_NOMINAL:
+        return json_nominal(proof, result, type);
+    case XR_XIR_TYPE_TUPLE:
+    case XR_XIR_TYPE_DATA_UNION:
+        if (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) return XR_XIR_BAD_TYPE;
+        if (!node->parameter_count || !node->parameters) return XR_XIR_BAD_STRUCTURE;
+        if (node->kind == XR_XIR_TYPE_DATA_UNION && !result->union_checked) {
+            XrXirStatus status = xir_data_union_shape_metered(types, type, json_shape_step, &proof->budget);
+            if (status != XR_XIR_OK) return status;
+            result->union_checked = true;
+        }
+        for (uint32_t p = 0; p < node->parameter_count; ++p) {
+            XrXirStatus status = json_require(proof, result, node->parameters[p].type, NULL, false);
+            if (status != XR_XIR_OK) return status;
+        }
+        return XR_XIR_OK;
+    default:
+        return XR_XIR_BAD_TYPE;
+    }
+}
+
+static XrXirStatus json_bound_parameter(const XrXirConstraintEnvironment *environment,
+    uint32_t parameter, uint32_t required) {
+    const XrXirConstraint *fact = constraint_fact(environment, parameter);
+    return fact && (fact->markers & required) == required ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+
+static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment, XrXirType type,
+    uint32_t required, const XrXirCompileContext *work, XirReadScratch *read) {
+    if (!xir_compile_context_valid(work)) return XR_XIR_BAD_STRUCTURE;
+    JsonProof proof = {.environment=environment, .work=work, .read=read, .required=required,
+        .budget={work->limits.instructions, 0, environment->control}};
+    XrXirStatus status = constraint_step(&proof.budget);
+    if (status != XR_XIR_OK) return status;
+    const XrXirTypes *types = environment->types;
+    uint32_t id = (uint32_t)type;
+    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
+        return json_bound_parameter(environment, id - XR_XIR_TYPE_PARAMETER_BASE, required);
+    if (!xr_xir_type_node(types, type)) return json_require(&proof, NULL, type, NULL, false);
+    uint64_t bytes = (uint64_t)types->count * (sizeof(*proof.nodes) + sizeof(*proof.reachable));
+    for (uint32_t i = 0; i < types->count; ++i) {
+        status = constraint_step(&proof.budget);
+        if (status != XR_XIR_OK) return status;
+        if (types->nodes[i].parameter_span > XR_XIR_TYPE_PARAMETER_LIMIT - XR_XIR_TYPE_PARAMETER_BASE)
+            return XR_XIR_BAD_STRUCTURE;
+        uint64_t extra = (((uint64_t)types->nodes[i].parameter_span + 63) / 64) * 2 * sizeof(uint64_t);
+        if (extra > UINT64_MAX - bytes) return XR_XIR_BUDGET;
+        bytes += extra;
+    }
+    if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
+    proof.nodes = xir_read_scratch_alloc(work, read, (size_t)bytes, true, &status);
+    if (!proof.nodes) return status;
+    uint64_t *words = (uint64_t *)(proof.nodes + types->count);
+    for (uint32_t i = 0; i < types->count; ++i) {
+        status = constraint_step(&proof.budget);
+        if (status != XR_XIR_OK) {
+            xir_read_scratch_release(read, proof.nodes);
+            return status;
+        }
+        proof.nodes[i].span = types->nodes[i].parameter_span;
+        proof.nodes[i].parameters = words;
+        size_t count = (size_t)(((uint64_t)proof.nodes[i].span + 63) / 64);
+        proof.nodes[i].string_keys = words + count;
+        words += 2 * count;
+    }
+    proof.reachable = (uint32_t *)words;
+    uint32_t root_index = id - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    JsonObligation *root = &proof.nodes[root_index];
+    proof.reachable[proof.count++] = root_index;
+    root->reached = true;
+    do {
+        proof.changed = false;
+        /* Follow newly discovered children in this pass, then return their
+         * obligations to parents. Shared and recursive graphs may need another pass. */
+        for (uint32_t i = 0; i < proof.count && status == XR_XIR_OK; ++i) {
+            status = constraint_step(&proof.budget);
+            if (status == XR_XIR_OK) status = json_node(&proof, proof.reachable[i]);
+        }
+        for (uint32_t end = proof.count; end > 0 && status == XR_XIR_OK; --end) {
+            status = constraint_step(&proof.budget);
+            if (status == XR_XIR_OK) status = json_node(&proof, proof.reachable[end - 1]);
+        }
+    } while (proof.changed && status == XR_XIR_OK);
+    for (uint32_t p = 0; p < root->span && status == XR_XIR_OK; ++p) {
+        status = constraint_step(&proof.budget);
+        if (status != XR_XIR_OK) break;
+        if (root->string_keys[p / 64] & (UINT64_C(1) << (p % 64))) {
+            status = XR_XIR_BAD_TYPE;
+            break;
+        }
+        if (root->parameters[p / 64] & (UINT64_C(1) << (p % 64)))
+            status = json_bound_parameter(environment, p, required);
+    }
+    xir_read_scratch_release(read, proof.nodes);
+    return status;
+}
+
 static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environment,
     XrXirType type,uint32_t required,const XrXirCompileContext *work,XirReadScratch *read);
 #include "xxir_tuple_sendable.inc.c"
@@ -145,6 +406,13 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
     XrXirType type, uint32_t required, const XrXirCompileContext *work,XirReadScratch *read) {
     const XrXirTypes *types = environment->types;
     if (required & ~XR_XIR_CONSTRAINT_MASK) return XR_XIR_BAD_TYPE;
+    uint32_t json = required & (XR_XIR_CONSTRAINT_JSON_ENCODABLE | XR_XIR_CONSTRAINT_JSON_DECODABLE);
+    if (json) {
+        XrXirStatus status = constraint_json(environment, type, json, work, read);
+        if (status != XR_XIR_OK) return status;
+        required &= ~json;
+        if (!required) return XR_XIR_OK;
+    }
     const XrXirTypeNode *expression=xr_xir_type_node(types,type);
     if (expression && expression->kind==XR_XIR_TYPE_DATA_UNION) {
         if(required & ~XR_XIR_CONSTRAINT_SENDABLE)return XR_XIR_BAD_TYPE;

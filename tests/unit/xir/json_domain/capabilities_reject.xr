@@ -1,0 +1,5 @@
+struct Envelope { values: Set<i64> }
+
+fn decodes<T>() -> i64 where T: JSON.Decodable { return 23 }
+
+print(decodes<Envelope>())

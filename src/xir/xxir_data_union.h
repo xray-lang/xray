@@ -14,6 +14,10 @@ typedef struct XrXirDataUnion {
 /* Bounded first carrier: scalar/string atoms, closed and nonrecursive. */
 XR_FUNC bool xr_xir_data_union_atom(XrXirType);
 XR_FUNC bool xr_xir_data_union_shape(const XrXirTypes *,XrXirType);
+/* The metered walk stops when the caller reports a budget or cancellation status. */
+typedef XrXirStatus (*XirDataUnionShapeStep)(void *context);
+XR_FUNC XrXirStatus xir_data_union_shape_metered(const XrXirTypes *, XrXirType,
+    XirDataUnionShapeStep step, void *context);
 XR_FUNC bool xr_xir_data_union_contains(const XrXirTypes *,XrXirType,XrXirType);
 /* Ordinal of an exact member, i.e. the synthesized enum's variant index. */
 XR_FUNC bool xr_xir_data_union_member_index(const XrXirTypes *,XrXirType,XrXirType,uint32_t *);

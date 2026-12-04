@@ -116,6 +116,10 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
     XrGenericParam **parameters = source_type_parameters(ctx,&count);
     for (int p = 0; p < count; ++p)
         if (source_text_same(ctx, NULL, parameters[p]->name, name)) return 0;
+    if (source_text_same(ctx, NULL, name, "JSON.Encodable"))
+        return source_json_namespace_available(ctx) ? XR_XIR_CONSTRAINT_JSON_ENCODABLE : 0;
+    if (source_text_same(ctx, NULL, name, "JSON.Decodable"))
+        return source_json_namespace_available(ctx) ? XR_XIR_CONSTRAINT_JSON_DECODABLE : 0;
 #define XR_XIR_PREDICATE_VALUE_EQUAL XR_XIR_CONSTRAINT_EQUAL
 #define XR_XIR_PREDICATE_ATOMIC_VALUE XR_XIR_CONSTRAINT_ATOMIC_VALUE
 #define XR_XIR_PREDICATE_ATOMIC_NUMBER XR_XIR_CONSTRAINT_ATOMIC_NUMBER

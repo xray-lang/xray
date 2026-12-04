@@ -28,6 +28,10 @@ typedef struct XirTypeMatchRead {
 XR_FUNC XrXirStatus xir_type_match_read(const XrXirCompileContext *context,const XirTypeMatchRead *request);
 /* The declaration reader borrows the current request and finite work counter;
  * no cancellation state or matching fact survives the synchronous call. */
+/* Several projections in one proof debit the same remaining work. */
+XR_FUNC XrXirStatus xir_type_match_read_metered(const XrXirCompileContext *context,
+    const XirTypeMatchRead *request,XrCompileRequestControl *control,
+    void *owner,XrXirNominalMatch nominal_match,uint64_t *remaining);
 XR_FUNC XrXirStatus xir_type_match_read_controlled(const XrXirCompileContext *context,
     const XirTypeMatchRead *request,XrCompileRequestControl *control,
     void *owner,XrXirNominalMatch nominal_match);

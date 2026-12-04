@@ -24,6 +24,8 @@ typedef struct XrXirNominalField {
 /* CLASS FINAL is a declaration fact, not inferred from carrier kind. A parent
  * edge belongs to the same complete owned declaration table as its child. */
 #define XR_XIR_NOMINAL_FINAL 1u
+/* Opt-in metadata grants neither constructor nor field access. */
+#define XR_XIR_NOMINAL_DERIVE_JSON (1u << 8)
 /* An explicit struct initializer limits field literals to its declaring module.
  * Calls retain their own constructor permissions; this flag grants none. */
 #define XR_XIR_NOMINAL_MODULE_LITERAL 2u

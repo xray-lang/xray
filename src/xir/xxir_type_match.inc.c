@@ -322,15 +322,23 @@ XR_FUNC XrXirStatus xir_type_match_read(const XrXirCompileContext *context,const
     XrXirStatus status=type_match_run(context,request,&scratch);
     type_match_scratch_free(&scratch,request->memory);return status;
 }
+XR_FUNC XrXirStatus xir_type_match_read_metered(const XrXirCompileContext *context,
+    const XirTypeMatchRead *request,XrCompileRequestControl *control,
+    void *owner,XrXirNominalMatch nominal_match,uint64_t *remaining) {
+    if(!xir_compile_context_valid(context) || !request || !remaining)return XR_XIR_BAD_STRUCTURE;
+    XrXirTypeMatchScratch scratch={context->resources,NULL};
+    TypeMatchControl receiving={*remaining,control};
+    XrXirStatus status=xir_receive_poll(control);
+    if(status==XR_XIR_OK)status=type_match_run_mode(context,request,&scratch,false,owner,nominal_match,&receiving);
+    *remaining=receiving.remaining;
+    type_match_scratch_free(&scratch,request->memory);return status;
+}
 XR_FUNC XrXirStatus xir_type_match_read_controlled(const XrXirCompileContext *context,
     const XirTypeMatchRead *request,XrCompileRequestControl *control,
     void *owner,XrXirNominalMatch nominal_match) {
-    if(!xir_compile_context_valid(context) || !request)return XR_XIR_BAD_STRUCTURE;
-    XrXirTypeMatchScratch scratch={context->resources,NULL};
-    TypeMatchControl receiving={context->limits.instructions,control};
-    XrXirStatus status=xir_receive_poll(control);
-    if(status==XR_XIR_OK)status=type_match_run_mode(context,request,&scratch,false,owner,nominal_match,&receiving);
-    type_match_scratch_free(&scratch,request->memory);return status;
+    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
+    uint64_t remaining=context->limits.instructions;
+    return xir_type_match_read_metered(context,request,control,owner,nominal_match,&remaining);
 }
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches(const XrXirCompileContext *compile_context, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
