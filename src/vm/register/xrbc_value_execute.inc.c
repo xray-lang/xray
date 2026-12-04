@@ -1270,7 +1270,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         if (home->module_array_slot) {
             const XrtModuleAccess *slot = &stack->module_accesses[(size_t)(home->module_array_slot - 1) * 2 + 1];
             XrRbcRegister *borrow = rbc_value_register(stack, activation, access.result);
-            if (!borrow || operand->state_ref != slot || (*slot->flags & slot->required_flags) != slot->required_flags)
+            if (!borrow || operand->state_ref != slot || !xrt_module_reference_ready(slot->reference))
                 return XRT_MANAGED_ARGUMENT;
             memcpy(&borrow->array, slot->payload, sizeof(borrow->array));
             return XRT_MANAGED_OK;
@@ -1304,7 +1304,7 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     status=xrt_module_construct(operand->state,access.index,value,&created);
     if (status==XRT_MANAGED_OK) {
         XrtModuleAccess *cache=&stack->module_accesses[(size_t)access.index*2];
-        status=xrt_module_reference_cache(created,cache);
+        status=xrt_module_reference_access(created,cache);
         XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
         if (status==XRT_MANAGED_OK && !result) status=XRT_MANAGED_ARGUMENT;
         if (status==XRT_MANAGED_OK) result->state_ref=cache;

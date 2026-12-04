@@ -98,6 +98,10 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *, ui
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *, uint32_t first,
     const void *values, size_t value_size);
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);
+/* A worker may test immutable reference readiness while the owner initializes
+ * other bindings. A successful check acquires the whole group. Mutable
+ * references remain exclusive to the state owner. */
+XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *);
 XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *, const void **value);
 /* The destination is stable registered owning storage, or an owner synchronously
  * retired before any nonlocal failure. Its leaves start NULL. Failure preserves
@@ -116,22 +120,21 @@ XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *, const void *value);
 typedef struct XrtModuleAccess {
     XrtModuleRef *reference;
     void *payload;
-    const uint8_t *flags;
-    uint8_t required_flags;
     size_t size, alignment;
     uint32_t type;
     XrtValueKind kind;
     bool is_mutable;
 } XrtModuleAccess;
-/* Cache queries read metadata only. A scalar access checks required_flags at
- * the actual guest instruction before dereferencing payload. Ordinary owned
+/* Cache queries read metadata only. A scalar access checks reference readiness
+ * at the actual guest instruction before dereferencing payload. Ordinary owned
  * reads use xrt_module_copy to obtain an independent snapshot.
  * Managed writes always use the transactional replace operation. */
-XRAY_API XrtModuleStatus xrt_module_cache(const XrtModuleState *, uint32_t slot, XrtModuleAccess *);
-XRAY_API XrtModuleStatus xrt_module_reference_cache(const XrtModuleRef *, XrtModuleAccess *);
-/* Clear pending construction in reverse order, then successful publications
- * in reverse publication order. It allocates nothing and is valid after root
- * String draining, normal return, failure, cancellation or longjmp. */
+XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *, uint32_t slot, XrtModuleAccess *);
+XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtModuleAccess *);
+/* After worker borrows have drained, clear pending construction in reverse
+ * order, then successful publications in reverse publication order. It
+ * allocates nothing and is valid after root String draining, normal return,
+ * failure, cancellation or longjmp. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
 XRAY_API void xrt_module_require(XrtModuleStatus, uint32_t source_id);
 #ifdef __cplusplus

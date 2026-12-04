@@ -111,7 +111,7 @@ static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcSt
         if (!rbc_value_scalar(origin.activation->code,function,origin.value,XR_RBC_STATE_REF)) return XRT_MANAGED_ARGUMENT;
         const XrtModuleAccess *state=reference->state_ref;
         if (!state || state->kind!=XRT_VALUE_I64 || !state->is_mutable) return XRT_MANAGED_ARGUMENT;
-        if ((*state->flags & state->required_flags)!=state->required_flags) xrt_module_uninitialized(source);
+        xr_rbc_state_ready(state, source);
         if (read) memcpy(&value->bits,state->payload,sizeof(value->bits));
         else memcpy(state->payload,&value->bits,sizeof(value->bits));
     }
