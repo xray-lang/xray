@@ -58,8 +58,8 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     XrLirLowered lowered = {0};
     XrLirCOutput output = {0};
     XrLirSuspendReport report = {0};
-    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered,
-        xr_cli_opt_bool(&inv->options, "verbose") ? &report : NULL);
+    bool verbose = xr_cli_opt_bool(&inv->options, "verbose") || (inv->ctx && inv->ctx->verbose);
+    int result = xr_cli_lir_compile_with_report(input, &resources, &lowered, verbose ? &report : NULL);
     if (report.collected) {
         uint32_t potential = report.may_suspend + report.unresolved + report.unavailable;
         fprintf(stderr, "Closed function suspension (source facts): potentially_suspending=%u/%u "
@@ -82,7 +82,6 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
             result = xr_cli_lir_publish(resources, destination, output.bytes, output.length, false);
         } else {
             const char *compiler = xr_cli_opt_string(&inv->options, "cc", NULL);
-            bool verbose = xr_cli_opt_bool(&inv->options, "verbose") || (inv->ctx && inv->ctx->verbose);
             XrCliNativeOptions options = {compiler, NULL, verbose};
             result = xr_cli_lir_native(resources, &options, output.bytes, output.length, destination);
         }

@@ -1,8 +1,12 @@
-foreach(suite IN ITEMS json_syntax json_numbers)
+foreach(suite IN ITEMS json_syntax json_numbers json_quote json_unquote)
+    set(fixtures "${CMAKE_CURRENT_LIST_DIR}/${suite}")
+    if(suite STREQUAL "json_numbers")
+        list(APPEND fixtures "${CMAKE_CURRENT_LIST_DIR}/json_float_encoding")
+    endif()
     add_test(NAME test_stdlib_${suite}
         COMMAND ${XRAY_PYTHON} -B -X utf8
             "${CMAKE_CURRENT_LIST_DIR}/test_stdlib_json_module.py"
-            "$<TARGET_FILE:xray>" "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/${suite}")
+            "$<TARGET_FILE:xray>" "${PROJECT_SOURCE_DIR}" ${fixtures})
     set_tests_properties(test_stdlib_${suite} PROPERTIES
         TIMEOUT 150 LABELS "stdlib;json;native")
 endforeach()

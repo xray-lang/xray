@@ -1,0 +1,7 @@
+import {jsonUnquote} from "./json/string-decoding"
+
+for (text in ["", "x", "\"", "\"abc", "\"a\"b\"", " \"a\"", "\"a\" ",
+    "\"\\x41\"", "\"\\u000\"", "\"\\u0g00\"", "\"\\uDC00\"", "\"\\uD800\"",
+    "\"\\uD800\\u0041\"", "\"\\uD800\\uD800\"", "\"bare\nnewline\""]) {
+    print(jsonUnquote(text) == null)
+}

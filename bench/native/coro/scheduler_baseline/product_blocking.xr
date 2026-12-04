@@ -1,0 +1,28 @@
+import { File, exists } from io
+import time
+import path
+
+fn blocking() -> i64 {
+    const entered = File.openWrite(path.from("entered"), false)!
+    entered.close()
+    var opened = File.open(path.from("data.fifo"))
+    if (opened == null) { return -1 }
+    var file = opened!
+    file.close()
+    return 41
+}
+
+fn unrelated() -> i64 {
+    while (!exists(path.from("observe"))) { time.sleep(1) }
+    const progress = File.openWrite(path.from("progress"), false)!
+    progress.close()
+    return 1
+}
+
+fn run() {
+    const first = go blocking()
+    const other = go unrelated()
+    print(await first + await other)
+}
+
+run()

@@ -95,9 +95,10 @@ def assert_hosted_task_step_rejected(args, work):
                "--hosted-root", "main"]
     result = proc.run(command, cwd=work, timeout=30)
     assert result.returncode == 1 and not result.timed_out and not result.stdout, result.combined_text()
-    assert result.stderr == (
-        b"C emission: C entry requires a synchronous root driver for the selected task step\n"
-    ) and not generated.exists(), result.combined_text()
+    # The fixture driver writes through the host's text-mode stderr.
+    expected = ("C emission: C entry requires a synchronous root driver for the selected task step"
+                + os.linesep).encode("utf-8")
+    assert result.stderr == expected and not generated.exists(), repr(result.stderr)
 
 
 def main():

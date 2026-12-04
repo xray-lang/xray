@@ -212,6 +212,12 @@
       "raw_sha256": "17012d55f7022726163e2c2057371b0ceaa52631886c99d13d6f2d7cf5245ae0",
       "lf_sha256": "17012d55f7022726163e2c2057371b0ceaa52631886c99d13d6f2d7cf5245ae0",
       "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
+    },
+    "stdlib/types/channel.xr": {
+      "snapshot": "frozen_derivation_inputs/stdlib/types/channel.xr.input",
+      "raw_sha256": "ff2be02bcc28be44f7927b746d316eec7fef4e815f2693207ef07176bbbf1284",
+      "lf_sha256": "ff2be02bcc28be44f7927b746d316eec7fef4e815f2693207ef07176bbbf1284",
+      "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
     }
   }
 }
