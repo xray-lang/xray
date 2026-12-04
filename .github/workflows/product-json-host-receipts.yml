@@ -2,7 +2,7 @@ name: macOS full JSON product receipts
 
 on:
   push:
-    branches: [probe/product-json-full-macos-87dc4e37]
+    branches: [probe/product-json-full-macos-ca17bae0]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 env:
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
-  PRODUCT_SHA: 87dc4e376a3413a7cfd8c7184f9eb3afdd056243
+  PRODUCT_SHA: ca17bae0f09ca6a3912a2011971aabb3ce4fbe13
 
 jobs:
   measure:
