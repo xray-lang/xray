@@ -613,6 +613,8 @@ static XrtManagedStatus multi_prepare(XrtSingleScheduler *s) {
         "a MULTI runtime starts on a thread bound to its execution");
     if (!s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
     if (s->fault != XRT_MANAGED_OK) return s->fault;
+    XrtManagedStatus shared = xrt_native_values_share(s->values);
+    if (shared != XRT_MANAGED_OK) return shared;
     /* The runtime is the execution's own machinery, like its thread stacks:
      * starting it charges nothing to the guest's managed budget. */
     XrtMultiRuntime *m = xr_calloc(1, sizeof(*m));

@@ -36,6 +36,8 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* Builds the descriptor families every runner reads before a second runner starts. */
+XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the existing Root's metadata handle storage and billing together. Both
  * outputs stay empty on failure. The caller stops execution if a query retains
  * a handle. A local implicit execution cannot borrow this owner. */

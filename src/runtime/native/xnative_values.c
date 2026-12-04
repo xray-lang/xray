@@ -66,8 +66,10 @@ struct XrtNativeValues {
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
     XrtValuePlan *channel_i64, *channel_string;
-    NativeEnvironmentImage *images;
-    NativeEnvironmentType *environments;
+    /* Runners share these caches: entries are published whole, never removed
+     * before retirement. */
+    _Atomic(NativeEnvironmentImage *) images;
+    _Atomic(NativeEnvironmentType *) environments;
     XrtModuleState *state;
     const XrtValueImage *state_image;
     XrOsFileMetadataOwner metadata;
@@ -111,6 +113,8 @@ static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBilling
     struct XrtNativeValues *values = memory;
     *values = (struct XrtNativeValues){.billing=billing};
     atomic_init(&values->literals.tables, NULL);
+    atomic_init(&values->images, NULL);
+    atomic_init(&values->environments, NULL);
     owner->managed = values;
     return XRT_MANAGED_OK;
 }
@@ -152,7 +156,9 @@ XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, Xrt
 XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
     return native_values_accepts_work(owner) &&
         (!owner->managed || (!owner->managed->root && !owner->managed->backings.string &&
-            !owner->managed->images && !owner->managed->environments && !owner->managed->directories &&
+            !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
+            !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
+            !owner->managed->directories &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
 XR_FUNC XrtHostDirectory **xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
@@ -239,12 +245,23 @@ XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *
     root->managed->state_image = image;
     xrt_native_values_share_literals_with_state(root, state);
 }
+static NativeEnvironmentImage *find_environment_image(NativeEnvironmentImage *image,
+    const XrtValueImage *source, XrtManagedLease code) {
+    while (image && (image->source != source || image->code.context != code.context ||
+        image->code.retain != code.retain || image->code.drop != code.drop)) image = image->next;
+    return image;
+}
+static void native_image_free(struct XrtNativeValues *values, NativeEnvironmentImage *image) {
+    XrtManagedLease code = image->code;
+    xrt_value_image_drop(&image->plans);
+    xrt_managed_metadata_free(values->billing,image,sizeof(*image));
+    if (code.context) code.drop(code.context);
+}
 static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
     const XrtValueImage *source, XrtManagedLease code, const XrtValueImagePlans **output) {
     if (!source || (code.context ? !code.retain || !code.drop : code.retain || code.drop)) return XRT_MANAGED_ARGUMENT;
-    NativeEnvironmentImage *image = values->images;
-    while (image && (image->source != source || image->code.context != code.context ||
-        image->code.retain != code.retain || image->code.drop != code.drop)) image = image->next;
+    NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
+    NativeEnvironmentImage *image = find_environment_image(head, source, code);
     if (!image) {
         void *memory = NULL;
         XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing,sizeof(*image),&memory);
@@ -261,10 +278,20 @@ static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
             if (retained) code.drop(code.context);
             return status;
         }
-        /* A checked caller can continue after preparation fails. Publish
-         * only complete cache entries so a later attempt can bind normally. */
-        image->next = values->images;
-        values->images = image;
+        /* A checked caller can continue after preparation fails, and runners
+         * can bind one image at once: publish only complete entries, and keep
+         * the first one published. */
+        NativeEnvironmentImage *existing = NULL;
+        do {
+            existing = find_environment_image(head, source, code);
+            if (existing) break;
+            image->next = head;
+        } while (!atomic_compare_exchange_weak_explicit(&values->images, &head, image,
+            memory_order_acq_rel, memory_order_acquire));
+        if (existing) {
+            native_image_free(values, image);
+            image = existing;
+        }
     }
     *output = image->plans;
     return XRT_MANAGED_OK;
@@ -867,19 +894,38 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
         status = xrt_class_array_field_push_string(&access, frame, workspace, types, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
+    while (type && type->plan != plan) type = type->next;
+    return type;
+}
 static XrtManagedStatus native_environment_type(struct XrtNativeValues *values,
     const XrtValuePlan *plan, const XrtCaptureType **output) {
-    NativeEnvironmentType *type = values->environments;
-    while (type && type->plan != plan) type = type->next;
+    NativeEnvironmentType *head = atomic_load_explicit(&values->environments, memory_order_acquire);
+    NativeEnvironmentType *type = find_environment_type(head, plan);
     if (!type) {
         void *memory = NULL;
         XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing,sizeof(*type),&memory);
         if (status != XRT_MANAGED_OK) return status;
         type = memory;
-        *type = (NativeEnvironmentType){.next=values->environments,.plan=plan};
-        values->environments = type;
+        *type = (NativeEnvironmentType){.plan=plan};
         status = xrt_capture_type_new(values->billing,plan,&type->capture);
-        if (status != XRT_MANAGED_OK) return status;
+        if (status != XRT_MANAGED_OK) {
+            xrt_managed_metadata_free(values->billing,type,sizeof(*type));
+            return status;
+        }
+        /* As with images: only a complete entry is published, the first wins. */
+        NativeEnvironmentType *existing = NULL;
+        do {
+            existing = find_environment_type(head, plan);
+            if (existing) break;
+            type->next = head;
+        } while (!atomic_compare_exchange_weak_explicit(&values->environments, &head, type,
+            memory_order_acq_rel, memory_order_acquire));
+        if (existing) {
+            xrt_capture_type_drop(&type->capture);
+            xrt_managed_metadata_free(values->billing,type,sizeof(*type));
+            type = existing;
+        }
     }
     *output = type->capture;
     return XRT_MANAGED_OK;
@@ -1491,6 +1537,21 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
 #include "xnative_values_atomic.inc.c"
 #include "xnative_values_channel.inc.c"
 
+/* Every MULTI runner reads the execution's value root. Its fixed descriptor
+ * families are built here, before the first runner starts, and nothing
+ * writes them again until retirement: the paths that build them on first use
+ * then only find them built. */
+XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *owner) {
+    const XrtBackingTypes *backings = NULL;
+    const XrtChannelTypes *channels = NULL, *string_channels = NULL;
+    XrtValuePlan *element = NULL, *string_element = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(owner, &backings);
+    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, false, &channels, &element);
+    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, true, &string_channels, &string_element);
+    if (status == XRT_MANAGED_OK) status = native_atomic_cell_ops(owner->managed);
+    return status;
+}
+
 XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry, XrtBillingOwner *billing) {
     NativeLiteralTable *table = atomic_exchange_explicit(&registry->tables, NULL, memory_order_acquire);
     while (table) {
@@ -1507,19 +1568,18 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_literal_registry_dispose(&values->literals, values->billing);
     XrtManagedStatus status = xrt_managed_root_destroy(&values->root);
     XR_CHECK(status == XRT_MANAGED_OK, "execution retirement runs outside every managed mutation");
-    while (values->environments) {
-        NativeEnvironmentType *type = values->environments;
-        values->environments = type->next;
+    for (NativeEnvironmentType *type = atomic_exchange_explicit(&values->environments, NULL, memory_order_acquire);
+        type;) {
+        NativeEnvironmentType *next = type->next;
         xrt_capture_type_drop(&type->capture);
         xrt_managed_metadata_free(values->billing,type,sizeof(*type));
+        type = next;
     }
-    while (values->images) {
-        NativeEnvironmentImage *image = values->images;
-        values->images = image->next;
-        XrtManagedLease code = image->code;
-        xrt_value_image_drop(&image->plans);
-        xrt_managed_metadata_free(values->billing,image,sizeof(*image));
-        if (code.context) code.drop(code.context);
+    for (NativeEnvironmentImage *image = atomic_exchange_explicit(&values->images, NULL, memory_order_acquire);
+        image;) {
+        NativeEnvironmentImage *next = image->next;
+        native_image_free(values, image);
+        image = next;
     }
     xrt_channel_types_drop(&values->channels);
     xrt_managed_ops_drop(values->atomic_cell_ops);
