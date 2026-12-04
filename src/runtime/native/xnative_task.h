@@ -101,20 +101,54 @@ struct XrtScheduler {
  * had. Lock order: scheduler, then channel queue, then billing; a thread
  * holding a channel queue never takes this lock. */
 typedef struct XrtMultiRuntime XrtMultiRuntime;
-XR_FUNC void xrt_multi_lock(XrtMultiRuntime *);
-XR_FUNC void xrt_multi_unlock(XrtMultiRuntime *);
+/* The hold state of the scheduler lock, which the runtime record begins
+ * with. While solo, the thread that created the runtime is the only one
+ * that can reach it, so a hold only counts its depth; the hold becomes real
+ * before the first other thread starts. post_owed: the holder decided a
+ * host post, which it makes once it has let the lock go, since the foreign
+ * loop may take its own locks inside the post. */
+typedef struct XrtSchedHold {
+    uint32_t depth;
+    bool solo, post_owed;
+} XrtSchedHold;
+/* Every hold and release the inline solo count declines. */
+XR_FUNC void xrt_multi_lock_slow(XrtMultiRuntime *);
+XR_FUNC void xrt_multi_unlock_slow(XrtMultiRuntime *);
 XR_FUNC bool xrt_multi_lock_held(const XrtMultiRuntime *);
-static inline void xrt_sched_lock(const XrtScheduler *s) {
+static inline XrtSchedHold *xrt_multi_hold(const XrtMultiRuntime *m) {
+    return (XrtSchedHold *)(void *)m;
+}
+/* The runtime exists and no other thread can reach it. */
+static inline bool xrt_sched_solo(const XrtScheduler *s) {
+    return s->multi && xrt_multi_hold(s->multi)->solo;
+}
+static XR_AINLINE void xrt_multi_lock(XrtMultiRuntime *m) {
+    XrtSchedHold *h = xrt_multi_hold(m);
+    if (XR_LIKELY(h->solo && h->depth < UINT32_MAX)) ++h->depth;
+    else xrt_multi_lock_slow(m);
+}
+/* The outermost release of a hold that owes a host post makes the post. */
+static XR_AINLINE void xrt_multi_unlock(XrtMultiRuntime *m) {
+    XrtSchedHold *h = xrt_multi_hold(m);
+    if (XR_LIKELY(h->solo && h->depth && (h->depth > 1 || !h->post_owed))) --h->depth;
+    else xrt_multi_unlock_slow(m);
+}
+static XR_AINLINE void xrt_sched_lock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_lock(s->multi);
 }
-static inline void xrt_sched_unlock(const XrtScheduler *s) {
+static XR_AINLINE void xrt_sched_unlock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_unlock(s->multi);
 }
 XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
 /* Threads the runtime has started besides the entry thread: workers, spares
  * and the monitor. */
 XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);
-XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *);
+/* How deep this thread holds the scheduler lock. */
+static inline uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
+    if (!s || !s->multi) return 0;
+    const XrtSchedHold *h = xrt_multi_hold(s->multi);
+    return h->solo || xrt_multi_lock_held(s->multi) ? h->depth : 0;
+}
 XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
 /* Creates the runtime with requested_workers processors before guest code
  * runs. */

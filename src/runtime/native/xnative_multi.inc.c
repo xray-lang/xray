@@ -101,11 +101,12 @@ typedef struct XrtMultiWorker {
 struct XrtMainHost;
 
 struct XrtMultiRuntime {
-    /* The scheduler lock: 0 free, 1 held, 2 held while a thread may sleep
-     * for it. Contenders sleep on parked under park. */
+    /* First, for the inline holds. */
+    XrtSchedHold hold;
+    /* The scheduler lock word: 0 free, 1 held, 2 held while a thread may
+     * sleep for it. Contenders sleep on parked under park. */
     _Atomic(uint32_t) lock;
     _Atomic(uint64_t) owner;
-    uint32_t depth;
     xr_mutex_t park;
     xr_cond_t parked;
     /* Parked spare threads wait on spare, threads that want a processor
@@ -162,12 +163,10 @@ struct XrtMultiRuntime {
      * entry thread, it survives a failure that lands inside the drive. */
     bool loaned, failed, monitor_started, entry_serial;
 };
+_Static_assert(offsetof(XrtMultiRuntime, hold) == 0, "the inline holds find the hold state at the runtime record");
 
 static XR_THREAD_LOCAL bool multi_serial_held;
 static XR_THREAD_LOCAL XrtMultiWorker *multi_self;
-/* A host post this thread decided under the lock and makes once it has let
- * the lock go: the foreign loop may take its own locks inside the post. */
-static XR_THREAD_LOCAL XrtMultiRuntime *multi_post_owed;
 static void main_host_post(XrtMultiRuntime *);
 
 /* Holds are short: spin briefly before sleeping. A thread that sleeps
@@ -195,34 +194,50 @@ static void multi_unlock_word(XrtMultiRuntime *m) {
     xr_mutex_unlock(&m->park);
 }
 
-XR_FUNC void xrt_multi_lock(XrtMultiRuntime *m) {
+XR_FUNC void xrt_multi_lock_slow(XrtMultiRuntime *m) {
+    if (XR_LIKELY(m->hold.solo)) {
+        XR_CHECK(m->hold.depth < UINT32_MAX, "scheduler lock nesting stays bounded");
+        ++m->hold.depth;
+        return;
+    }
     uint64_t self = xr_thread_current_id();
     if (atomic_load_explicit(&m->owner, memory_order_relaxed) == self) {
-        XR_CHECK(m->depth < UINT32_MAX, "scheduler lock nesting stays bounded");
-        ++m->depth;
+        XR_CHECK(m->hold.depth < UINT32_MAX, "scheduler lock nesting stays bounded");
+        ++m->hold.depth;
         return;
     }
     multi_lock_word(m);
     atomic_store_explicit(&m->owner, self, memory_order_relaxed);
-    m->depth = 1;
+    m->hold.depth = 1;
 }
 
-XR_FUNC void xrt_multi_unlock(XrtMultiRuntime *m) {
-    XR_DCHECK(atomic_load_explicit(&m->owner, memory_order_relaxed) == xr_thread_current_id() && m->depth,
-        "only the holder releases the scheduler lock");
-    if (--m->depth) return;
-    atomic_store_explicit(&m->owner, 0, memory_order_relaxed);
-    multi_unlock_word(m);
-    if (XR_UNLIKELY(multi_post_owed == m)) main_host_post(m);
+XR_FUNC void xrt_multi_unlock_slow(XrtMultiRuntime *m) {
+    XR_DCHECK(xrt_multi_lock_held(m) && m->hold.depth, "only the holder releases the scheduler lock");
+    if (--m->hold.depth) return;
+    bool post = m->hold.post_owed;
+    m->hold.post_owed = false;
+    if (XR_UNLIKELY(!m->hold.solo)) {
+        atomic_store_explicit(&m->owner, 0, memory_order_relaxed);
+        multi_unlock_word(m);
+    }
+    if (XR_UNLIKELY(post)) main_host_post(m);
 }
 
 XR_FUNC bool xrt_multi_lock_held(const XrtMultiRuntime *m) {
-    return m && atomic_load_explicit(&m->owner, memory_order_relaxed) == xr_thread_current_id();
+    if (!m) return false;
+    return m->hold.solo ? m->hold.depth != 0 : atomic_load_explicit(&m->owner, memory_order_relaxed) == xr_thread_current_id();
 }
 
-XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
-    const XrtMultiRuntime *m = s ? s->multi : NULL;
-    return xrt_multi_lock_held(m) ? m->depth : 0;
+/* Under the lock, before a thread of the runtime starts: the solo hold
+ * takes the lock word, which nobody else can hold yet. */
+static void multi_leave_solo(XrtMultiRuntime *m) {
+    if (!m->hold.solo) return;
+    XR_CHECK(m->hold.depth, "a thread starts under the scheduler lock");
+    uint32_t free = 0;
+    XR_CHECK(atomic_compare_exchange_strong_explicit(&m->lock, &free, 1u, memory_order_acquire,
+        memory_order_relaxed), "nobody holds the lock of a solo runtime");
+    atomic_store_explicit(&m->owner, xr_thread_current_id(), memory_order_relaxed);
+    m->hold.solo = false;
 }
 
 /* Called only at a failure landing on the thread that unwound. */
@@ -232,9 +247,9 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *s, uint32_t depth) {
         XR_CHECK(!depth, "a landing never loses the scheduler hold it entered with");
         return;
     }
-    XR_CHECK(m->depth >= depth, "a landing never regains a released scheduler hold");
-    if (m->depth == depth) return;
-    m->depth = depth ? depth : 1;
+    XR_CHECK(m->hold.depth >= depth, "a landing never regains a released scheduler hold");
+    if (m->hold.depth == depth) return;
+    m->hold.depth = depth ? depth : 1;
     if (!depth) xrt_multi_unlock(m);
 }
 
@@ -244,22 +259,23 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *s, uint32_t depth) {
  * falls between the waiter's check and its sleep. Callers wait in loops:
  * a post this thread owes the host loop goes out instead of the wait. */
 static void multi_wait(XrtMultiRuntime *m, xr_cond_t *cond, uint64_t timeout_ns) {
-    XR_CHECK(m->depth == 1, "a runner waits only at its outermost scheduler hold");
-    if (XR_UNLIKELY(multi_post_owed == m)) {
+    XR_CHECK(m->hold.depth == 1, "a runner waits only at its outermost scheduler hold");
+    XR_CHECK(!m->hold.solo, "a solo runtime has no thread to wait for");
+    if (XR_UNLIKELY(m->hold.post_owed)) {
         xrt_multi_unlock(m);
         xrt_multi_lock(m);
         return;
     }
     xr_mutex_lock(&m->events);
     atomic_store_explicit(&m->owner, 0, memory_order_relaxed);
-    m->depth = 0;
+    m->hold.depth = 0;
     multi_unlock_word(m);
     if (timeout_ns) (void)xr_cond_wait_for_ns(cond, &m->events, timeout_ns);
     else xr_cond_wait(cond, &m->events);
     xr_mutex_unlock(&m->events);
     multi_lock_word(m);
     atomic_store_explicit(&m->owner, xr_thread_current_id(), memory_order_relaxed);
-    m->depth = 1;
+    m->hold.depth = 1;
 }
 
 static void multi_signal(XrtMultiRuntime *m, xr_cond_t *cond, bool all) {
@@ -322,26 +338,35 @@ static bool queue_overflow(XrtScheduler *s, XrtMultiQueue *q, XrtTask *t) {
 
 /* Holder only. A task put in the slot runs next; the one it displaces goes
  * to the back of the ring. */
-static void queue_put(XrtScheduler *s, XrtMultiQueue *q, XrtTask *t, bool slot) {
+static XR_AINLINE void queue_put(XrtScheduler *s, XrtMultiQueue *q, XrtTask *t, bool slot) {
     if (slot) {
-        t = atomic_exchange_explicit(&q->slot, t, memory_order_acq_rel);
+        if (s->multi->hold.solo) {
+            /* No thief exists yet. */
+            XrtTask *displaced = atomic_load_explicit(&q->slot, memory_order_relaxed);
+            atomic_store_explicit(&q->slot, t, memory_order_relaxed);
+            t = displaced;
+        } else t = atomic_exchange_explicit(&q->slot, t, memory_order_acq_rel);
         if (!t) return;
     }
     while (!queue_push(q, t) && !queue_overflow(s, q, t)) {}
 }
 
-static XrtTask *queue_take_slot(XrtMultiQueue *q) {
+static XrtTask *queue_take_slot(XrtMultiQueue *q, bool solo) {
     XrtTask *t = atomic_load_explicit(&q->slot, memory_order_relaxed);
+    if (t && solo) {
+        atomic_store_explicit(&q->slot, NULL, memory_order_relaxed);
+        return t;
+    }
     if (t && atomic_compare_exchange_strong_explicit(&q->slot, &t, NULL, memory_order_acquire,
             memory_order_relaxed)) return t;
     return NULL;
 }
 
 /* Holder only. The slot comes first unless it has run often enough in a
- * row while the ring waits. */
-static XrtTask *queue_get(XrtMultiQueue *q) {
+ * row while the ring waits. A solo runtime has no thief to race. */
+static XR_AINLINE XrtTask *queue_get(XrtMultiQueue *q, bool solo) {
     XrtTask *t = NULL;
-    if (q->slot_runs < MULTI_SLOT_RUNS && (t = queue_take_slot(q))) {
+    if (q->slot_runs < MULTI_SLOT_RUNS && (t = queue_take_slot(q, solo))) {
         ++q->slot_runs;
         return t;
     }
@@ -350,14 +375,15 @@ static XrtTask *queue_get(XrtMultiQueue *q) {
         uint32_t tail = atomic_load_explicit(&q->tail, memory_order_relaxed);
         if (head == tail) break;
         t = atomic_load_explicit(&q->ring[head % MULTI_QUEUE_SLOTS], memory_order_relaxed);
-        if (atomic_compare_exchange_weak_explicit(&q->head, &head, head + 1u, memory_order_acq_rel,
+        if (solo) atomic_store_explicit(&q->head, head + 1u, memory_order_relaxed);
+        if (solo || atomic_compare_exchange_weak_explicit(&q->head, &head, head + 1u, memory_order_acq_rel,
                 memory_order_relaxed)) {
             q->slot_runs = 0;
             return t;
         }
     }
     q->slot_runs = 0;
-    return queue_take_slot(q);
+    return queue_take_slot(q, solo);
 }
 
 /* Takes half of another runner's ring, or its slot when the ring is empty
@@ -409,6 +435,11 @@ static uint64_t multi_timer_wait_ns(XrtScheduler *s) {
  * the root was woken, main-domain work arrived, the execution failed or a
  * runner went idle while the entry tests for stillness. */
 static void multi_kick_entry(XrtMultiRuntime *m) {
+    /* A solo runtime runs on the entry, which is awake. */
+    if (m->hold.solo) {
+        atomic_store_explicit(&m->entry_kick, true, memory_order_relaxed);
+        return;
+    }
     atomic_store_explicit(&m->entry_kick, true, memory_order_seq_cst);
     if (!atomic_load_explicit(&m->entry_sleeping, memory_order_seq_cst)) return;
     xr_mutex_lock(&m->idle_lock);
@@ -478,13 +509,16 @@ static XrtTask *multi_unshare(XrtScheduler *s) {
     return t;
 }
 
-/* Under the lock: one shared task to run now and a fair share more for the
- * caller's own ring. */
+/* Under the lock: one shared task to run now and, with more than one
+ * processor, a fair share more for the caller's own ring. */
 static XrtTask *multi_take_shared(XrtScheduler *s, XrtMultiQueue *q) {
     XrtMultiRuntime *m = s->multi;
     unsigned n = atomic_load_explicit(&m->shared, memory_order_relaxed);
     if (!n) return NULL;
-    unsigned take = n / m->proc_count + 1u;
+    /* A batch in the ring is there for thieves. With one processor there
+     * are none, and taking one at a time spreads the walk of the cold
+     * list over the runs instead of stalling on it all at once. */
+    unsigned take = m->proc_count == 1 ? 1u : n / m->proc_count + 1u;
     if (take > n) take = n;
     if (take > MULTI_QUEUE_SLOTS / 2) take = MULTI_QUEUE_SLOTS / 2;
     /* Only the holder fills its ring, so the room seen now only grows. */
@@ -531,6 +565,7 @@ static void multi_ensure_monitor(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     if (m->monitor_started || !m->loaned || atomic_load_explicit(&m->closing, memory_order_relaxed)) return;
     m->monitor_sleep_ns = MULTI_MONITOR_MAX_NS;
+    multi_leave_solo(m);
     m->monitor_started = xr_thread_create(&m->monitor_thread, multi_monitor, s);
 }
 
@@ -577,6 +612,7 @@ static bool multi_start_proc(XrtScheduler *s) {
     atomic_init(&worker->call_operation, NULL);
     atomic_init(&worker->call_source, 0);
     xr_cond_init(&worker->wake);
+    multi_leave_solo(m);
     if (!xr_thread_create(&worker->thread, multi_worker, worker)) {
         multi_release_proc(m, worker->proc);
         xr_cond_destroy(&worker->wake);
@@ -610,6 +646,8 @@ static bool multi_wake_idle(XrtMultiRuntime *m) {
  * looking. A runner woken here comes up spinning. */
 static void multi_wakep(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
+    /* With no other thread, only a free processor could take the work. */
+    if (m->hold.solo && !atomic_load_explicit(&m->free_count, memory_order_relaxed)) return;
     atomic_thread_fence(memory_order_seq_cst);
     if (atomic_load_explicit(&m->spinning, memory_order_relaxed)) return;
     bool idle = atomic_load_explicit(&m->idle, memory_order_relaxed) != 0;
@@ -683,7 +721,6 @@ static void main_host_offer(XrtScheduler *);
 XR_FUNC void xrt_multi_wake_root(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "the root is woken under the scheduler lock");
-    multi_halt_update(s);
     multi_kick_entry(m);
     main_host_offer(s);
 }
@@ -692,6 +729,13 @@ XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "a ready task is published under the scheduler lock");
     t->state = TASK_QUEUED;
+    /* Solo, the caller is the entry thread, the only runner. */
+    if (XR_LIKELY(m->hold.solo) && !t->affinity_main && m->entry.proc &&
+        !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
+        queue_put(s, &m->entry.proc->queue, t, next);
+        if (XR_UNLIKELY(atomic_load_explicit(&m->free_count, memory_order_relaxed))) multi_wakep(s);
+        return;
+    }
     if (t->affinity_main) {
         t->next = NULL;
         if (s->main_last) s->main_last->next = t;
@@ -705,6 +749,7 @@ XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     if (q && !atomic_load_explicit(&m->closing, memory_order_relaxed)) queue_put(s, q, t, next);
     else multi_share(s, t);
     multi_wakep(s);
+    if (m->hold.solo) return;
     /* With every processor busy, a long foreign call may be what holds the
      * work up: let a deeply sleeping monitor look now. */
     if (!atomic_load_explicit(&m->idle, memory_order_relaxed) &&
@@ -734,7 +779,8 @@ static XrtManagedStatus multi_prepare(XrtScheduler *s) {
         xr_free(m);
         return XRT_MANAGED_OOM;
     }
-    *m = (XrtMultiRuntime){.procs=procs, .proc_count=count, .entry_thread=xr_thread_current_id(), .started=1};
+    *m = (XrtMultiRuntime){.hold={.solo=true}, .procs=procs, .proc_count=count,
+        .entry_thread=xr_thread_current_id(), .started=1};
     if (xrt_execution_tasks() == s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
@@ -906,7 +952,7 @@ static XrtTask *multi_shared_turn(XrtScheduler *s, XrtMultiQueue *own) {
     if (multi_claimable(s) && xrt_sched_timer_due(s)) xrt_sched_timer_step(s, false);
     XrtTask *t = multi_claimable(s) ? multi_take_shared(s, own) : NULL;
     xrt_multi_unlock(m);
-    return t ? t : queue_get(own);
+    return t ? t : queue_get(own, m->hold.solo);
 }
 
 /* A runner stops looking when a thread wants its processor back, and the
@@ -923,7 +969,7 @@ static XrtTask *multi_find(XrtScheduler *s, XrtMultiWorker *self) {
         XrtTask *t = multi_shared_turn(s, own);
         if (t) return multi_found(s, self, t);
     }
-    XrtTask *t = queue_get(own);
+    XrtTask *t = queue_get(own, m->hold.solo);
     if (t) return multi_found(s, self, t);
     if ((t = multi_shared_turn(s, own))) return multi_found(s, self, t);
     /* With one processor there is nobody to steal from. */
@@ -1201,9 +1247,8 @@ static bool multi_entry_sleep(XrtScheduler *s, XrtMultiWorker *self) {
     return still;
 }
 
-/* The root takes its serial turn back when it stops driving. */
+/* The root takes back the serial turn it gave up for the drive. */
 static void multi_entry_serial(XrtMultiRuntime *m) {
-    if (!m->entry_serial) return;
     m->entry_serial = false;
     multi_release_serial(m);
     multi_acquire_serial(m);
@@ -1255,22 +1300,39 @@ static bool multi_entry_run(XrtScheduler *s, XrtMultiWorker *self) {
 static XrtManagedStatus multi_drive(XrtScheduler *s, XrtTask *until, bool root) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiWorker *self = &m->entry;
-    XR_CHECK(m->entry_thread == xr_thread_current_id(), "only the entry thread drives its execution");
-    multi_self = self;
-    if (multi_serial_held) {
+    /* Only the entry thread ever records the entry as its runner. */
+    if (multi_self != self) {
+        XR_CHECK(m->entry_thread == xr_thread_current_id(), "only the entry thread drives its execution");
+        multi_self = self;
+    }
+    if (s->serial_tasks && multi_serial_held) {
         m->entry_serial = true;
         multi_release_serial(m);
     }
     xrt_multi_lock(m);
-    XR_CHECK(m->depth == 1, "the entry drives outside every scheduler operation");
+    XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
     m->entry_until = until;
     bool lend = false;
     for (;;) {
-        atomic_store_explicit(&m->entry_kick, false, memory_order_seq_cst);
+        atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
         if (s->fault != XRT_MANAGED_OK || m->failed || drive_done(s, until, root)) break;
         if (s->unobserved && bound_here(s)) break;
         bool runner = m->proc_count == 1 && !s->main_thread;
+        /* Solo with one processor, the entry runs its own queue directly
+         * while no timer or shared work asks for the full search. */
+        if (runner && m->hold.solo && self->proc && !s->main_first && !s->unobserved &&
+            (!atomic_load_explicit(&s->timers, memory_order_relaxed) || !xrt_sched_timer_armed(s)) &&
+            !atomic_load_explicit(&m->shared, memory_order_relaxed) &&
+            multi_claimable(s)) {
+            XrtTask *t = queue_get(&self->proc->queue, true);
+            if (t) {
+                xrt_multi_unlock(m);
+                multi_run(s, t);
+                xrt_multi_lock(m);
+                continue;
+            }
+        }
         if (self->proc && multi_proc_wanted(m)) {
             (void)multi_give_proc(s, self);
             continue;
@@ -1317,7 +1379,7 @@ static XrtManagedStatus multi_drive(XrtScheduler *s, XrtTask *until, bool root) 
     XrtManagedStatus status = s->fault;
     bool failed = m->failed && m->failure.kind;
     xrt_multi_unlock(m);
-    multi_entry_serial(m);
+    if (m->entry_serial) multi_entry_serial(m);
     if (failed) multi_rethrow(s);
     return status;
 }
@@ -1333,9 +1395,9 @@ static void multi_entry_leave(XrtScheduler *s) {
         self->spinning = false;
         atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
     }
-    if (!self->proc && m->depth == 1) (void)multi_reclaim_proc(s, self);
+    if (!self->proc && m->hold.depth == 1) (void)multi_reclaim_proc(s, self);
     xrt_multi_unlock(m);
-    multi_entry_serial(m);
+    if (m->entry_serial) multi_entry_serial(m);
 }
 
 XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *s) {
@@ -1390,7 +1452,6 @@ static void multi_dispose(XrtScheduler *s) {
     xr_cond_destroy(&m->parked);
     xr_mutex_destroy(&m->park);
     if (multi_self == &m->entry) multi_self = NULL;
-    if (multi_post_owed == m) multi_post_owed = NULL;
     s->multi = NULL;
     xr_free(m->procs);
     xr_free(m);
