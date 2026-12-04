@@ -15,6 +15,7 @@
 #define XRAY_NATIVE_RUNTIME_H
 
 #include "xray_export.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,6 +40,25 @@ typedef struct XrtStringBacking XrtStringBacking;
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
 
 typedef void (*XrtSynchronousRoot)(void *context);
+
+typedef struct XrtHostLoop {
+    void (*post)(void *context);
+    void (*quit)(void *context);
+    void *ctx;
+} XrtHostLoop;
+
+/* The execution root installs before entering its foreign loop and uninstalls
+ * after it returns. The descriptor is copied. The context lives through
+ * uninstall, which waits for all in-flight posts. The host owns any events
+ * already queued past that point. post schedules a future main-thread drain
+ * from any thread, quit requests that the loop return on the main thread.
+ * Both callbacks return normally and do not reenter the adapter. Uninstall
+ * delivers any pending execution failure after the driver strand is restored. */
+XRAY_API void xrt_main_install(const XrtHostLoop *loop);
+XRAY_API void xrt_main_uninstall(void);
+/* A turn completes a step that has started, even at a zero budget. Returns
+ * whether another turn is needed. Calls off the installed owner do no work. */
+XRAY_API bool xrt_main_drain(uint64_t budget_ns);
 
 // Binary64 leaves consume and return object bits without allocation or an active
 // execution. The caller supplies nearest-even rounding and gradual underflow.

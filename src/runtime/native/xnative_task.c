@@ -582,6 +582,7 @@ static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
     return true;
 }
 #include "xnative_blocking.inc.c"
+#include "xnative_main_host.inc.c"
 /* With root set, drive until the parked root is woken instead of a task. */
 static bool drive_done(const XrtSingleScheduler *s,const XrtSingleTask *until,bool root) {
     return root ? s->root_woken : until && until->state==TASK_DONE;

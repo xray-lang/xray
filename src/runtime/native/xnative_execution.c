@@ -587,6 +587,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
         root(context);
+        xrt_single_require_host_uninstalled(tasks);
         if (xrt_single_has_runnable(tasks)) {
             XrtManagedStatus drained=xrt_single_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
