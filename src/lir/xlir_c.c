@@ -2054,7 +2054,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP;
             const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
             const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
-            if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
+            const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
+                callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
+            if (package) c_text(c, "xrt_package_call_i64");
+            else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
             else if (runtime) {
                 const char *name = c_external_name(callee.extern_kind);
                 if (!name) {
@@ -2064,6 +2067,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, name);
             } else c_function_name(c, v->callee);
             c_text(c, "(");
+            if (package) c_format(c, "xrp_call_%" PRIu32 ", ", v->callee);
             for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
                 if (a)
                     c_text(c, ", ");
@@ -2312,6 +2316,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->view.kind == XR_LIR_FUNCTION_EXTERNAL) {
             if (c->view.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
                 c_text(c, "extern double xray_stdlib_math_lerp(double, double, double);\n");
+            if (c->view.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
+                c_format(c, "extern int64_t xrp_call_%" PRIu32 "(int64_t);\n", c->function.id);
             continue;
         }
         c_signature(c, false);

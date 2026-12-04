@@ -208,6 +208,10 @@ typedef struct LowerFunction {
     const XrXirInstruction *directory_first_tail, *checked_empty_array;
 } LowerFunction;
 
+static bool lower_package_c_i64(const Lower *c, uint32_t index) {
+    return c->source->declarations && (c->source->declarations->functions[index].promises & XR_XIR_FUNCTION_PACKAGE_C);
+}
+
 static bool lower_string_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_map_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
@@ -2292,7 +2296,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             return true;
         }
         uint32_t fields[2];
-        return lower_crypto_random_bytes(c, function) || lower_math_native_id(c, function) ||
+        return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
+            lower_math_native_id(c, function) ||
             lower_os_platform(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
@@ -2513,6 +2518,14 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     return good;
 }
 static bool lower_declare(Lower *c, uint32_t index) {
+    if (lower_package_c_i64(c, index)) {
+        const XrXirFunction *function = &c->source->functions[index];
+        const XrLirType parameter = XR_LIR_I64;
+        const XrLirFunctionSpec spec = {.name = function->name, .name_length = function->name_length,
+            .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
+            .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64};
+        return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
+    }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
 }
 
@@ -5075,6 +5088,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     c->instruction = UINT32_MAX;
     if (c->math_lerp.id && index + 1 == c->math_lerp_source)
         return lower_math_lerp_callable(c, c->functions[index]);
+    if (lower_package_c_i64(c, index)) return true;
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};

@@ -857,7 +857,9 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             (callee.extern_kind < XR_LIR_EXTERN_PRINT_I64 ||
                              callee.extern_kind > XR_LIR_EXTERN_UTC_OFFSET_AT)) {
                             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                                "native call has no registered runtime leaf", i.source);
+                                callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64 ?
+                                    "package C call has no verified VM binding" : "native call has no registered runtime leaf",
+                                i.source);
                             goto rejected;
                         }
                         mapping[i.callee - 1] = callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING ?

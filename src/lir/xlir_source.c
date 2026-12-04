@@ -303,7 +303,7 @@ static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendRepor
 }
 
 static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
-    const XrXirBuiltinStdlibModule *archive,
+    const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
     XrLirLowered *output, XrLirTestPlan **plan_output, const SourceRoleFilter *filter,
     bool catalog, XrLirSuspendReport *report, XrLirSourceFailure *failure) {
     if (!request || !request->resources || !request->entry_path || !request->entry_path[0] ||
@@ -341,7 +341,8 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     XrXirStatus checked = catalog
         ? xr_xir_compile_source_check_entry_sha256(&input, &source, &failure->source,
             &failure->source_failure, &source_sha256)
-        : xr_xir_compile_source_check(&input, &source, &failure->source, &failure->source_failure);
+        : xr_xir_compile_source_project_file(&input, package, &source, &failure->source,
+            &failure->source_failure);
     if (checked != XR_XIR_OK)
         goto cleanup;
 
@@ -430,38 +431,44 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_source(const XrLirSourceRequest *reques
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRequest *request,
     const XrXirBuiltinStdlibModule *archive, XrLirLowered *output, XrLirSourceFailure *failure) {
-    return source_compile(request, NULL, archive, output, NULL, NULL, false, NULL, failure);
+    return source_compile(request, NULL, archive, NULL, output, NULL, NULL, false, NULL, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *request,
     const XrXirBuiltinStdlibModule *archive, XrLirSuspendReport *report,
     XrLirLowered *output, XrLirSourceFailure *failure) {
-    return source_compile(request, NULL, archive, output, NULL, NULL, false, report, failure);
+    return xr_lir_compile_project_source(request, archive, NULL, report, output, failure);
+}
+
+XR_FUNC XrLirSourceStatus xr_lir_compile_project_source(const XrLirSourceRequest *request,
+    const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
+    XrLirSuspendReport *report, XrLirLowered *output, XrLirSourceFailure *failure) {
+    return source_compile(request, NULL, archive, package, output, NULL, NULL, false, report, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
     const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure) {
     if (!test_name || !test_name[0]) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, test_name, NULL, output, NULL, NULL, false, NULL, failure);
+    return source_compile(request, test_name, NULL, NULL, output, NULL, NULL, false, NULL, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *request,
     XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, NULL, NULL, NULL, output, NULL, false, NULL, failure);
+    return source_compile(request, NULL, NULL, NULL, NULL, output, NULL, false, NULL, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *request,
     const char *filter, XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
     const SourceRoleFilter selection = {filter};
-    return source_compile(request, NULL, NULL, NULL, output, &selection, false, NULL, failure);
+    return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_catalog(const XrLirSourceRequest *request,
     XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    return source_compile(request, NULL, NULL, NULL, output, NULL, true, NULL, failure);
+    return source_compile(request, NULL, NULL, NULL, NULL, output, NULL, true, NULL, failure);
 }
 
 XR_FUNC bool xr_lir_test_plan_catalog(const XrLirTestPlan *plan, XrLirTestCatalogView *output) {

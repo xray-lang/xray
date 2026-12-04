@@ -20,6 +20,8 @@
 #include "app/toolchain/xtc_xir_workspace.h"
 #include "base/xfileio.h"
 #include "base/xchecks.h"
+#include "base/xsha256.h"
+#include "module/xnative_package.h"
 #include "os/os_fs.h"
 #include "os/os_time.h"
 #include "xray_native_link_paths.h"
@@ -294,7 +296,7 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
 }
 
 static bool native_link(NativeCommand *command, const XtcHostToolchainView *host,
-    const NativeInputs *inputs, const char *object, const char *output) {
+    const NativeInputs *inputs, const char *object, const char *package_object, const char *output) {
 #if XR_OS_WINDOWS
     command->spec.executable = host->linker;
     command->spec.argv[0] = host->linker;
@@ -316,6 +318,7 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
     if (okay && host->posix.arch)
         okay = native_arg(command, "-arch") && native_arg(command, host->posix.arch);
 #endif
+    if (okay && package_object) okay = native_arg(command, package_object);
 #if !XR_OS_WINDOWS && !XR_OS_MACOS
     /* Admission and declaration archives reference each other. ELF linkers
      * must rescan this closure when a later archive introduces a dependency. */
@@ -418,6 +421,8 @@ XR_FUNC bool xr_cli_lir_workspace_close(XtcXirWorkspace **workspace, const char 
     _Exit(XR_CLI_EXIT_INTERNAL);
 }
 
+#include "xcli_lir_package.inc.c"
+
 XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOptions *options,
     const void *source, size_t length, const char *output) {
     if (!resources || !options || !source || !length || !output) return XR_CLI_EXIT_INTERNAL;
@@ -435,6 +440,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     char selected_path[XR_PATH_LIMIT_MAX_PATH];
     XtcXirWorkspace *workspace = NULL;
     char *c_path = NULL, *object_path = NULL, *exe_path = NULL;
+    char *package_path = NULL, *package_object = NULL;
     uint8_t *bytes = NULL;
     size_t byte_count = 0;
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
@@ -504,12 +510,24 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         fputs("cannot stage generated C\n", stderr);
         goto cleanup;
     }
+    uint32_t package_functions = native_package_function_count(options->module);
+    if (package_functions &&
+        (xr_path_join_owned(&policy, paths->input, "package.c", &package_path) != XR_OS_IO_OK ||
+         xr_path_join_owned(&policy, paths->output, "package.obj", &package_object) != XR_OS_IO_OK ||
+         !native_package_stage(resources, options, package_functions, package_path))) {
+        fputs("cannot stage the native package C unit\n", stderr);
+        goto cleanup;
+    }
     if (options->verbose) fprintf(stderr, "C compiler %s\n", host->compiler);
     NativeCommand command;
     native_command_init(&command, resources, host, paths->input);
     if (!native_compile(&command, host, &inputs, c_path, object_path)) goto cleanup;
+    if (package_path) {
+        native_command_init(&command, resources, host, paths->input);
+        if (!native_compile(&command, host, &inputs, package_path, package_object)) goto cleanup;
+    }
     native_command_init(&command, resources, host, paths->input);
-    if (!native_link(&command, host, &inputs, object_path, exe_path)) goto cleanup;
+    if (!native_link(&command, host, &inputs, object_path, package_object, exe_path)) goto cleanup;
     if (xr_os_io_read_regular_file(&policy, exe_path, SIZE_MAX - 1, &bytes, &byte_count) != XR_OS_IO_OK) {
         fputs("cannot read linked native program\n", stderr);
         goto cleanup;
@@ -522,6 +540,8 @@ cleanup:
     xr_compile_resources_free(c_path);
     xr_compile_resources_free(object_path);
     xr_compile_resources_free(exe_path);
+    xr_compile_resources_free(package_path);
+    xr_compile_resources_free(package_object);
     xtc_host_toolchain_free(toolchain);
     native_inputs_free(&inputs);
     xr_cli_toolchain_config_free(preferences);

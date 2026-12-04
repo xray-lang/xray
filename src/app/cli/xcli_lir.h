@@ -16,8 +16,10 @@
 /* Both outputs must be empty. Success transfers independent owners. */
 XR_FUNC int xr_cli_lir_compile(const char *input, XrCompileResources **resources,
     XrLirLowered *output);
+struct XrSourceAuthority;
+/* The optional authority receiver must be empty and owns the verified project on success. */
 XR_FUNC int xr_cli_lir_compile_with_report(const char *input, XrCompileResources **resources,
-    XrLirLowered *output, XrLirSuspendReport *report);
+    XrLirLowered *output, XrLirSuspendReport *report, struct XrSourceAuthority **authority);
 typedef struct XrCliTestCompileFailure {
     XrCompileResources *resources;
     XrSourceCompileStatus status;
@@ -32,6 +34,8 @@ XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
 typedef struct XrCliNativeOptions {
     const char *compiler, *provider;
     bool verbose;
+    const XrLirModule *module;
+    const struct XrNativePackagePlan *package;
 } XrCliNativeOptions;
 /* Returns false on a cleaned workspace with a hard error and reports the first
  * diagnosis. Exits internally if the bounded close still owns the workspace. */

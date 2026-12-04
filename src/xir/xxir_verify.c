@@ -184,6 +184,8 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     uint32_t caller_id=(uint32_t)(function-module->functions);
     if (op->immediate < 0 || (uint64_t) op->immediate >= module->function_count)
         return XR_XIR_BAD_STRUCTURE;
+    if (module->declarations && (module->declarations->functions[op->immediate].promises &
+        XR_XIR_FUNCTION_PACKAGE_C) && op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
     if (module->declarations && (xir_sys_direct_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_path_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_os_exec_native_id(
@@ -547,12 +549,21 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
     if (!(bytes <= SIZE_MAX) || bytes > SIZE_MAX)
         return XR_XIR_BUDGET;
     uint32_t native_index=(uint32_t)(function-context->module->functions);
-    bool native=context->module->declarations && context->module->declarations->functions[native_index].native_callable;
+    const XrXirFunctionIdentity *identity = context->module->declarations ?
+        &context->module->declarations->functions[native_index] : NULL;
+    bool native = identity && identity->native_callable;
+    bool package = identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C);
+    if (package && (function->block_count || function->blocks || function->instruction_count ||
+        function->instructions || function->operand_count || function->operands ||
+        function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
+        function->escaping_parameter_count || function->parameter_count != 1 ||
+        !function->parameters || function->parameters[0] != XR_XIR_I64 || function->result != XR_XIR_I64))
+        return XR_XIR_BAD_STRUCTURE;
     if (native) {
         XrXirStatus status=xir_native_callable_verify(context->module,native_index);
         if (status!=XR_XIR_OK) return status;
     }
-    if (!function->name || !function->name_length || (!native && (!function->blocks ||
+    if (!function->name || !function->name_length || (!native && !package && (!function->blocks ||
         !function->block_count || !function->instructions || !function->instruction_count)) ||
         (function->parameter_count && !function->parameters) ||
         (function->operand_count && !function->operands) || (!function->operand_count && function->operands) ||
@@ -1447,7 +1458,10 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
     if (status != XR_XIR_OK)
         return status;
     uint32_t index=(uint32_t)(function-context->module->functions);
-    if (context->module->declarations && context->module->declarations->functions[index].native_callable) return XR_XIR_OK;
+    if (context->module->declarations) {
+        const XrXirFunctionIdentity *identity = &context->module->declarations->functions[index];
+        if (identity->native_callable || (identity->promises & XR_XIR_FUNCTION_PACKAGE_C)) return XR_XIR_OK;
+    }
     Graph graph = {0};
     status = graph_allocate(&graph, function, context);
     if (status == XR_XIR_OK)

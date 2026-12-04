@@ -428,6 +428,8 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     if (spec->kind != XR_LIR_FUNCTION_EXTERNAL) return false;
     if (spec->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
         return xr_lir_assertion_entry_signature(spec->parameters, spec->parameter_count, spec->result);
+    if (spec->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
+        return spec->parameter_count == 1 && spec->parameters[0] == XR_LIR_I64 && spec->result == XR_LIR_I64;
     if (spec->extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
         return xr_lir_math_lerp_external_signature(spec->name, spec->name_length,
             spec->parameters, spec->parameter_count, spec->result);

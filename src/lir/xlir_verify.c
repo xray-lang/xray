@@ -1841,6 +1841,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         if (f->defined || f->block_count || f->entry) return false;
         if (f->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
             return xr_lir_assertion_entry_signature(f->parameter_types, f->parameter_count, f->result);
+        if (f->extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
+            return f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64 && f->result == XR_LIR_I64;
         if (f->extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
             return xr_lir_math_lerp_external_signature(f->name, f->name_length,
                 f->parameter_types, f->parameter_count, f->result);

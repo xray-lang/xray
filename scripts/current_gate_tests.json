@@ -28,6 +28,8 @@
     "stdlib_def_migration_residue",
     "stdlib_lsp_stdlib_sync",
     "test_lir_cli_effects",
+    "test_lir_cli_shared_loan_suspend",
+    "test_native_package_source_contract",
     "test_xir_nosuspend_cold",
     "test_lir_cli_json_scalar",
     "test_stdlib_json_syntax",
@@ -132,6 +134,7 @@
     "test_cli_resource_profiles_native",
     "test_lir_cli_host_links",
     "test_lir_cli_nosuspend_packages",
+    "test_native_package_aot",
     "stdlib_embedded_private_source"
   ],
   "windows": [
