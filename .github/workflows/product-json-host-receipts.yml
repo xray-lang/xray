@@ -1,0 +1,60 @@
+name: macOS original product suite receipts
+
+on:
+  push:
+    branches: [probe/product-json-bool-macos-ae3cc7c0]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  PRODUCT_SHA: ae3cc7c049eb25043d0bcec8a82f7a8ba2a0366a
+
+jobs:
+  measure:
+    name: Measure original module suites on macOS
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out receipt tools
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Check out the product revision
+        uses: actions/checkout@v4
+        with:
+          path: product
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Configure and build every macOS product target
+        id: build
+        shell: bash
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test -z "$(git status --porcelain)"
+          cmake --preset default
+          cmake --build build --parallel 4 --target all -- -k 0
+      - name: Measure fixed cases, real module suites and combined imports
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
+          python -B "$tools/measure-product.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts" "$PRODUCT_SHA" "$tools/all29.xr"
+      - name: Archive product receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-product-receipts-${{ env.PRODUCT_SHA }}
+          path: receipts/
+          if-no-files-found: error
