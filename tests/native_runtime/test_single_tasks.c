@@ -911,6 +911,37 @@ static void main_task_worker_allocation_failure(void *context) {
 #include "single_main_host_cases.h"
 #include "single_main_callback_cases.h"
 
+typedef struct MaskLanding {
+    XrtSingleTask task;
+    bool caught;
+} MaskLanding;
+
+static void fail_with_task_mask(void *context) {
+    MaskLanding *probe = context;
+    if (probe->caught) return;
+    xrt_execution_tasks()->current = &probe->task;
+    xrt_native_task_mask_cleanup();
+    xrt_arithmetic_panic(420, 1);
+}
+
+static bool catch_task_mask(void *context, XrtExecutionFailure *failure) {
+    MaskLanding *probe = context;
+    CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC && xrt_native_task_cancel_masked());
+    xrt_execution_tasks()->current = NULL;
+    probe->caught = true;
+    xrt_execution_failure_drop(failure);
+    return true;
+}
+
+static void root_mask_landing(void *context) {
+    (void)context;
+    MaskLanding probe = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_native_task_cancel_masked());
+    xrt_execution_loop(fail_with_task_mask, catch_task_mask, &probe, &failure);
+    CHECK(probe.caught && !xrt_native_task_cancel_masked());
+}
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
     XrtLocationOwner *locations=NULL;
@@ -939,6 +970,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_timer_handoff,NULL)==XRT_EXECUTION_COMPLETED);
     bool deny_timer_peer = true;
