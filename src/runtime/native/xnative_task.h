@@ -82,7 +82,7 @@ struct XrtScheduler {
     union XrtTaskFrame *frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
-    uint32_t last_id;
+    _Atomic(uint32_t) last_id;
     uint64_t root_epoch;
     /* Suspensions counted where no processor is held; each processor counts
      * its own. xrt_sched_suspensions adds them up. */

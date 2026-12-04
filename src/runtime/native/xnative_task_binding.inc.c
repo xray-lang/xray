@@ -6,13 +6,13 @@
  *
  * xnative_task_binding.inc.c - Immutable bindings owned by this scheduler's tasks
  *
- * Only the owning task moves its head. Node counts change under the
- * scheduler lock, since spawned children share the older nodes.
+ * Only the owning task moves its head. Node counts are atomic, since
+ * children spawned on any runner share the older nodes.
  */
 struct XrtTaskBinding {
     XrtTaskBinding *previous;
     XrtManagedHeader *key, *box;
-    size_t owners;
+    _Atomic(size_t) owners;
     XrtTaskHandle task;
 };
 static XrtTaskBinding **binding_head(XrtScheduler *scheduler, XrtTask *task) {
@@ -25,11 +25,11 @@ static XrtTask *binding_owner(XrtTask *task) {
 }
 static XrtTaskBinding *binding_retain(XrtTaskBinding *binding) {
     /* Every owner occupies a distinct pointer slot in the scheduler or in a live node. */
-    if (binding) ++binding->owners;
+    if (binding) atomic_fetch_add_explicit(&binding->owners,1u,memory_order_relaxed);
     return binding;
 }
 static void binding_release(XrtScheduler *scheduler,XrtTaskBinding *binding) {
-    while (binding && --binding->owners == 0) {
+    while (binding && atomic_fetch_sub_explicit(&binding->owners,1u,memory_order_acq_rel) == 1u) {
         XrtTaskBinding *previous=binding->previous;
         xrt_managed_drop(binding->box);
         xrt_managed_drop(binding->key);
@@ -87,10 +87,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
     if (!binding || binding->task!=binding_owner(task)) return XRT_MANAGED_ARGUMENT;
-    /* Children on other runners share the older nodes and their counts. */
-    xrt_sched_lock(scheduler);
     *head=binding_retain(binding->previous);
     binding_release(scheduler,binding);
-    xrt_sched_unlock(scheduler);
     return XRT_MANAGED_OK;
 }

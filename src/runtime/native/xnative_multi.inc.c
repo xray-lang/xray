@@ -773,15 +773,15 @@ XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     multi_published(s);
 }
 
-/* A woken task runs next on the runner that woke it. A runner holding a
- * processor puts an ordinary task in its own slot without the scheduler
- * lock; anything else goes through the locked enqueue. */
-static void multi_ready(XrtScheduler *s, XrtTask *t) {
+/* A runner holding a processor puts an ordinary task in its own queue
+ * without the scheduler lock, in the slot when it runs next; anything else
+ * goes through the locked enqueue. */
+static XR_AINLINE void multi_put(XrtScheduler *s, XrtTask *t, bool next) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiQueue *q = t->affinity_main ? NULL : multi_own_queue(s);
     if (XR_LIKELY(q != NULL) && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_store_explicit(&t->state, TASK_QUEUED, memory_order_relaxed);
-        queue_put(s, q, t, true);
+        queue_put(s, q, t, next);
         if (XR_LIKELY(m->hold.solo)) {
             if (XR_UNLIKELY(atomic_load_explicit(&m->free_count, memory_order_relaxed))) multi_wakep(s);
             return;
@@ -790,8 +790,16 @@ static void multi_ready(XrtScheduler *s, XrtTask *t) {
         return;
     }
     xrt_multi_lock(m);
-    xrt_multi_enqueue(s, t, true);
+    xrt_multi_enqueue(s, t, next);
     xrt_multi_unlock(m);
+}
+/* A woken task runs next on the runner that woke it. */
+static void multi_ready(XrtScheduler *s, XrtTask *t) {
+    multi_put(s, t, true);
+}
+/* A new task waits its turn behind the runner's queue. */
+static void multi_submit(XrtScheduler *s, XrtTask *t) {
+    multi_put(s, t, false);
 }
 
 /* Counts on the processor this thread holds; elsewhere the caller holds
