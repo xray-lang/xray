@@ -81,7 +81,10 @@ def assert_hosted_managed_result(args, work):
                "--hosted-root", "produce"]
     result = proc.run(command, cwd=work, timeout=30)
     assert result.ok and generated.is_file(), (command, result.combined_text())
-    assert "xrt_standalone_guard_result(&host->result);" in generated.read_text(encoding="utf-8")
+    # The managed root guards its result slot itself; the hosted entry hands it that slot.
+    text = generated.read_text(encoding="utf-8")
+    assert "xrt_standalone_guard_result((XrtManagedHeader **)context);" in text
+    assert "xrl_invoke(&host->result);" in text
     compile_native(args, generated, product, "lir_hosted_managed_run.c")
     result = proc.run([product], cwd=work, timeout=30)
     assert result.ok and not result.stdout and not result.stderr, result.combined_text()
