@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_channel_task.h"
+#include "xnative_task_record.h"
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
 #include "os/os_random.h"
@@ -452,7 +453,8 @@ static XrtChannelStringResult channel_string_begin(XrtSingleScheduler *scheduler
     XrtChannelTaskWait wait = {0};
     XrtManagedStatus status = channel_task_wait(scheduler, endpoint, plan, sending ? &value : NULL, sending, ms, &wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    *empty = (XrtChannelI64Wait){.operation=wait.operation, .ready=wait.ready, .masked=scheduler->native_cancel_mask};
+    *empty = (XrtChannelI64Wait){.operation=wait.operation, .ready=wait.ready,
+        .masked=xrt_single_cancel_masked(scheduler)};
     bool ready = false;
     XrtTaskResult dependency;
     status = xrt_single_poll(scheduler, wait.ready, &ready, &dependency);

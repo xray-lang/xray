@@ -30,7 +30,7 @@ typedef struct XrtBlockingCall {
     uint32_t source_id;
     XrtManagedStrand strand;
     uint64_t ordinary_worker;
-    bool mask, driving;
+    bool root_cancel_mask, driving;
 } XrtBlockingCall;
 
 XR_FUNC void xrt_blocking_enter(void *call);
