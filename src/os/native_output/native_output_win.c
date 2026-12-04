@@ -21,6 +21,9 @@ static bool broken_pipe(DWORD code) {
         code == ERROR_PIPE_NOT_CONNECTED;
 }
 
+/* Windows has no SIGPIPE: a write to a closed pipe already fails. */
+XR_FUNCDEF void xrt_io_standalone_begin(void) {}
+
 XR_FUNCDEF XrtIoResult xrt_io_flush_stdout(void) {
     // UCRT maps a broken-pipe flush to EINVAL, so preserve its original code.
     (void)_set_doserrno(0);

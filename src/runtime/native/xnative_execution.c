@@ -747,6 +747,7 @@ static bool source_map_valid(const XrtSourceMap *map) {
 XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
     void *context) {
     XR_CHECK(root && source_map_valid(map), "A receiving standalone root requires a valid prepared map");
+    xrt_io_standalone_begin();
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
@@ -759,6 +760,7 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
 }
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context) {
     XR_CHECK(root && source_map_valid(map), "A standalone root requires a valid prepared source map");
+    xrt_io_standalone_begin();
     XrtValueRoot strings = {0};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
@@ -782,6 +784,7 @@ static void state_root_invoke(void *context) {
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
     void *context, const XrtModuleLayoutSpec *spec) {
     XR_CHECK(root && spec && source_map_valid(map), "A state root requires a prepared map and layout");
+    xrt_io_standalone_begin();
     XrtValueRoot values = {0};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;
@@ -811,6 +814,7 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, XrtSynchronousStateRoot root,
     void *context, const XrtModuleLayoutSpec *spec) {
     XR_CHECK(root && spec && source_map_valid(map), "A receiving state root requires a prepared map and layout");
+    xrt_io_standalone_begin();
     XrtValueRoot values = {0};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;

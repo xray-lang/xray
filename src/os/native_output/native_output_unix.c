@@ -13,7 +13,9 @@
  */
 #include "os/os_native_output.h"
 #include "os/unix/xpipe_guard.inc.h"
+#include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static XrtIoResult io_error(int code) {
@@ -24,6 +26,17 @@ static XrtIoResult io_error(int code) {
 static XrtIoResult pipe_end(XrOsPipeGuard *guard, XrtIoResult result) {
     int code = xr_os_pipe_guard_end(guard, result.broken_pipe);
     return code && !result.failed ? io_error(code) : result;
+}
+
+/* Darwin sends a write's SIGPIPE to any thread that leaves it unblocked, so
+ * per-call blocking cannot contain it once the program has a second thread.
+ * Children reset the disposition before exec. */
+XR_FUNCDEF void xrt_io_standalone_begin(void) {
+    struct sigaction ignore;
+    memset(&ignore, 0, sizeof(ignore));
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    (void)sigaction(SIGPIPE, &ignore, NULL);
 }
 
 XR_FUNCDEF XrtIoResult xrt_io_flush_stdout(void) {
