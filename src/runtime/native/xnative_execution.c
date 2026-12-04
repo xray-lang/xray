@@ -68,7 +68,7 @@ XR_DATADEF XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(binding && binding->root_driver && binding->tasks && !binding->tasks->current &&
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
         binding->result_guard && !binding->result_guard->owner && empty && !*empty,
         "a root may guard one empty result slot in the runner's caller");
     binding->result_guard->owner = empty;

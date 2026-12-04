@@ -26,6 +26,8 @@
 #endif
 #include "xnative_scalar_worker.inc.c"
 
+XR_DATADEF XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
+
 typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
@@ -78,7 +80,9 @@ typedef enum TaskRoute { TASK_ROUTE_WORKER, TASK_ROUTE_SCALAR, TASK_ROUTE_MAIN, 
 
 XRAY_API uint8_t xrt_native_task_is_main(void) {
     const XrtSingleScheduler *s = xrt_execution_tasks();
-    return s && (s->current ? s->current->affinity_main : xrt_execution_root_driver(s));
+    if (!s) return false;
+    const XrtSingleTask *t = xrt_task_current(s);
+    return t ? t->affinity_main : xrt_execution_root_driver(s);
 }
 
 static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
@@ -107,7 +111,7 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
         .private_event=event,.isolated_scalar=route==TASK_ROUTE_SCALAR,.affinity_main=route==TASK_ROUTE_MAIN,
         .parallel_atomic=route==TASK_ROUTE_ATOMIC};
     if (main_thread) s->main_thread = main_thread;
-    if (!event) t->bindings=binding_retain(*binding_head(s));
+    if (!event) t->bindings=binding_retain(*binding_head(s,xrt_task_current(s)));
     if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
     size_t slot=t->id % s->capacity;
     t->hash_next=s->buckets[slot];
@@ -608,19 +612,21 @@ static bool publish_ready_scalar(XrtSingleScheduler *s, bool host_blocked, bool 
 }
 
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
-    s->current=t;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
+    dispatch->task = t;
 #if XR_SCHEDULER_TRACE
     scheduler_trace_start(scheduler_trace_row(s, t->id), false);
 #endif
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
-    if (s->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
+    if (dispatch->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
     if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
         "ordinary task steps do not nest the scheduler drive");
     XrtTaskStep next=invoke(t);
     if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
         "a task step restores its native frame binding");
-    s->current=NULL;
+    dispatch->task = NULL;
     if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
@@ -631,14 +637,16 @@ static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
 /* A failure reached the driving loop's landing pad. The running task, if any,
  * takes it as its result and driving goes on; anything else leaves. */
 static bool task_caught(XrtSingleScheduler *s,XrtExecutionFailure *failure) {
-    XrtSingleTask *t=s->current;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    XR_CHECK(dispatch, "task recovery belongs to the active dispatch");
+    XrtSingleTask *t = dispatch->task;
     if (t && t->own_frame_root) {
         XR_CHECK(xrt_managed_frame_unwind(t->frame_root,NULL) == XRT_MANAGED_OK,
             "task failure unwinds only the task's own native frame chain");
         XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
             "failed task steps restore the native frame binding");
     }
-    s->current=NULL;
+    dispatch->task = NULL;
     /* A failed host rollback has a single receiver on the execution binding;
      * it must leave this execution with that receiver intact. */
     if (!t || failure->kind==XRT_FAILURE_TEMP) return false;
@@ -709,9 +717,10 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
         if (s->peer_first) {
             if (host_wait) blocking_merge_peer_ready(s);
             else {
-                XR_CHECK(worker && s->ordinary_worker,"only an ordinary worker receives a peer wake");
+                uint64_t current_worker = xrt_task_dispatch_worker(s);
+                XR_CHECK(worker && current_worker,"only an ordinary worker receives a peer wake");
                 uint64_t destination = s->peer_first->park_worker;
-                if (destination != s->ordinary_worker) {
+                if (destination != current_worker) {
                     worker->next_worker = destination;
                     return XRT_MANAGED_OK;
                 }
@@ -787,6 +796,7 @@ XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
 typedef struct Drive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
+    XrtTaskDispatch *previous_dispatch;
     bool root;
     XrtManagedStatus status;
     XrtExecutionFailure failure;
@@ -799,13 +809,17 @@ static bool drive_caught(void *context,XrtExecutionFailure *failure) {
     Drive *d=context;
     if (task_caught(d->scheduler,failure)) return true;
     d->scheduler->driving=false;
+    xrt_task_dispatch = d->previous_dispatch;
     return false;
 }
 static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
     if (!s || s->driving || s->disposing) return XRT_MANAGED_ARGUMENT;
     s->driving=true;
-    Drive d={.scheduler=s,.until=until,.root=root};
+    XrtTaskDispatch dispatch = {.scheduler=s};
+    Drive d={.scheduler=s,.until=until,.previous_dispatch=xrt_task_dispatch,.root=root};
+    xrt_task_dispatch = &dispatch;
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
+    xrt_task_dispatch = d.previous_dispatch;
     s->driving=false;
     raise_unobserved(s);
     if (d.status!=XRT_MANAGED_OK) return d.status;
@@ -974,10 +988,10 @@ XRAY_API void xrt_native_task_unwind_release(XrtTaskId id,uint32_t source) {
 }
 XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
     if (result.kind == XRT_TASK_CANCELLED) {
-        XrtSingleScheduler *s = xrt_execution_tasks();
-        if (s && s->current && s->current->unwinding_cancel)
-            result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=s->current->cancel_source,
-                .cancel_scope=s->current->cancel_scope};
+        XrtSingleTask *t = xrt_task_current(xrt_execution_tasks());
+        if (t && t->unwinding_cancel)
+            result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source,
+                .cancel_scope=t->cancel_scope};
     }
     if (result.failure) {
         XrtExecutionFailure owned={0};
@@ -1112,6 +1126,7 @@ XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
  * here, so after a task failure is settled the loop picks up where it was. */
 typedef struct RootLoop {
     XrtSingleScheduler *scheduler;
+    XrtTaskDispatch *previous_dispatch;
     XrtTaskStep step;
     XrtExecutionFailure failure, propagated;
     XrtManagedStatus status;
@@ -1187,13 +1202,17 @@ static bool root_caught(void *context,XrtExecutionFailure *failure) {
     RootLoop *r=context;
     if (task_caught(r->scheduler,failure)) return true;
     root_advance(r,&(XrtTaskStep){0});
+    xrt_task_dispatch = r->previous_dispatch;
     return false;
 }
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
     XrtSingleScheduler *s=xrt_execution_tasks();
     if (!s || s->driving || s->disposing) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    RootLoop r={.scheduler=s,.step=step};
+    XrtTaskDispatch dispatch = {.scheduler=s};
+    RootLoop r={.scheduler=s,.previous_dispatch=xrt_task_dispatch,.step=step};
+    xrt_task_dispatch = &dispatch;
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
+    xrt_task_dispatch = r.previous_dispatch;
     check_status(r.status,source);
     if (r.propagate) xrt_execution_rethrow_take(&r.propagated);
     xrt_native_task_check_result(r.step.result,source);

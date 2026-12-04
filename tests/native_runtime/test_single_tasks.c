@@ -533,10 +533,15 @@ static XrtTaskStep timer_handoff_start(void *context, uint32_t role, const int64
     CHECK(xrt_managed_frame_enter(probe->worker_root,1,&live) == XRT_MANAGED_OK);
     xrt_native_string_create(live,0,"worker",6,1);
     CHECK(xrt_managed_slot_borrow(live,0,&probe->owned) == XRT_MANAGED_OK && probe->owned);
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtSingleTask *task = xrt_task_current(s);
+    CHECK(task && xrt_task_dispatch_worker(s) == probe->started);
     XrtBlockingCall raw = {0};
     xrt_blocking_enter(&raw);
     CHECK(raw.strand.root == probe->worker_root && !xrt_managed_frame_boundary(probe->worker_root));
+    CHECK(!xrt_task_current(s) && !xrt_task_dispatch_worker(s));
     xrt_blocking_leave(&raw);
+    CHECK(xrt_task_current(s) == task && xrt_task_dispatch_worker(s) == probe->started);
     CHECK(xrt_managed_frame_boundary(probe->worker_root) == live);
     CHECK(xrt_managed_frame_park(probe->worker_root,live,&probe->parked) == XRT_MANAGED_OK);
     xrt_native_sleep_begin(100,&probe->sleep,1);
@@ -718,7 +723,9 @@ static XrtTaskStep peer_channel_receive_start(void *context, uint32_t role, cons
     probe->parked_worker = xr_thread_current_id();
     (void)xrt_native_channel_i64_recv_begin(s,probe->receiver,&probe->receive,1);
     CHECK(probe->receive.ready == XRT_TASK_PARKED && probe->receive.operation);
-    probe->original_park = (XrtSinglePark){.task=s->current,.epoch=s->current->park_epoch};
+    XrtSingleTask *task = xrt_task_current(s);
+    CHECK(task);
+    probe->original_park = (XrtSinglePark){.task=task,.epoch=task->park_epoch};
     return (XrtTaskStep){.wait_for=probe->receive.ready,.resume=peer_channel_receive_resume,
         .frame=probe,.drop_frame=keep_main_probe};
 }
@@ -919,7 +926,9 @@ typedef struct MaskLanding {
 static void fail_with_task_mask(void *context) {
     MaskLanding *probe = context;
     if (probe->caught) return;
-    xrt_execution_tasks()->current = &probe->task;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(xrt_execution_tasks());
+    CHECK(dispatch);
+    dispatch->task = &probe->task;
     xrt_native_task_mask_cleanup();
     xrt_arithmetic_panic(420, 1);
 }
@@ -927,7 +936,7 @@ static void fail_with_task_mask(void *context) {
 static bool catch_task_mask(void *context, XrtExecutionFailure *failure) {
     MaskLanding *probe = context;
     CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC && xrt_native_task_cancel_masked());
-    xrt_execution_tasks()->current = NULL;
+    xrt_task_dispatch_for(xrt_execution_tasks())->task = NULL;
     probe->caught = true;
     xrt_execution_failure_drop(failure);
     return true;
@@ -938,8 +947,12 @@ static void root_mask_landing(void *context) {
     MaskLanding probe = {0};
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_native_task_cancel_masked());
+    XrtTaskDispatch dispatch = {.scheduler=xrt_execution_tasks()};
+    XrtTaskDispatch *previous = xrt_task_dispatch;
+    xrt_task_dispatch = &dispatch;
     xrt_execution_loop(fail_with_task_mask, catch_task_mask, &probe, &failure);
     CHECK(probe.caught && !xrt_native_task_cancel_masked());
+    xrt_task_dispatch = previous;
 }
 
 int main(int argc,char **argv) {
@@ -1000,6 +1013,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_wakes,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,main_host_install_from_root_step,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_uninstall_waits,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_timer,NULL)==XRT_EXECUTION_COMPLETED);
     main_host_failure_waits(locations);
