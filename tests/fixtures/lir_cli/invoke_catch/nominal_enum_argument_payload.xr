@@ -1,0 +1,9 @@
+enum Policy { Reject, Ignore { code: i64 } }
+enum Fault { Bad }
+
+fn load(text: string, policy: Policy) throws(Fault) -> i64 {
+    if (text == "") { throw Fault.Bad }
+    return 2
+}
+
+print(try! load("0", Policy.Ignore { code: 2 }))

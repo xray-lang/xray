@@ -1,0 +1,10 @@
+enum Policy { Reject, Ignore }
+enum OtherPolicy { Reject, Ignore }
+enum Fault { Bad }
+
+fn load(policy: Policy) throws(Fault) -> i64 {
+    if (policy == Policy.Ignore) { throw Fault.Bad }
+    return 1
+}
+
+print(try! load(OtherPolicy.Ignore))

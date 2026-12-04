@@ -1,0 +1,40 @@
+fn load(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> i64 {
+    if (text == "") { throw JSON.ParseError.InvalidSyntax }
+    if (policy == JSON.UnknownFields.Ignore) { return 2 }
+    return 1
+}
+
+fn forward(text: string, policy: JSON.UnknownFields) {
+    try {
+        print(load(text, policy))
+    } catch (JSON.ParseError.InvalidSyntax) {
+        print("invalid")
+    } catch (error: JSON.ParseError) {
+        print("unexpected")
+    }
+}
+
+print(try! load("0", JSON.UnknownFields.Ignore))
+print(try! load("0"))
+forward("0", JSON.UnknownFields.Ignore)
+forward("", JSON.UnknownFields.Ignore)
+forward("0", JSON.UnknownFields.Reject)
+
+fn getPolicy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn first() -> string {
+    print("text")
+    return "4"
+}
+
+fn loadOrdered(value: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> i64 {
+    print("body")
+    if (value == "4" && policy == JSON.UnknownFields.Ignore) { return 4 }
+    throw JSON.ParseError.InvalidSyntax
+}
+
+print(try! load("0", getPolicy()))
+print(try! loadOrdered(first(), getPolicy()))
