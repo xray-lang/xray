@@ -37,22 +37,20 @@ static bool main_host_ready(const XrtScheduler *s) {
         s->fault != XRT_MANAGED_OK;
 }
 
-/* Under the lock: decides a post for ready work. The post itself waits for
- * the outermost release on this thread. */
+/* Under the lock: decides a post for ready work. The holder makes it after
+ * its outermost release. */
 static void main_host_offer(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     XrtMainHost *host = m->host;
     if (XR_LIKELY(!host) || host->posted || host->draining || host->quitting || host->detaching ||
         !main_host_ready(s)) return;
-    XR_CHECK(!multi_post_owed || multi_post_owed == m, "a thread owes posts to one host loop at a time");
     host->posted = true;
     ++host->posts;
-    multi_post_owed = m;
+    m->hold.post_owed = true;
 }
 
 /* Runs without the scheduler lock; the host outlives every post in flight. */
 static void main_host_post(XrtMultiRuntime *m) {
-    multi_post_owed = NULL;
     XrtMainHost *host = m->host;
     XrtHostLoop loop = host->loop;
     bool nested = main_host_callback;
