@@ -69,6 +69,8 @@ static void ordinary_atomic_roundtrip(void *context) {
     CHECK(xr_signed_rc_read(&phase->references) == -references);
     xrt_native_task_release(waiter,1);
     xrt_native_task_release(publisher,1);
+    /* A worker resolves its waiter before its own run ends. */
+    CHECK(xrt_single_drain(s) == XRT_MANAGED_OK);
     CHECK(!s->live && !s->frames);
     CHECK(xrt_managed_frame_leave(entry,frame) == XRT_MANAGED_OK);
 }

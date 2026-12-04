@@ -78,8 +78,9 @@ static void scalar_scope_handoff(void *unused) {
     void *frame = NULL;
     XrtTaskResult result = {0};
     XrtTaskId join = xrt_native_scope_poll(scope, &frame, &result, 1);
-    CHECK(join && frame);
-    CHECK(xrt_single_await(scheduler, join, &result) == XRT_MANAGED_OK);
+    /* Once both members run they meet at once, possibly before this poll. */
+    CHECK(!join == !frame);
+    if (join) CHECK(xrt_single_await(scheduler, join, &result) == XRT_MANAGED_OK);
     xrt_native_scope_finish(scope, result, 1);
     xrt_native_task_frame_free(frame);
 
@@ -90,6 +91,8 @@ static void scalar_scope_handoff(void *unused) {
     CHECK(xrt_single_release(scheduler, a) == XRT_MANAGED_OK);
     CHECK(xrt_single_release(scheduler, b) == XRT_MANAGED_OK);
     CHECK(xrt_single_release(scheduler, cancelled) == XRT_MANAGED_OK);
+    /* The last member's runner resolves the join before its own run ends. */
+    CHECK(xrt_single_drain(scheduler) == XRT_MANAGED_OK);
     CHECK(!scheduler->live && !scheduler->frames && !scheduler->scopes);
 }
 
@@ -242,5 +245,7 @@ static void scalar_owned_rollback(void *unused) {
     CHECK(xrt_single_await(s,task,&r)==XRT_MANAGED_OK && r.value==17);
     CHECK(xrt_single_await(s,pending,&r)==XRT_MANAGED_OK && r.kind==XRT_TASK_CANCELLED);
     CHECK(xrt_single_release(s,pending)==XRT_MANAGED_OK && xrt_single_release(s,task)==XRT_MANAGED_OK);
+    /* A worker resolves its waiter before its own run ends. */
+    CHECK(xrt_single_drain(s)==XRT_MANAGED_OK);
     CHECK(!s->frames && !s->live && retired_activations==3);
 }
