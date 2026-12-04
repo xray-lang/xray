@@ -50,8 +50,10 @@ struct XrtScheduler {
      * without. */
     XrtTimerWheel *_Atomic timers;
     XrtTimerClock timer_clock;
-    XrtTask **buckets;
-    size_t capacity, live;
+    /* Every task record that has not been destroyed, in creation order,
+     * linked through live_next and live_previous under the scheduler lock. */
+    XrtTask *live_first, *live_last;
+    size_t live;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
     XrtTaskScope *scopes;
@@ -129,57 +131,57 @@ static inline XrtScheduler *xrt_execution_tasks(void) {
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty);
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_at(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskHandle *empty);
 /* Takes context on success and failure, with the same lifetime as the native entry. */
 XR_FUNC XrtManagedStatus xrt_sched_spawn_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
+    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
+    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskHandle *empty);
 /* Transfer an already-prepared, private scalar activation. The entry cannot
  * suspend, fail, allocate or use shared execution state. The scheduler owner
  * retires the context on every submission or execution outcome. */
 XR_FUNC XrtManagedStatus xrt_sched_spawn_scalar_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_atomic_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskHandle *empty);
 XR_FUNC void xrt_atomic_task_publish_arguments(void *context);
 /* Owner-thread event sources resolve a promise exactly once. Resolving
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */
-XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskHandle *empty);
 /* A private operation promise may synchronously revoke its pending external
  * registration when its only consumer loses the wait to cancellation. */
-XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskId promise, XrtTaskFrameDrop revoke, void *borrowed);
-XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskId private_promise);
-XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskId, XrtTaskResult);
+XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskHandle promise, XrtTaskFrameDrop revoke, void *borrowed);
+XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskHandle private_promise);
+XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTaskResult);
 /* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
-#define XRT_TASK_PARKED UINT32_MAX
+#define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
 typedef struct XrtTaskPark {
     XrtTask *task;
     uint32_t epoch;
 } XrtTaskPark;
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
-XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskId, uint32_t source_id);
-XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskId, bool *ready, XrtTaskResult *output);
+XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
+XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *ready, XrtTaskResult *output);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
 XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
-XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskId, const XrtValueImage *,
+XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
-XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskId, XrtTaskResult *output);
+XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
 /* An observation owns the queued contenders until it settles or is abandoned. */
-XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskId input,
-    int64_t milliseconds, uint32_t source, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskId);
-XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskId);
-XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskId);
+XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
+    int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
+XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
+XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
+XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);

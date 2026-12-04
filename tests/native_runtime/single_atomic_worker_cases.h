@@ -52,8 +52,8 @@ static void ordinary_atomic_roundtrip(void *context) {
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=fail}};
     XrtTaskArgument second[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase},
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=1},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0}};
-    XrtTaskId waiter = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,first,3,1);
-    XrtTaskId publisher = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,second,3,1);
+    XrtTaskHandle waiter = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,first,3,1);
+    XrtTaskHandle publisher = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,second,3,1);
     CHECK(xr_signed_rc_read(&phase->references) == -(references+2));
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK);
@@ -111,7 +111,7 @@ static void ordinary_atomic_argument_failure(void *unused) {
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks && xr_signed_rc_read(&phase->references) == refs);
     /* No runner claims the task before its cancellation. */
     xrt_sched_lock(s);
-    XrtTaskId cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,bad,1,1);
+    XrtTaskHandle cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,bad,1,1);
     CHECK(xrt_sched_cancel(s,cancelled,1) == XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     XrtTaskResult result = {0};

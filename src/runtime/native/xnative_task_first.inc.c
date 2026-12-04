@@ -9,7 +9,7 @@ typedef struct XrtTaskRace {
     struct XrtTaskRace *next;
     XrtScheduler *scheduler;
     XrtManagedHeader *array;
-    XrtTaskId promise;
+    XrtTaskHandle promise;
     uint32_t source;
 } XrtTaskRace;
 
@@ -22,8 +22,8 @@ static void race_drop(XrtScheduler *s, XrtTaskRace **link) {
 
 /* A registration owns its input snapshot. Revoking a waiter retires the
  * observation only when no other owner or suspended waiter still needs it. */
-static bool aggregate_abandoned(XrtScheduler *s, XrtTaskId id, XrtTaskFrameDrop revoke, void *context) {
-    XrtTask *promise = lookup(s,id);
+static bool aggregate_abandoned(XrtScheduler *s, XrtTaskHandle id, XrtTaskFrameDrop revoke, void *context) {
+    XrtTask *promise = task_of(s,id);
     if (promise->owners && (promise->owners > 1 || promise->waiting_first)) {
         xrt_sched_on_wait_cancel(s,id,revoke,context);
         return false;
@@ -44,9 +44,9 @@ static void race_cancel_observation(void *context) {
 }
 
 static void race_cancel_rest(XrtScheduler *s, const XrtArrayBacking *array,
-    XrtTaskId winner, uint32_t source) {
+    XrtTaskHandle winner, uint32_t source) {
     for (size_t i = 0; i < array->length; ++i) {
-        XrtTaskId id = task_array_row(array,i);
+        XrtTaskHandle id = task_array_row(array,i);
         if (id != winner)
             XR_CHECK(xrt_sched_cancel(s,id,source) == XRT_MANAGED_OK,"each array row holds its input task");
     }
@@ -61,7 +61,7 @@ static void aggregate_publish_selected(XrtScheduler *s, XrtTask *promise, XrtTas
     XrtManagedStatus status = promise_copy_result(promise,&result);
     if (status == XRT_MANAGED_OK) {
         winner->observed = true;
-        race_cancel_rest(s,array,winner->id,source);
+        race_cancel_rest(s,array,winner,source);
     } else {
         promise->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
@@ -77,14 +77,14 @@ static void race_finished(XrtScheduler *s, XrtTask *winner) {
         XrtTaskRace *race = *link;
         const XrtArrayBacking *array = (const XrtArrayBacking *)race->array;
         size_t i = 0;
-        while (i < array->length && task_array_row(array,i) != winner->id) ++i;
+        while (i < array->length && task_array_row(array,i) != winner) ++i;
         if (i == array->length) {
             link = &race->next;
             continue;
         }
         /* Cancelling a worker can synchronously revoke its own nested race. */
         *link = race->next;
-        aggregate_publish_selected(s,lookup(s,race->promise),winner,array,race->source);
+        aggregate_publish_selected(s,task_of(s,race->promise),winner,array,race->source);
         xrt_managed_drop(race->array);
         xrt_managed_metadata_free(s->billing,race,sizeof(*race));
         link = &s->races;
@@ -92,13 +92,13 @@ static void race_finished(XrtScheduler *s, XrtTask *winner) {
 }
 
 static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
-    uint32_t source, XrtTaskId *empty) {
+    uint32_t source, XrtTaskHandle *empty) {
     XrtScheduler *s = xrt_execution_tasks();
     const XrtArrayBacking *array = task_array_backing(s,owner);
     if (!empty || *empty || !array || !array->length) return XRT_MANAGED_ARGUMENT;
     XrtTask *winner = NULL;
     for (size_t i = 0; i < array->length; ++i) {
-        XrtTask *task = lookup(s,task_array_row(array,i));
+        XrtTask *task = task_of(s,task_array_row(array,i));
         if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
         task_watch(task);
         if (task->state == TASK_DONE && (!winner || task->completion_order < winner->completion_order))
@@ -106,13 +106,13 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
     }
     if (winner) {
         XrtManagedStatus status = xrt_sched_promise(s,empty);
-        if (status == XRT_MANAGED_OK) aggregate_publish_selected(s,lookup(s,*empty),winner,array,source);
+        if (status == XRT_MANAGED_OK) aggregate_publish_selected(s,task_of(s,*empty),winner,array,source);
         return status;
     }
     void *storage = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskRace),&storage);
     if (status != XRT_MANAGED_OK) return status;
-    XrtTaskId promise = 0;
+    XrtTaskHandle promise = 0;
     if (!xrt_managed_retain(owner)) status = XRT_MANAGED_REFCOUNT;
     else {
         status = xrt_sched_promise(s,&promise);
@@ -131,7 +131,7 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
 }
 
 XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
-    uint32_t source, XrtTaskId *empty) {
+    uint32_t source, XrtTaskHandle *empty) {
     XrtScheduler *s = xrt_execution_tasks();
     xrt_sched_lock(s);
     XrtManagedStatus status = task_first_locked(owner, source, empty);

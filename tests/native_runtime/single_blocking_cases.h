@@ -89,7 +89,7 @@ static void long_call_compensation(void *unused) {
     LongCallProbe probe = {0};
     xr_mutex_init(&probe.lock);
     xr_cond_init(&probe.changed);
-    XrtTaskId waiters[2] = {0}, releaser = 0;
+    XrtTaskHandle waiters[2] = {0}, releaser = 0;
     for (uint32_t i = 0; i < 2; ++i)
         CHECK(xrt_sched_spawn(s,long_call_waiter,&probe,i,NULL,0,&waiters[i]) == XRT_MANAGED_OK);
     xr_mutex_lock(&probe.lock);
@@ -115,7 +115,7 @@ static void blocking_compensates_scalar(void *unused) {
     CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
     int64_t arguments[] = {42, 1};
     atomic_store(&blocked_scalar_started, false);
-    XrtTaskId task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
+    XrtTaskHandle task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
     wait_for_blocking_compensation(scheduler);
     CHECK(xrt_native_task_await(task, 1).value == 42);
     xrt_native_task_release(task, 1);
@@ -125,7 +125,7 @@ typedef struct BlockingProbe {
     XrtScheduler *scheduler;
     xr_mutex_t lock;
     xr_cond_t ready;
-    XrtTaskId tasks[BLOCKING_PARTICIPANTS];
+    XrtTaskHandle tasks[BLOCKING_PARTICIPANTS];
     uint64_t threads[BLOCKING_PARTICIPANTS];
     uint64_t second_block_ns;
     bool release[BLOCKING_RELEASE];
@@ -394,7 +394,7 @@ static void scaled_blocking_growth(void *unused) {
         .increment=BLOCKING_SCALED_INCREMENT,.maximum=BLOCKING_SCALED_MAXIMUM,
         .stalled_ns=blocking_scaled_stalled_ns,.exhausted_ns=blocking_probe_deadline_ns};
     BlockingScaledProbe probe = {.scheduler=scheduler};
-    XrtTaskId tasks[BLOCKING_SCALED_EXECUTORS] = {0};
+    XrtTaskHandle tasks[BLOCKING_SCALED_EXECUTORS] = {0};
     xr_mutex_init(&probe.lock);
     xr_cond_init(&probe.change);
     uint64_t driver = xr_thread_current_id();

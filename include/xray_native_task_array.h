@@ -17,26 +17,26 @@ extern "C" {
  * independent owner, even when several rows refer to the same task. */
 XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *, XrtValueKind);
 XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *, size_t slot,
-    XrtValueKind kind, const XrtTaskId *items, size_t count);
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count);
 XRAY_API void xrt_native_task_array_create(XrtManagedFrame *, size_t slot,
-    XrtValueKind kind, const XrtTaskId *items, size_t count, uint32_t source);
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding,
-    XrtManagedFrame *frame, size_t temporary, XrtTaskId item);
+    XrtManagedFrame *frame, size_t temporary, XrtTaskHandle item);
 XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *frame,
-    size_t temporary, XrtTaskId item, uint32_t source);
-XRAY_API XrtTaskId xrt_native_task_array_get(const XrtManagedHeader *, int64_t index, uint32_t source);
+    size_t temporary, XrtTaskHandle item, uint32_t source);
+XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *, int64_t index, uint32_t source);
 XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *, uint32_t source);
 /* Begin observation of a nonempty homogeneous set. The returned handle owns
  * the winning outcome. Pending inputs retain their original executor and scope. */
 XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *array,
-    uint32_t source, XrtTaskId *empty);
+    uint32_t source, XrtTaskHandle *empty);
 /* Collect the i64 values in input order, preserving duplicate rows. */
 XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *array,
-    uint32_t source, XrtTaskId *empty);
+    uint32_t source, XrtTaskHandle *empty);
 /* Form a temporary task array and begin its observation. The observer owns
  * the array only as long as it needs to inspect pending inputs. */
 XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
-    const XrtTaskId *items, size_t count, uint32_t source, XrtTaskId *empty);
+    const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty);
 #ifdef __cplusplus
 }
 #endif

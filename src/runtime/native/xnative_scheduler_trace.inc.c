@@ -57,7 +57,7 @@ static void scheduler_trace_prepare(XrtScheduler *s) {
     s->trace = storage;
 }
 
-static XrtSchedulerTraceRow *scheduler_trace_row(XrtScheduler *s, XrtTaskId id) {
+static XrtSchedulerTraceRow *scheduler_trace_row(XrtScheduler *s, XrtTaskHandle id) {
     if (!s->trace || !id || id > SCHEDULER_TRACE_CAPACITY) return NULL;
     return &s->trace[id - 1];
 }
@@ -91,8 +91,8 @@ static void scheduler_trace_dispose(XrtScheduler *s) {
     if (!s->trace) return;
     fprintf(stderr, "scheduler trace %u %u %u\n", s->trace_completions ? 2u : 1u,
         s->last_id, (unsigned)SCHEDULER_TRACE_CAPACITY);
-    XrtTaskId count = s->last_id < SCHEDULER_TRACE_CAPACITY ? s->last_id : SCHEDULER_TRACE_CAPACITY;
-    for (XrtTaskId i = 0; i < count; ++i) {
+    XrtTaskHandle count = s->last_id < SCHEDULER_TRACE_CAPACITY ? s->last_id : SCHEDULER_TRACE_CAPACITY;
+    for (XrtTaskHandle i = 0; i < count; ++i) {
         const XrtSchedulerTraceRow *row = &s->trace[i];
         if (!row->submitted) continue;
         fprintf(stderr, "scheduler task %u %u %u %" PRIu64 " %" PRIu64 " %" PRIu64 " %u\n",

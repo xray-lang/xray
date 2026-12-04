@@ -6,7 +6,7 @@
  */
 typedef struct XrtTaskTimeout {
     XrtScheduler *scheduler;
-    XrtTaskId input, observation, forward, clock;
+    XrtTaskHandle input, observation, forward, clock;
     int64_t milliseconds;
     uint32_t source, owners;
     XrtTimerEntry timer;
@@ -24,11 +24,11 @@ static void timeout_drop(void *context) {
     xrt_managed_metadata_free(s->billing,wait,sizeof(*wait));
 }
 
-static void timeout_cancel_worker(XrtTaskTimeout *wait, XrtTaskId worker) {
+static void timeout_cancel_worker(XrtTaskTimeout *wait, XrtTaskHandle worker) {
     if (!worker) return;
     XrtScheduler *s = wait->scheduler;
     const XrtTask *t = xrt_task_current(s);
-    if (!t || t->id != worker)
+    if (t != worker)
         XR_CHECK(xrt_sched_cancel(s,worker,wait->source) == XRT_MANAGED_OK, "the timeout owns its contender");
     XR_CHECK(release_owner(s,worker) == XRT_MANAGED_OK, "the timeout releases its contender once");
 }
@@ -56,8 +56,8 @@ static void timeout_abandon(void *context) {
 static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expired) {
     if (!wait->observation) return;
     XrtScheduler *s = wait->scheduler;
-    XrtTaskId observer = wait->observation;
-    XrtTask *promise = lookup(s,observer);
+    XrtTaskHandle observer = wait->observation;
+    XrtTask *promise = task_of(s,observer);
     promise->registration.promise.revoke = NULL;
     promise->registration.promise.context = NULL;
     timeout_detach(wait,true);
@@ -166,22 +166,22 @@ static XrtTaskStep timeout_clock_locked(XrtTaskTimeout *wait) {
     return (XrtTaskStep){0};
 }
 
-static XrtManagedStatus task_timeout_locked(XrtScheduler *, XrtTaskId, int64_t, uint32_t, XrtTaskId *);
+static XrtManagedStatus task_timeout_locked(XrtScheduler *, XrtTaskHandle, int64_t, uint32_t, XrtTaskHandle *);
 /* Both contenders exist and the observer's revocation is registered before
  * any runner can start a contender. */
-XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *s, XrtTaskId input,
-    int64_t milliseconds, uint32_t source, XrtTaskId *empty) {
+XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *s, XrtTaskHandle input,
+    int64_t milliseconds, uint32_t source, XrtTaskHandle *empty) {
     xrt_sched_lock(s);
     XrtManagedStatus status = task_timeout_locked(s,input,milliseconds,source,empty);
     xrt_sched_unlock(s);
     return status;
 }
 
-static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskId input,
-    int64_t milliseconds, uint32_t source, XrtTaskId *empty) {
-    XrtTask *task = lookup(s,input);
+static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input,
+    int64_t milliseconds, uint32_t source, XrtTaskHandle *empty) {
+    XrtTask *task = task_of(s,input);
     if (!empty || *empty || !task || !task->owners || task->private_event) return XRT_MANAGED_ARGUMENT;
-    XrtTaskId observer = 0;
+    XrtTaskHandle observer = 0;
     XrtManagedStatus status = xrt_sched_promise(s,&observer);
     if (status != XRT_MANAGED_OK) return status;
     void *storage = NULL;
