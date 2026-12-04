@@ -252,7 +252,8 @@ XR_FUNC XrXirStatus xir_artifact_clone_checked(const XrXirArtifact *source,
 
 static XrXirStatus artifact_verify_owned_effects(const XrXirArtifact *artifact,
     XrXirEffects **output, const XrXirEffects *source_effects,
-    XrXirEffects **receiving_effects, XrXirDiagnostic *diagnostic, XrCompileRequestControl *control);
+    XrXirEffects **receiving_effects, const XirCtfeFrameScope *ctfe_scope,
+    XrXirDiagnostic *diagnostic, XrCompileRequestControl *control);
 
 XrXirStatus xr_xir_compile_recheck_v2(const XrXirCompileContext *compile_context, const XrXirModule *checked, const XrXirTarget *target, const XrXirConstruction *construction, XrXirArtifact **output, XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
     XrXirStatus allocation_status = XR_XIR_OK;
@@ -282,7 +283,7 @@ XrXirStatus xr_xir_compile_recheck_v2(const XrXirCompileContext *compile_context
     else if (source) copy->target = source->target;
     status = source_facts_prepare(copy,diagnostic, control);
 #if XR_XIR_PARANOID
-    if (status==XR_XIR_OK) status = artifact_verify_owned_effects(copy,NULL,NULL,NULL,diagnostic,control);
+    if (status==XR_XIR_OK) status = artifact_verify_owned_effects(copy,NULL,NULL,NULL,NULL,diagnostic,control);
 #endif
     if (status==XR_XIR_OK) status=xir_receive_poll(control);
     if (status != XR_XIR_OK) { xr_xir_compile_artifact_free(copy); return status; }
@@ -339,7 +340,7 @@ XrXirStatus xr_xir_compile_recheck_provenance_take(const XrXirCompileContext *co
     receiving_copy->target = candidate->source->target;
 #if XR_XIR_PARANOID
     status = artifact_verify_owned_effects(receiving_copy, NULL, request.source_effects,
-        receiving_effects?&receiving_effects:NULL, diagnostic, control);
+        receiving_effects?&receiving_effects:NULL, NULL, diagnostic, control);
 #endif
     if (status==XR_XIR_OK) status=xir_receive_poll(control);
     if (status == XR_XIR_OK) { *output = receiving_copy; receiving_copy = NULL; }
@@ -381,6 +382,7 @@ typedef struct TransitionInputProof {
     XrXirArtifact **owned_input;
     XrXirEffects **receiving_effects;
     const XrXirTarget *checked_target;
+    XirCtfeFrameScope *ctfe_scope;
 } TransitionInputProof;
 
 /* The private reader transfers its fully verified, unaliased decoded owner.
@@ -447,7 +449,8 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
                 }
             }
         }
-        status = xr_xir_compile_layout_build(copy,control);
+        status = proof->ctfe_scope ? xir_ctfe_layout_build(copy, proof->ctfe_scope, control) :
+            xr_xir_compile_layout_build(copy, control);
         if (status != XR_XIR_OK) {
             xr_xir_compile_artifact_free(copy);
             return transition_error(status, diagnostic);
@@ -462,12 +465,13 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
         status=xir_effects_lower_verified_input(budget,
             (XirEffectInput){&copy->module,copy->construction,control},copy->checked_effects,&copy->program_final);
         if(status!=XR_XIR_OK)status=transition_error(status,diagnostic);
-        if(status==XR_XIR_OK&&XR_XIR_PARANOID)
-            status=artifact_verify_owned_effects(copy,NULL,NULL,NULL,diagnostic,control);
+        /* The scoped batch verifies its layouts before evaluating any root. */
+        if(status==XR_XIR_OK&&XR_XIR_PARANOID&&!proof->ctfe_scope)
+            status=artifact_verify_owned_effects(copy,NULL,NULL,NULL,NULL,diagnostic,control);
     }
 #if XR_XIR_PARANOID
     else if(status==XR_XIR_OK)
-        status=artifact_verify_owned_effects(copy,NULL,NULL,proof->receiving_effects,diagnostic,control);
+        status=artifact_verify_owned_effects(copy,NULL,NULL,proof->receiving_effects,NULL,diagnostic,control);
 #endif
     if (status != XR_XIR_OK) {
         xr_xir_compile_artifact_free(copy);
@@ -494,7 +498,7 @@ static XrXirStatus transition(const XrXirModule *input, const XrXirConstruction 
     if (status != XR_XIR_OK) return status;
     /* Complete admission precedes the private exact clone. Its encoder needs
      * no second admission; complete receiving checks precede publication. */
-    const TransitionInputProof proof = {checked_encode,NULL,receiving_effects?&receiving_effects:NULL,NULL};
+    const TransitionInputProof proof = {checked_encode,NULL,receiving_effects?&receiving_effects:NULL,NULL,NULL};
     status=transition_owned(input, construction, budget, output, diagnostic, target, &proof,control);
     xr_xir_compile_effects_free(receiving_effects);return status;
 }
@@ -511,7 +515,7 @@ XR_FUNC XrXirStatus xr_xir_compile_checked_read_lower(const XrXirCompileContext 
         status = transition_error(XR_XIR_BAD_LAYOUT, diagnostic);
     if (status == XR_XIR_OK)
         status = transition_shape(&checked->module, XR_XIR_CHECKED, &checked->context, target, diagnostic);
-    const TransitionInputProof proof = {checked_encode,&checked,NULL,NULL};
+    const TransitionInputProof proof = {checked_encode,&checked,NULL,NULL,NULL};
     if (status == XR_XIR_OK)
         status = transition_owned(&checked->module, checked->construction, &checked->context, output, diagnostic, target, &proof, NULL);
     xr_xir_compile_artifact_free(checked);
@@ -596,15 +600,16 @@ XrXirStatus xr_xir_compile_lower(const XrXirArtifact *checked, const XrXirTarget
     if (status==XR_XIR_OK && !xir_artifact_accepts_target(checked,target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(&checked->module,XR_XIR_CHECKED,&checked->context,target,diagnostic);
     if (status==XR_XIR_OK && XR_XIR_PARANOID) status=xir_artifact_verify(checked,diagnostic,control);
-    const TransitionInputProof proof={checked->evaluation_only?checked_evaluation_encode:checked_encode,NULL,NULL,&checked->target};
+    const TransitionInputProof proof={checked->evaluation_only?checked_evaluation_encode:checked_encode,NULL,NULL,&checked->target,NULL};
     return status==XR_XIR_OK?transition_owned(&checked->module,checked->construction,
         &checked->context,output,diagnostic,target,&proof,control):status;
 }
 
 /* Accepting this private request consumes its only owner, including failure.
  * Complete input and receiving verification remain independent gates. */
-XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
-    const XrXirTarget *target, XrCompileRequestControl *control, XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
+static XrXirStatus lower_take(XrXirArtifact **owned_input, const XrXirTarget *target,
+    XirCtfeFrameScope *ctfe_scope, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
     if (!owned_input || !*owned_input || !output || output == owned_input || *output ||
         !xir_compile_context_valid(&(*owned_input)->context))
         return transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
@@ -615,7 +620,7 @@ XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
     if (status!=XR_XIR_OK) status=transition_error(status,diagnostic);
     if (status==XR_XIR_OK && !xir_artifact_accepts_target(checked,target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(&checked->module,XR_XIR_CHECKED,&limits,target,diagnostic);
-    if (status == XR_XIR_OK && XR_XIR_PARANOID)
+    if (status == XR_XIR_OK && (XR_XIR_PARANOID || ctfe_scope))
         status = xir_artifact_verify(checked,diagnostic,control);
     if (status == XR_XIR_OK && (checked->checked_packet.bytes || checked->checked_packet.length))
         status = transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
@@ -623,16 +628,36 @@ XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
         status = xr_xir_compile_layout_verify(checked);
         if (status != XR_XIR_OK) status = transition_error(status, diagnostic);
     }
-    const TransitionInputProof proof = {checked->evaluation_only?checked_evaluation_encode:checked_encode,&checked,NULL,NULL};
+    const TransitionInputProof proof = {checked->evaluation_only?checked_evaluation_encode:checked_encode,&checked,NULL,NULL,ctfe_scope};
     if (status == XR_XIR_OK)
         status = transition_owned(&checked->module, checked->construction, &limits, output, diagnostic, target, &proof, control);
     xr_xir_compile_artifact_free(checked);
     return status;
 }
 
+XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
+    const XrXirTarget *target, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
+    return lower_take(owned_input, target, NULL, control, output, diagnostic);
+}
+
+XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input, const XrXirTarget *target,
+    XirCtfeFrameScope *scope, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
+    if (!scope || !scope->roots || !scope->count || scope->reachable)
+        return transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
+    XrXirStatus status = lower_take(owned_input, target, scope, control, output, diagnostic);
+    if (status != XR_XIR_OK) {
+        xr_compile_resources_free(scope->reachable);
+        scope->reachable = NULL;
+    }
+    return status;
+}
+
 static XrXirStatus artifact_verify_owned_effects(const XrXirArtifact *artifact,
     XrXirEffects **output, const XrXirEffects *source_effects,
-    XrXirEffects **receiving_effects, XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
+    XrXirEffects **receiving_effects, const XirCtfeFrameScope *ctfe_scope,
+    XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
     if (!artifact || (output && (*output || source_effects || receiving_effects))) return XR_XIR_BAD_STRUCTURE;
     if (!xr_xir_target_unbound(&artifact->target) && !xr_xir_target_is_host(&artifact->target))
         return transition_error(XR_XIR_BAD_LAYOUT, diagnostic);
@@ -705,14 +730,16 @@ static XrXirStatus artifact_verify_owned_effects(const XrXirArtifact *artifact,
     }
     XrXirEffects *owned=NULL;
     XirEffectInput input={xr_xir_compile_artifact_module(artifact),artifact->construction,control};
-    XrXirStatus status = receiving_effects ? (provenance?
+    XrXirStatus status = ctfe_scope ?
+        xir_compile_verify_ctfe_effects_input(&limits,input,source_effects,ctfe_scope->reachable,diagnostic) :
+        receiving_effects ? (provenance?
         xir_compile_verify_receiving_replay(&limits,input,source_effects,*receiving_effects,diagnostic):
         xir_compile_verify_built_replay(&limits,input,*receiving_effects,diagnostic)) :
         output ? xir_compile_verify_receiving_effects_input(&limits,input,source_effects,&owned,diagnostic) :
         xir_compile_verify_provenance_effects_input(&limits,input,source_effects,diagnostic);
     if (status != XR_XIR_OK) return status;
     if(receiving_effects) { xr_xir_compile_effects_free(*receiving_effects);*receiving_effects=NULL; }
-    status = xr_xir_compile_layout_match_verified(artifact);
+    if (!ctfe_scope) status = xr_xir_compile_layout_match_verified(artifact);
     if (status!=XR_XIR_OK) { xr_xir_compile_effects_free(owned);return transition_error(status,diagnostic); }
     status=xir_receive_poll(control);
     if (status!=XR_XIR_OK) {xr_xir_compile_effects_free(owned);return transition_error(status,diagnostic);}
@@ -720,11 +747,20 @@ static XrXirStatus artifact_verify_owned_effects(const XrXirArtifact *artifact,
     return XR_XIR_OK;
 }
 XrXirStatus xr_xir_compile_artifact_verify(const XrXirArtifact *artifact, XrXirDiagnostic *diagnostic) {
-    return artifact_verify_owned_effects(artifact,NULL,NULL,NULL,diagnostic,NULL);
+    return artifact_verify_owned_effects(artifact,NULL,NULL,NULL,NULL,diagnostic,NULL);
 }
 XR_FUNC XrXirStatus xir_artifact_verify(const XrXirArtifact *artifact,
     XrXirDiagnostic *diagnostic,XrCompileRequestControl *control) {
-    return artifact_verify_owned_effects(artifact,NULL,NULL,NULL,diagnostic,control);
+    return artifact_verify_owned_effects(artifact,NULL,NULL,NULL,NULL,diagnostic,control);
+}
+
+XR_FUNC XrXirStatus xir_artifact_verify_ctfe(const XrXirArtifact *artifact,
+    const XirCtfeFrameScope *scope, XrCompileRequestControl *control) {
+    if (!artifact || artifact->module.stage != XR_XIR_LOWERED || !scope || !scope->reachable)
+        return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_ctfe_layout_match_verified(artifact, scope, control);
+    if (status != XR_XIR_OK) return status;
+    return artifact_verify_owned_effects(artifact, NULL, NULL, NULL, scope, NULL, control);
 }
 
 /* Raw implementation sources already need full inference. Keep its owner
@@ -734,7 +770,7 @@ XR_FUNC XrXirStatus xir_artifact_verify_raw_source_effects(const XrXirArtifact *
     if(!artifact || !output || *output || artifact->module.stage!=XR_XIR_CHECKED ||
         artifact->module.provenance || !artifact->module.declarations || !artifact->module.declarations->implementations)
         return transition_error(XR_XIR_BAD_STRUCTURE,diagnostic);
-    return artifact_verify_owned_effects(artifact,output,NULL,NULL,diagnostic,control);
+    return artifact_verify_owned_effects(artifact,output,NULL,NULL,NULL,diagnostic,control);
 }
 
 /* An explicit owning collector still returns a new complete derivation.
@@ -747,5 +783,5 @@ XR_FUNC XrXirStatus xr_xir_compile_artifact_verify_owned_effects(const XrXirArti
     if (!module || module->stage!=XR_XIR_CHECKED) return transition_error(XR_XIR_BAD_STAGE,diagnostic);
     if (!module->provenance || module->provenance->kind!=XR_XIR_EVIDENCE_TEMPLATE)
         return transition_error(XR_XIR_BAD_STRUCTURE,diagnostic);
-    return artifact_verify_owned_effects(artifact,output,NULL,NULL,diagnostic,NULL);
+    return artifact_verify_owned_effects(artifact,output,NULL,NULL,NULL,diagnostic,NULL);
 }

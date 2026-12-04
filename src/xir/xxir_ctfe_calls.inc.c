@@ -36,6 +36,7 @@ typedef struct CtfeCallFrame {
 typedef struct CtfeCallExecution {
     const XrXirCtfeCallRequest *request;
     const XrXirArtifact *artifact;
+    const uint8_t *frame_scope;
     CtfeCallFrame *top;
     uint64_t steps, live_bytes,epoch,loan_bytes;
     uint32_t depth;
@@ -85,7 +86,7 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
         if (!ctfe_storage_instruction(module,body,op) || (unit && op->type!=XR_XIR_UNIT) ||
             (!unit && op->type==XR_XIR_UNIT))
             return XR_XIR_CTFE_NOT_SUPPORTED;
-        if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLEANUP_REGISTER) {
+        if (xir_ctfe_references_entry(op->op)) {
 
             if (op->immediate<0 || (uint64_t)op->immediate>=module->function_count) return XR_XIR_CTFE_BAD_ARTIFACT;
             const XrXirFunction *callee=&module->functions[(uint32_t)op->immediate];
@@ -128,8 +129,8 @@ static XrXirCtfeStatus ctfe_call_cells_admit(const XrXirArtifact *artifact,uint3
     return XR_XIR_CTFE_OK;
 }
 
-static XrXirCtfeStatus ctfe_call_closure(const XrXirArtifact *artifact,uint32_t selected,bool *owned,
-    XrXirCellProvenance **cells,void **closure) {
+static XrXirCtfeStatus ctfe_call_closure(const XrXirArtifact *artifact,uint32_t selected,
+    const uint8_t *frame_scope,bool *owned,XrXirCellProvenance **cells,void **closure) {
     const XrXirModule *module=&artifact->module;
     uint32_t count=module->function_count;
     uint64_t bytes=(uint64_t)count*(sizeof(uint32_t)+sizeof(uint8_t));
@@ -146,6 +147,10 @@ static XrXirCtfeStatus ctfe_call_closure(const XrXirArtifact *artifact,uint32_t 
     while (first<last && status==XR_XIR_CTFE_OK) {
 
         uint32_t f=queue[first++];
+        if (!artifact->layouts || (frame_scope && !frame_scope[f])) {
+            status=XR_XIR_CTFE_BAD_ARTIFACT;
+            break;
+        }
         status=ctfe_call_cells_admit(artifact,f,cells);if (status!=XR_XIR_CTFE_OK) break;
         status=ctfe_call_body_admit(artifact,f,&summaries);
         if (status!=XR_XIR_CTFE_OK) break;
@@ -154,7 +159,7 @@ static XrXirCtfeStatus ctfe_call_closure(const XrXirArtifact *artifact,uint32_t 
         for (uint32_t i=0;i<body->instruction_count;++i) {
 
             const XrXirInstruction *op=&body->instructions[i];
-            if (op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLEANUP_REGISTER) continue;
+            if (!xir_ctfe_references_entry(op->op)) continue;
             if (op->op==XR_XIR_FUNCTION_REF) functions=true;
             uint32_t target=(uint32_t)op->immediate;
 
@@ -168,8 +173,8 @@ static XrXirCtfeStatus ctfe_call_closure(const XrXirArtifact *artifact,uint32_t 
     xr_compile_resources_free(summaries);xr_compile_resources_free(memory);return status;
 }
 
-static XrXirCtfeStatus ctfe_call_prepare_received(const XrXirCtfeCallRequest *request,bool *owned,
-    XrXirCellProvenance **cells,void **closure) {
+static XrXirCtfeStatus ctfe_call_prepare_received(const XrXirCtfeCallRequest *request,
+    const uint8_t *frame_scope,bool *owned,XrXirCellProvenance **cells,void **closure) {
     const XrXirCtfeRequest *input=&request->evaluation;
     const XrXirArtifact *artifact=input->artifact;
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;
@@ -188,7 +193,7 @@ static XrXirCtfeStatus ctfe_call_prepare_received(const XrXirCtfeCallRequest *re
     if (XR_XIR_PARANOID)
         for (uint32_t b=0;b<32;++b)
             if (input->checked_identity[b]!=artifact->checked_identity[b]) return XR_XIR_CTFE_IDENTITY;
-    status=ctfe_call_closure(artifact,input->function,owned,cells,closure);
+    status=ctfe_call_closure(artifact,input->function,frame_scope,owned,cells,closure);
     if (status!=XR_XIR_CTFE_OK) return status;
     const XrXirFunction *body=&artifact->module.functions[input->function];
     status=xr_xir_compile_ctfe_type_admit(context,artifact->module.types,body->result);if (status!=XR_XIR_CTFE_OK) return status;
@@ -207,10 +212,15 @@ static XrXirCtfeStatus ctfe_call_prepare_received(const XrXirCtfeCallRequest *re
     return status;
 }
 
+static bool ctfe_call_has_frame(const CtfeCallExecution *execution,uint32_t function) {
+    return function<execution->artifact->module.function_count &&
+        (!execution->frame_scope || execution->frame_scope[function]);
+}
+
 static XrXirCtfeStatus ctfe_call_frame_new(CtfeCallExecution *execution,uint32_t function,
     uint32_t return_value,CtfeCallFrame **output) {
     const XrXirArtifact *artifact=execution->artifact;
-    if (!output || *output || function>=artifact->module.function_count) return XR_XIR_CTFE_BAD_ARTIFACT;
+    if (!output || *output || !ctfe_call_has_frame(execution,function)) return XR_XIR_CTFE_BAD_ARTIFACT;
     if (execution->depth>=execution->request->call_depth) return XR_XIR_CTFE_DEPTH_LIMIT;
     uint64_t scratch=0;
     XrXirCtfeStatus status=ctfe_tuple_scratch(artifact,function,&scratch);
@@ -264,6 +274,7 @@ static XrXirCtfeStatus ctfe_call_enter(CtfeCallExecution *execution,
         XrXirCtfeStatus resolved=ctfe_function_binding(&execution->owned,&function,&binding);if (resolved!=XR_XIR_CTFE_OK) return resolved;
         callee=binding->entry;captures=binding->capture_count;
     }
+    if (!ctfe_call_has_frame(execution,callee)) return XR_XIR_CTFE_BAD_ARTIFACT;
     const XrXirFunction *target=&artifact->module.functions[callee];
     const XrXirFunctionLayout *target_layout=&artifact->layouts[callee];
     if (captures>target->parameter_count || op->args[1]!=target->parameter_count-captures) return XR_XIR_CTFE_BAD_ARTIFACT;
@@ -405,11 +416,12 @@ static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue
     }
 }
 
-static XrXirCtfeStatus ctfe_call_run_received(const XrXirCtfeCallRequest *request,XrXirValue *output,
-    bool owned,XrXirCellProvenance *cells,void *closure) {
+static XrXirCtfeStatus ctfe_call_run_received(const XrXirCtfeCallRequest *request,
+    const uint8_t *frame_scope,XrXirValue *output,bool owned,XrXirCellProvenance *cells,void *closure) {
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;
     if (status!=XR_XIR_CTFE_OK) { if (cells) xr_xir_compile_cell_provenance_free(cells);xr_compile_resources_free(closure);return status; }
-    CtfeCallExecution execution={.request=request,.artifact=request->evaluation.artifact,.steps=request->evaluation.limits.steps};
+    CtfeCallExecution execution={.request=request,.artifact=request->evaluation.artifact,
+        .frame_scope=frame_scope,.steps=request->evaluation.limits.steps};
     execution.owned.control=request->evaluation.control;
     status=ctfe_owned_new(execution.artifact,owned,&execution.owned);
     if (status!=XR_XIR_CTFE_OK) { if (cells) xr_xir_compile_cell_provenance_free(cells);xr_compile_resources_free(closure);return status; }
@@ -445,10 +457,10 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_calls(const XrXirCtfeCallRequest *re
         status=ctfe_compile_status(xir_artifact_verify(request->evaluation.artifact,NULL,request->evaluation.control));
     if (status!=XR_XIR_CTFE_OK) return status;
     bool owned=false;XrXirCellProvenance *cells=NULL;void *closure=NULL;
-    status=ctfe_call_prepare_received(request,&owned,&cells,&closure);
+    status=ctfe_call_prepare_received(request,NULL,&owned,&cells,&closure);
     if (status!=XR_XIR_CTFE_OK) {
         xr_xir_compile_cell_provenance_free(cells);xr_compile_resources_free(closure);return status;
     }
-    return ctfe_call_run_received(request,output,owned,cells,closure);
+    return ctfe_call_run_received(request,NULL,output,owned,cells,closure);
 }
 #include "xxir_ctfe_batch.inc.c"

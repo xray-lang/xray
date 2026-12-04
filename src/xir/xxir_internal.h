@@ -319,6 +319,29 @@ XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *contex
 XR_FUNC XrXirEffect xr_xir_effects_task_creation(const XrXirEffects *effects, uint32_t function);
 
 XR_FUNC XrXirStatus xr_xir_compile_layout_build(XrXirArtifact *artifact, XrCompileRequestControl *control);
+/* The Source evaluator borrows the selected roots for one synchronous batch.
+ * Its unique owner releases the reachability table with the private artifact. */
+typedef struct XirCtfeFrameScope {
+    const uint32_t *roots;
+    uint32_t count;
+    uint8_t *reachable;
+} XirCtfeFrameScope;
+
+static inline bool xir_ctfe_references_entry(XrXirOp op) {
+    return op == XR_XIR_CALL || op == XR_XIR_INVOKE ||
+        op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLEANUP_REGISTER;
+}
+
+XR_FUNC XrXirStatus xir_ctfe_layout_build(XrXirArtifact *artifact, XirCtfeFrameScope *scope,
+    XrCompileRequestControl *control);
+XR_FUNC XrXirStatus xir_ctfe_layout_match_verified(const XrXirArtifact *artifact,
+    const XirCtfeFrameScope *scope, XrCompileRequestControl *control);
+XR_FUNC XrXirStatus xir_compile_verify_ctfe_effects_input(const XrXirCompileContext *context,
+    XirEffectInput input, const XrXirEffects *source_effects,
+    const uint8_t *physical_scope, XrXirDiagnostic *diagnostic);
+XR_FUNC XrXirStatus xir_artifact_verify_ctfe(const XrXirArtifact *artifact,
+    const XirCtfeFrameScope *scope, XrCompileRequestControl *control);
+
 /* Clone an admitted immutable Checked Artifact into an independent owner. */
 XR_FUNC XrXirStatus xir_artifact_clone_checked(const XrXirArtifact *source,
     XrXirArtifact **output,XrXirDiagnostic *diagnostic,XrCompileRequestControl *control);
@@ -351,6 +374,11 @@ XR_FUNC XrXirStatus xr_xir_compile_layout_match_verified(const XrXirArtifact *ar
  * The caller must own the Artifact exclusively; all full proofs still run. */
 XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
     const XrXirTarget *target, XrCompileRequestControl *control, XrXirArtifact **output, XrXirDiagnostic *diagnostic);
+/* Only the Source CTFE batch consumes this incomplete physical view.
+ * Ordinary Lowered verification still requires all function layouts. */
+XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input,
+    const XrXirTarget *target, XirCtfeFrameScope *scope, XrCompileRequestControl *control,
+    XrXirArtifact **output, XrXirDiagnostic *diagnostic);
 
 /* Couples fresh owned decoding and its full verification to immediate lowering.
  * Accepts bytes only; no published artifact grants a verification exemption. */

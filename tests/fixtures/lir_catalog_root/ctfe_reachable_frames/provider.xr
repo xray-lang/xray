@@ -1,0 +1,3 @@
+export fn withJson(value: JSON.Value) -> i64 { return 11 }
+export fn withUnion(value: i64 | string) -> i64 { return 12 }
+export fn sum(left: i64, right: i64) -> i64 { return left + right }

@@ -18,6 +18,14 @@ def require(condition, evidence):
         raise RuntimeError(evidence)
 
 
+def check_native_pair(args, work, generated, binary, vm, expected):
+    require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
+    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    require(build[0] == 0 and binary.is_file(), (build, work))
+    native = invoke(work, "native", [binary])
+    require(native == vm, (vm, native, work))
+
+
 def run_case(args, work, fixtures, binding, root, expected, *, closure=None):
     work.mkdir()
     generated = work / "consumer.c"
@@ -40,12 +48,7 @@ def run_case(args, work, fixtures, binding, root, expected, *, closure=None):
 
     # The same lowered entry is emitted and run in the register VM.
     vm = invoke(work, "vm-and-emit", [args.driver, "both", *guest])
-    require(vm == (0, expected, b""), (vm, work))
-    require(generated.is_file() and not binary.exists(), work)
-    build = invoke(work, "native-build", compile_command(args, generated, binary))
-    require(build[0] == 0 and binary.is_file(), (build, work))
-    native = invoke(work, "native", [binary])
-    require(native == (0, expected, b""), (native, work))
+    check_native_pair(args, work, generated, binary, vm, expected)
 
 
 def run_transitive(args, work):
@@ -278,6 +281,42 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
     require(native == vm, (vm, native, work))
 
 
+def run_ctfe_reachable_frames(args, work, fixtures):
+    fixtures /= "ctfe_reachable_frames"
+    case = work / "ctfe-reachable-frames"
+    root = case / "stdlib"
+    provider = root / "time/plain_scalar_format.xr"
+    provider.parent.mkdir(parents=True)
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    consumer = fixtures / "consumer/main.xr"
+    expected = b"5\n11\n12\n"
+
+    warm = case / "warm"
+    warm.mkdir()
+    generated = warm / "consumer.c"
+    binary = warm / ("consumer.exe" if os.name == "nt" else "consumer")
+    vm = invoke(warm, "vm-and-emit", [args.driver, "both", "disk", root, provider,
+                consumer.parent, consumer, root, generated, provider])
+    check_native_pair(args, warm, generated, binary, vm, expected)
+
+    packet, digest = produce_cold_packet(args, case, root, provider)
+    provider.rename(case / "removed-provider.xr")
+    require(not provider.exists(), provider)
+    run_cold_pair(args, case / "cold", "cold-format", root, packet, digest, consumer, expected)
+
+    negatives = (
+        ("reached_effect", b"Source status 3 at 6:15: comptime requires an admitted deterministic closed-value call closure\n"),
+        ("reached_json", b"Source status 8 at 3:16: comptime thunk pipeline failed complete receiving\n"),
+    )
+    for name, diagnostic in negatives:
+        rejected = case / f"{name}.c"
+        entry = consumer.parent / f"{name}.xr"
+        for mode in ("vm", "native"):
+            result = invoke(case, f"{name}-{mode}", [args.driver, "cold-format", root, packet, digest,
+                            consumer.parent, entry, rejected, mode])
+            require(result == (1, b"", diagnostic) and not rejected.exists() and not provider.exists(), result)
+
+
 def run_cold_maps(args, work, fixtures):
     fixtures /= "cold_map"
     for name in ("provider", "rejected-provider"):
@@ -381,6 +420,7 @@ def main():
     run_invoke_defaults(args, work, fixtures)
     run_cold_assertions(args, work, fixtures)
     run_cold_scalar_format(args, work, fixtures)
+    run_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)

@@ -1594,7 +1594,8 @@ static XrXirStatus verify_metadata_parameter_count(const XrXirModule *module, Xr
     return XR_XIR_OK;
 }
 
-static XrXirStatus structure_verify_ordinary(VerifyContext *context,const XrXirConstruction *construction) {
+static XrXirStatus structure_verify_ordinary(VerifyContext *context,
+    const XrXirConstruction *construction,const uint8_t *physical_scope) {
     const XrXirModule *module=context->module;
     XrXirStatus status = XR_XIR_OK;
     bool signature_constraints_proved = false;
@@ -1669,6 +1670,9 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,const XrXirC
                 status = XR_XIR_BAD_TYPE;
                 break;
             }
+            /* The private CTFE view starts from the admitted whole Checked owner.
+             * Only its executable bodies undergo physical instruction admission. */
+            if (physical_scope && !physical_scope[f]) continue;
             status=xir_literal_type_names(&context->remaining,module,construction,f,&context->literal_type_names);
             if (status==XR_XIR_OK) status = verify_function(&module->functions[f], module->stage, context, signature_constraints_proved);
             if (status != XR_XIR_OK)
@@ -1685,7 +1689,7 @@ XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext 
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE},input.module,
         {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0}};
     XrXirStatus status=xir_receive_poll(input.control);
-    if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction);
+    if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction,NULL);
     xr_compile_resources_free(context.graph_storage);
     xir_type_scratch_free(&context.pending);xr_xir_constraint_scratch_free(&context.scratch);
     context.location.status=status;if (diagnostic) *diagnostic=context.location;return status;
@@ -1719,8 +1723,8 @@ XR_FUNC XrXirStatus xir_compile_view_cell_access_verified_input(const XrXirCompi
     }
     xr_xir_compile_cell_provenance_free(held.owner);return status;
 }
-static XrXirStatus structure_verify_source(const XrXirCompileContext *compile_context,
-    XirEffectInput input,const XrXirEffects *source_effects,
+static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_context,
+    XirEffectInput input,const XrXirEffects *source_effects,const uint8_t *physical_scope,
     XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;
     const XrXirConstruction *construction=input.construction;
@@ -1740,7 +1744,7 @@ static XrXirStatus structure_verify_source(const XrXirCompileContext *compile_co
     }
     VerifyContext context = {*remaining,
                              {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}};
-    XrXirStatus status=structure_verify_ordinary(&context,construction);
+    XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;
     if (status == XR_XIR_OK) status = xir_compile_view_module_boundary_input(&context.remaining,(XirEffectInput){module,construction,control},&context.location);
@@ -1761,6 +1765,11 @@ static XrXirStatus structure_verify_source(const XrXirCompileContext *compile_co
     xir_type_scratch_free(&context.pending);
     xr_xir_constraint_scratch_free(&context.scratch);
     return status;
+}
+
+static XrXirStatus structure_verify_source(const XrXirCompileContext *context,
+    XirEffectInput input,const XrXirEffects *source_effects,XrXirDiagnostic *diagnostic) {
+    return structure_verify_scope(context,input,source_effects,NULL,diagnostic);
 }
 
 XrXirStatus xr_xir_compile_structure_verify_v2(const XrXirCompileContext *context,
@@ -1820,14 +1829,18 @@ XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects(const XrXirCompileCont
 
 /* Receiving facts are independently derived from the destination. Only the
  * immutable Source derivation is borrowed through full fresh correspondence. */
-XR_FUNC XrXirStatus xir_compile_verify_provenance_effects_input(const XrXirCompileContext *context,
-    XirEffectInput input,const XrXirEffects *source_effects,XrXirDiagnostic *diagnostic) {
+static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
+    XirEffectInput input,const XrXirEffects *effects,const uint8_t *physical_scope,XrXirDiagnostic *diagnostic);
+
+static XrXirStatus verify_provenance_effects_scope(const XrXirCompileContext *context,
+    XirEffectInput input,const XrXirEffects *source_effects,const uint8_t *physical_scope,
+    XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;
-    if (!source_effects) return xir_compile_verify_effects_input(context,input,NULL,diagnostic);
+    if (!source_effects) return verify_effects_body(context,input,NULL,physical_scope,diagnostic);
     if (!xir_compile_context_valid(context) || !module || !module->provenance ||
         !xir_effect_kind_is_closed(module->provenance->kind)) return XR_XIR_BAD_STRUCTURE;
     XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
-    XrXirStatus status=structure_verify_source(context,input,source_effects,&location);
+    XrXirStatus status=structure_verify_scope(context,input,source_effects,physical_scope,&location);
     if (status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
         status=declaration_effects_verify(input,&remaining,&location,NULL,NULL,EFFECT_DECLARATION_OWNED);
@@ -1835,6 +1848,19 @@ XR_FUNC XrXirStatus xir_compile_verify_provenance_effects_input(const XrXirCompi
     location.status=status;if (diagnostic) *diagnostic=location;
     return status;
 }
+XR_FUNC XrXirStatus xir_compile_verify_provenance_effects_input(const XrXirCompileContext *context,
+    XirEffectInput input,const XrXirEffects *source_effects,XrXirDiagnostic *diagnostic) {
+    return verify_provenance_effects_scope(context,input,source_effects,NULL,diagnostic);
+}
+
+XR_FUNC XrXirStatus xir_compile_verify_ctfe_effects_input(const XrXirCompileContext *context,
+    XirEffectInput input,const XrXirEffects *source_effects,const uint8_t *physical_scope,
+    XrXirDiagnostic *diagnostic) {
+    if (!input.module || input.module->stage!=XR_XIR_LOWERED || !physical_scope)
+        return XR_XIR_BAD_STRUCTURE;
+    return verify_provenance_effects_scope(context,input,source_effects,physical_scope,diagnostic);
+}
+
 XR_FUNC XrXirStatus xr_xir_compile_verify_provenance_effects_v2(const XrXirCompileContext *context,
     const XrXirModule *module,const XrXirConstruction *construction,
     const XrXirEffects *source_effects,XrXirDiagnostic *diagnostic) {
@@ -1844,11 +1870,11 @@ XR_FUNC XrXirStatus xr_xir_compile_verify_provenance_effects_v2(const XrXirCompi
 /* The same complete checker consumes either freshly inferred facts or the
  * private prepared owner; neither path omits declarations or permissions. */
 static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
-    XirEffectInput input,const XrXirEffects *effects,
+    XirEffectInput input,const XrXirEffects *effects,const uint8_t *physical_scope,
     XrXirDiagnostic *diagnostic) {
     if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
     XrXirDiagnostic location = {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
-    XrXirStatus status = structure_verify_source(context,input,NULL,&location);
+    XrXirStatus status = structure_verify_scope(context,input,NULL,physical_scope,&location);
     XrXirEffects *current=NULL;
     if (status == XR_XIR_OK) status=xir_effects_infer_lifetimes_input(context,input,&current,&location);
     if (status == XR_XIR_OK) {
@@ -1865,11 +1891,11 @@ static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
 XR_FUNC XrXirStatus xr_xir_compile_verify_effects_v2(const XrXirCompileContext *context,
     const XrXirModule *module,const XrXirConstruction *construction,
     const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
-    return verify_effects_body(context,(XirEffectInput){module,construction,NULL},effects,diagnostic);
+    return verify_effects_body(context,(XirEffectInput){module,construction,NULL},effects,NULL,diagnostic);
 }
 XR_FUNC XrXirStatus xir_compile_verify_effects_input(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
-    return verify_effects_body(context,input,effects,diagnostic);
+    return verify_effects_body(context,input,effects,NULL,diagnostic);
 }
 XR_FUNC XrXirStatus xir_compile_check_effect_declarations(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {

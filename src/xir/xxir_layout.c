@@ -254,6 +254,124 @@ XrXirStatus xr_xir_compile_layout_build(XrXirArtifact *artifact, XrCompileReques
     return XR_XIR_OK;
 }
 
+/* A private CTFE layout keeps original function ordinals. The worklist
+ * visits every direct entry reference, including references in untaken blocks. */
+static XrXirStatus ctfe_layout_enqueue(uint32_t function_count, int64_t entry,
+    uint8_t *reachable, uint32_t *queue, uint32_t *length) {
+    if (entry < 0 || (uint64_t)entry >= function_count) return XR_XIR_BAD_STRUCTURE;
+    uint32_t function = (uint32_t)entry;
+    if (!reachable[function]) {
+        reachable[function] = 1;
+        queue[(*length)++] = function;
+    }
+    return XR_XIR_OK;
+}
+
+static XrXirStatus ctfe_layout_reachability(const XrXirArtifact *artifact,
+    const XirCtfeFrameScope *scope, XrCompileRequestControl *control, uint8_t **output) {
+    const XrXirModule *module = &artifact->module;
+    const XrXirCompileContext *context = &artifact->context;
+    uint32_t count = module->function_count;
+    if (!scope->roots || !scope->count || !count) return XR_XIR_BAD_STRUCTURE;
+    if (scope->count > context->limits.functions) return XR_XIR_BUDGET;
+    XrXirStatus status = layout_control_poll(control);
+    if (status == XR_XIR_OK)
+        status = layout_storage(context, scope->roots, scope->count,
+            sizeof(*scope->roots), _Alignof(uint32_t));
+    if (status == XR_XIR_OK)
+        status = layout_storage(context, module->functions, count,
+            sizeof(*module->functions), _Alignof(XrXirFunction));
+    uint8_t *reachable = xir_compile_calloc(context, count, sizeof(*reachable), &status);
+    uint32_t *queue = xir_compile_calloc(context, count, sizeof(*queue), &status);
+    uint32_t length = 0;
+    for (uint32_t root = 0; status == XR_XIR_OK && root < scope->count; ++root) {
+        if (!(root & 255u)) status = layout_control_poll(control);
+        if (status == XR_XIR_OK)
+            status = ctfe_layout_enqueue(count, scope->roots[root], reachable, queue, &length);
+    }
+    for (uint32_t next = 0; status == XR_XIR_OK && next < length; ++next) {
+        status = layout_control_poll(control);
+        if (status != XR_XIR_OK) break;
+        const XrXirFunction *function = &module->functions[queue[next]];
+        status = layout_storage(context, function->instructions, function->instruction_count,
+            sizeof(*function->instructions), _Alignof(XrXirInstruction));
+        for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
+            if (i && !(i & 255u)) status = layout_control_poll(control);
+            if (status != XR_XIR_OK) break;
+            const XrXirInstruction *op = &function->instructions[i];
+            if (xir_ctfe_references_entry(op->op))
+                status = ctfe_layout_enqueue(count, op->immediate, reachable, queue, &length);
+        }
+    }
+    xr_compile_resources_free(queue);
+    if (status == XR_XIR_OK) *output = reachable;
+    else xr_compile_resources_free(reachable);
+    return status;
+}
+
+XR_FUNC XrXirStatus xir_ctfe_layout_build(XrXirArtifact *artifact, XirCtfeFrameScope *scope,
+    XrCompileRequestControl *control) {
+    if (!artifact || !scope || artifact->layouts || scope->reachable ||
+        !xir_compile_context_valid(&artifact->context)) return XR_XIR_BAD_STRUCTURE;
+    if (artifact->module.stage != XR_XIR_LOWERED) return XR_XIR_BAD_STAGE;
+    const XrXirCompileContext *context = &artifact->context;
+    uint8_t *reachable = NULL;
+    XrXirStatus status = ctfe_layout_reachability(artifact, scope, control, &reachable);
+    if (status != XR_XIR_OK) return status;
+    status = layout_structure(&artifact->module, context, control);
+
+    uint32_t count = artifact->module.function_count;
+    artifact->layouts = xir_compile_calloc(context, count, sizeof(*artifact->layouts), &status);
+    XirLayoutInput input = layout_raw_input(&artifact->module);
+    LayoutInputRequest request = {context, &input, &artifact->target, control};
+    for (uint32_t f = 0; status == XR_XIR_OK && f < count; ++f) {
+        if (!(f & 255u)) status = layout_control_poll(control);
+        if (status == XR_XIR_OK && reachable[f])
+            status = function_layout(&request, f, &artifact->layouts[f], true);
+    }
+    if (status == XR_XIR_OK) status = layout_control_poll(control);
+    if (status == XR_XIR_OK) scope->reachable = reachable;
+    else xr_compile_resources_free(reachable);
+    return status;
+}
+
+static bool ctfe_layout_empty(const XrXirFunctionLayout *layout) {
+    return !layout->slot_count && !layout->frame_bytes && !layout->offsets && !layout->parameters &&
+        layout_equal(layout->result, (XrXirLayout){0}) && !layout->owned_count &&
+        !layout->owned_offsets && !layout->outgoing_count && !layout->path_count;
+}
+
+/* Reconstruct reachability from the receiving artifact and expected roots,
+ * rather than using the producer's mask to decide which rows to verify. */
+XR_FUNC XrXirStatus xir_ctfe_layout_match_verified(const XrXirArtifact *artifact,
+    const XirCtfeFrameScope *scope, XrCompileRequestControl *control) {
+    if (!artifact || !scope || !xir_compile_context_valid(&artifact->context)) return XR_XIR_BAD_STRUCTURE;
+    if (artifact->module.stage != XR_XIR_LOWERED) return XR_XIR_BAD_STAGE;
+    if (!artifact->layouts || !scope->reachable) return XR_XIR_BAD_LAYOUT;
+    const XrXirCompileContext *context = &artifact->context;
+    uint32_t count = artifact->module.function_count;
+    XrXirStatus status = layout_storage(context, artifact->layouts, count,
+        sizeof(*artifact->layouts), _Alignof(XrXirFunctionLayout));
+    if (status == XR_XIR_OK) status = layout_storage(context, scope->reachable, count,
+        sizeof(*scope->reachable), _Alignof(uint8_t));
+    uint8_t *reachable = NULL;
+    if (status == XR_XIR_OK) status = ctfe_layout_reachability(artifact, scope, control, &reachable);
+    if (status == XR_XIR_OK) status = layout_structure(&artifact->module, context, control);
+
+    XirLayoutInput input = layout_raw_input(&artifact->module);
+    LayoutInputRequest request = {context, &input, &artifact->target, control};
+    for (uint32_t f = 0; status == XR_XIR_OK && f < count; ++f) {
+        if (!(f & 255u)) status = layout_control_poll(control);
+        if (status != XR_XIR_OK) break;
+        XrXirFunctionLayout *layout = &artifact->layouts[f];
+        if (reachable[f] != scope->reachable[f]) status = XR_XIR_BAD_LAYOUT;
+        else if (reachable[f]) status = function_layout(&request, f, layout, false);
+        else if (!ctfe_layout_empty(layout)) status = XR_XIR_BAD_LAYOUT;
+    }
+    xr_compile_resources_free(reachable);
+    return status == XR_XIR_OK ? layout_control_poll(control) : status;
+}
+
 XR_FUNC XrXirStatus xir_layout_input_match(const XrXirCompileContext *context,
     const XirLayoutInput *input,const XrXirTarget *target,XrXirFunctionLayout *layouts) {
     if (!xir_compile_context_valid(context) || !input || !input->owner || !input->head ||

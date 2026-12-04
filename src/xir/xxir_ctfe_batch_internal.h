@@ -33,4 +33,9 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_batch(const XirCtfeBatchRequest *req
  * selection without retrying. Global admission and success preserve it. */
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_batch_at(const XirCtfeBatchRequest *request,XrCompileRequestControl *control,
     XrXirValue *output,uint32_t *failed_index);
+struct XirCtfeFrameScope;
+/* The private frames and borrowed roots are rechecked before any evaluation. */
+XR_FUNC XrXirCtfeStatus xir_ctfe_scoped_batch_at(const XirCtfeBatchRequest *request,
+    const struct XirCtfeFrameScope *scope, XrCompileRequestControl *control,
+    XrXirValue *output, uint32_t *failed_index);
 #endif // XXIR_CTFE_BATCH_INTERNAL_H

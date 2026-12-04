@@ -1,0 +1,6 @@
+import "std/time/plain_scalar_format" as provider
+
+const five = comptime provider.sum(2, 3)
+print(five)
+print(provider.withJson(7))
+print(provider.withUnion(7))

@@ -44,9 +44,9 @@ static bool source_comptime_failure(SourceContext *ctx,AstNode *node,XrXirCtfeSt
         "comptime requires an admitted deterministic closed-value call closure";
     return source_fail(ctx,node,mapped,message);
 }
-static bool source_comptime_helper(SourceContext *ctx,const XrXirArtifact *lowered,
+static bool source_comptime_helper(SourceContext *ctx,const XrXirArtifact *closed,
     const SourceComptimeSite *site,uint32_t *output) {
-    const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
+    const XrXirModule *module=xr_xir_compile_artifact_module(closed);
     const XrXirFunction *original=&ctx->functions[site->helper];uint32_t found=UINT32_MAX;
     const XrXirFunctionIdentity *identity=&ctx->identities[site->helper];
     for (uint32_t f=0;f<module->function_count;++f) {
@@ -84,12 +84,13 @@ static bool source_comptime_store(SourceContext *ctx,const XrXirModule *module,
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     site->value=*value;*value=(XrXirValue){0};return true;
 }
-/* All selected helpers belong to one private immutable Lowered owner. Batch
- * admission checks that current owner once; each root still admits its closure
- * and executes with independent original limits on the same compiler ledger. */
-static bool source_comptime_batch(SourceContext *ctx,const XrXirArtifact *lowered,
+/* Select helpers in the complete specialized module before admitting the
+ * physical frames needed by the batch. Each root keeps its own execution limits. */
+static bool source_comptime_batch(SourceContext *ctx,XrXirArtifact **closed,
     const XrXirTarget *target,uint32_t count) {
     XrXirStatus status=XR_XIR_OK;bool ok=false;
+    XrXirArtifact *lowered=NULL;
+    XirCtfeFrameScope scope={0};
     uint32_t *functions=xir_compile_calloc(&ctx->compile,count,sizeof(*functions),&status);
     SourceComptimeSite **sites=NULL;XrXirValue *values=NULL;
     if (functions) sites=xir_compile_calloc(&ctx->compile,count,sizeof(*sites),&status);
@@ -103,19 +104,26 @@ static bool source_comptime_batch(SourceContext *ctx,const XrXirArtifact *lowere
         if (ctx->generics[site->helper].parameter_count) continue;
         ctx->module=site->module;uint32_t function=UINT32_MAX;
         if (selected==count) { source_fail(ctx,site->syntax,XR_XIR_BAD_STRUCTURE,"comptime batch inventory grew");goto done; }
-        if (!source_comptime_helper(ctx,lowered,site,&function) ||
+        if (!source_comptime_helper(ctx,*closed,site,&function) ||
             !((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         functions[selected]=function;sites[selected++]=site;
     }
     if (selected!=count) { source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"comptime batch inventory is incomplete");goto done; }
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
+    ctx->module=sites[0]->module;
+    scope=(XirCtfeFrameScope){.roots=functions,.count=count};
+    status=xir_ctfe_lower_take(closed,target,&scope,ctx->request,&lowered,NULL);
+    if (status!=XR_XIR_OK) {
+        source_fail(ctx,sites[0]->syntax,status,"comptime thunk pipeline failed complete receiving");
+        goto done;
+    }
     XirCtfeBatchRequest request={.artifact=lowered,.functions=functions,.count=count,.target=*target,
         .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,XR_XIR_CTFE_MAX_OUTPUT_BYTES},
         .call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
     /* Lowering already owns the canonical Checked packet and its digest. */
     memcpy(request.checked_identity,lowered->checked_identity,sizeof(request.checked_identity));
     uint32_t failed=UINT32_MAX;
-    XrXirCtfeStatus evaluated=xr_xir_compile_ctfe_batch_at(&request,ctx->request,values,&failed);
+    XrXirCtfeStatus evaluated=xir_ctfe_scoped_batch_at(&request,&scope,ctx->request,values,&failed);
     if (evaluated!=XR_XIR_CTFE_OK) {
         if (failed!=UINT32_MAX && failed>=count) source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"comptime failure ordinal is outside its inventory");
         else {
@@ -132,6 +140,8 @@ static bool source_comptime_batch(SourceContext *ctx,const XrXirArtifact *lowere
     ok=true;
 done:
     for (uint32_t i=0;values && i<count;++i) xr_xir_value_drop(&values[i]);
+    xr_xir_compile_artifact_free(lowered);
+    xr_compile_resources_free(scope.reachable);
     xr_compile_resources_free(values);xr_compile_resources_free(sites);xr_compile_resources_free(functions);
     return ok;
 }
@@ -149,18 +159,12 @@ static bool source_comptime_evaluate(SourceContext *ctx,const XrXirArtifact *che
     if (ctx->linkage_kind==XR_XIR_LIBRARY) return source_comptime_evaluate_library(ctx,checked);
     AstNode *entry=ctx->comptime_sites ? ctx->comptime_sites->syntax : NULL;
     if (ctx->comptime_sites) ctx->module=ctx->comptime_sites->module;
-    XrXirArtifact *closed=NULL,*lowered=NULL;
-    /* The public specializer completely admits its current input. */
+    XrXirArtifact *closed=NULL;
+    /* Whole-program specialization remains independent of the physical CTFE scope. */
     XrXirStatus status=xr_xir_compile_specialize(checked,&closed,NULL,ctx->request);
-    /* The supported target profile is explicit. Family admission and canonical
-     * receiving use authentic type owners, never host sizeof or pointers. */
-    const XrXirTarget target = ctx->target;
-    /* Specialization returned this sole owner.
-     * Lowering consumes it on success or failure; no later step reads closed. */
-    if (status==XR_XIR_OK) status=xr_xir_compile_lower_take(&closed,&target, ctx->request,&lowered,NULL);
     if (status!=XR_XIR_OK) source_fail(ctx,entry,status,"comptime thunk pipeline failed complete receiving");
-    else source_comptime_batch(ctx,lowered,&target,expected);
-    xr_xir_compile_artifact_free(closed);xr_xir_compile_artifact_free(lowered);
+    else source_comptime_batch(ctx,&closed,&ctx->target,expected);
+    xr_xir_compile_artifact_free(closed);
     return ctx->diagnostic.status==XR_XIR_OK;
 }
 /* This destructor owns declaration/recipe data, never the borrowed input graph

@@ -1,0 +1,7 @@
+import "std/time/plain_scalar_format" as provider
+fn report(value: i64) -> i64 {
+    print(provider.sum(value, 1))
+    return value
+}
+const value = comptime report(11)
+print(value)

@@ -1,0 +1,4 @@
+import "std/time/plain_scalar_format" as provider
+
+const result = comptime provider.withJson(JSON.value(7))
+print(result)
