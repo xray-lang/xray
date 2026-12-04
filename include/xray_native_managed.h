@@ -109,7 +109,10 @@ XRAY_API void xrt_managed_metadata_free_aligned(XrtBillingOwner *, void *, size_
  * drop_payload clears additional payload only: it may not fail, longjmp, free the
  * header or release its last billing owner. It must tolerate zero initialization
  * and partial construction. Ordinary static runtime callbacks need no code lease;
- * callbacks/context that can retire must supply their actual owning lease. */
+ * callbacks/context that can retire must supply their actual owning lease.
+ * A type whose drop_payload releases values must also supply thaw_payload: a
+ * value leaving its execution runs it, on that execution's last thread, to
+ * replace each immortal value the payload holds with an ordinary copy. */
 typedef struct XrtRuntimeTypeSpec {
     size_t fixed_size, alignment, capacity_offset, stride;
     const size_t *child_offsets;
@@ -118,6 +121,7 @@ typedef struct XrtRuntimeTypeSpec {
     XrtManagedLease code;
     const size_t *tail_child_offsets;
     size_t tail_child_count;
+    XrtManagedStatus (*thaw_payload)(XrtManagedHeader *, void *);
 } XrtRuntimeTypeSpec;
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtRuntimeTypePlan **);

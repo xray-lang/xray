@@ -620,6 +620,7 @@ static void c_values_root(LirC *c) {
     c_text(c, c->state ? "static void xrl_invoke(void *context, XrtModuleState *state) {\n" :
         "static void xrl_invoke(void *context) {\n");
     c_text(c,
+        "    xrt_standalone_guard_result((XrtManagedHeader **)context);\n"
         "    XrtManagedRoot *root = xrt_native_managed_root(0);\n"
         "    XrtManagedFrame *landing = NULL;\n"
         "    XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &landing);\n"

@@ -122,6 +122,7 @@ int main(void) {
             status = xrt_module_layout_new(billing, &xrl_state_spec, (XrtManagedLease){0}, &layout);
         if (status == XRT_MANAGED_OK) status = xrt_module_state_new(layout, billing, &call.state);
         if (status == XRT_MANAGED_OK) {
+            xrt_native_values_use_state(&owner, call.state, xrl_state_spec.values);
             if (mode) xrt_billing_owner_fail_after(billing, point);
             XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, execute, &call, &owner);
             CHECK(xrt_value_root_empty(&owner));

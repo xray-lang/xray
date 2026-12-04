@@ -187,10 +187,9 @@ XR_FUNCDEF XrtManagedStatus xrt_i64_cell_write_exclusive(XrtI64Cell *cell, int64
     XrtManagedSlotLocation domain = {.cell_domain=&cell->managed};
     XrtManagedStatus status = xrt_managed_domain_enter(domain);
     if (status != XRT_MANAGED_OK) return status;
-    if (xr_signed_rc_read(&cell->managed.references) <= 0) status = XRT_MANAGED_ARGUMENT;
-    else cell->value = value;
+    cell->value = value;
     xrt_managed_domain_leave(domain);
-    return status;
+    return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_cell_write_exclusive(XrtMapCell *cell, const XrtMapBacking *value) {
     if (!cell || !value) return XRT_MANAGED_ARGUMENT;

@@ -61,6 +61,7 @@ XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset)
 /* A Cell domain pins its real owner before entering its atomic Header guard.
  * A bool domain belongs to one executor. The descriptor stays borrowed and
  * unchanged until leave; entering confers no guest mutation permission. */
+XR_FUNC bool xrt_managed_domain_frozen(XrtManagedSlotLocation);
 XR_FUNC bool xrt_managed_domain_valid(XrtManagedSlotLocation);
 XR_FUNC bool xrt_managed_domain_same(XrtManagedSlotLocation, XrtManagedSlotLocation);
 XR_FUNC XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation);

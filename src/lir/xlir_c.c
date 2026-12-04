@@ -2291,7 +2291,6 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     c_text(c, c->state ? "static void xrl_hosted_invoke(void *context, XrtModuleState *state) {\n" :
         "static void xrl_hosted_invoke(void *context) {\n");
     c_text(c, "    XrlHostedEntry *host = context;\n");
-    if (managed_result) c_text(c, "    xrt_standalone_guard_result(&host->result);\n");
     c_format(c, "    xrl_invoke(%s%s);\n", has_result ? "&host->result" : "NULL", c->state ? ", state" : "");
     c_text(c, "    xrt_main_install(&host->loop);\n"
         "    host->run_host(host->context);\n"

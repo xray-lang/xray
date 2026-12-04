@@ -14,6 +14,7 @@
 #include "xray_native_values.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
+#include "base/xsigned_rc.h"
 #include "os/os_thread.h"
 #include <stdalign.h>
 #include <stdio.h>
@@ -722,6 +723,112 @@ static void nullable_class_state(void) {
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
 
+/* Module constants are immortal for one execution. Each part is a
+ * counterexample to one constraint on that: the State that marked a graph
+ * frees it when it drops, so repeated States return the bill to zero; a
+ * derived copy is an ordinary counted object; a mutable member keeps
+ * counting and frees what it replaces. Identity objects are covered below. */
+static void immortal_constraints(void) {
+    Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtBackingTypes setup = {0}; OK(xrt_backing_types_init(billing, &setup));
+    XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing, &root)); OK(xrt_managed_frame_enter(root, 6, &frame));
+    const XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    for (unsigned round = 0; round < 3; ++round) {
+        OK(xrt_string_backing_create(frame, 0, &setup, "key", 3, 0));
+        XrtStringBacking *key = (XrtStringBacking *)borrow(frame, 0);
+        XrtStringBacking *items[] = {key, key};
+        int64_t numbers[] = {7, 8};
+        OK(xrt_array_backing_string_create(frame, 1, &setup, items, 2, 2));
+        OK(xrt_array_backing_i64_create(frame, 2, &setup, numbers, 2, 2));
+        XrtManagedHeader *text = borrow(frame, 0), *strings = borrow(frame, 1), *values = borrow(frame, 2);
+        XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){6, 1, 5}, 3, false);
+        XrtModuleState *state = NULL; OK(xrt_module_state_new(layout, billing, &state));
+        OK(xrt_module_begin(state, 0));
+        OK(xrt_module_initialize(state, 0, &strings)); OK(xrt_module_initialize(state, 1, &text));
+        OK(xrt_module_initialize(state, 2, &values)); OK(xrt_module_ready(state, 0));
+        for (size_t slot = 0; slot < 3; ++slot) OK(xrt_managed_slot_drop(frame, slot));
+        CHECK(xr_signed_rc_immortal(&strings->references) && xr_signed_rc_immortal(&text->references) &&
+            xr_signed_rc_immortal(&values->references));
+        /* A copy names the same object without counting it. */
+        XrtModuleRef *constant = NULL; OK(xrt_module_reference(state, 2, &constant));
+        XrtExternalOwner external = {0}; OK(xrt_module_external_owner(constant, 0, &external));
+        XrtPlace frozen = {.external=&external, .nulls=XRT_PLACE_NONNULL};
+        XrtPlace local = {.frame=frame, .slot=3, .nulls=XRT_PLACE_NONNULL};
+        OK(xrt_place_copy_replace(local, frozen, NULL));
+        CHECK(borrow(frame, 3) == values && xr_signed_rc_immortal(&values->references));
+        /* An immortal object is never unique: the constant itself refuses the
+         * write, and the first write through the copy makes a counted Array. */
+        XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_SET, .index=0,
+            .item={.kind=XRT_BACKING_ARRAY_I64, .value.i64=99}};
+        BAD(xrt_array_update_place(frozen, XRT_BACKING_ARRAY_I64, frame, 4, &setup, &update));
+        OK(xrt_array_update_place(local, XRT_BACKING_ARRAY_I64, frame, 4, &setup, &update));
+        XrtManagedHeader *written = borrow(frame, 3);
+        uint64_t before = 0, after = 0;
+        OK(xrt_array_backing_read_bits((const XrtArrayBacking *)values, XRT_BACKING_ARRAY_I64, 0, &before));
+        OK(xrt_array_backing_read_bits((const XrtArrayBacking *)written, XRT_BACKING_ARRAY_I64, 0, &after));
+        CHECK(written != values && xr_signed_rc_read(&written->references) == 1 && before == 7 && after == 99);
+        OK(xrt_managed_slot_drop(frame, 3));
+        /* A mutable member is outside the decision: it counts and frees the
+         * value it replaces. */
+        XrtModuleLayout *mutable_layout = layout_new(billing, (uint32_t[]){5}, 1, true);
+        XrtModuleState *variables = NULL; OK(xrt_module_state_new(mutable_layout, billing, &variables));
+        OK(xrt_array_backing_i64_create(frame, 0, &setup, numbers, 2, 2));
+        OK(xrt_array_backing_i64_create(frame, 1, &setup, numbers + 1, 1, 1));
+        XrtManagedHeader *first = borrow(frame, 0), *second = borrow(frame, 1);
+        XrtModuleRef *variable = NULL;
+        OK(xrt_module_begin(variables, 0)); OK(xrt_module_construct(variables, 0, &first, &variable));
+        OK(xrt_module_publish(variable)); OK(xrt_module_ready(variables, 0));
+        CHECK(xr_signed_rc_read(&first->references) == 2);
+        OK(xrt_module_replace(variable, &second));
+        CHECK(xr_signed_rc_read(&first->references) == 1 && xr_signed_rc_read(&second->references) == 2);
+        XrtBillingStats replaced = xrt_billing_owner_stats(billing);
+        OK(xrt_managed_slot_drop(frame, 0));
+        CHECK(xrt_billing_owner_stats(billing).blocks == replaced.blocks - 1);
+        OK(xrt_managed_slot_drop(frame, 1));
+        xrt_module_state_drop(&variables); xrt_module_layout_drop(&mutable_layout);
+        xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
+        same_bill(billing, baseline);
+    }
+    OK(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&setup);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+    puts("immortal constants: released per State, copies counted, mutable members counted");
+}
+/* The marking walk stops at a class object, which an immutable member makes
+ * shared and keeps counting. */
+static void immortal_stops_at_class(void) {
+    enum { EMPTY_RECORD = 1, CLASS_A };
+    const size_t leaves[] = {0};
+    const XrtValueImageType rows[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=EMPTY_RECORD},
+    };
+    const XrtValueImage raw = {.types=rows,.type_count=2,.owned_offsets=leaves,.owned_count=1};
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slot = {0,CLASS_A,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleLayoutSpec spec = {&raw,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
+    Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = NULL; OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
+    XrtBoundClass a = {0}; OK(xrt_module_layout_class(layout,CLASS_A,&a));
+    XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,1,&frame));
+    uint8_t empty = 0; OK(xrt_class_create(frame,0,a.ops,&empty));
+    XrtManagedHeader *object = borrow(frame,0);
+    OK(xrt_module_begin(state,0)); OK(xrt_module_initialize(state,0,&object)); OK(xrt_module_ready(state,0));
+    CHECK(xr_signed_rc_read(&object->references) == -2);
+    XrtModuleRef *reference = NULL; OK(xrt_module_reference(state,0,&reference));
+    XrtManagedHeader *copy = NULL; OK(xrt_module_copy(reference,&copy));
+    CHECK(copy == object && xr_signed_rc_read(&object->references) == -3);
+    xrt_managed_drop(copy); OK(xrt_managed_slot_drop(frame,0));
+    CHECK(xr_signed_rc_read(&object->references) == -1);
+    OK(xrt_managed_root_destroy(&root));
+    xrt_module_state_drop(&state); xrt_module_layout_drop(&layout); xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+    puts("immortal constants stop at class objects, which keep shared counts");
+}
+
 typedef struct FunctionCode {
     size_t references, *retirements;
     struct { uint32_t ordinal; } entries[2];
@@ -832,19 +939,20 @@ static void function_state(void) {
     /* The immutable member published the shared graph, so every thread
      * counts this owner atomically. */
     int32_t original_references = atomic_load(&first.owner->references);
-    CHECK(original_references < 0);
+    CHECK(original_references < 0 && original_references != XR_SIGNED_RC_IMMORTAL);
     OK(xrt_place_copy_replace(temporary,state_owner,NULL));
     CHECK(borrow(frame,4) == first.owner && atomic_load(&first.owner->references) == original_references-1);
     XrtEnvironmentBorrow pinned = {0}; OK(xrt_environment_borrow_owned(borrow(frame,4),&pinned));
     CHECK(pinned.payload == (const void *)first.environment);
     OK(xrt_managed_slot_drop(frame,4)); CHECK(atomic_load(&first.owner->references) == original_references);
     XrtModuleRef *immutable = NULL; OK(xrt_module_reference(state,1,&immutable)); BAD(xrt_module_replace(immutable,&second));
-    /* Readers of an immutable member share no exclusion flag across threads. */
+    /* An immutable member is frozen: readers on every thread borrow it without
+     * any exclusion flag, while the mutable member keeps its own. */
     XrtExternalOwner shared = {0}; OK(xrt_module_external_owner(immutable,0,&shared));
-    CHECK(shared.busy && shared.busy != external.busy && *shared.owner == first.owner);
-    ExternalBusy other = {immutable, NULL}; xr_thread_t reader;
+    CHECK(!shared.busy && external.busy && *shared.owner == first.owner);
+    ExternalBusy other = {immutable, (bool *)1}; xr_thread_t reader;
     CHECK(xr_thread_create(&reader,external_busy_of,&other)); CHECK(xr_thread_join(reader,NULL) == 0);
-    CHECK(other.busy && other.busy != shared.busy && other.busy != external.busy);
+    CHECK(!other.busy);
     for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) { BAD(xrt_module_replace(reference,&bad[i])); check_function(payload,first); }
     int32_t held = atomic_load(&first.owner->references);
     const int32_t limits[] = {INT32_MAX,-INT32_MAX};
@@ -988,5 +1096,6 @@ int main(void) {
     inline_array_state();
     allocation_failures(); scalar_admission();
     metadata_and_rejection(); deep_nullable(); nullable_class_state(); function_state();
+    immortal_constraints(); immortal_stops_at_class();
     puts("fixed module State kernel passed"); return 0;
 }

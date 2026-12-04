@@ -333,6 +333,14 @@ add_test(NAME test_lir_cli_literal_uses
 set_tests_properties(test_lir_cli_literal_uses PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_module_const_escape
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/module_const_escape --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-module-const-escape)
+set_tests_properties(test_lir_cli_module_const_escape PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;concurrency;lir;native;ownership")
+
 add_test(NAME test_lir_cli_array_capacity
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

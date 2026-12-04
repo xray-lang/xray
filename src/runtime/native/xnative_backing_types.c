@@ -67,8 +67,7 @@ static bool backing_types_empty(const XrtBackingTypes *types) {
 static XrtManagedStatus backing_bind(XrtBillingOwner *billing, XrtRuntimeTypeSpec spec,
     size_t length_offset, XrtManagedOps **output) {
     XrtRuntimeTypePlan *plan = NULL;
-    XrtManagedStatus status = length_offset == SIZE_MAX ? xrt_runtime_type_plan_new(billing, &spec, &plan) :
-        xrt_runtime_type_plan_new_owned_prefix(billing, &spec, length_offset, &plan);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_value(billing, &spec, length_offset, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, output);
     xrt_runtime_type_plan_drop(plan);
     return status;

@@ -27,14 +27,19 @@ static void counter_boundaries(void) {
     CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_LAST);
     CHECK(xr_signed_rc_read(&references) == 0 && !xr_signed_rc_retain(&references));
     CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_INVALID);
-    const int32_t limits[] = {INT32_MAX, -INT32_MAX, INT32_MIN};
+    const int32_t limits[] = {INT32_MAX, -INT32_MAX};
     for (size_t i = 0; i < sizeof(limits) / sizeof(*limits); ++i) {
         atomic_store_explicit(&references, limits[i], memory_order_relaxed);
         CHECK(!xr_signed_rc_retain(&references));
         CHECK(xr_signed_rc_read(&references) == limits[i]);
     }
-    CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_INVALID);
+    /* Counting stops one short of the immortal value and never reaches it. */
+    xr_signed_rc_make_immortal(&references);
+    CHECK(xr_signed_rc_retain(&references) && xr_signed_rc_immortal(&references));
+    CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_ALIVE && !xr_signed_rc_unique(&references));
     CHECK(xr_signed_rc_read(&references) == INT32_MIN);
+    atomic_store_explicit(&references, 0, memory_order_relaxed);
+    CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_INVALID);
     atomic_store_explicit(&references, -2, memory_order_release);
     CHECK(!xr_signed_rc_unique(&references));
     CHECK(xr_signed_rc_release(&references) == XR_SIGNED_RC_ALIVE);

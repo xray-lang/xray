@@ -16,10 +16,16 @@
 #include "xray_native_state.h"
 
 typedef struct NativeLiteralTable NativeLiteralTable;
+/* One execution's String literals. Each String is immortal from its first
+ * use until the registry is disposed, so every root that makes or borrows a
+ * literal through it retires before its owner does. The owner's bill pays
+ * for the tables, whichever root adds one. */
 typedef struct XrtLiteralRegistry {
     _Atomic(NativeLiteralTable *) tables;
+    XrtBillingOwner *billing;
 } XrtLiteralRegistry;
-XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *, XrtBillingOwner *);
+XR_FUNC void xrt_literal_registry_init(XrtLiteralRegistry *, XrtBillingOwner *);
+XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
 
 /* Cold execution setup can precede the active source-map/recovery binding.
  * Success lends the one actual billing owner while this outer root is live;
@@ -50,10 +56,18 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser
  * This synchronous association is shared by every helper in that root. */
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);
 XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
+/* A root that executes against a State binds it here before running: the
+ * root then makes its literals in the State's registry, because members of
+ * the State keep them after the root retires. */
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
-/* Borrow just the literal registry, without changing how the VM admits
- * plans and values through its State. NULL removes the association. */
-XR_FUNC void xrt_native_values_share_literals_with_state(XrtValueRoot *, const XrtModuleState *);
+/* Retirement leaves this root's own literals allocated, because a value
+ * that outlives it still refers to them. */
+XR_FUNC void xrt_native_values_pin_literals(XrtValueRoot *);
+/* The registry this root makes and finds literals through. */
+XR_FUNC XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *);
+/* Make and find literals through a longer-lived owner's registry instead of
+ * this root's own, which must still be empty. NULL removes the association. */
+XR_FUNC void xrt_native_values_borrow_literals(XrtValueRoot *, XrtLiteralRegistry *);
 /* xrt_native_literal_borrow and xrt_native_literal_keep for an explicit
  * execution, reporting failure. key names the set for the lifetime of its
  * value root or of the State sharing its bill. count is the set's size. */

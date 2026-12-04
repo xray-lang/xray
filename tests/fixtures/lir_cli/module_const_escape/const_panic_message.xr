@@ -1,0 +1,5 @@
+const MESSAGE = "const message"
+const WORDS: Array<string> = ["alpha", "beta"]
+fn words() -> Array<string> { return WORDS }
+print(words()[1])
+assert(false, MESSAGE)

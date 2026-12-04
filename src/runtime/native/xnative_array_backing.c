@@ -154,7 +154,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
         .tail_child_offsets = shape.owned_offsets, .tail_child_count = shape.owned_count
     };
     XrtRuntimeTypePlan *plan = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &plan);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_value(billing, &spec, SIZE_MAX, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
     xrt_runtime_type_plan_drop(plan);
     return status;

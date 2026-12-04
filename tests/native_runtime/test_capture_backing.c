@@ -206,8 +206,10 @@ static void identity_cells(void) {
     STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_REFCOUNT); CHECK(cell->value==&second->managed);
     STATUS(xrt_map_cell_read_copy(f.frame,7,cell),XRT_MANAGED_REFCOUNT); CHECK(!borrow(&f,7));
     atomic_store(&second->managed.references,2); same_bill(&f,before);
+    /* A shared I64 Cell is still written under its guard; a shared Map Cell is not. */
     atomic_store(&number->managed.references,-2);
-    STATUS(xrt_i64_cell_write_exclusive(number,7),XRT_MANAGED_ARGUMENT); CHECK(number->value==42);
+    OK(xrt_i64_cell_write_exclusive(number,7)); CHECK(number->value==7 && xr_signed_rc_read(&number->managed.references)==-2);
+    OK(xrt_i64_cell_write_exclusive(number,42));
     atomic_store(&number->managed.references,2);
     atomic_store(&cell->managed.references,-2);
     STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_ARGUMENT); CHECK(cell->value==&second->managed);

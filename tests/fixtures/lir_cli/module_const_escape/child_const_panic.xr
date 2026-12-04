@@ -1,0 +1,7 @@
+const MESSAGE = "child const message"
+fn child() -> i64 {
+    assert(false, MESSAGE)
+    return 1
+}
+var t = go child()
+print(await t)
