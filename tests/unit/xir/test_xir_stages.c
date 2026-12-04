@@ -499,7 +499,9 @@ static void nominal_metadata_cases(void) {
     nominal_fixture(&f); f.constraint.markers = 8;
     b = stage_context_default();
     CHECK(xr_xir_compile_nominal_structure_verify(&b, &f.table, NULL) == XR_XIR_OK);
-    nominal_fixture(&f); f.constraint.markers = 128;
+    /* Use the first unassigned bit rather than a bit now named by the contract. */
+    nominal_fixture(&f);
+    f.constraint.markers = ~XR_XIR_CONSTRAINT_MASK & (XR_XIR_CONSTRAINT_MASK + 1u);
     b = stage_context_default();
     CHECK(xr_xir_compile_nominal_structure_verify(&b, &f.table, NULL) == XR_XIR_BAD_TYPE);
     nominal_fixture(&f); f.fields[0].flags = XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED;

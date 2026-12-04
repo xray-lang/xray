@@ -34,6 +34,8 @@
     "test_xir_nosuspend_cold",
     "test_lir_cli_json_scalar",
     "test_xir_json_domain_cli",
+    "test_xir_stages",
+    "test_xir_interfaces",
     "test_stdlib_json_syntax",
     "test_stdlib_json_numbers",
     "test_stdlib_json_quote",
