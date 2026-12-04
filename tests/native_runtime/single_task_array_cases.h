@@ -93,7 +93,7 @@ static void task_array_owners(void *context) {
     xrt_native_task_release(a,1);
     CHECK(xrt_native_task_await(b,1).value==42);
     xrt_native_task_release(b,1);
-    CHECK(!s->live);
+    CHECK(!xrt_sched_live(s));
     id=xrt_native_task_spawn(scalar,&arg,1,1);
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&id,1,1);
     xrt_native_task_release(id,1);

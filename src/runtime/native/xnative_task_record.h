@@ -15,8 +15,12 @@
 #include "xnative_task.h"
 #include "xnative_execution.h"
 #include "base/xchecks.h"
+#include "base/xmax_align.h"
 
-typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE } TaskState;
+/* FREE: a record resting in a cache, waiting for its next task. */
+typedef enum TaskState {
+    TASK_QUEUED, TASK_RUNNING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE, TASK_FREE
+} TaskState;
 /* A completion observer linked on the task it observes, newest first.
  * notify runs under the scheduler lock after the node has left the list:
  * with the finished task, once it is DONE, or with NULL when the scheduler
@@ -38,8 +42,13 @@ typedef struct TaskStart {
     uint32_t worker_id, source_id;
 } TaskStart;
 struct XrtTask {
+    /* A promise changes it under the scheduler lock; a task's runner changes
+     * it without, and so do the wakeups that queue it. A walk of the slabs
+     * reads it at any time, so a reused record keeps it; everything after it
+     * starts afresh. */
+    _Atomic(TaskState) state;
     XrtScheduler *scheduler;
-    XrtTask *live_next, *live_previous, *dependency;
+    XrtTask *dependency;
     /* Tasks parked until this one finishes, linked through their next and
      * wait_previous under waiters_locked. Once the state is DONE nothing joins
      * the list; the completion empties it and wakes each waiter at the epoch
@@ -56,11 +65,6 @@ struct XrtTask {
      * reference retires it, so the record is destroyed exactly once. */
     _Atomic(uint32_t) owners, refs;
     uint32_t argument_count;
-    /* The live shard that lists the task. */
-    uint8_t live_shard;
-    /* A promise changes it under the scheduler lock; a task's runner changes
-     * it without, and so do the wakeups that queue it. */
-    _Atomic(TaskState) state;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */
     _Atomic(uint8_t) life;
@@ -100,9 +104,26 @@ struct XrtTask {
     const char *name;
     XrtManagedRoot *frame_root;
     TaskStart start;
+    /* The copied arguments: inline after the record, or in their own block
+     * past XRT_TASK_INLINE_ARGUMENTS. */
+    int64_t *arguments;
     XrtTaskStep step;
     XrtExecutionFailure failure;
 };
+#define XRT_TASK_INLINE_ARGUMENTS 6u
+/* Every record has the same size, so any free record serves any task. */
+#define XRT_TASK_RECORD_BYTES (sizeof(XrtTask) + XRT_TASK_INLINE_ARGUMENTS * sizeof(int64_t))
+/* Records are made a slab at a time and released with the scheduler. A
+ * slab is parked memory: each record is charged while a task uses it. */
+#define XRT_TASK_SLAB_RECORDS 32u
+typedef struct XrtTaskSlab {
+    struct XrtTaskSlab *next;
+    XrMaxAlignment records[];
+} XrtTaskSlab;
+#define XRT_TASK_SLAB_BYTES (sizeof(XrtTaskSlab) + XRT_TASK_SLAB_RECORDS * XRT_TASK_RECORD_BYTES)
+static inline XrtTask *xrt_task_slab_record(XrtTaskSlab *slab, uint32_t at) {
+    return (XrtTask *)((char *)slab->records + (size_t)at * XRT_TASK_RECORD_BYTES);
+}
 /* DONE: the task finished. WATCHED: someone under the scheduler lock waits
  * for the completion, so it must be published under the lock. A runner
  * finishes an unwatched task with one compare-and-swap from zero to DONE. */

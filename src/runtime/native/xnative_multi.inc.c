@@ -14,12 +14,15 @@
  *   processor 0; with one processor no other thread starts until a foreign
  *   call blocks. Ready tasks move through the queues without the scheduler
  *   lock, and a task that finishes with nobody watching completes with one
- *   compare-and-swap. The lock guards the task records, the shared queue
- *   and every cold path.
+ *   compare-and-swap. Task records come a slab at a time, and a free one
+ *   rests in the cache of the processor that retired it. The lock guards
+ *   the shared queue and every cold path.
  *   A thread entering a foreign call gives its processor away, at once or
  *   once the call lasts, and takes one back before it runs guest code
- *   again; meanwhile another thread runs the queued tasks. The root's
- *   continuation stays on the entry thread. With one processor and no
+ *   again; meanwhile another thread runs the queued tasks. A root that
+ *   never needs the entry thread becomes an ordinary task, its root
+ *   continuation, at its first wait; any other root stays on the entry
+ *   thread. With one processor and no
  *   foreign loop the entry runs every task; otherwise it runs only the root
  *   and main-domain tasks and lends its processor out whenever it has none
  *   of those to run.
@@ -75,6 +78,10 @@ typedef struct XrtMultiProc {
     /* Suspensions counted while a thread held this processor; only the
      * holder writes it. */
     _Atomic(uint64_t) suspensions;
+    /* Free task records, linked through next: only the holder takes and
+     * returns them, anyone may read the count. */
+    XrtTask *records;
+    _Atomic(uint32_t) record_count;
 } XrtMultiProc;
 
 typedef struct XrtMultiWorker {
@@ -823,6 +830,169 @@ XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *s) {
     return total;
 }
 
+/* ---- task records ------------------------------------------------- */
+
+/* Records move between a processor's cache and the shared free list in
+ * batches, so the list's lock is rare; the cache never holds more than
+ * RECORD_CACHE_LIMIT. */
+#define RECORD_CACHE_LIMIT 64u
+#define RECORD_BATCH 32u
+
+/* The processor whose cache this thread may use: the one it holds, unless
+ * it is inside a foreign call, during which the monitor may give that
+ * processor away. */
+static XrtMultiProc *record_proc(XrtScheduler *s) {
+    if (!s->multi) return NULL;
+    XrtMultiWorker *self = multi_runner(s);
+    if (!self || !self->proc || (atomic_load_explicit(&self->calls, memory_order_relaxed) & 1u)) return NULL;
+    return self->proc;
+}
+static void record_count_add(XrtMultiProc *p, int32_t delta) {
+    atomic_store_explicit(&p->record_count,
+        (uint32_t)((int32_t)atomic_load_explicit(&p->record_count, memory_order_relaxed) + delta),
+        memory_order_relaxed);
+}
+/* Takes a free record off the shared list, refilling the caller's cache
+ * with up to a batch more. */
+static XrtTask *record_take_shared(XrtScheduler *s, XrtMultiProc *p) {
+    spin_lock(&s->records_locked);
+    XrtTask *t = s->free_records;
+    if (t) {
+        XrtTask *rest = t->next, *last = NULL;
+        uint32_t moved = 0;
+        if (p) {
+            for (last = rest; last && moved + 1u < RECORD_BATCH && last->next; last = last->next) ++moved;
+            if (last) ++moved;
+        }
+        if (moved) {
+            s->free_records = last->next;
+            last->next = NULL;
+            p->records = rest;
+            record_count_add(p, (int32_t)moved);
+        } else s->free_records = rest;
+        s->free_count -= 1u + moved;
+    }
+    spin_unlock(&s->records_locked);
+    return t;
+}
+/* Makes a slab of free records, keeps the first for the caller and caches
+ * the rest where the caller would put a free record. */
+static XrtManagedStatus record_slab(XrtScheduler *s, XrtMultiProc *p, XrtTask **out) {
+    void *block = NULL;
+    XrtManagedStatus status = xrt_metadata_parked_allocate(s->billing, XRT_TASK_SLAB_BYTES, &block);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtTaskSlab *slab = block;
+    XrtTask *first = NULL, *last = xrt_task_slab_record(slab, XRT_TASK_SLAB_RECORDS - 1u);
+    for (uint32_t at = XRT_TASK_SLAB_RECORDS; at-- > 0;) {
+        XrtTask *t = xrt_task_slab_record(slab, at);
+        atomic_init(&t->state, TASK_FREE);
+        t->next = first;
+        first = t;
+    }
+    *out = first;
+    first = first->next;
+    const uint32_t rest = XRT_TASK_SLAB_RECORDS - 1u;
+    spin_lock(&s->records_locked);
+    slab->next = atomic_load_explicit(&s->slabs, memory_order_relaxed);
+    atomic_store_explicit(&s->slabs, slab, memory_order_release);
+    s->record_count += XRT_TASK_SLAB_RECORDS;
+    if (!p) {
+        last->next = s->free_records;
+        s->free_records = first;
+        s->free_count += rest;
+    }
+    spin_unlock(&s->records_locked);
+    if (p) {
+        last->next = p->records;
+        p->records = first;
+        record_count_add(p, (int32_t)rest);
+    }
+    return XRT_MANAGED_OK;
+}
+static void record_rest(XrtScheduler *, XrtTask *);
+/* A record for a new task, charged like a fresh allocation: a free one when
+ * any rests in the caches, else one from a new slab. */
+static XrtManagedStatus record_take(XrtScheduler *s, XrtTask **out) {
+    XrtMultiProc *p = record_proc(s);
+    XrtTask *t = p ? p->records : NULL;
+    if (t) {
+        p->records = t->next;
+        record_count_add(p, -1);
+    } else t = record_take_shared(s, p);
+    if (!t) {
+        XrtManagedStatus status = record_slab(s, p, &t);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    XrtManagedStatus status = xrt_metadata_unpark(s->billing, XRT_TASK_RECORD_BYTES);
+    if (status != XRT_MANAGED_OK) {
+        record_rest(s, t);
+        return status;
+    }
+    *out = t;
+    return XRT_MANAGED_OK;
+}
+/* Puts an uncharged free record in this thread's cache or the shared list.
+ * A full cache hands its newest batch to the list. */
+static void record_rest(XrtScheduler *s, XrtTask *t) {
+    atomic_store_explicit(&t->state, TASK_FREE, memory_order_relaxed);
+    XrtMultiProc *p = record_proc(s);
+    XrtTask *first = t, *last = t;
+    size_t count = 1;
+    if (p) {
+        t->next = p->records;
+        p->records = t;
+        if (atomic_load_explicit(&p->record_count, memory_order_relaxed) < RECORD_CACHE_LIMIT) {
+            record_count_add(p, 1);
+            return;
+        }
+        for (count = 1; count < RECORD_BATCH; ++count) last = last->next;
+        p->records = last->next;
+        record_count_add(p, 1 - (int32_t)RECORD_BATCH);
+    }
+    spin_lock(&s->records_locked);
+    last->next = s->free_records;
+    s->free_records = first;
+    s->free_count += count;
+    spin_unlock(&s->records_locked);
+}
+/* A retired task's record, already emptied, stops counting against the
+ * execution's budget and waits for the next task. */
+static void record_put(XrtScheduler *s, XrtTask *t) {
+    xrt_metadata_park(s->billing, XRT_TASK_RECORD_BYTES);
+    record_rest(s, t);
+}
+/* A disposed runtime's caches go back to the shared list. */
+static void record_caches_drain(XrtScheduler *s) {
+    XrtMultiRuntime *m = s->multi;
+    for (unsigned at = 0; at < m->proc_count; ++at) {
+        XrtMultiProc *p = &m->procs[at];
+        XrtTask *first = p->records;
+        if (!first) continue;
+        XrtTask *last = first;
+        size_t count = 1;
+        while (last->next) {
+            last = last->next;
+            ++count;
+        }
+        spin_lock(&s->records_locked);
+        last->next = s->free_records;
+        s->free_records = first;
+        s->free_count += count;
+        spin_unlock(&s->records_locked);
+        p->records = NULL;
+        atomic_store_explicit(&p->record_count, 0u, memory_order_relaxed);
+    }
+}
+XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
+    spin_lock(&s->records_locked);
+    size_t live = s->record_count - s->free_count;
+    spin_unlock(&s->records_locked);
+    XrtMultiRuntime *m = s->multi;
+    for (unsigned at = 0; m && at < m->proc_count; ++at)
+        live -= atomic_load_explicit(&m->procs[at].record_count, memory_order_relaxed);
+    return live;
+}
+
 /* The runtime is the execution's own machinery, like its thread stacks:
  * creating it charges nothing to the guest's managed budget. The thread
  * that creates it is runner 0 and holds processor 0. */
@@ -913,10 +1083,10 @@ XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *s) {
 static void multi_dispose(XrtScheduler *s);
 
 /* Nothing has used the runtime beyond its creation. */
-static bool multi_pristine(const XrtScheduler *s) {
+static bool multi_pristine(XrtScheduler *s) {
     const XrtMultiRuntime *m = s->multi;
     return m->started == 1 && !m->workers && !m->monitor_started && !m->host && m->entry.proc &&
-        !s->live && !s->first && !s->main_first;
+        !xrt_sched_live(s) && !s->first && !s->main_first;
 }
 
 /* Fixes the execution's processor count before its root runs. A runtime
@@ -1521,6 +1691,7 @@ static void multi_dispose(XrtScheduler *s) {
     xr_cond_destroy(&m->parked);
     xr_mutex_destroy(&m->park);
     if (multi_self == &m->entry) multi_self = NULL;
+    record_caches_drain(s);
     s->multi = NULL;
     xr_free(m->procs);
     xr_free(m);
@@ -1643,9 +1814,9 @@ static void multi_report_group(const XrtBlockingReportRow *row, size_t count) {
     (void)xrt_io_write(2, "\n", 1);
 }
 static void count_waiting(XrtScheduler *s, XrtTask *task, void *context) {
-    (void)s;
     TaskState state = atomic_load_explicit(&task->state, memory_order_relaxed);
-    *(size_t *)context += state == TASK_QUEUED || state == TASK_PARKED;
+    *(size_t *)context += (state == TASK_QUEUED || state == TASK_PARKED) &&
+        task != atomic_load_explicit(&s->root_task, memory_order_relaxed);
 }
 
 /* Copies the calls in flight and the waiting tasks under the lock, then

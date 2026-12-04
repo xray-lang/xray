@@ -25,7 +25,7 @@ static void task_all_allocation_failure(void *unused) {
         CHECK(xrt_native_task_all_i64_checked(owner,1,&output)==XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
         XrtBillingStats after=xrt_billing_owner_stats(s->billing);
-        CHECK(!output && !watched(s) && s->live==1 && before.bytes==after.bytes && before.blocks==after.blocks);
+        CHECK(!output && !watched(s) && xrt_sched_live(s)==1 && before.bytes==after.bytes && before.blocks==after.blocks);
         CHECK(atomic_load(&owner->references)==refs);
     }
     XrtTaskHandle abandoned=0, output=0;
@@ -43,7 +43,7 @@ static void task_all_allocation_failure(void *unused) {
     CHECK(xrt_sched_await(s,input,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==41);
     xrt_native_task_release(input,1);
     xrt_native_task_release(output,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live);
+    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s));
 }
 
 static void task_all_ready_failures(void *unused) {
@@ -73,7 +73,7 @@ static void task_all_ready_failures(void *unused) {
     for (size_t i=0; i<3; ++i) xrt_native_task_release(ids[i],1);
     xrt_native_task_release(group,1);
     xrt_native_task_release(gate,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live);
+    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s));
 }
 
 static void task_all_checked_inputs(void *already_ready) {
@@ -108,7 +108,7 @@ static void task_all_checked_inputs(void *already_ready) {
     xrt_native_task_release(other,1);
     xrt_native_task_release(group,1);
     xrt_native_task_release(gate,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live && !watched(s));
+    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s) && !watched(s));
 }
 
 static void task_literal_aggregate_failure(void *first) {
@@ -131,7 +131,7 @@ static void task_literal_aggregate_failure(void *first) {
             first != NULL,rows,2,1,&output);
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
         if (status == XRT_MANAGED_OK) break;
-        CHECK(status == XRT_MANAGED_OOM && !output && !watched(s) && s->live == 1);
+        CHECK(status == XRT_MANAGED_OOM && !output && !watched(s) && xrt_sched_live(s) == 1);
         XrtBillingStats after = xrt_billing_owner_stats(s->billing);
         CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
     }
@@ -150,5 +150,5 @@ static void task_literal_aggregate_failure(void *first) {
     xrt_native_task_release(output,1);
     CHECK(xrt_sched_await(s,input,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE && result.value == 41);
     xrt_native_task_release(input,1);
-    CHECK(!s->live && !watched(s));
+    CHECK(!xrt_sched_live(s) && !watched(s));
 }
