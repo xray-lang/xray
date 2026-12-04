@@ -254,7 +254,12 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"])
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    command = compile_command(args, generated, binary)
+    if args.asan and mode == "cold-dynamic":
+        # Use the sanitizer Debug optimization level for the full document reader.
+        release, debug = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
+        command[command.index(release)] = debug
+    build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
@@ -273,7 +278,7 @@ def run_cold_maps(args, work, fixtures):
         require(not provider.exists(), provider)
         if name == "provider":
             run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
-                          fixtures / "consumer.xr", b"42\n-1\nalpha\nmissing\n")
+                          fixtures / "consumer.xr", b"42\n-1\nalpha\nmissing\ntrue\nfalse\n")
         else:
             result = invoke(case, "checked-read-and-reject", [args.driver, "cold-reject-map", root, packet, digest])
             require(result == (0, b"", b""), (result, case))
@@ -308,6 +313,30 @@ def run_cold_json_objects(args, work):
         require(not provider.exists() and not nested.exists(), namespace)
 
 
+def run_cold_json_dynamic_document(args, work):
+    case = work / "cold-json-dynamic-document"
+    root = case / "stdlib"
+    namespace = root / "json"
+    nested = namespace / "json"
+    shutil.copytree(args.source_root / "stdlib/json", nested)
+    # The error type keeps its canonical identity when the relative imports move.
+    types = namespace / "types.xr"
+    shutil.copyfile(nested / types.name, types)
+    packet, digest = produce_cold_packet(args, case, root, nested / "dynamic-document.xr",
+                                         mode="cold-produce-dynamic")
+    nested.rename(case / "removed-json")
+    types.rename(case / "removed-types.xr")
+    require(not nested.exists() and not types.exists(), namespace)
+
+    fixtures = args.source_root / "tests/unit/xir/json_dynamic_document"
+    for name in ("valid", "invalid"):
+        consumer = namespace / f"{name}.xr"
+        shutil.copyfile(fixtures / consumer.name, consumer)
+        expected = (fixtures / f"{name}.out").read_bytes().replace(b"\r\n", b"\n")
+        run_cold_pair(args, case / name, "cold-dynamic", root, packet, digest, consumer, expected)
+        require(not nested.exists() and not types.exists(), namespace)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -340,6 +369,7 @@ def main():
     run_cold_scalar_format(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
+    run_cold_json_dynamic_document(args, work)
     print(f"Catalog root execution controls passed in {work}")
 
 

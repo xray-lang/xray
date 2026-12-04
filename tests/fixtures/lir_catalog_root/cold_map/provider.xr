@@ -9,3 +9,9 @@ export fn lookupText(key: string) -> string {
     const entries: Map<string, string> = {"answer": "alpha"}
     return entries.get(key) ?? "missing"
 }
+
+export fn deleteEntry(key: string) -> bool {
+    var entries = Map<string, i64>()
+    entries.set("answer", 42)
+    return entries.delete(key)
+}

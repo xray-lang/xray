@@ -1,6 +1,8 @@
-import {lookup, lookupText} from "std/time/plain_map"
+import {lookup, lookupText, deleteEntry} from "std/time/plain_map"
 
 print(lookup("answer"))
 print(lookup("absent"))
 print(lookupText("answer"))
 print(lookupText("absent"))
+print(deleteEntry("answer"))
+print(deleteEntry("absent"))
