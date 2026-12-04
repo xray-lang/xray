@@ -1,0 +1,18 @@
+import time
+fn unfinished() { time.sleep(10000) }
+fn waiter(ready: Sender<i64>) {
+    defer { print("waiter-cleanup") }
+    const task = go unfinished()
+    ready.send(1)
+    print("waiter-armed")
+    await task
+    print("unreachable")
+}
+fn main() {
+    const (ready, start) = Channel<i64>(1)
+    var task = go waiter(ready)
+    start.recv()
+    task.cancel()
+    await task
+}
+main()

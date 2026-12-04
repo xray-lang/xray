@@ -67,6 +67,12 @@ typedef struct XrTypeNameSpan {
     int length;
 } XrTypeNameSpan;
 
+typedef enum XrCallableRootSyntax {
+    XR_CALLABLE_ROOT_OMITTED,
+    XR_CALLABLE_ROOT_MAIN,
+    XR_CALLABLE_ROOT_SENDABLE
+} XrCallableRootSyntax;
+
 typedef struct XrTypeRef {
     uint8_t kind;      /* XrTypeRefKind                    */
     int nchildren; /* number of child type refs        */
@@ -80,6 +86,7 @@ typedef struct XrTypeRef {
     bool function_rest;               /* FUNCTION: final READ element type */
     bool parameter_escaping;           /* Explicit qualifier on a parameter type occurrence. */
     bool requires_nosuspend;           /* FUNCTION: explicit source type qualifier */
+    XrCallableRootSyntax callable_root; /* FUNCTION: explicit root execution bound */
     XrThrowsClause throws_clause;      /* FUNCTION: explicit source error clause */
     int fixed_length;                  /* FIXED_ARRAY: literal length if known, 0 otherwise */
     struct AstNode *fixed_length_expr; /* FIXED_ARRAY: source expression for N */

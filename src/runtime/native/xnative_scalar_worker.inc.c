@@ -31,6 +31,9 @@ typedef struct XrtScalarPool {
     /* Only the owner mutates the free list and the outstanding count. */
     XrtScalarJob *free;
     uint32_t outstanding;
+#if XR_SCHEDULER_TRACE
+    XrtSingleScheduler *trace_owner;
+#endif
 } XrtScalarPool;
 _Static_assert(_Alignof(XrtScalarPool)>=_Alignof(XrtScalarLane),
     "worker lanes follow their aligned pool header");
@@ -46,8 +49,16 @@ static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *
     return function(context).result;
 }
 static XrtTaskResult scalar_execute_job(const XrtScalarJob *job) {
-    if (job->owned) return scalar_owned_entry(job->owned,job->context);
-    return scalar_entry(job->function,job->arguments,job->count);
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_start(job->trace, true);
+#endif
+    if (!job->owned) return scalar_entry(job->function,job->arguments,job->count);
+    if (!job->atomic) return scalar_owned_entry(job->owned,job->context);
+    XrtTaskStep step = job->owned(job->context);
+    XR_CHECK(!step.wait_for && !step.resume && !step.frame && !step.drop_frame &&
+        ((step.result.kind == XRT_TASK_VALUE && !step.result.failure) || step.result.failure),
+        "an atomic step publishes only its synchronous scalar or failure");
+    return step.result;
 }
 /* Prefer local work. After a miss, start at a different victim and visit
  * each lane at most once. The queued count avoids empty-pool scans. */
@@ -121,6 +132,9 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     if (status!=XRT_MANAGED_OK) return status;
     XrtScalarPool *pool=block;
     *pool=(XrtScalarPool){.capacity=count};
+#if XR_SCHEDULER_TRACE
+    pool->trace_owner = s;
+#endif
     xr_mutex_init(&pool->lock);
     xr_cond_init(&pool->work);
     xr_cond_init(&pool->completion);
@@ -144,11 +158,15 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     return XRT_MANAGED_OK;
 }
 static void scalar_publish(XrtScalarPool *pool, XrtSingleTask *task) {
+    if (task->parallel_atomic) xrt_atomic_task_publish_arguments(task->start.context);
     XrtScalarJob *job=pool->free;
     pool->free=job->next;
     ++pool->outstanding;
     *job=(XrtScalarJob){.task=task,.function=task->start.leaf,.owned=task->start.owned,.context=task->start.context,
-        .arguments=(const int64_t *)(task+1),.count=task->argument_count};
+        .arguments=(const int64_t *)(task+1),.count=task->argument_count,.atomic=task->parallel_atomic};
+#if XR_SCHEDULER_TRACE
+    job->trace = scheduler_trace_row(pool->trace_owner, task->id);
+#endif
     xr_mutex_lock(&pool->lock);
     scalar_push(&scalar_lanes(pool)[0].ready,job);
     ++pool->queued;
@@ -177,23 +195,24 @@ static void scalar_cancel_queued(XrtScalarPool *pool, XrtSingleTask *task) {
 static XrtSingleTask *scalar_reclaim(XrtScalarPool *pool, XrtScalarJob *job, XrtTaskResult *result) {
     XrtSingleTask *task=job->task;
     *result=job->result;
+    if (job->atomic && result->failure) {
+        if (!xrt_execution_failure_copy(result->failure,&task->failure)) {
+            task->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value={.status=XR_XIR_VALUE_REFCOUNT_LIMIT}};
+            *result = xrt_task_failure_result(&task->failure);
+        } else result->failure = &task->failure;
+    }
     job->next=pool->free;
     pool->free=job;
     --pool->outstanding;
     return task;
 }
-/* Reap in publication order. With no ready work on the scheduler, the
- * owner can pop its deque or wait for a running job or timer deadline. */
-static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, XrtTaskResult *result) {
+/* Reap in publication order. With no other work or deadline, the owner
+ * can pop its deque or wait for a running job. */
+static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, XrtTaskResult *result) {
     if (!pool || !pool->outstanding) return NULL;
     xr_mutex_lock(&pool->lock);
-    while (idle && !pool->done_first && !pool->queued) {
-        if (timers) {
-            (void)xr_cond_wait_for_ns(&pool->completion,&pool->lock,UINT64_C(1000000));
-            break;
-        }
+    while (idle && !pool->done_first && !pool->queued)
         xr_cond_wait(&pool->completion,&pool->lock);
-    }
     XrtScalarJob *job=pool->done_first;
     if (job) {
         pool->done_first=job->next;
@@ -212,4 +231,15 @@ static XrtSingleTask *scalar_take(XrtScalarPool *pool, bool idle, bool timers, X
     }
     xr_mutex_unlock(&pool->lock);
     return job ? scalar_reclaim(pool,job,result) : NULL;
+}
+
+/* A driver that cannot help with a scalar job waits for work to settle.
+ * A pending timer bounds the wait even if the job itself needs its wake. */
+static void scalar_wait_for_worker(XrtScalarPool *pool, bool timers) {
+    xr_mutex_lock(&pool->lock);
+    if (!pool->done_first) {
+        if (timers) (void)xr_cond_wait_for_ns(&pool->completion,&pool->lock,UINT64_C(1000000));
+        else xr_cond_wait(&pool->completion,&pool->lock);
+    }
+    xr_mutex_unlock(&pool->lock);
 }

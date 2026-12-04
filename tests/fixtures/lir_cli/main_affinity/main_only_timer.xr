@@ -1,0 +1,15 @@
+import time
+
+fn observe(label: string) {
+    print(Task.isMain())
+    time.sleep(1)
+    print(Task.isMain())
+    print(label)
+}
+
+fn enqueue(number: i64) {
+    const label = "timer-${number}"
+    go(main) observe(label)
+}
+
+enqueue(19)

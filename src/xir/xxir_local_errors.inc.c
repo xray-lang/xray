@@ -138,12 +138,12 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
         const XrXirTypeNode *task=xr_xir_type_node(&cfg->terms.types,cfg->types[op->args[0]]);
         if(!task||task->kind!=XR_XIR_TYPE_TASK||task->element!=XR_XIR_UNIT||task->result==XR_XIR_UNIT)return XR_XIR_BAD_TYPE;
         *output=task->result;return XR_XIR_OK;
-    } else if (op->op==XR_XIR_TASK_AWAIT) {
+    } else if (op->op==XR_XIR_TASK_AWAIT || op->op==XR_XIR_TASK_TIMEOUT) {
         if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;
         const XrXirTypeNode *task=xr_xir_type_node(&cfg->terms.types,cfg->types[op->args[0]]);
         if (!task || task->kind!=XR_XIR_TYPE_TASK || task->result==XR_XIR_UNIT)
             return XR_XIR_BAD_TYPE;
-        *output=task->result;return XR_XIR_OK;
+        *output=op->op==XR_XIR_TASK_TIMEOUT ? op->type : task->result;return XR_XIR_OK;
     }
     else if (op->op==XR_XIR_ITERATOR_HAS_NEXT || op->op==XR_XIR_ITERATOR_NEXT || op->op==XR_XIR_ITERATOR_NTH) {
         if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;
@@ -154,16 +154,19 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
     if (target>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
     return local_error_substitute(cfg,op,cfg->input->functions[target].error_type,output);
 }
-static bool local_error_native(const XrXirModule *input,uint32_t function) {
+static const XrXirFunctionIdentity *local_error_identity(const XrXirModule *input,uint32_t function) {
     const XrXirDeclarations *d=input->declarations;
-    return d && d->functions && function<input->function_count && d->functions[function].native_callable;
+    return d && d->functions && function<input->function_count ? &d->functions[function] : NULL;
 }
 static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
     if (cfg->function>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
     cfg->head=cfg->input->functions[cfg->function];
     XrXirStatus status=XR_XIR_OK;
     cfg->bound=cfg->head.error_type;
-    if (local_error_native(cfg->input,cfg->function)) return xir_native_callable_verify(cfg->input,cfg->function);
+    const XrXirFunctionIdentity *identity = local_error_identity(cfg->input, cfg->function);
+    if (identity && identity->native_callable) return xir_native_callable_verify(cfg->input,cfg->function);
+    if (identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C))
+        return cfg->bound == XR_XIR_NEVER && !cfg->head.block_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
     if (cfg->input->declarations &&
         (cfg->input->declarations->functions[cfg->function].promises&XR_XIR_FUNCTION_GENERATOR)) {
         const XrXirTypeNode *iterator=xr_xir_type_node(cfg->input->types,cfg->head.result);
@@ -245,8 +248,8 @@ static XrXirStatus local_errors_request(const XrXirCompileContext *memory,
         LocalErrorCfg cfg={.memory=memory,.input=input,.function=f,.block=UINT32_MAX,
             .instruction=UINT32_MAX,.diagnostic=diagnostic};
         XrXirStatus status=local_error_prepare(&cfg);
-        if (status==XR_XIR_OK && !local_error_native(input,f)) status=local_error_storage(&cfg);
-        if (status==XR_XIR_OK && !local_error_native(input,f)) status=local_error_solve(&cfg);
+        if (status==XR_XIR_OK && cfg.head.block_count) status=local_error_storage(&cfg);
+        if (status==XR_XIR_OK && cfg.head.block_count) status=local_error_solve(&cfg);
         local_error_free(&cfg);
         if (status!=XR_XIR_OK) return status;
     }

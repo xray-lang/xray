@@ -229,6 +229,12 @@ def main() -> None:
             ("root_factory_chain", b"GO target lacks proof for worker execution"),
             ("root_array_mutated", b"GO target lacks proof for worker execution"),
             ("root_tuple_rooted", b"GO target requires the current instance root execution"),
+            ("root_callable_main_worker_rejected", b"GO target requires the current instance root execution"),
+            ("root_callable_main_parameter_rejected", b"GO target requires the current instance root execution"),
+            ("root_callable_main_erasure_rejected", b"a main function value requires a main function type"),
+            ("root_callable_sendable_root_rejected", b"inferred value cannot satisfy its fixed or joined bound"),
+            ("root_callable_sendable_array_rejected", b"root execution effect exceeds its declared callable bound"),
+            ("root_callable_sendable_suspend_rejected", b"declared no_suspend function may suspend"),
             ("root_generic_identity", b"GO target requires the current instance root execution"),
             ("root_generic_forward", b"GO target requires the current instance root execution"),
             ("root_generic_array", b"GO target requires the current instance root execution"),
@@ -254,6 +260,22 @@ def main() -> None:
             assert destination.read_bytes() == sentinel, name
 
         verify_nosuspend_declarations(effects)
+
+        source = effects / "root_callable_domains.xr"
+        checked = run("root-callable-domains-check", [binary, "check", source], 0)
+        assert not checked.stdout and not checked.stderr
+        formatted = work / source.name
+        shutil.copyfile(source, formatted)
+        run("root-callable-domains-format", [binary, "fmt", formatted], 0)
+        text = formatted.read_bytes()
+        assert b"main nosuspend fn()" in text and b"sendable fn()" in text
+        assert b"escaping main fn()" in text
+        vm = run("root-callable-domains-vm", [binary, "run", formatted], 0)
+        output = work / ("root-callable-domains.exe" if os.name == "nt" else "root-callable-domains")
+        run("root-callable-domains-build", [binary, "build", formatted, "-o", output], 0)
+        native = run("root-callable-domains-native", [output], 0)
+        assert vm.stdout == native.stdout == b"42\n42\n3\n"
+        assert not vm.stderr and not native.stderr
 
     def verify_nosuspend_declarations(effects):
         def require(entry, result, status, output):

@@ -9,6 +9,11 @@
   "send_loop_panic": {"exit": 1, "stdout": "10\n41\n71\n77\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "send_loop_cancel": {"exit": 1, "stdout": "41\n71\n77\n", "stderr": "[Uncaught Cancellation] at {source}:39:5-39:5\n"},
   "join": {"exit": 0, "stdout": "1\n1\n3\n", "stderr": ""},
+  "timer_join_ready": {"exit": 0, "stdout": "child\nparent-body\nparent-cleanup\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "timer_join_panic": {"exit": 1, "stdout": "parent-cleanup\n", "stderr": "[Uncaught Panic] E0445: scope child\n    at {raw_source}:2:14\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "timer_join_owned_string": {"exit": 0, "stdout": "child\nowned 41\nparent-cleanup\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "timer_join_module_endpoint": {"lowering_error": ":6:5: timer scope with an unguarded endpoint operation is not supported by LIR lowering yet"},
+  "timer_join_string_member": {"lowering_error": ":6:5: timer scope with a managed String member argument is not supported by LIR lowering yet"},
   "owned_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: scope failure 42\n    at {raw_source}:2:5\n"},
   "panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "parent_cancel": {"exit": 1, "stdout": "5\n5\n3\n", "stderr": "[Uncaught Cancellation] at {source}:14:5-14:5\n"}

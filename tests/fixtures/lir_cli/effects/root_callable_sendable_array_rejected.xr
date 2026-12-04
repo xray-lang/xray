@@ -1,0 +1,3 @@
+var counter: i64 = 42
+nosuspend fn read() -> i64 { return counter }
+const callbacks: Array<sendable fn() -> i64> = [read]

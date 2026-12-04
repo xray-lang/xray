@@ -1,0 +1,23 @@
+import time
+
+fn scalar(n: i64) -> i64 {
+    time.sleep(10)
+    return n
+}
+
+fn text(n: i64, delay: i64) -> string {
+    time.sleep(delay)
+    return "value-${n}"
+}
+
+fn main() {
+    defer { print("cleanup") }
+    const one = go scalar(12)
+    const two = go scalar(30)
+    Task.all([one, two, two])
+    const slow = go text(2, 100)
+    const fast = go text(3, 1)
+    Task.first([slow, fast, fast])
+    print("completed")
+}
+main()

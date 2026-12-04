@@ -110,3 +110,45 @@ static void task_all_checked_inputs(void *already_ready) {
     xrt_native_task_release(gate,1);
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live && !s->all_groups);
 }
+
+static void task_literal_aggregate_failure(void *first) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *warm = NULL;
+    CHECK(xrt_managed_frame_enter(root,1,&warm) == XRT_MANAGED_OK);
+    xrt_native_task_array_create(warm,0,XRT_VALUE_ARRAY_TASK_I64,NULL,0,1);
+    CHECK(xrt_managed_frame_leave(root,warm) == XRT_MANAGED_OK);
+
+    int64_t number = 41;
+    XrtTaskId input = xrt_native_task_spawn(scalar,&number,1,1);
+    const XrtTaskId rows[] = {input,input};
+    XrtBillingStats before = xrt_billing_owner_stats(s->billing);
+    XrtTaskId output = 0;
+    size_t allowed = 0;
+    for (; allowed < 16; ++allowed) {
+        xrt_billing_owner_fail_after(s->billing,allowed);
+        XrtManagedStatus status = xrt_native_task_array_aggregate_checked(XRT_VALUE_ARRAY_TASK_I64,
+            first != NULL,rows,2,1,&output);
+        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+        if (status == XRT_MANAGED_OK) break;
+        CHECK(status == XRT_MANAGED_OOM && !output && !s->races && !s->all_groups && s->live == 1);
+        XrtBillingStats after = xrt_billing_owner_stats(s->billing);
+        CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
+    }
+    CHECK(allowed >= 3 && output);
+    XrtTaskResult result = {0};
+    CHECK(xrt_single_await(s,output,&result) == XRT_MANAGED_OK);
+    if (first) CHECK(result.kind == XRT_TASK_VALUE && result.value == 41);
+    else {
+        CHECK(result.kind == XRT_TASK_ARRAY_I64 && result.managed);
+        const XrtArrayBacking *values = (const XrtArrayBacking *)result.managed;
+        int64_t actual[2];
+        CHECK(values->length == 2);
+        memcpy(actual, values->elements, sizeof(actual));
+        CHECK(actual[0] == number && actual[1] == number);
+    }
+    xrt_native_task_release(output,1);
+    CHECK(xrt_single_await(s,input,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE && result.value == 41);
+    xrt_native_task_release(input,1);
+    CHECK(!s->live && !s->races && !s->all_groups);
+}

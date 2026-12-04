@@ -1019,6 +1019,74 @@ static void value_home_lifetimes(void) {
     fixture_finish(&fixture);
     puts("frame value homes: row validation, leave after slots, parked reuse, drain and destroy PASS");
 }
+
+static void stopped_frame_chains(void) {
+    Fixture fixture;
+    fixture_init(&fixture);
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
+    XrtManagedFrameSpec slot = {.slot_count=1,.payload_alignment=1};
+    XrtManagedFrameLocations first = {0}, second = {0};
+    XrtManagedFrame *parent = NULL, *child = NULL;
+    XrtManagedStrand original = {0}, spare = {0};
+
+    OK(xrt_managed_frame_enter(root, 1, &parent));
+    (void)prepare_value(&fixture, parent, 0, 80);
+    OK(xrt_managed_slot_commit(parent, 0));
+    OK(xrt_managed_frame_enter_locations(root, &slot, &first));
+    Payload *first_pending = prepare_value(&fixture, first.frame, 0, 81);
+    XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
+    OK(xrt_managed_strand_detach(root, &original));
+    BAD(xrt_managed_strand_detach(root, &original));
+    BAD(xrt_managed_root_destroy(&root));
+    BAD(xrt_managed_root_drain(root));
+    XrtManagedStrand copy = original;
+    BAD(xrt_managed_strand_reattach(&copy));
+    BAD(xrt_managed_strand_discard(&copy));
+    CHECK(xrt_billing_owner_stats(fixture.billing).allocations == before.allocations);
+    same_storage(before, xrt_billing_owner_stats(fixture.billing));
+
+    OK(xrt_managed_frame_enter_locations(root, &slot, &second));
+    (void)prepare_value(&fixture, second.frame, 0, 82);
+    OK(xrt_managed_slot_commit(second.frame, 0));
+    OK(xrt_managed_frame_enter(root, 1, &child));
+    (void)prepare_value(&fixture, child, 0, 83);
+    CHECK(first.frame != second.frame && first.slots != second.slots && first.busy == second.busy);
+    BAD(xrt_managed_strand_reattach(&original));
+    BAD(xrt_managed_frame_leave(root, first.frame));
+    OK(xrt_managed_strand_detach(root, &spare));
+
+    before = xrt_billing_owner_stats(fixture.billing);
+    OK(xrt_managed_strand_reattach(&original));
+    CHECK(!original.root && !original.top && !original.next && !*first.busy);
+    CHECK(first.slots[0].pending.value == &first_pending->header);
+    XrtManagedSlotLocation location = {0};
+    OK(xrt_managed_slot_location(first.frame, 0, &location));
+    CHECK(location.pending == &first.slots[0].pending && location.busy == first.busy);
+    OK(xrt_managed_domain_enter(location));
+    BAD(xrt_managed_strand_detach(root, &original));
+    BAD(xrt_managed_strand_discard(&spare));
+    xrt_managed_domain_leave(location);
+    OK(xrt_managed_strand_discard(&spare));
+    BAD(xrt_managed_strand_reattach(&spare));
+    CHECK(!spare.root && !spare.top && !spare.next);
+    CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 83 && fixture.audit.events[1] == 82);
+    CHECK(xrt_billing_owner_stats(fixture.billing).allocations == before.allocations);
+    OK(xrt_managed_slot_commit(first.frame, 0));
+    CHECK(first.slots[0].committed == &first_pending->header);
+    BAD(xrt_managed_frame_leave(root, parent));
+    OK(xrt_managed_frame_leave(root, first.frame));
+    OK(xrt_managed_frame_leave(root, parent));
+    CHECK(fixture.audit.count == 4 && fixture.audit.events[2] == 81 && fixture.audit.events[3] == 80);
+
+    OK(xrt_managed_strand_detach(root, &original));
+    CHECK(original.root == root && !original.top);
+    BAD(xrt_managed_root_destroy(&root));
+    OK(xrt_managed_strand_reattach(&original));
+    OK(xrt_managed_root_destroy(&root));
+    fixture_finish(&fixture);
+}
+
 int main(void) {
     aliases_and_return();
     independent_taken_owner();
@@ -1031,6 +1099,7 @@ int main(void) {
     inline_payload_homes();
     parked_frame_layouts();
     value_home_lifetimes();
+    stopped_frame_chains();
     combined_frame_boundary();
     canonical_frame_locations();
     managed_frame_forwarding();

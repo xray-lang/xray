@@ -137,6 +137,19 @@ add_test(NAME test_lir_cli_nosuspend_packages
 set_tests_properties(test_lir_cli_nosuspend_packages PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;packages")
 
+add_test(NAME test_lir_cli_shared_loan_suspend
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/shared_loan_suspend --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-shared-loan-suspend)
+set_tests_properties(test_lir_cli_shared_loan_suspend PROPERTIES TIMEOUT 90 LABELS "cli;ownership;concurrency")
+foreach(case local_view dead_module_view local_ref pure_callback_storage)
+    add_test(NAME test_xir_shared_loan_suspend_${case}
+        COMMAND $<TARGET_FILE:xray> check
+            ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/shared_loan_suspend/positive/${case}.xr)
+    set_tests_properties(test_xir_shared_loan_suspend_${case} PROPERTIES TIMEOUT 30 LABELS "cli;ownership;concurrency")
+endforeach()
+
 add_test(NAME test_lir_cli_invoke_try_assert
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -507,6 +520,13 @@ add_test(NAME test_lir_cli_channel_select
         --output ${PROJECT_BINARY_DIR}/lir-cli-channel-select)
 set_tests_properties(test_lir_cli_channel_select PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+if(WIN32 OR UNIX)
+    add_test(NAME test_lir_cli_host_blocking
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_host_blocking.py
+            $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/host_blocking)
+    set_tests_properties(test_lir_cli_host_blocking PROPERTIES TIMEOUT 120 LABELS "cli;lir;native;concurrency")
+endif()
+
 add_test(NAME test_lir_cli_channel_timeout
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -535,6 +555,18 @@ add_test(NAME test_lir_cli_task_check_cancelled
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-check-cancelled)
 set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
 
+add_test(NAME test_lir_cli_g11_observation
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/await_cancel --case observe --case parent_scope_cancel --case all_cancel --case first_cancel
+        --case timeout_unit --case timeout_unit_uncaught --case timeout_unit_caught
+        --case timeout_unit_owned --case timeout_unit_active_defer
+        --case timeout_success --case timeout_expired --case timeout_parenthesized_read --case timeout_i64_limits
+        --case timeout_i64_nested_error --case timeout_i64_cancelled_input --case timeout_i64_typed_worker
+        --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-g11-observation)
+set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+
 add_test(NAME test_lir_cli_atomic_i64
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -542,12 +574,32 @@ add_test(NAME test_lir_cli_atomic_i64
         --output ${PROJECT_BINARY_DIR}/lir-cli-atomic-i64)
 set_tests_properties(test_lir_cli_atomic_i64 PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+add_test(NAME test_lir_cli_atomic_task_workers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_atomic_task_workers.py
+        $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/handshake.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/ready_gap.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/timer_gap.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        "${CMAKE_C_COMPILER}")
+set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
+
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
-set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+# The lane builds each native fixture serially, with a 30-second limit per command.
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine")
+
+foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
+    add_test(NAME test_lir_cli_${affinity_profile}
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --fixtures tests/fixtures/lir_cli/${affinity_profile} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-${affinity_profile})
+    set_tests_properties(test_lir_cli_${affinity_profile} PROPERTIES
+        TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+endforeach()
 
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)

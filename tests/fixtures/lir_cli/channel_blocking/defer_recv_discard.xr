@@ -1,0 +1,29 @@
+fn leaf() -> i64 { return 19 }
+fn wait(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+    defer { print("receiver-cleanup") }
+    const unused = go leaf()
+    ready.send(1)
+    print("receive-armed")
+    gate.recv()
+    print("receive-done")
+    return 21
+}
+fn accept() {
+    defer { print("normal-cleanup") }
+    const (tx, rx) = Channel<i64>(1)
+    tx.send(9)
+    rx.recv()
+    tx.close()
+    rx.recv()
+    print("normal-receive")
+}
+fn run() {
+    const (ready, start) = Channel<i64>(0)
+    const (held, gate) = Channel<i64>(0)
+    var task = go wait(ready, gate)
+    start.recv()
+    task.cancel()
+    print(await task)
+}
+accept()
+run()

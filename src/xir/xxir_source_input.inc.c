@@ -33,6 +33,7 @@ typedef struct SourceInput {
     bool supplied;
     bool call_observations;
     bool validation_only;
+    const XrNativePackagePlan *native_package;
     XrXirSourceText text;
     const XrModuleOverlayInput *overlays;
     size_t overlay_count;
@@ -143,6 +144,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
         goto done;
     }
     ctx.target = request->target;
+    ctx.native_package = input.native_package;
     ctx.compile = *request->context;
     ctx.request = xr_compile_session_request(request->session);
     if (!source_request_poll(&ctx, NULL)) goto done;
@@ -319,13 +321,20 @@ XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *request,
     return source_check_input(request, (SourceInput){0}, output, diagnostic, failure);
 }
 
+XR_FUNC XrXirStatus xr_xir_compile_source_project_file(const XrXirSourceRequest *request,
+    const XrNativePackagePlan *package, XrXirSourceResult *output,
+    XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
+    XrXirSourceResult discarded = {0};
+    XrXirStatus status = source_check_input(request,
+        (SourceInput){.native_package = package, .validation_only = !output},
+        output ? output : &discarded, diagnostic, failure);
+    xr_xir_compile_source_result_free(&discarded);
+    return status;
+}
+
 XR_FUNC XrXirStatus xr_xir_compile_source_validate(const XrXirSourceRequest *request,
     XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
-    XrXirSourceResult result = {0};
-    XrXirStatus status = source_check_input(request, (SourceInput){.validation_only = true},
-        &result, diagnostic, failure);
-    xr_xir_compile_source_result_free(&result);
-    return status;
+    return xr_xir_compile_source_project_file(request, NULL, NULL, diagnostic, failure);
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_check_entry_sha256(const XrXirSourceRequest *request,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure,

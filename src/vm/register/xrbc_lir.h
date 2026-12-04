@@ -56,6 +56,23 @@ typedef struct {
 // CFG point, while module payloads use the same Array carrier and layout owner.
 XR_FUNC XrRbcCompileStatus xr_rbc_compile(const XrLirModule *input, XrLirFunction entry,
     XrRbcProgram **output, XrRbcCompileDiagnostic *diagnostic);
+typedef struct XrRbcLirPackageI64Symbol {
+    XrLirFunction declaration;
+    const char *symbol;
+    size_t symbol_length;
+    int64_t (*bridge)(int64_t);
+} XrRbcLirPackageI64Symbol;
+typedef struct XrRbcLirPackageI64Provider {
+    const XrRbcLirPackageI64Symbol *symbols;
+    size_t symbol_count;
+    XrRbcCodeLease lease;
+} XrRbcLirPackageI64Provider;
+/* A trusted caller must already have authorized this provider for the package
+ * that admitted the source. Symbols are explicitly resolved for exact declaration
+ * handles in this input. Admission matches their C names and takes affinity from
+ * LIR. Successful code owns copied typed bridges and the implementation lease. */
+XR_FUNC XrRbcCompileStatus xr_rbc_compile_with_package_i64(const XrLirModule *, XrLirFunction,
+    const XrRbcLirPackageI64Provider *, XrRbcProgram **, XrRbcCompileDiagnostic *);
 XR_FUNC void xr_rbc_program_destroy(XrRbcProgram *program);
 // Every Program supplies a code-only executable lease to prepared executions.
 // Preparation snapshots the module descriptor and retains its Layout separately,

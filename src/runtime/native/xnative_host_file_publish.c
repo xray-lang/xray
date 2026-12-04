@@ -30,7 +30,8 @@ XR_FUNC void xrt_host_file_open_publish(const XrtNativeFileResult *output, XrtBo
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    XrtHostFileOpen result = xrt_host_file_open_write(output->frame, output->temporary, binding, &policy, text, append);
+    XrtHostFileTarget target = {places.temporary.frame, places.temporary.slot, source_id};
+    XrtHostFileOpen result = xrt_host_file_open_write(target, binding, &policy, text, append);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source_id);
     if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source_id);
     status = xrt_host_nullable_publish(&places, result.opened);
@@ -50,7 +51,8 @@ XR_FUNC XrtHostFileOpen xrt_host_file_open_read_publish(const XrtHostFileStagedR
     status = xrt_native_values_prepare(xrt_value_root_current(source_id), &billing);
     if (status != XRT_MANAGED_OK) return (XrtHostFileOpen){.managed=status};
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    XrtHostFileOpen result = xrt_host_file_open_read(places.temporary.frame, places.temporary.slot, binding, &policy, text);
+    XrtHostFileTarget target = {places.temporary.frame, places.temporary.slot, source_id};
+    XrtHostFileOpen result = xrt_host_file_open_read(target, binding, &policy, text);
     if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK)
         XR_CHECK(xrt_host_nullable_publish(&places, result.opened) == XRT_MANAGED_OK,
             "synchronous file open keeps its preflighted nullable home");
@@ -67,7 +69,8 @@ XR_FUNC XrtHostFileRead xrt_host_file_read_publish(const XrtHostFileStagedResult
     if (status != XRT_MANAGED_OK) return (XrtHostFileRead){.managed=status};
     if (places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))
         return (XrtHostFileRead){.managed=XRT_MANAGED_ARGUMENT};
-    XrtHostFileRead result = xrt_host_file_read(places.temporary.frame, places.temporary.slot, binding, file, types, max_bytes);
+    XrtHostFileTarget target = {places.temporary.frame, places.temporary.slot, source_id};
+    XrtHostFileRead result = xrt_host_file_read(target, binding, file, types, max_bytes);
     if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK)
         XR_CHECK(xrt_host_nullable_publish(&places, result.present) == XRT_MANAGED_OK,
             "synchronous file read keeps its preflighted nullable home");

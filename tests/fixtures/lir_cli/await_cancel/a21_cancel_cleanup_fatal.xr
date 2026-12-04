@@ -1,0 +1,23 @@
+import time
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer {
+        print("child-cleanup")
+        assert(false, "cleanup-cancel")
+    }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+fn main() {
+    const (readyTx, readyRx) = Channel<i64>(1)
+    var task = go waiting(readyTx)
+    readyRx.recv()
+    task.cancel()
+    try {
+        const value = await task
+        print("unreachable")
+    } catch panic (p) {
+        print("caught-panic")
+    }
+}
+main()

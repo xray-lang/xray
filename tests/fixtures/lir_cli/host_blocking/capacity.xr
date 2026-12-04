@@ -1,0 +1,25 @@
+import { File } from io
+import path
+
+fn parked() -> i64 {
+    const file = File.open(path.from("data.fifo"))!
+    file.close()
+    return 1
+}
+
+fn peer() -> i64 {
+    const marker = File.openWrite(path.from("progress"), false)!
+    marker.close()
+    return 1
+}
+
+fn run() {
+    const started = File.openWrite(path.from("started"), false)!
+    assert(started.close())
+    const first = go parked()
+    const second = go parked()
+    const other = go peer()
+    print(await first + await second + await other)
+}
+
+run()

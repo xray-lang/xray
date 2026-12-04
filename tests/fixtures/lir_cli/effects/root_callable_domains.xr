@@ -1,0 +1,34 @@
+type MainRead = main nosuspend fn() -> i64
+type WorkerRead = sendable fn() -> i64
+
+var counter: i64 = 39
+
+fn read() -> i64 { return counter }
+nosuspend fn pure() -> i64 { return 3 }
+
+fn preserve(callback: escaping main fn() -> i64) -> main fn() -> i64 {
+    return callback
+}
+
+fn onMain() -> i64 {
+    assert(Task.isMain())
+    const callback: MainRead = fn() -> i64 { return read() }
+    return callback() + pure()
+}
+
+fn onWorker() -> i64 {
+    assert(!Task.isMain())
+    const callback: WorkerRead = pure
+    return callback() + 39
+}
+
+fn run() {
+    const mainJob = go(main) onMain()
+    const workerJob = go onWorker()
+    print(await mainJob)
+    print(await workerJob)
+    const lifted = preserve(pure)
+    print(lifted())
+}
+
+run()

@@ -1,0 +1,13 @@
+import time
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn waiting(readyTx: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    readyTx.send(1)
+    time.sleep(10000)
+    return 7
+}
+var task = go fail()
+try { Task.timeout(task, 100) }
+catch(e: Failure) { print("business-error") }
+catch(e: Timeout) { print("unexpected-timeout") }

@@ -1,0 +1,11 @@
+fn update(value: Atomic<i64>, amount: i64) -> i64 {
+    value.store(value.load() + amount)
+    return value.load()
+}
+
+fn run() {
+    const worker = go update(Atomic(40), 2)
+    print(await worker)
+}
+
+run()

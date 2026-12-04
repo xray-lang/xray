@@ -1,0 +1,15 @@
+import {jsonFiniteFloatToken} from "./json/float-encoding"
+
+fn checkSize(value: f64, expected: i64) -> bool {
+    const token = jsonFiniteFloatToken(value)!
+    return len(token) == expected && JSON.isValid(token) && f64.tryParse(token)! == value
+}
+
+print(jsonFiniteFloatToken(1e15)!)
+print(jsonFiniteFloatToken(1.0)!)
+print(jsonFiniteFloatToken(-0.0)!)
+print(checkSize(0.01, 4))
+print(checkSize(1.25e9, 5))
+print(checkSize(5e-324, 6))
+print(checkSize(1.7976931348623157e308, 21))
+print(string(1e15))

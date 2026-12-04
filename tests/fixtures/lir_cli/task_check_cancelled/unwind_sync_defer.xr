@@ -7,8 +7,9 @@ fn stop(n: i64) {
         Task.checkCancelled()
         print(5)
     }
+    const text = "kept-" + string(n)
     Task.checkCancelled()
-    print(-1)
+    print(text)
 }
 fn runner(rx: Receiver<i64>) {
     print(1)
@@ -26,4 +27,5 @@ fn example() {
     task.cancel()
     await task
 }
+stop(8)
 example()

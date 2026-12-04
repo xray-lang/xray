@@ -157,9 +157,10 @@ typedef struct MetadataRetirement {
     XrtValueRoot *root;
     XrtBillingOwner *billing;
     XrOsFileMetadataOwner *metadata;
+    XrtManagedHeader *result, *witness;
     size_t cold_bytes;
     unsigned visits, closes;
-    bool fail_guest;
+    bool fail_guest, guard_result;
 } MetadataRetirement;
 
 static MetadataRetirement *metadata_retirement;
@@ -177,6 +178,12 @@ static void metadata_root(void *context) {
     managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
     managed_require(xrt_string_backing_create(frame, 0, types, "live", 4, 0));
     CHECK(xrt_billing_owner_stats(call->billing).bytes > call->cold_bytes);
+    if (call->guard_result) {
+        xrt_standalone_guard_result(&call->result);
+        managed_require(xrt_managed_slot_take(frame, 0, &call->result));
+        CHECK(xrt_managed_retain(call->result));
+        call->witness = call->result;
+    }
     call->metadata->handle = 17; /* Token used only with the injected closer. */
     if (call->fail_guest) xrt_value_failure(XR_XIR_VALUE_BAD_UTF8, 1);
 }
@@ -184,7 +191,12 @@ static void metadata_root(void *context) {
 static XrOsIoStatus metadata_close(XrOsFileMetadataOwner *owner) {
     MetadataRetirement *call = metadata_retirement;
     CHECK(call && call->visits == 1 && owner == call->metadata && owner->handle == 17);
-    CHECK(xrt_billing_owner_stats(call->billing).bytes == call->cold_bytes);
+    if (call->result) {
+        CHECK(!call->closes && call->result == call->witness &&
+            xr_signed_rc_read(&call->witness->references) == 2);
+    } else {
+        CHECK(xrt_billing_owner_stats(call->billing).bytes == call->cold_bytes);
+    }
     CHECK(xrt_value_root_drain(call->root) == XR_OS_IO_BAD_ARGUMENT);
     if (++call->closes <= 2) return XR_OS_IO_IO;
     owner->handle = 0;
@@ -203,15 +215,20 @@ static void implicit_metadata_root(void *context) {
 static void managed_metadata_retirement(void) {
     XrtLocationOwner *where = locations("metadata-close.xr");
     XrtValueRoot *previous = xrt_value_root_active();
-    for (unsigned fail_guest = 0; fail_guest < 2; ++fail_guest) {
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
         XrtValueRoot root = {.byte_limit=1024 * 1024};
-        MetadataRetirement call = {.root=&root, .fail_guest=fail_guest != 0};
+        MetadataRetirement call = {.root=&root, .fail_guest=(scenario & 1) != 0, .guard_result=(scenario & 2) != 0};
         XrtExecutionFailure failure = {0};
         metadata_retirement = &call;
         CHECK(xrt_run_embedded_owned_with_metadata_close(where, &failure, metadata_root, &call, &root, metadata_close) ==
             XRT_EXECUTION_FAILURE);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == fail_guest);
-        CHECK(failure.detail.value.status == (fail_guest ? XR_XIR_VALUE_BAD_UTF8 : XR_XIR_VALUE_IO));
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == (uint32_t)call.fail_guest);
+        CHECK(failure.detail.value.status == (call.fail_guest ? XR_XIR_VALUE_BAD_UTF8 : XR_XIR_VALUE_IO));
+        if (call.guard_result) {
+            CHECK(!call.result && xr_signed_rc_read(&call.witness->references) == 1);
+            xrt_managed_drop(call.witness);
+            call.witness = NULL;
+        }
         unsigned char original_failure[sizeof(failure)];
         memcpy(original_failure, &failure, sizeof(failure));
         CHECK(call.closes == 1 && call.metadata->handle == 17 && !xrt_value_root_empty(&root));
@@ -804,65 +821,67 @@ static void managed_host_file_read(void) {
     CHECK(xrt_string_backing_create(frame, PATH, &backings, path, (size_t)length, 0) == XRT_MANAGED_OK);
     const XrtStringBacking *name = (const XrtStringBacking *)host_file_borrow(frame, PATH);
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    XrtHostFileOpen opened = xrt_host_file_open_read(frame, READER, binding, &policy, name);
+    const XrtHostFileTarget reader_target = {frame, READER, 0}, writer_target = {frame, WRITER, 0};
+    const XrtHostFileTarget read_target = {frame, RESULT, 0}, directory_target = {frame, DIRECTORY, 0};
+    XrtHostFileOpen opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
-    opened = xrt_host_file_open_write(frame, WRITER, binding, &policy, name, true);
+    opened = xrt_host_file_open_write(writer_target, binding, &policy, name, true);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
     XrtManagedHeader *reader = host_file_borrow(frame, READER), *writer = host_file_borrow(frame, WRITER);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    opened = xrt_host_file_open_read(frame, READER, binding, &policy, name);
+    opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OUT_OF_MEMORY && !opened.opened);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
     CHECK(host_file_borrow(frame, READER) == reader);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, writer, &backings, 0), true);
+    check_file_read_result(xrt_host_file_read(read_target, binding, writer, &backings, 0), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 0);
     XrtManagedHeader *prior = host_file_borrow(frame, RESULT);
     before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    XrtHostFileRead failed = xrt_host_file_read(frame, RESULT, binding, reader, &backings, 2);
+    XrtHostFileRead failed = xrt_host_file_read(read_target, binding, reader, &backings, 2);
     CHECK(failed.managed == XRT_MANAGED_OOM && failed.host == XR_OS_IO_OK && !failed.present);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, -1), false);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, (int64_t)INT32_MAX + 1), false);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, writer, &backings, 2), false);
-    CHECK(xrt_host_file_read(frame, RESULT, binding, &name->managed, &backings, 2).managed == XRT_MANAGED_ARGUMENT);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, -1), false);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, (int64_t)INT32_MAX + 1), false);
+    check_file_read_result(xrt_host_file_read(read_target, binding, writer, &backings, 2), false);
+    CHECK(xrt_host_file_read(read_target, binding, &name->managed, &backings, 2).managed == XRT_MANAGED_ARGUMENT);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations);
     CHECK(host_file_borrow(frame, RESULT) == prior);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
     const XrtBackingTypes wrong_backing = {.arrays={[XRT_BACKING_ARRAY_U8]=backings.arrays[XRT_BACKING_ARRAY_I64]}};
-    failed = xrt_host_file_read(frame, RESULT, binding, reader, &wrong_backing, 8);
+    failed = xrt_host_file_read(read_target, binding, reader, &wrong_backing, 8);
     CHECK(failed.managed == XRT_MANAGED_ARGUMENT && !failed.present && host_file_borrow(frame, RESULT) == prior);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 0), true);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 0), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 0);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 2), true);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 2), true);
     check_file_read_bytes(frame, RESULT, bytes, 2, 2);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 8), true);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 8), true);
     check_file_read_bytes(frame, RESULT, bytes + 2, sizeof(bytes) - 2, 8);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 8), true);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 8), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 8);
 
     bool closed = false;
     CHECK(xrt_host_file_close(binding, reader, &closed) == XRT_MANAGED_OK && closed);
     prior = host_file_borrow(frame, RESULT);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 0), false);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, reader, &backings, 1), false);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 0), false);
+    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 1), false);
     CHECK(host_file_borrow(frame, RESULT) == prior);
 
     CHECK(xrt_string_backing_create(frame, DIRECTORY_PATH, &backings, ".", 1, 0) == XRT_MANAGED_OK);
     const XrtStringBacking *directory = (const XrtStringBacking *)host_file_borrow(frame, DIRECTORY_PATH);
-    opened = xrt_host_file_open_read(frame, DIRECTORY, binding, &policy, directory);
+    opened = xrt_host_file_open_read(directory_target, binding, &policy, directory);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK);
 #if defined(XR_OS_WINDOWS)
     CHECK(!opened.opened);
 #else
     CHECK(opened.opened);
     before = xrt_billing_owner_stats(billing);
-    check_file_read_result(xrt_host_file_read(frame, RESULT, binding, host_file_borrow(frame, DIRECTORY), &backings, 1), false);
+    check_file_read_result(xrt_host_file_read(read_target, binding, host_file_borrow(frame, DIRECTORY), &backings, 1), false);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
     CHECK(host_file_borrow(frame, RESULT) == prior);

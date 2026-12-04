@@ -1,0 +1,12 @@
+import time
+fn waiting() {
+    time.sleep(1)
+    assert(false, "awaited-panic")
+}
+fn main() {
+    defer { print("root-cleanup") }
+    const task = go waiting()
+    await task
+    print("unreachable")
+}
+main()

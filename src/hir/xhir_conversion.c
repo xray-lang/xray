@@ -115,6 +115,11 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
                     if(status!=XR_XIR_OK)return status;
                 }
             } else if(xr_xir_type_is_callable(context->types,expected) && xr_xir_type_is_callable(context->types,input->actual)) {
+                const XrXirTypeNode *source = xr_xir_callable_signature(context->types, input->actual);
+                if ((source->flags & XR_XIR_CALLABLE_ROOT_REQUIRED) &&
+                    !(target->flags & XR_XIR_CALLABLE_ROOT_REQUIRED))
+                    return conversion_failure(reason, XR_XIR_BAD_TYPE,
+                        "a main function value requires a main function type");
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,"callable conversion may only weaken its outer execution contract");
                 node.kind=XR_HIR_CONVERSION_CALLABLE;node.root=input->inferred?XR_HIR_CONVERSION_ROOT_INFERRED:XR_HIR_CONVERSION_ROOT_FIXED;
