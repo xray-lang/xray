@@ -434,6 +434,10 @@ static XrtChannelStringResult channel_string_begin(XrtSingleScheduler *scheduler
         return answer;
     }
     if (!ms) {
+        if (!scheduler->values || scheduler->disposing)
+            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        if (scheduler->fault != XRT_MANAGED_OK)
+            xrt_native_managed_failure(scheduler->fault, source);
         XrtChannelStringResult answer = {0};
         XrtChannelResult outcome;
         XrtManagedStatus status = sending ? xrt_channel_try_send(endpoint, plan, &value, &outcome) :
