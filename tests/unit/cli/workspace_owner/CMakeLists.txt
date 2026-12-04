@@ -27,7 +27,7 @@ foreach(mode injected production)
     target_include_directories(test_xir_workspace_${mode} PRIVATE "${XR_ROOT}/src" "${XR_ROOT}/include")
     target_compile_definitions(test_xir_workspace_${mode} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
     target_compile_options(test_xir_workspace_${mode} PRIVATE /W4 /WX /utf-8)
-    target_link_libraries(test_xir_workspace_${mode} PRIVATE ntdll bcrypt)
+    target_link_libraries(test_xir_workspace_${mode} PRIVATE ntdll bcrypt advapi32)
     if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
         target_compile_options(test_xir_workspace_${mode} PRIVATE /experimental:c11atomics)
     endif()
@@ -50,3 +50,12 @@ foreach(mode injected production)
         set_tests_properties(workspace_${mode} PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${resource}/lib/windows")
     endif()
 endforeach()
+add_test(NAME workspace_restricted_compiler COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_LIST_DIR}/test_xir_workspace.py" $<TARGET_FILE:test_xir_workspace_production>
+    "${WORKSPACE_CL}" --restricted-compiler)
+set_tests_properties(workspace_restricted_compiler PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE
+    LABELS "unit;xir;ownership;native")
+if(WORKSPACE_SANITIZE)
+    set_tests_properties(workspace_restricted_compiler PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${resource}/lib/windows")
+endif()

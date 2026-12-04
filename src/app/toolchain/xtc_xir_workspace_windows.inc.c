@@ -35,11 +35,12 @@ static bool workspace_target(XtcXirWorkspace *owner, XrXirTargetStatus status) {
     workspace_fail(owner, result, 0); return false;
 }
 static NTSTATUS workspace_named_open(HANDLE parent, const wchar_t *name, USHORT bytes,
-    ACCESS_MASK access, ULONG disposition, HANDLE *output) {
+    ACCESS_MASK access, ULONG disposition, PSECURITY_DESCRIPTOR security, HANDLE *output) {
     UNICODE_STRING text = {bytes, bytes, (PWSTR)name};
     OBJECT_ATTRIBUTES attributes = {0};
     attributes.Length = sizeof(attributes); attributes.RootDirectory = parent;
     attributes.ObjectName = &text; attributes.Attributes = OBJ_CASE_INSENSITIVE;
+    attributes.SecurityDescriptor = security;
     IO_STATUS_BLOCK result = {0}; HANDLE handle = NULL;
     ULONG share = disposition == FILE_CREATE ? FILE_SHARE_READ | FILE_SHARE_WRITE :
         access & DELETE ? FILE_SHARE_READ | FILE_SHARE_WRITE : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -50,6 +51,52 @@ static NTSTATUS workspace_named_open(HANDLE parent, const wchar_t *name, USHORT 
     if (status >= 0) *output = handle;
     return status;
 }
+typedef union WorkspaceTokenUser {
+    TOKEN_USER value;
+    uint8_t bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+} WorkspaceTokenUser;
+typedef struct WorkspaceSecurity {
+    SECURITY_DESCRIPTOR descriptor;
+    WorkspaceTokenUser user;
+    union {
+        ACL value;
+        uint8_t bytes[sizeof(ACL) + sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + SECURITY_MAX_SID_SIZE];
+    } acl;
+} WorkspaceSecurity;
+
+/* Compiler children use the process account. Pass a protected descriptor at
+ * creation so no name is exposed with permissions inherited from the parent. */
+static bool workspace_restrict(XtcXirWorkspace *owner, WorkspaceSecurity *security) {
+    WorkspaceTokenUser effective = {0};
+    DWORD length;
+    if (!GetTokenInformation(GetCurrentProcessToken(), TokenUser, security->user.bytes,
+            (DWORD)sizeof(security->user.bytes), &length) ||
+        !GetTokenInformation(GetCurrentThreadEffectiveToken(), TokenUser, effective.bytes,
+            (DWORD)sizeof(effective.bytes), &length)) {
+        workspace_error(owner, GetLastError()); return false;
+    }
+    PSID user = security->user.value.User.Sid;
+    PSID caller = effective.value.User.Sid;
+    if (!IsValidSid(user) || !IsValidSid(caller)) {
+        workspace_error(owner, ERROR_INVALID_SID); return false;
+    }
+    if (!EqualSid(user, caller)) {
+        workspace_fail(owner, XTC_XIR_WORKSPACE_UNSUPPORTED, ERROR_ACCESS_DENIED); return false;
+    }
+    ACL *acl = &security->acl.value;
+    SECURITY_DESCRIPTOR *descriptor = &security->descriptor;
+    if (!InitializeAcl(acl, (DWORD)sizeof(security->acl.bytes), ACL_REVISION) ||
+        !AddAccessAllowedAceEx(acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+            FILE_ALL_ACCESS, user) ||
+        !InitializeSecurityDescriptor(descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorOwner(descriptor, user, FALSE) ||
+        !SetSecurityDescriptorDacl(descriptor, TRUE, acl, FALSE) ||
+        !SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
+        workspace_error(owner, GetLastError()); return false;
+    }
+    return true;
+}
+
 static bool workspace_identity_equal(const FILE_ID_INFO *a, const FILE_ID_INFO *b) {
     return a->VolumeSerialNumber == b->VolumeSerialNumber && !memcmp(a->FileId.Identifier, b->FileId.Identifier, 16);
 }
@@ -65,7 +112,7 @@ static HANDLE workspace_parent_handle(XtcXirWorkspace *owner, uint32_t index) {
 static bool workspace_anchor(XtcXirWorkspace *owner, uint32_t index) {
     WorkspaceNode *node = &owner->nodes[index];
     NTSTATUS status = workspace_named_open(workspace_parent_handle(owner, index), node->name, node->name_bytes,
-        FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, &node->anchor);
+        FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, NULL, &node->anchor);
     if (status < 0) { workspace_nt_error(owner, status); return false; }
     FILE_ID_INFO identity = {0};
     if (!GetFileInformationByHandleEx(node->anchor, FileIdInfo, &identity, sizeof(identity))) {
@@ -95,7 +142,10 @@ static bool workspace_paths_make(XtcXirWorkspace *owner) {
     memcpy(output, root, offset); memcpy(output + offset, "/output", 8);
     owner->paths = (XtcXirWorkspacePaths){root, input, output}; return true;
 }
-static XtcXirWorkspaceStatus workspace_create_windows(XtcXirWorkspace *owner) {
+static XtcXirWorkspaceStatus workspace_create_windows(XtcXirWorkspace *owner, bool restricted) {
+    WorkspaceSecurity security;
+    if (restricted && !workspace_restrict(owner, &security)) return owner->diagnostic.status;
+    PSECURITY_DESCRIPTOR descriptor = restricted ? &security.descriptor : NULL;
     if (!workspace_target(owner, xtc_xir_file_lease_directory_open(owner->resources, owner->parent, &owner->parent_lease)))
         return owner->diagnostic.status;
     const XtcXirDirectoryFacts *parent = xtc_xir_file_lease_directory_facts(owner->parent_lease);
@@ -126,7 +176,7 @@ static XtcXirWorkspaceStatus workspace_create_windows(XtcXirWorkspace *owner) {
         node->name[37] = 0; node->name_bytes = 74;
         if (!workspace_paths_make(owner)) return owner->diagnostic.status;
         NTSTATUS made = workspace_named_open(owner->parent_handle, node->name, node->name_bytes,
-            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_CREATE, &node->created);
+            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_CREATE, descriptor, &node->created);
         if (made >= 0) { node->exists = true; break; }
         if ((ULONG)made != 0xc0000035UL) return workspace_nt_error(owner, made);
         if (attempt == 15) return workspace_fail(owner, XTC_XIR_WORKSPACE_IO, ERROR_ALREADY_EXISTS);
@@ -137,7 +187,7 @@ static XtcXirWorkspaceStatus workspace_create_windows(XtcXirWorkspace *owner) {
             node->name_bytes = (USHORT)(i == 1 ? 10 : 12);
             memcpy(node->name, i == 1 ? L"input" : L"output", node->name_bytes + sizeof(wchar_t));
             NTSTATUS made = workspace_named_open(owner->nodes[0].anchor, node->name, node->name_bytes,
-                FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_CREATE, &node->created);
+                FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_CREATE, descriptor, &node->created);
             if (made < 0) return workspace_nt_error(owner, made);
             node->exists = true;
         }
@@ -171,7 +221,7 @@ static XtcXirWorkspaceStatus workspace_close_bridge(XtcXirWorkspace *owner) {
     }
     if (!node->anchor) {
         NTSTATUS status = workspace_named_open(workspace_parent_handle(owner, owner->close_index), node->name, node->name_bytes,
-            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, &node->anchor);
+            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, NULL, &node->anchor);
         return status < 0 ? workspace_nt_error(owner, status) : XTC_XIR_WORKSPACE_PENDING;
     }
     if (!node->anchored) {
@@ -212,7 +262,7 @@ static XtcXirWorkspaceStatus workspace_close_fixed(XtcXirWorkspace *owner) {
     }
     if (!node->deletion) {
         NTSTATUS status = workspace_named_open(workspace_parent_handle(owner, owner->close_index), node->name, node->name_bytes,
-            DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, &node->deletion);
+            DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_OPEN, NULL, &node->deletion);
         return status < 0 ? workspace_nt_error(owner, status) : XTC_XIR_WORKSPACE_PENDING;
     }
     FILE_ID_INFO identity = {0};
@@ -325,7 +375,8 @@ static XtcXirWorkspaceStatus workspace_walk_step(XtcXirWorkspace *owner) {
     if (frame->state == 0) {
         WorkspaceFrame *parent = &owner->frames[owner->frame_count - 2];
         ACCESS_MASK access = DELETE | FILE_READ_ATTRIBUTES | (frame->directory ? FILE_LIST_DIRECTORY : 0);
-        NTSTATUS status = workspace_named_open(parent->handle, frame->name, frame->name_bytes, access, FILE_OPEN, &frame->handle);
+        NTSTATUS status = workspace_named_open(parent->handle, frame->name, frame->name_bytes,
+            access, FILE_OPEN, NULL, &frame->handle);
         if ((ULONG)status == 0xc0000034UL && frame->fixed < 0) {
             /* STATUS_OBJECT_NAME_NOT_FOUND: the enumerated name disappeared
              * under this still-open parent. Re-enumerate before touching more. */
