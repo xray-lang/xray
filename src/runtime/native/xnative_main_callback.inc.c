@@ -77,11 +77,8 @@ static bool main_callback_body(XrtSingleScheduler *s, XrtMainFailure *pending,
     XrtSynchronousRoot body, void *context) {
     XrtManagedRoot *root = xrt_native_values_existing_root(s->values);
     XrtManagedFrame *boundary = xrt_managed_frame_boundary(root);
-    bool was_driving = s->driving;
-    s->driving = true;
     XrtExecutionFailure failure = {0};
-    bool completed = xrt_execution_task_guard(body,context,&failure);
-    s->driving = was_driving;
+    bool completed = guarded_drive_callback(s,body,context,&failure);
     root = xrt_native_values_existing_root(s->values);
     if (completed)
         XR_CHECK(xrt_managed_frame_boundary(root) == boundary,"the callback leaves its synchronous frames");

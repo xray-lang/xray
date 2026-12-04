@@ -170,7 +170,6 @@ static bool blocking_publish_scalars(XrtSingleScheduler *s) {
 
 static void blocking_turn(void *context) {
     XrtSingleScheduler *s = context;
-    s->driving = true;
     if (xrt_single_timer_pending(s)) xrt_single_timer_step(s,false);
     if (s->fault == XRT_MANAGED_OK && !s->unobserved) {
         XrtTaskResult result = {0};
@@ -250,7 +249,7 @@ static void *blocking_worker(void *context) {
         } else drive = NULL;
         xr_mutex_unlock(&pool->lock);
 
-        XrtTaskDispatch dispatch = {.scheduler=s,.ordinary_worker=drive ? thread : 0};
+        XrtTaskDispatch dispatch = {.scheduler=s,.ordinary_worker=drive ? thread : 0,.driving=true};
         XR_CHECK(!xrt_task_dispatch,"a substitute begins with no active dispatch");
         xrt_task_dispatch = &dispatch;
         XrtExecutionFailure failure = {0};
@@ -539,7 +538,6 @@ static bool blocking_release(XrtBlockingPool *pool, XrtBlockingCall *call) {
      * to hide until this same thread reclaims the lease. */
     call->dispatch = dispatch && (dispatch->task || dispatch->ordinary_worker) ? dispatch : NULL;
     call->root_cancel_mask = s->root_cancel_mask;
-    call->driving = s->driving;
     if (call->dispatch) xrt_task_dispatch = NULL;
     s->root_cancel_mask = false;
     blocking_merge_peer_ready(s);
@@ -560,7 +558,6 @@ static void blocking_acquire(XrtBlockingCall *call) {
         call->dispatch = NULL;
     }
     s->root_cancel_mask = call->root_cancel_mask;
-    s->driving = call->driving;
     call->pool = NULL;
 }
 

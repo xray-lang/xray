@@ -229,7 +229,7 @@ static void report_unobserved(XrtSingleScheduler *s,XrtSingleTask *t) {
     }
 }
 static void raise_unobserved(XrtSingleScheduler *s) {
-    if (s->unobserved && !s->driving && xrt_execution_tasks()==s) {
+    if (s->unobserved && !xrt_task_dispatch_driving(s) && xrt_execution_tasks()==s) {
         XrtSingleTask *failure=s->unobserved;
         s->unobserved=NULL;
         xrt_native_task_check_result(failure->step.result,failure->start.source_id);
@@ -675,6 +675,21 @@ XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value,
 XRAY_API int64_t xrt_package_call_blocking_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
     return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EXTERN_EAGER);
 }
+/* Callbacks and frame release run under a drive guard even when entered
+ * directly from the root. The landing pad bounds the temporary binding. */
+static bool guarded_drive_callback(XrtSingleScheduler *s, XrtSynchronousRoot body, void *context,
+    XrtExecutionFailure *failure) {
+    XrtTaskDispatch root = {.scheduler=s};
+    XrtTaskDispatch *previous = xrt_task_dispatch;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    if (!dispatch) xrt_task_dispatch = dispatch = &root;
+    bool was_driving = dispatch->driving;
+    dispatch->driving = true;
+    bool completed = xrt_execution_task_guard(body,context,failure);
+    dispatch->driving = was_driving;
+    xrt_task_dispatch = previous;
+    return completed;
+}
 #include "xnative_main_host.inc.c"
 #include "xnative_main_callback.inc.c"
 /* With root set, drive until the parked root is woken instead of a task. */
@@ -808,19 +823,16 @@ static void drive_body(void *context) {
 static bool drive_caught(void *context,XrtExecutionFailure *failure) {
     Drive *d=context;
     if (task_caught(d->scheduler,failure)) return true;
-    d->scheduler->driving=false;
     xrt_task_dispatch = d->previous_dispatch;
     return false;
 }
 static XrtManagedStatus drive(XrtSingleScheduler *s,XrtSingleTask *until,bool root) {
-    if (!s || s->driving || s->disposing) return XRT_MANAGED_ARGUMENT;
-    s->driving=true;
-    XrtTaskDispatch dispatch = {.scheduler=s};
+    if (!s || xrt_task_dispatch_driving(s) || s->disposing) return XRT_MANAGED_ARGUMENT;
+    XrtTaskDispatch dispatch = {.scheduler=s,.driving=true};
     Drive d={.scheduler=s,.until=until,.previous_dispatch=xrt_task_dispatch,.root=root};
     xrt_task_dispatch = &dispatch;
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
     xrt_task_dispatch = d.previous_dispatch;
-    s->driving=false;
     raise_unobserved(s);
     if (d.status!=XRT_MANAGED_OK) return d.status;
     if ((until || root) && !drive_done(s,until,root) && s->fault==XRT_MANAGED_OK) return XRT_MANAGED_ARGUMENT;
@@ -1069,10 +1081,9 @@ XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t millis
     if (status != XRT_MANAGED_OK && s && fresh_frame && drop) {
         /* Before the first successful return the native activation owns its
          * frame. Retire it without replacing the registration failure. */
-        bool driving = s->driving;
-        s->driving = true;
-        drop(fresh_frame);
-        s->driving = driving;
+        XrtExecutionFailure failure = {0};
+        if (!guarded_drive_callback(s,drop,fresh_frame,&failure))
+            xrt_execution_rethrow_take(&failure);
     }
     check_status(status,source);
     return observation;
@@ -1126,6 +1137,7 @@ XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
  * here, so after a task failure is settled the loop picks up where it was. */
 typedef struct RootLoop {
     XrtSingleScheduler *scheduler;
+    XrtTaskDispatch dispatch;
     XrtTaskDispatch *previous_dispatch;
     XrtTaskStep step;
     XrtExecutionFailure failure, propagated;
@@ -1143,11 +1155,11 @@ static void root_advance(RootLoop *r,const XrtTaskStep *next) {
     bool retained=r->retained;
     r->step=*next;
     r->waiting=r->retained=false;
-    s->driving=true;
+    r->dispatch.driving=true;
     if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
         previous_drop(previous_frame);
     if (retained) (void)xrt_single_release(s,previous_wait);
-    s->driving=false;
+    r->dispatch.driving=false;
 }
 static void root_fail(RootLoop *r,XrtManagedStatus status) {
     r->status=status;
@@ -1171,9 +1183,9 @@ static void root_body(void *context) {
             r->waiting=true;
         }
         XrtSingleTask *dependency=step.wait_for==XRT_TASK_PARKED ? NULL : lookup(s,step.wait_for);
-        s->driving=true;
+        r->dispatch.driving=true;
         XrtManagedStatus status=drive_tasks(s,dependency,!dependency);
-        s->driving=false;
+        r->dispatch.driving=false;
         raise_unobserved(s);
         if (status==XRT_MANAGED_OK && !drive_done(s,dependency,!dependency)) status=XRT_MANAGED_ARGUMENT;
         if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
@@ -1182,7 +1194,7 @@ static void root_body(void *context) {
             dependency->observed=true;
             if (!step.completion_only) ready=dependency->step.result;
         }
-        s->driving=true;
+        r->dispatch.driving=true;
         s->root_cancel_mask=step.cancel_masked;
         XrtTaskStep next=step.resume(step.frame,ready);
         if (next.result.failure) {
@@ -1207,10 +1219,10 @@ static bool root_caught(void *context,XrtExecutionFailure *failure) {
 }
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
     XrtSingleScheduler *s=xrt_execution_tasks();
-    if (!s || s->driving || s->disposing) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    XrtTaskDispatch dispatch = {.scheduler=s};
-    RootLoop r={.scheduler=s,.previous_dispatch=xrt_task_dispatch,.step=step};
-    xrt_task_dispatch = &dispatch;
+    if (!s || xrt_task_dispatch_driving(s) || s->disposing)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step};
+    xrt_task_dispatch = &r.dispatch;
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
     xrt_task_dispatch = r.previous_dispatch;
     check_status(r.status,source);
