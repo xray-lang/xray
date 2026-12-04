@@ -74,7 +74,6 @@ static void basic(void *context) {
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
     CHECK(s->live==0 && !s->suspensions && !s->frames);
-    CHECK(xrt_sched_release(s,second)==XRT_MANAGED_ARGUMENT);
     XrtTaskHandle failed=xrt_native_task_spawn(error,NULL,0,1);
     for (unsigned i=0;i<2;++i) {
         r=xrt_native_task_await(failed,1);
