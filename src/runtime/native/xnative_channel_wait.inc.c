@@ -320,7 +320,7 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(bool sending, XrtChannelResu
         return (XrtChannelI64Result){.tag=3};
     case XRT_CHANNEL_NO_RECEIVERS:
     case XRT_CHANNEL_CANCELLED:
-        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+        xrt_single_raise_wait_cancelled(xrt_execution_tasks(), source);
     default: break;
     }
     xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);

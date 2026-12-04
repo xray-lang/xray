@@ -131,6 +131,18 @@ static inline bool xrt_single_cancel_due(const XrtSingleScheduler *s) {
     return t && !t->native_cancel_mask &&
         atomic_load_explicit(&t->cancel_requested, memory_order_relaxed) && !t->cancel_delivered;
 }
+/* A wait that ends cancelled, by a request or by the loss of its peer,
+ * raises the running task's cancellation where it was requested, as delivery
+ * at a checkpoint does. Which cause reaches a parked or parking task first
+ * depends on the schedule; the report does not. The canceller publishes the
+ * source and issuer before the request flag. Without a request the
+ * operation's own source stands. */
+static inline XR_NORET void xrt_single_raise_wait_cancelled(const XrtSingleScheduler *s, uint32_t source) {
+    const XrtSingleTask *t = s ? xrt_task_current(s) : NULL;
+    bool requested = t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire) && t->cancel_source;
+    xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+        .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
+}
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
  * instead of a promise. The id is never assigned to a task. xrt_single_park
