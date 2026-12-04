@@ -78,7 +78,7 @@ static void rendezvous(Fixture *f, bool park_send) {
     new_pair(f, 0);
     f->park_send = park_send; f->stage = 0;
     uint64_t before = f->scheduler->suspensions;
-    XrtTaskId first = 0, second = 0;
+    XrtTaskHandle first = 0, second = 0;
     OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
     OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
     XrtTaskResult value = {0};
@@ -303,7 +303,7 @@ static void facade_select_cases(Fixture *f) {
 }
 typedef struct PairSpawn {
     XrtTaskEndpointI64Args borrowed;
-    XrtTaskId child;
+    XrtTaskHandle child;
 } PairSpawn;
 static XrtTaskStep send_pair_value(void *context) {
     const XrtTaskEndpointI64Args *pair = context;
@@ -346,7 +346,7 @@ static void worker_argument_cases(Fixture *f) {
 }
 typedef struct MixedSpawn {
     XrtTaskArgument arguments[5];
-    XrtTaskId child;
+    XrtTaskHandle child;
 } MixedSpawn;
 static XrtTaskStep run_mixed(void *context) {
     const XrtTaskArgument *a = context;

@@ -774,7 +774,7 @@ XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *owner, XrtMa
     }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_task_poll_into(XrtTaskId task, const XrtValueImage *image,
+XRAY_API void xrt_native_task_poll_into(XrtTaskHandle task, const XrtValueImage *image,
     uint32_t optional, void *destination, uint32_t source_id) {
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = native_value_plan(image, optional, &plan);

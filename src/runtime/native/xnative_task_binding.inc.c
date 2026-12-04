@@ -13,7 +13,7 @@ struct XrtTaskBinding {
     XrtTaskBinding *previous;
     XrtManagedHeader *key, *box;
     size_t owners;
-    XrtTaskId task;
+    XrtTaskHandle task;
 };
 static XrtTaskBinding **binding_head(XrtScheduler *scheduler, XrtTask *task) {
     return task ? &task->bindings : &scheduler->root_bindings;
@@ -73,7 +73,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManag
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task);
     XrtTaskBinding *binding=storage;
-    *binding=(XrtTaskBinding){*head,key,box,1,task?task->id:0};
+    *binding=(XrtTaskBinding){*head,key,box,1,task};
     *head=binding;
     return XRT_MANAGED_OK;
 }
@@ -81,7 +81,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
     if (!scheduler) return XRT_MANAGED_ARGUMENT;
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
-    if (!binding || binding->task!=(task?task->id:0)) return XRT_MANAGED_ARGUMENT;
+    if (!binding || binding->task!=task) return XRT_MANAGED_ARGUMENT;
     /* Children on other runners share the older nodes and their counts. */
     xrt_sched_lock(scheduler);
     *head=binding_retain(binding->previous);

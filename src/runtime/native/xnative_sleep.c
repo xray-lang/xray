@@ -14,7 +14,7 @@ typedef struct XrtSleepOperation {
     XrtScheduler *scheduler;
     XrtTimerEntry timer;
     uint64_t generation;
-    XrtTaskId ready;
+    XrtTaskHandle ready;
     XrtTaskPark park;
     bool delivered;
     XrtTimerEvent event;
@@ -78,7 +78,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     if (!scheduler) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     /* A failure below unwinds through this hold; its landing releases it. */
     xrt_sched_lock(scheduler);
-    XrtTaskId ready = direct ? XRT_TASK_PARKED : 0;
+    XrtTaskHandle ready = direct ? XRT_TASK_PARKED : 0;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (!direct) status = xrt_sched_promise(scheduler, &ready);
     else if (!scheduler->billing) status = xrt_native_values_prepare(scheduler->values, &scheduler->billing);
@@ -161,11 +161,12 @@ static bool sleep_guard(GuardedSleep *call,XrtSleepFailure *out) {
     xrt_native_sleep_drop(call->wait);
     if (failure.kind==XRT_FAILURE_VALUE) {
         const XrtValueFailure *v=&failure.detail.value;
-        *out=(XrtSleepFailure){failure.kind,v->source_id,v->status,v->cancel_scope,
-            v->directory_close_source_id,v->directory_primary,v->directory_secondary};
+        *out=(XrtSleepFailure){.kind=failure.kind,.source=v->source_id,.code=v->status,.scope=v->cancel_scope,
+            .close_source=v->directory_close_source_id,.primary=v->directory_primary,
+            .secondary=v->directory_secondary};
     } else if (failure.kind==XRT_FAILURE_HOST_CLOCK) {
         const XrtHostClockFailure *clock=&failure.detail.clock;
-        *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.scope=clock->kind};
+        *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.clock=clock->kind};
     } else if (failure.kind==XRT_FAILURE_TYPED_PANIC) {
         *out=(XrtSleepFailure){.kind=failure.kind,.source=failure.detail.panic.source_id,.code=failure.detail.panic.code};
     } else xrt_execution_rethrow_take(&failure);
@@ -224,7 +225,7 @@ _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
             .cancel_scope=saved.scope,.directory_close_source_id=saved.close_source,
             .directory_primary=saved.primary,.directory_secondary=saved.secondary};
     else if (failure.kind==XRT_FAILURE_HOST_CLOCK)
-        failure.detail.clock=(XrtHostClockFailure){saved.scope,saved.source,(XrtHostClockReason)saved.code};
+        failure.detail.clock=(XrtHostClockFailure){saved.clock,saved.source,(XrtHostClockReason)saved.code};
     else if (failure.kind==XRT_FAILURE_TYPED_PANIC)
         failure.detail.panic=(XrtArithmeticPanic){saved.code,saved.source};
     else xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,saved.source);

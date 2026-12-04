@@ -43,7 +43,7 @@ static void pair_drop(Fixture *f) {
     xrt_managed_drop(f->pair.receiver);
     f->pair = (XrtChannelPair){0};
 }
-static void wait_ready(Fixture *f, XrtTaskId id) {
+static void wait_ready(Fixture *f, XrtTaskHandle id) {
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, id, &value));
     CHECK(value.kind == XRT_TASK_VALUE);
@@ -310,7 +310,7 @@ static void real_wait(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks(); pair_new(f, 0);
     uint64_t start = xr_time_monotonic_ns();
-    XrtTaskId task = 0;
+    XrtTaskHandle task = 0;
     OK(xrt_sched_spawn(f->scheduler, timed_worker, f, 1, NULL, 0, &task));
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, task, &value));

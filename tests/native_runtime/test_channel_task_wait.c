@@ -60,7 +60,7 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
         CHECK(x->stage == 0);
         ReceiveFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
         frame->exchange = x;
-        XrtTaskId ready;
+        XrtTaskHandle ready;
         if (x->select) {
             XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, x->pair.receiver, x->element, NULL},
                 {XRT_CHANNEL_ARM_CLOSED, x->pair.receiver, x->element, NULL}};
@@ -105,7 +105,7 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
 }
 static void run_exchange(void *context) {
     Exchange *x = context;
-    XrtTaskId receiver = 0, sender = 0;
+    XrtTaskHandle receiver = 0, sender = 0;
     XrtScheduler *scheduler = xrt_execution_tasks();
     OK(xrt_sched_spawn(scheduler, worker, x, 1, NULL, 0, &receiver));
     OK(xrt_sched_spawn(scheduler, worker, x, 2, NULL, 0, &sender));

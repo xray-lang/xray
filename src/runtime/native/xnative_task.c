@@ -54,36 +54,28 @@ static XrtManagedStatus prepare(XrtScheduler *s) {
     return s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
 }
 #include "xnative_task_binding.inc.c"
-static XrtTask *lookup(XrtScheduler *s, XrtTaskId id) {
-    if (!s || !s->capacity || !id || s->disposing) return NULL;
-    XrtTask *t = s->buckets[id % s->capacity];
-    while (t && t->id != id) t = t->hash_next;
-    return t;
+/* A handle is the record's address, and its holder keeps the record alive,
+ * so naming the task needs no table. */
+static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
+    if (!s || !handle || handle == XRT_TASK_PARKED || s->disposing) return NULL;
+    XR_DCHECK(handle->scheduler == s, "a task handle names a record of its own scheduler");
+    return handle;
 }
-static XrtManagedStatus grow(XrtScheduler *s) {
-    if (s->live < s->capacity) return XRT_MANAGED_OK;
-    if (s->capacity > SIZE_MAX/sizeof(*s->buckets)/2) return XRT_MANAGED_OVERFLOW;
-    size_t capacity = s->capacity ? s->capacity*2 : 16;
-    size_t bytes = capacity*sizeof(*s->buckets);
-    void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,bytes,&block);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtTask **buckets = block;
-    memset(buckets,0,bytes);
-    for (size_t b=0; b<s->capacity; ++b) {
-        XrtTask *t=s->buckets[b];
-        while (t) {
-            XrtTask *next=t->hash_next;
-            size_t slot=t->id % capacity;
-            t->hash_next=buckets[slot];
-            buckets[slot]=t;
-            t=next;
-        }
-    }
-    if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*buckets));
-    s->buckets=buckets;
-    s->capacity=capacity;
-    return XRT_MANAGED_OK;
+static void live_link(XrtScheduler *s, XrtTask *t) {
+    t->live_next = NULL;
+    t->live_previous = s->live_last;
+    if (s->live_last) s->live_last->live_next = t;
+    else s->live_first = t;
+    s->live_last = t;
+    ++s->live;
+}
+static void live_unlink(XrtScheduler *s, XrtTask *t) {
+    if (t->live_previous) t->live_previous->live_next = t->live_next;
+    else s->live_first = t->live_next;
+    if (t->live_next) t->live_next->live_previous = t->live_previous;
+    else s->live_last = t->live_previous;
+    t->live_next = t->live_previous = NULL;
+    --s->live;
 }
 typedef enum TaskRoute { TASK_ROUTE_WORKER, TASK_ROUTE_SCALAR, TASK_ROUTE_MAIN, TASK_ROUTE_ATOMIC } TaskRoute;
 
@@ -95,7 +87,7 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
 }
 
 static XrtManagedStatus submit_locked(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
-    XrtTaskId *, TaskRoute, uint64_t);
+    XrtTaskHandle *, TaskRoute, uint64_t);
 /* A scope holds the child it is submitting back from every run queue until
  * the child is its member. Under MULTI a runner on another thread could
  * otherwise claim it, or even finish it unwatched, before the scope watches
@@ -107,7 +99,7 @@ XR_FUNC void xrt_sched_hold_submission(bool hold) {
     submit_holding = hold;
 }
 static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *arguments,
-    uint32_t count, XrtTaskId *empty, TaskRoute route) {
+    uint32_t count, XrtTaskHandle *empty, TaskRoute route) {
     if (!s || !empty || *empty || (count && !arguments))
         return XRT_MANAGED_ARGUMENT;
     if (count && sizeof(int64_t)>(SIZE_MAX-sizeof(XrtTask))/count)
@@ -126,10 +118,8 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     return status;
 }
 static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const int64_t *arguments,
-    uint32_t count, XrtTaskId *empty, TaskRoute route, uint64_t main_thread) {
-    if (s->last_id>=XRT_TASK_PARKED-1u) return XRT_MANAGED_OVERFLOW;
-    XrtManagedStatus status=grow(s);
-    if (status!=XRT_MANAGED_OK) return status;
+    uint32_t count, XrtTaskHandle *empty, TaskRoute route, uint64_t main_thread) {
+    XrtManagedStatus status;
     size_t bytes=sizeof(XrtTask)+(size_t)count*sizeof(int64_t);
     void *block=NULL;
     bool event = !start.worker && !start.leaf && !start.native && !start.owned;
@@ -137,16 +127,13 @@ static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const in
         xrt_managed_metadata_allocate(s->billing, bytes, &block);
     if (status!=XRT_MANAGED_OK) return status;
     XrtTask *t=block;
-    *t=(XrtTask){.id=++s->last_id,.owners=1,.start=start,.argument_count=count,
+    *t=(XrtTask){.scheduler=s,.id=++s->last_id,.owners=1,.start=start,.argument_count=count,
         .private_event=event,.isolated_scalar=route==TASK_ROUTE_SCALAR,.affinity_main=route==TASK_ROUTE_MAIN,
         .parallel_atomic=route==TASK_ROUTE_ATOMIC};
     if (main_thread) s->main_thread = main_thread;
     if (!event) t->bindings=binding_retain(*binding_head(s,xrt_task_current(s)));
     if (count) memcpy(t+1,arguments,(size_t)count*sizeof(*arguments));
-    size_t slot=t->id % s->capacity;
-    t->hash_next=s->buckets[slot];
-    s->buckets[slot]=t;
-    ++s->live;
+    live_link(s,t);
 #if XR_SCHEDULER_TRACE
     if (t->id == 1) scheduler_trace_prepare(s);
     if (!event) scheduler_trace_submit(s, t);
@@ -157,29 +144,29 @@ static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const in
         t->state = TASK_QUEUED;
         submit_held = t;
     } else xrt_sched_enqueue(s,t);
-    *empty=t->id;
+    *empty=t;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty) {
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty) {
     return xrt_sched_spawn_at(s,worker,context,worker_id,arguments,count,0,empty);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *empty) {
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskHandle *empty) {
     if (!worker) return XRT_MANAGED_ARGUMENT;
     return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},
         arguments,count,empty,TASK_ROUTE_WORKER);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_at(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *empty) {
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskHandle *empty) {
     if (!worker) return XRT_MANAGED_ARGUMENT;
     return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},
         arguments,count,empty,TASK_ROUTE_MAIN);
 }
 
 static XrtManagedStatus spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskId *empty, TaskRoute route) {
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskHandle *empty, TaskRoute route) {
     TaskStart start={.owned=worker,.context=context,.drop_context=drop,.worker_id=worker_id,.source_id=source};
     XrtManagedStatus status = worker && drop ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && s && s->requested_workers > 1 && drop == xrt_native_task_drop_managed_argument) {
@@ -191,19 +178,19 @@ static XrtManagedStatus spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart wor
     return status;
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskId *empty) {
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskHandle *empty) {
     return spawn_owned(s,worker,context,drop,worker_id,source,empty,TASK_ROUTE_WORKER);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskId *empty) {
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskHandle *empty) {
     return spawn_owned(s,worker,context,drop,worker_id,source,empty,TASK_ROUTE_MAIN);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_scalar_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskId *empty) {
+    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskHandle *empty) {
     return spawn_owned(s,worker,context,drop,0,source,empty,TASK_ROUTE_SCALAR);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_atomic_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskId *empty) {
+    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskHandle *empty) {
     return spawn_owned(s,worker,context,drop,0,source,empty,TASK_ROUTE_ATOMIC);
 }
 static void drop_start_context(TaskStart *start) {
@@ -285,8 +272,7 @@ static void raise_unobserved(XrtScheduler *s) {
 }
 XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *s) {
     xrt_sched_lock(s);
-    for (size_t b=0; b<s->capacity; ++b)
-        for (XrtTask *t=s->buckets[b];t;t=t->hash_next) report_unobserved(s,t);
+    for (XrtTask *t=s->live_first;t;t=t->live_next) report_unobserved(s,t);
     xrt_sched_unlock(s);
     raise_unobserved(s);
 }
@@ -298,15 +284,12 @@ XR_FUNC void xrt_sched_retire(XrtScheduler *s,XrtTask *t) {
     if (!(atomic_fetch_or_explicit(&t->life, TASK_LIFE_ORPHAN, memory_order_acq_rel) & TASK_LIFE_DONE)) return;
     report_unobserved(s,t);
     if (t->pins) return;
-    XrtTask **link=&s->buckets[t->id % s->capacity];
-    while (*link!=t) link=&(*link)->hash_next;
-    *link=t->hash_next;
-    --s->live;
+    live_unlink(s,t);
     destroy(s,t);
 }
-XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *s, XrtTaskId id) {
+XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *s, XrtTaskHandle id) {
     xrt_sched_lock(s);
-    XrtTask *t=lookup(s,id);
+    XrtTask *t=task_of(s,id);
     XrtManagedStatus status = !t || !t->owners ? XRT_MANAGED_ARGUMENT :
         t->owners==UINT32_MAX ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
     if (status==XRT_MANAGED_OK) ++t->owners;
@@ -322,16 +305,16 @@ static void scope_member_finished(XrtScheduler *, XrtTask *);
 static void scope_dispose_all(XrtScheduler *);
 static void cancel_wait(XrtScheduler *, XrtTask *);
 
-static XrtManagedStatus release_owner_locked(XrtScheduler *s, XrtTaskId id);
-static XrtManagedStatus release_owner(XrtScheduler *s, XrtTaskId id) {
+static XrtManagedStatus release_owner_locked(XrtScheduler *s, XrtTaskHandle id);
+static XrtManagedStatus release_owner(XrtScheduler *s, XrtTaskHandle id) {
     if (s && s->disposing) return XRT_MANAGED_OK;
     xrt_sched_lock(s);
     XrtManagedStatus status=release_owner_locked(s,id);
     xrt_sched_unlock(s);
     return status;
 }
-static XrtManagedStatus release_owner_locked(XrtScheduler *s, XrtTaskId id) {
-    XrtTask *t=lookup(s,id);
+static XrtManagedStatus release_owner_locked(XrtScheduler *s, XrtTaskHandle id) {
+    XrtTask *t=task_of(s,id);
     if (!t || !t->owners) return XRT_MANAGED_ARGUMENT;
     --t->owners;
     if (!t->owners && t->state==TASK_PROMISE) {
@@ -346,17 +329,17 @@ static XrtManagedStatus release_owner_locked(XrtScheduler *s, XrtTaskId id) {
 }
 /* A verified exit keeps its original failure. Retirement still reports
  * unrelated failures, but this edge does not raise them. */
-XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *s, XrtTaskId id) {
+XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *s, XrtTaskHandle id) {
     return release_owner(s,id);
 }
-XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *s, XrtTaskId id) {
+XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *s, XrtTaskHandle id) {
     XrtManagedStatus status = release_owner(s,id);
     if (status == XRT_MANAGED_OK && !s->disposing) raise_unobserved(s);
     return status;
 }
-XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *s, XrtTaskId id, bool *ready, XrtTaskResult *out) {
+XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *s, XrtTaskHandle id, bool *ready, XrtTaskResult *out) {
     xrt_sched_lock(s);
-    XrtTask *t=lookup(s,id);
+    XrtTask *t=task_of(s,id);
     XrtManagedStatus status = !t || !t->owners || !ready || !out ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
     if (status==XRT_MANAGED_OK) {
         *ready=t->state==TASK_DONE;
@@ -401,7 +384,7 @@ static void task_watch(XrtTask *t) {
     atomic_fetch_or_explicit(&t->life, TASK_LIFE_WATCHED, memory_order_seq_cst);
 }
 static XrtManagedStatus register_wait(XrtScheduler *s,XrtTask *t) {
-    XrtTask *dep=lookup(s,t->step.wait_for);
+    XrtTask *dep=task_of(s,t->step.wait_for);
     if (!dep || !t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
     if (dep->pins==UINT32_MAX) return XRT_MANAGED_REFCOUNT;
     /* Each waiting task has a single outgoing edge. Reject dependency cycles
@@ -474,12 +457,12 @@ static void finish(XrtScheduler *s,XrtTask *t) {
     finish_task(s,t);
     finish_watchers(s,t);
 }
-XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *s, XrtTaskId *empty) {
+XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *s, XrtTaskHandle *empty) {
     return submit(s,(TaskStart){0},NULL,0,empty,TASK_ROUTE_WORKER);
 }
-XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *s, XrtTaskId id, XrtTaskFrameDrop revoke, void *borrowed) {
+XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *s, XrtTaskHandle id, XrtTaskFrameDrop revoke, void *borrowed) {
     xrt_sched_lock(s);
-    XrtTask *promise=lookup(s,id);
+    XrtTask *promise=task_of(s,id);
     XR_CHECK(promise && (promise->state==TASK_PROMISE || promise->state==TASK_DONE),
         "private wakeup registration requires its promise");
     if (promise->state!=TASK_DONE) {
@@ -489,9 +472,9 @@ XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *s, XrtTaskId id, XrtTaskFram
     }
     xrt_sched_unlock(s);
 }
-XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskId id) {
+XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
     xrt_sched_lock(s);
-    XrtTask *promise=lookup(s,id);
+    XrtTask *promise=task_of(s,id);
     if (promise && promise->state==TASK_PROMISE)
         (void)xrt_sched_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
     xrt_sched_unlock(s);
@@ -513,8 +496,8 @@ static XrtManagedStatus task_result_publish(const XrtScheduler *s, const XrtTask
         return xrt_managed_publish(s->billing, result->failure->detail.message.message);
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus resolve_promise(XrtScheduler *s, XrtTaskId id, XrtTaskResult result, bool timeout_expired) {
-    XrtTask *t=lookup(s,id);
+static XrtManagedStatus resolve_promise(XrtScheduler *s, XrtTaskHandle id, XrtTaskResult result, bool timeout_expired) {
+    XrtTask *t=task_of(s,id);
     if (!t || !t->owners || t->state!=TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=promise_copy_result(t,&result);
     if (status!=XRT_MANAGED_OK) return status;
@@ -530,7 +513,7 @@ static XrtManagedStatus resolve_promise(XrtScheduler *s, XrtTaskId id, XrtTaskRe
     finish(s,t);
     return XRT_MANAGED_OK;
 }
-XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *s, XrtTaskId id, XrtTaskResult result) {
+XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *s, XrtTaskHandle id, XrtTaskResult result) {
     xrt_sched_lock(s);
     XrtManagedStatus status=resolve_promise(s,id,result,false);
     xrt_sched_unlock(s);
@@ -621,7 +604,7 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
     if (success_kind) *success_kind = image->types[image->slots[sum->first_field].type - 1].kind;
     return true;
 }
-XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskId id, const XrtValueImage *image,
+XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, const XrtValueImage *image,
     uint32_t optional, const XrtValuePlan *plan, void *destination) {
     XrtValueKind success_kind = XRT_VALUE_UNIT;
     if (!plan || !destination || !xrt_task_observation_shape(image, optional, &success_kind)) return XRT_MANAGED_ARGUMENT;
@@ -943,7 +926,7 @@ static XrtManagedStatus drive(XrtScheduler *s,XrtTask *until,bool root) {
     xrt_sched_unlock(s);
     return status;
 }
-XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *s,XrtTaskId id,XrtTaskResult *out) {
+XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *s,XrtTaskHandle id,XrtTaskResult *out) {
     if (id==XRT_TASK_PARKED) {
         if (!out) return XRT_MANAGED_ARGUMENT;
         XrtManagedStatus status=drive(s,NULL,true);
@@ -951,7 +934,7 @@ XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *s,XrtTaskId id,XrtTaskRes
         return status;
     }
     xrt_sched_lock(s);
-    XrtTask *t=lookup(s,id);
+    XrtTask *t=task_of(s,id);
     XrtManagedStatus status = !t || !t->owners || !out ? XRT_MANAGED_ARGUMENT :
         t->pins==UINT32_MAX ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
     /* A finished task needs no drive. */
@@ -1032,21 +1015,18 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     s->failure_snapshot_ops = NULL;
     while (s->all_groups) all_drop(s,&s->all_groups);
     xrt_sched_timer_dispose(s);
-    for (size_t b=0;b<s->capacity;++b) {
-        XrtTask *t=s->buckets[b];
-        while (t) {
-            XrtTask *next=t->hash_next;
-            destroy(s,t);
-            t=next;
-        }
+    for (XrtTask *t=s->live_first; t;) {
+        XrtTask *next=t->live_next;
+        destroy(s,t);
+        t=next;
     }
+    s->live_first=s->live_last=NULL;
     binding_clear(s,&s->root_bindings);
     scope_dispose_all(s);
     xrt_metadata_spare_dispose(s->billing, &s->event_record);
     xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
     xrt_metadata_pool_dispose(s->billing, &s->channel_waits);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
-    if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
 #if XR_SCHEDULER_TRACE
     scheduler_trace_dispose(s);
 #endif
@@ -1055,50 +1035,50 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
 static void check_status(XrtManagedStatus status,uint32_t source) {
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-static XrtTaskId native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source,TaskRoute route) {
-    XrtTaskId id=0;
+static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source,TaskRoute route) {
+    XrtTaskHandle id=0;
     if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     check_status(submit(xrt_execution_tasks(),start,args,count,&id,route),source);
     return id;
 }
-XRAY_API XrtTaskId xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_WORKER);
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_scalar(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_SCALAR);
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source,TASK_ROUTE_WORKER);
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, void *context,
+XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, void *context,
     XrtTaskFrameDrop drop, uint32_t source) {
-    XrtTaskId id=0;
+    XrtTaskHandle id=0;
     check_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,&id),source);
     return id;
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_MAIN);
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_main_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
     return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source,TASK_ROUTE_MAIN);
 }
-XRAY_API XrtTaskId xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart worker,void *context,
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart worker,void *context,
     XrtTaskFrameDrop drop,uint32_t source) {
-    XrtTaskId id=0;
+    XrtTaskHandle id=0;
     check_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,&id),source);
     return id;
 }
 /* Another runner can already have claimed the task, so it is found by id. */
-XRAY_API void xrt_native_task_name(XrtTaskId id, const char *bytes, uint32_t length) {
+XRAY_API void xrt_native_task_name(XrtTaskHandle id, const char *bytes, uint32_t length) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     xrt_sched_lock(scheduler);
-    XrtTask *task = lookup(scheduler,id);
+    XrtTask *task = task_of(scheduler,id);
     XR_CHECK(task && !task->private_event && bytes && length, "name belongs to a just-submitted worker");
     task->name = bytes;
     task->name_length = length;
     xrt_sched_unlock(scheduler);
 }
-XRAY_API void xrt_native_task_cancel(XrtTaskId id,uint32_t source) {
+XRAY_API void xrt_native_task_cancel(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_cancel(xrt_execution_tasks(),id,source),source);
 }
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key) {
@@ -1110,13 +1090,13 @@ XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader 
 XRAY_API void xrt_native_task_local_pop(uint32_t source) {
     check_status(xrt_sched_binding_pop(xrt_execution_tasks()),source);
 }
-XRAY_API void xrt_native_task_retain(XrtTaskId id,uint32_t source) {
+XRAY_API void xrt_native_task_retain(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_retain(xrt_execution_tasks(),id),source);
 }
-XRAY_API void xrt_native_task_release(XrtTaskId id,uint32_t source) {
+XRAY_API void xrt_native_task_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_release(xrt_execution_tasks(),id),source);
 }
-XRAY_API void xrt_native_task_unwind_release(XrtTaskId id,uint32_t source) {
+XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_unwind_release(xrt_execution_tasks(),id),source);
 }
 XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
@@ -1155,19 +1135,19 @@ XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame 
 XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
     xrt_native_task_copy_managed(result, XRT_TASK_STRING, frame, slot, source);
 }
-XRAY_API bool xrt_native_task_is_ready(XrtTaskId id, uint32_t source) {
+XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle id, uint32_t source) {
     bool ready = false;
     XrtTaskResult result = {0};
     check_status(xrt_sched_poll(xrt_execution_tasks(), id, &ready, &result), source);
     return ready;
 }
-XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t source) {
+XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
     check_status(xrt_sched_poll(xrt_execution_tasks(),id,&ready,out),source);
     if (ready) xrt_native_task_check_result(*out,source);
     return ready;
 }
-XRAY_API bool xrt_native_task_await_probe(XrtTaskId id, XrtTaskResult *out, uint32_t source) {
+XRAY_API bool xrt_native_task_await_probe(XrtTaskHandle id, XrtTaskResult *out, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     bool ready = false;
     if (scheduler && !xrt_sched_cancel_masked(scheduler) && xrt_native_task_take_cancel(source, out)) return true;
@@ -1181,7 +1161,7 @@ static void task_await_failure(void *context) {
     xrt_native_task_check_result(failure->result, failure->source);
 }
 
-_Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult result, uint32_t source) {
+_Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
     TaskAwaitFailure pending = {result, source};
     XrtExecutionFailure failure = {0};
     /* Acquire the actual failure before the last handle retires its producer. */
@@ -1194,10 +1174,10 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskId id, XrtTaskResult 
     }
     xrt_execution_rethrow_take(&failure);
 }
-XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t milliseconds, uint32_t source,
+XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_t milliseconds, uint32_t source,
     void *fresh_frame, XrtTaskFrameDrop drop) {
     XrtScheduler *s = xrt_execution_tasks();
-    XrtTaskId observation = 0;
+    XrtTaskHandle observation = 0;
     XrtManagedStatus status = xrt_sched_task_timeout(s,input,milliseconds,source,&observation);
     if (status != XRT_MANAGED_OK && s && fresh_frame && drop) {
         /* Before the first successful return the native activation owns its
@@ -1210,12 +1190,12 @@ XRAY_API XrtTaskId xrt_native_task_timeout_start(XrtTaskId input, int64_t millis
     return observation;
 }
 
-static unsigned timeout_result(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+static unsigned timeout_result(XrtTaskHandle observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     if (result.failure || (result.kind != XRT_TASK_VALUE && result.kind != XRT_TASK_ERROR))
         xrt_native_task_await_raise(observation,result,source);
     XrtScheduler *s = xrt_execution_tasks();
     xrt_sched_lock(s);
-    XrtTask *task = lookup(s,observation);
+    XrtTask *task = task_of(s,observation);
     bool settled = task && task->private_event && task->state == TASK_DONE;
     bool expired = settled && task->registration.promise.timeout_expired;
     xrt_sched_unlock(s);
@@ -1226,21 +1206,21 @@ static unsigned timeout_result(XrtTaskId observation, XrtTaskResult result, int6
         result.kind == XRT_TASK_ERROR ? XRT_TASK_TIMEOUT_ERROR : XRT_TASK_TIMEOUT_VALUE;
 }
 
-static uint8_t timeout_finish_scalar(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+static uint8_t timeout_finish_scalar(XrtTaskHandle observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     unsigned outcome = timeout_result(observation,result,value,source);
     if (outcome == XRT_TASK_TIMEOUT_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     return outcome == XRT_TASK_TIMEOUT_EXPIRED;
 }
 
-XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskId observation, XrtTaskResult result, uint32_t source) {
+XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskHandle observation, XrtTaskResult result, uint32_t source) {
     return timeout_finish_scalar(observation,result,NULL,source);
 }
 
-XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskId observation, XrtTaskResult result, int64_t *value, uint32_t source) {
+XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskHandle observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     return timeout_finish_scalar(observation,result,value,source);
 }
 
-XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskId observation, XrtTaskResult result,
+XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskHandle observation, XrtTaskResult result,
     uint32_t variants, uint32_t *ordinal, uint32_t source) {
     int64_t value=0;
     unsigned outcome=timeout_result(observation,result,&value,source);
@@ -1250,7 +1230,7 @@ XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskId observation, Xr
     return outcome;
 }
 
-XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskId id,uint32_t source) {
+XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle id,uint32_t source) {
     XrtTaskResult result={0};
     check_status(xrt_sched_await(xrt_execution_tasks(),id,&result),source);
     xrt_native_task_check_result(result,source);
@@ -1274,7 +1254,7 @@ static void root_advance(RootLoop *r,const XrtTaskStep *next) {
     XrtScheduler *s=r->scheduler;
     void *previous_frame=r->step.frame;
     XrtTaskFrameDrop previous_drop=r->step.drop_frame;
-    XrtTaskId previous_wait=r->step.wait_for;
+    XrtTaskHandle previous_wait=r->step.wait_for;
     bool retained=r->retained;
     r->step=*next;
     r->waiting=r->retained=false;
@@ -1304,13 +1284,13 @@ static void root_body(void *context) {
                 if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
                 r->retained=true;
                 xrt_sched_lock(s);
-                if (lookup(s,step.wait_for)->state!=TASK_DONE) ++s->suspensions;
+                if (task_of(s,step.wait_for)->state!=TASK_DONE) ++s->suspensions;
                 xrt_sched_unlock(s);
             }
             r->waiting=true;
         }
         xrt_sched_lock(s);
-        XrtTask *dependency=step.wait_for==XRT_TASK_PARKED ? NULL : lookup(s,step.wait_for);
+        XrtTask *dependency=step.wait_for==XRT_TASK_PARKED ? NULL : task_of(s,step.wait_for);
         xrt_sched_unlock(s);
         r->dispatch.driving=true;
         XrtManagedStatus status=drive_tasks(s,dependency,!dependency);

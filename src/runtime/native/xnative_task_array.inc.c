@@ -29,8 +29,8 @@ static void task_array_domain_drop(void *context) {
     xrt_managed_metadata_free(billing,domain,sizeof(*domain));
     xrt_billing_owner_drop(billing);
 }
-static XrtTaskId task_array_row(const XrtArrayBacking *array, size_t i) {
-    XrtTaskId id;
+static XrtTaskHandle task_array_row(const XrtArrayBacking *array, size_t i) {
+    XrtTaskHandle id;
     memcpy(&id,array->elements + i * sizeof(id),sizeof(id));
     return id;
 }
@@ -41,7 +41,7 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
     /* Managed finalizers must return normally. Retiring the final handle pins
      * an unobserved failure until the next ordinary scheduler boundary. */
     while (array->length) {
-        XrtTaskId id = task_array_row(array,--array->length);
+        XrtTaskHandle id = task_array_row(array,--array->length);
         XR_CHECK(release_owner(domain->scheduler,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
     }
 }
@@ -72,7 +72,7 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
     xr_signed_rc_initialize(&domain->references);
     const XrtRuntimeTypeSpec spec = {
         .fixed_size=sizeof(XrtArrayBacking),.alignment=_Alignof(XrtArrayBacking),
-        .capacity_offset=offsetof(XrtArrayBacking,capacity),.stride=sizeof(XrtTaskId),
+        .capacity_offset=offsetof(XrtArrayBacking,capacity),.stride=sizeof(XrtTaskHandle),
         .code={domain,task_array_domain_retain,task_array_domain_drop},.drop_payload=task_array_drop_rows
     };
     XrtRuntimeTypePlan *plan = NULL;
@@ -94,7 +94,7 @@ static void task_array_detach(XrtScheduler *s) {
         task_array_domain_drop(domain);
     }
 }
-static XrtManagedStatus task_array_append_row(XrtScheduler *s, XrtArrayBacking *array, XrtTaskId id) {
+static XrtManagedStatus task_array_append_row(XrtScheduler *s, XrtArrayBacking *array, XrtTaskHandle id) {
     XrtManagedStatus status = xrt_sched_retain(s,id);
     if (status == XRT_MANAGED_OK) {
         memcpy(array->elements + array->length * sizeof(id), &id, sizeof(id));
@@ -119,17 +119,17 @@ static const XrtArrayBacking *task_array_backing(XrtScheduler *s, const XrtManag
     return NULL;
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *frame, size_t slot,
-    XrtValueKind kind, const XrtTaskId *items, size_t count) {
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count) {
     if (!frame || (count && !items)) return XRT_MANAGED_ARGUMENT;
     size_t capacity;
-    XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),0,count,sizeof(XrtTaskId),&capacity);
+    XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),0,count,sizeof(XrtTaskHandle),&capacity);
     if (status != XRT_MANAGED_OK) return status;
     XrtScheduler *s = xrt_execution_tasks();
     XrtTaskArrayDomain *domain=NULL;
     status = task_array_setup(s,kind,&domain);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *pending = NULL;
-    size_t bytes = sizeof(XrtArrayBacking) + capacity * sizeof(XrtTaskId);
+    size_t bytes = sizeof(XrtArrayBacking) + capacity * sizeof(XrtTaskHandle);
     status = xrt_managed_slot_prepare(frame,slot,domain->ops,bytes,&pending);
     if (status != XRT_MANAGED_OK) return status;
     for (size_t i=0; i<count && status==XRT_MANAGED_OK; ++i)
@@ -140,12 +140,12 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *
     return status;
 }
 XRAY_API void xrt_native_task_array_create(XrtManagedFrame *frame, size_t slot,
-    XrtValueKind kind, const XrtTaskId *items, size_t count, uint32_t source) {
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source) {
     XrtManagedStatus status=xrt_native_task_array_create_checked(frame,slot,kind,items,count);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
-    const XrtTaskId *items, size_t count, uint32_t source, XrtTaskId *empty) {
+    const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty) {
     if (!empty || *empty || !xrt_value_kind_is_task_array(kind) || (count && !items) ||
         (!first && kind != XRT_VALUE_ARRAY_TASK_I64)) return XRT_MANAGED_ARGUMENT;
     XrtManagedRoot *root = NULL;
@@ -167,7 +167,7 @@ XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind k
 typedef struct TaskArrayEdit {
     XrtScheduler *scheduler;
     const XrtArrayBacking *source;
-    XrtTaskId item;
+    XrtTaskHandle item;
     bool applied;
 } TaskArrayEdit;
 static XrtManagedStatus task_array_try_append(XrtManagedHeader *owner, void *context) {
@@ -190,14 +190,14 @@ static XrtManagedStatus task_array_move_append(XrtPlaceReplacement *replacement,
     if (status!=XRT_MANAGED_OK) return status;
 
     size_t count=source->length;
-    memcpy(destination->elements+count*sizeof(XrtTaskId),&edit->item,sizeof(XrtTaskId));
-    memcpy(destination->elements,source->elements,count*sizeof(XrtTaskId));
+    memcpy(destination->elements+count*sizeof(XrtTaskHandle),&edit->item,sizeof(XrtTaskHandle));
+    memcpy(destination->elements,source->elements,count*sizeof(XrtTaskHandle));
     destination->length=count+1;
     source->length=0;
     status=xrt_place_replacement_publish(replacement);
     if (status!=XRT_MANAGED_OK) {
         source->length=count;
-        memcpy(destination->elements,&edit->item,sizeof(XrtTaskId));
+        memcpy(destination->elements,&edit->item,sizeof(XrtTaskHandle));
         destination->length=1;
     }
     return status;
@@ -206,11 +206,11 @@ static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement,
     const XrtArrayBacking *source=edit->source;
     size_t capacity;
     XrtManagedStatus status=xrt_array_backing_growth_capacity(sizeof(*source),source->capacity,
-        source->length+1,sizeof(XrtTaskId),&capacity);
+        source->length+1,sizeof(XrtTaskHandle),&capacity);
     if (status!=XRT_MANAGED_OK) return status;
     XrtManagedHeader *pending=NULL;
     status=xrt_managed_slot_reserved_prepare(replacement,task_array_domain(&source->managed)->ops,
-        sizeof(*source)+capacity*sizeof(XrtTaskId),&pending);
+        sizeof(*source)+capacity*sizeof(XrtTaskHandle),&pending);
     if (status!=XRT_MANAGED_OK) return status;
     XrtArrayBacking *destination=(XrtArrayBacking *)pending;
     XrtArrayBacking *old=(XrtArrayBacking *)source;
@@ -224,7 +224,7 @@ static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement,
     return status;
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, XrtManagedFrame *frame,
-    size_t temporary, XrtTaskId item) {
+    size_t temporary, XrtTaskHandle item) {
     XrtPlaceReplacement replacement={0};
     XrtManagedStatus status=xrt_place_replacement_begin(binding,frame,temporary,&replacement);
     if (status!=XRT_MANAGED_OK) return status;
@@ -235,16 +235,16 @@ XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, X
     return status;
 }
 XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *frame, size_t temporary,
-    XrtTaskId item, uint32_t source) {
+    XrtTaskHandle item, uint32_t source) {
     XrtManagedStatus status=xrt_native_task_array_push_checked(binding,frame,temporary,item);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-XRAY_API XrtTaskId xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
+XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
     XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
     if (!array) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     if (index<0 || (uint64_t)index>=array->length) xrt_native_managed_failure(XRT_MANAGED_BOUNDS,source);
-    XrtTaskId id=task_array_row(array,(size_t)index);
+    XrtTaskHandle id=task_array_row(array,(size_t)index);
     XrtManagedStatus status=xrt_sched_retain(s,id);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return id;

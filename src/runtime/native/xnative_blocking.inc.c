@@ -281,8 +281,7 @@ static void *blocking_reporter(void *context) {
     }
     const XrtScheduler *s = pool->execution.tasks;
     size_t waiting = 0;
-    for (size_t i = 0; i < s->capacity; ++i)
-        for (const XrtTask *task = s->buckets[i]; task; task = task->hash_next)
+    for (const XrtTask *task = s->live_first; task; task = task->live_next)
             waiting += task->state == TASK_QUEUED || task->state == TASK_WAITING || task->state == TASK_PARKED;
     char message[224];
     int length = snprintf(message,sizeof(message),

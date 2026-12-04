@@ -25,7 +25,7 @@ XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t va
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
 typedef struct XrtChannelI64Wait {
     struct XrtChannelWait *operation;
-    XrtTaskId ready;
+    XrtTaskHandle ready;
     /* Cancellation mask of the step that parks on this token. */
     bool masked;
 } XrtChannelI64Wait;
@@ -45,7 +45,8 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtSchedule
 typedef enum XrtChannelSendFailureKind { XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED } XrtChannelSendFailureKind;
 typedef struct XrtChannelSendFailure {
     XrtChannelSendFailureKind kind;
-    uint32_t source, cancel_scope;
+    uint32_t source;
+    XrtTaskHandle cancel_scope;
 } XrtChannelSendFailure;
 XRAY_API bool xrt_native_channel_string_send_guard(XrtManagedHeader *sender, XrtManagedHeader *value,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
@@ -132,7 +133,7 @@ typedef struct XrtChannelI64Select {
     struct XrtChannelSelection *selection;
     struct XrtChannelDeadline *deadline;
     struct XrtChannelSelectWatch *watch;
-    XrtTaskId ready;
+    XrtTaskHandle ready;
     uint32_t count;
 } XrtChannelI64Select;
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *,

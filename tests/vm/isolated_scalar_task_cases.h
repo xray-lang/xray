@@ -19,7 +19,7 @@ static void scalar_reenter_vm(void *context) {
     ScalarSourceRun *run=context;
     XrtScheduler *outer=xrt_execution_tasks();
     int64_t argument=73;
-    XrtTaskId sentinel=xrt_native_task_spawn(scalar_outer_sentinel,&argument,1,0);
+    XrtTaskHandle sentinel=xrt_native_task_spawn(scalar_outer_sentinel,&argument,1,0);
     XrRbcOutcome *outcome=xr_rbc_execution_run(run->execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     CHECK(xrt_execution_tasks()==outer && xrt_native_task_await(sentinel,0).value==73);

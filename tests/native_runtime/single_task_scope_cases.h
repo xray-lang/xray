@@ -3,7 +3,7 @@
 #include "xray_native_values.h"
 
 typedef struct ScopeWorker {
-    XrtTaskId input, cleanup;
+    XrtTaskHandle input, cleanup;
     unsigned starts, resumes, cleanups, drops;
     bool masked, panic;
     XrtTaskResult cancellation;
@@ -46,8 +46,8 @@ static XrtTaskStep scope_start_member(void *memory, uint32_t worker_id, const in
         .resume=scope_resume_member,.cancel_masked=worker->masked};
 }
 
-static XrtTaskId scope_worker_spawn(XrtScheduler *s, XrtTaskScope *scope, ScopeWorker *worker) {
-    XrtTaskId task = 0;
+static XrtTaskHandle scope_worker_spawn(XrtScheduler *s, XrtTaskScope *scope, ScopeWorker *worker) {
+    XrtTaskHandle task = 0;
     CHECK(xrt_sched_spawn(s,scope_start_member,worker,0,NULL,0,&task) == XRT_MANAGED_OK);
     xrt_native_scope_member(scope,task,1);
     return task;
@@ -74,20 +74,20 @@ static XrtTaskStep scope_wait_to_raise(void *memory, uint32_t id, const int64_t 
 
 static void scope_ordered_panics(XrtScheduler *s) {
     XrtTaskScope *scope = xrt_native_scope_open(1);
-    XrtTaskId shared = 0;
+    XrtTaskHandle shared = 0;
     CHECK(xrt_sched_promise(s,&shared) == XRT_MANAGED_OK);
     uint32_t first_panic = 0;
     ScopeWorker a = {.input=shared,.first_panic=&first_panic};
     ScopeWorker b = {.input=shared,.resumes=1,.first_panic=&first_panic};
     ScopeWorker *members[] = {&a,&b};
     for (unsigned i=0;i<2;++i) {
-        XrtTaskId id = 0;
+        XrtTaskHandle id = 0;
         CHECK(xrt_sched_spawn(s,scope_wait_to_raise,members[i],0,NULL,0,&id) == XRT_MANAGED_OK);
         xrt_native_scope_member(scope,id,1);
         xrt_native_task_release(id,1);
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    XrtTaskId join = xrt_native_scope_leave(scope,XRT_SCOPE_TRANSFER,(XrtTaskResult){.value=55},1);
+    XrtTaskHandle join = xrt_native_scope_leave(scope,XRT_SCOPE_TRANSFER,(XrtTaskResult){.value=55},1);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,join,&result) == XRT_MANAGED_OK);
     /* Both callbacks executed. Whichever published first retains its actual
@@ -109,7 +109,7 @@ static void scope_owned_body_failure(XrtScheduler *s) {
     CHECK(xrt_managed_slot_take(frame,0,&body.detail.message.message) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
     XrtTaskScope *scope = xrt_native_scope_open(1);
-    XrtTaskId join = xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,
+    XrtTaskHandle join = xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,
         (XrtTaskResult){.kind=XRT_TASK_PANIC,.value=434,.source_id=1,.failure=&body},1);
     xrt_execution_failure_drop(&body);
     xrt_native_task_retain(join,1);
@@ -142,7 +142,7 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     const int64_t argument = 12;
     unsigned started = runs;
     if (has_member) {
-        XrtTaskId child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+        XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
         CHECK(child);
         xrt_native_task_release(child,1);
     }
@@ -151,7 +151,7 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     CHECK(!xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1));
     ScopeFinishProbe probe = {.scope=scope};
     void *frame = NULL;
-    XrtTaskId join = xrt_native_scope_poll(scope,&frame,&probe.result,1);
+    XrtTaskHandle join = xrt_native_scope_poll(scope,&frame,&probe.result,1);
     CHECK(!!join == has_member && !!frame == has_member);
     if (join) {
         CHECK(xrt_sched_await(scheduler,join,&probe.result) == XRT_MANAGED_OK);
@@ -198,13 +198,13 @@ static void scope_kernel(void *context) {
     ScopeWorker worker = {.panic=true};
     CHECK(xrt_sched_promise(s,&worker.input) == XRT_MANAGED_OK);
     CHECK(xrt_sched_promise(s,&worker.cleanup) == XRT_MANAGED_OK);
-    XrtTaskId member = scope_worker_spawn(s,scope,&worker);
+    XrtTaskHandle member = scope_worker_spawn(s,scope,&worker);
     xrt_native_task_release(member,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && worker.starts == 1 && !worker.resumes);
 
     /* An earlier business error cancels active siblings immediately. Even a
      * new member acquired before the body leaves inherits the same request. */
-    XrtTaskId business = xrt_native_task_spawn(error,NULL,0,1);
+    XrtTaskHandle business = xrt_native_task_spawn(error,NULL,0,1);
     xrt_native_scope_member(scope,business,1);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,business,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR);
@@ -213,7 +213,7 @@ static void scope_kernel(void *context) {
     member = scope_worker_spawn(s,scope,&late);
     xrt_native_task_release(member,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && worker.cancellation.cancel_scope);
-    XrtTaskId join = xrt_native_scope_leave(scope,XRT_SCOPE_MEMBER_CANCEL,worker.cancellation,1);
+    XrtTaskHandle join = xrt_native_scope_leave(scope,XRT_SCOPE_MEMBER_CANCEL,worker.cancellation,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && !late.starts && worker.resumes == 1 && !worker.drops);
     bool ready = true;
     CHECK(xrt_sched_poll(s,join,&ready,&result) == XRT_MANAGED_OK && !ready);
@@ -278,7 +278,7 @@ static void scope_kernel(void *context) {
     member = xrt_native_task_spawn_owned(start_argument,&adopted,drop_argument,1);
     xrt_native_scope_member(scope,member,1);
     xrt_native_task_release(member,1);
-    XrtTaskId outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1);
+    XrtTaskHandle outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1);
     xrt_native_scope_drop(scope);
     CHECK(!adopted.started && !adopted.released);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);

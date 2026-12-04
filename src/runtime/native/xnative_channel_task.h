@@ -13,7 +13,7 @@
  * the operation before leaving its scheduler, including on cancellation. */
 typedef struct XrtChannelTaskWait {
     XrtChannelWait *operation;
-    XrtTaskId ready;
+    XrtTaskHandle ready;
 } XrtChannelTaskWait;
 
 XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtScheduler *, XrtManagedHeader *,
@@ -27,7 +27,7 @@ XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtScheduler *, XrtManage
 XR_FUNC void xrt_channel_task_wait_drop(XrtChannelTaskWait *);
 typedef struct XrtChannelTaskWatch {
     XrtChannelSelectWatch *registration;
-    XrtTaskId ready;
+    XrtTaskHandle ready;
 } XrtChannelTaskWatch;
 XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtScheduler *, XrtChannelSelection *,
     XrtChannelTaskWatch *empty);
