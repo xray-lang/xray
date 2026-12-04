@@ -60,6 +60,30 @@ static void main_host_probe_destroy(MainHostProbe *probe) {
     xr_mutex_destroy(&probe->lock);
 }
 
+static XrtTaskStep main_host_install_resume(void *context, XrtTaskResult ready) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_task_dispatch_for(s) && !xrt_task_current(s));
+    main_host_probe_install(context);
+    return (XrtTaskStep){.result=ready};
+}
+
+static void main_host_install_from_root_step(void *context) {
+    (void)context;
+    MainHostProbe probe = {0};
+    main_host_probe_init(&probe);
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_single_promise(s,&probe.promise) == XRT_MANAGED_OK);
+    CHECK(xrt_single_resolve(s,probe.promise,(XrtTaskResult){.value=11}) == XRT_MANAGED_OK);
+    XrtTaskStep root = {.wait_for=probe.promise,.resume=main_host_install_resume,
+        .frame=&probe,.drop_frame=keep_main_probe};
+    CHECK(xrt_native_task_drive_step(root,1).value == 11);
+    CHECK(!xrt_task_dispatch && !xrt_main_drain(0));
+    xrt_main_uninstall();
+    CHECK(!xrt_task_dispatch);
+    xrt_native_task_release(probe.promise,1);
+    main_host_probe_destroy(&probe);
+}
+
 static void main_host_probe_posts(MainHostProbe *probe, unsigned count) {
     uint64_t start = xr_time_monotonic_ns();
     xr_mutex_lock(&probe->lock);

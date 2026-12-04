@@ -12,8 +12,8 @@ struct XrtTaskBinding {
     size_t owners;
     XrtTaskId task;
 };
-static XrtTaskBinding **binding_head(XrtSingleScheduler *scheduler) {
-    return scheduler->current ? &scheduler->current->bindings : &scheduler->root_bindings;
+static XrtTaskBinding **binding_head(XrtSingleScheduler *scheduler, XrtSingleTask *task) {
+    return task ? &task->bindings : &scheduler->root_bindings;
 }
 static XrtTaskBinding *binding_retain(XrtTaskBinding *binding) {
     /* Every owner occupies a distinct pointer slot in the scheduler or in a live node. */
@@ -35,7 +35,7 @@ static void binding_clear(XrtSingleScheduler *scheduler,XrtTaskBinding **head) {
     binding_release(scheduler,binding);
 }
 XR_FUNC XrtManagedHeader *xrt_single_binding_lookup(XrtSingleScheduler *scheduler,XrtManagedHeader *key) {
-    for (XrtTaskBinding *p=scheduler?*binding_head(scheduler):NULL;p;p=p->previous)
+    for (XrtTaskBinding *p=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;p;p=p->previous)
         if (p->key==key) return p->box;
     return key;
 }
@@ -55,16 +55,18 @@ XR_FUNC XrtManagedStatus xrt_single_binding_push(XrtSingleScheduler *scheduler,X
         xrt_managed_metadata_free(scheduler->billing,storage,sizeof(XrtTaskBinding));
         return status;
     }
-    XrtTaskBinding **head=binding_head(scheduler);
+    XrtSingleTask *task=xrt_task_current(scheduler);
+    XrtTaskBinding **head=binding_head(scheduler,task);
     XrtTaskBinding *binding=storage;
-    *binding=(XrtTaskBinding){*head,key,box,1,scheduler->current?scheduler->current->id:0};
+    *binding=(XrtTaskBinding){*head,key,box,1,task?task->id:0};
     *head=binding;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_single_binding_pop(XrtSingleScheduler *scheduler) {
     if (!scheduler) return XRT_MANAGED_ARGUMENT;
-    XrtTaskBinding **head=binding_head(scheduler),*binding=*head;
-    if (!binding || binding->task!=(scheduler->current?scheduler->current->id:0)) return XRT_MANAGED_ARGUMENT;
+    XrtSingleTask *task=xrt_task_current(scheduler);
+    XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
+    if (!binding || binding->task!=(task?task->id:0)) return XRT_MANAGED_ARGUMENT;
     *head=binding_retain(binding->previous);
     binding_release(scheduler,binding);
     return XRT_MANAGED_OK;

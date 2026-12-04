@@ -58,7 +58,8 @@ static void wait_release(XrtChannelWait *w) {
 static XR_AINLINE void channel_i64_deliver_held(ChannelHeld *h) {
     XrtSingleScheduler *s = h->scheduler;
     XrtSingleTask *t = h->park.task;
-    if (XR_UNLIKELY(t && s->ordinary_worker && t->park_worker && t->park_worker != s->ordinary_worker &&
+    uint64_t worker = xrt_task_dispatch_worker(s);
+    if (XR_UNLIKELY(t && worker && t->park_worker && t->park_worker != worker &&
         !s->disposing && t->park_epoch == h->park.epoch && t->state == TASK_PARKED)) {
         ++t->park_epoch;
         xrt_single_clear_park(t);
