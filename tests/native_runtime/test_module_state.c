@@ -189,6 +189,19 @@ static void atomic_channel_pair(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
+typedef struct ExternalBusy {
+    XrtModuleRef *reference;
+    bool *busy;
+} ExternalBusy;
+
+static void *external_busy_of(void *context) {
+    ExternalBusy *probe = context;
+    XrtExternalOwner owner = {0};
+    OK(xrt_module_external_owner(probe->reference, 0, &owner));
+    probe->busy = owner.busy;
+    return NULL;
+}
+
 typedef struct GroupRead {
     XrtModuleState *view;
     _Atomic(bool) preparing;
@@ -816,13 +829,22 @@ static void function_state(void) {
     XrtPlace temporary = {.frame=frame,.slot=4,.nulls=XRT_PLACE_NONNULL};
     XrtPlace state_owner = {.external=&external,.nulls=XRT_PLACE_NONNULL};
     BAD(xrt_place_move_replace(temporary,state_owner,NULL));
+    /* The immutable member published the shared graph, so every thread
+     * counts this owner atomically. */
     int32_t original_references = atomic_load(&first.owner->references);
+    CHECK(original_references < 0);
     OK(xrt_place_copy_replace(temporary,state_owner,NULL));
-    CHECK(borrow(frame,4) == first.owner && atomic_load(&first.owner->references) == original_references+1);
+    CHECK(borrow(frame,4) == first.owner && atomic_load(&first.owner->references) == original_references-1);
     XrtEnvironmentBorrow pinned = {0}; OK(xrt_environment_borrow_owned(borrow(frame,4),&pinned));
     CHECK(pinned.payload == (const void *)first.environment);
     OK(xrt_managed_slot_drop(frame,4)); CHECK(atomic_load(&first.owner->references) == original_references);
     XrtModuleRef *immutable = NULL; OK(xrt_module_reference(state,1,&immutable)); BAD(xrt_module_replace(immutable,&second));
+    /* Readers of an immutable member share no exclusion flag across threads. */
+    XrtExternalOwner shared = {0}; OK(xrt_module_external_owner(immutable,0,&shared));
+    CHECK(shared.busy && shared.busy != external.busy && *shared.owner == first.owner);
+    ExternalBusy other = {immutable, NULL}; xr_thread_t reader;
+    CHECK(xr_thread_create(&reader,external_busy_of,&other)); CHECK(xr_thread_join(reader,NULL) == 0);
+    CHECK(other.busy && other.busy != shared.busy && other.busy != external.busy);
     for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) { BAD(xrt_module_replace(reference,&bad[i])); check_function(payload,first); }
     int32_t held = atomic_load(&first.owner->references);
     const int32_t limits[] = {INT32_MAX,-INT32_MAX};
