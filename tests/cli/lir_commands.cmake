@@ -577,7 +577,7 @@ add_test(NAME test_lir_cli_task_check_cancelled
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_check_cancelled --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-check-cancelled)
-set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+set_tests_properties(test_lir_cli_task_check_cancelled PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine;concurrency")
 
 add_test(NAME test_lir_cli_g11_observation
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -591,7 +591,7 @@ add_test(NAME test_lir_cli_g11_observation
         --case timeout_error_bare_await --case timeout_error_first
         --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-g11-observation)
-set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+set_tests_properties(test_lir_cli_g11_observation PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;coroutine;concurrency")
 
 add_test(NAME test_lir_cli_atomic_i64
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -615,7 +615,7 @@ add_test(NAME test_lir_cli_task_await
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
 # The lane builds each native fixture serially, with a 30-second limit per command.
-set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine")
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine;concurrency")
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
@@ -624,8 +624,18 @@ foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
             --fixtures tests/fixtures/lir_cli/${affinity_profile} --compiler "${CMAKE_C_COMPILER}"
             --output ${PROJECT_BINARY_DIR}/lir-cli-${affinity_profile})
     set_tests_properties(test_lir_cli_${affinity_profile} PROPERTIES
-        TIMEOUT 90 LABELS "cli;lir;native;coroutine")
+        TIMEOUT 90 LABELS "cli;lir;native;coroutine;concurrency")
 endforeach()
+
+# Every concurrency fixture states one result for every schedule. A few rounds
+# run each native program under random worker counts and scheduler seeds; the
+# full gate runs the same script with --rounds 1000.
+add_test(NAME test_scheduler_stress
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_scheduler_stress.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR} --compiler "${CMAKE_C_COMPILER}"
+        --rounds 3 --output ${PROJECT_BINARY_DIR}/scheduler-stress)
+set_tests_properties(test_scheduler_stress PROPERTIES TIMEOUT 600 COST 120
+    LABELS "cli;lir;native;concurrency;stress")
 
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)
