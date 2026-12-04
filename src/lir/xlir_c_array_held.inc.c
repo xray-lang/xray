@@ -14,9 +14,9 @@
  *   copies nothing; the C compiler then sees one view through a loop. Element reads and writes touch only these locals, so the C
  *   compiler sees an ordinary loop; an access whose index a branch proved
  *   below the view's length is not checked again, which leaves that loop free
- *   to vectorize. The backing length is written back only before a runtime
- *   write and at unhold; while held, nothing else reads it, and failure
- *   cleanup releases scalar elements without consulting it.
+ *   to vectorize. After an inline push, the backing length is written back
+ *   before a runtime write or at unhold. A view used only for reads may point
+ *   at shared storage and must leave that backing untouched.
  *   A held String uses the same locals for its bytes plus a fifth counting
  *   the bytes that continue a character, so appending ASCII advances only the
  *   length, and a sixth that records an append since the last write-back.
@@ -157,11 +157,12 @@ static void c_held_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
     c_text(c, "    { XrtArrayBacking *array = (XrtArrayBacking *)"); c_value(c, value);
     c_format(c, ";\n      xrl_he%" PRIu32 " = array->elements; xrl_hn%" PRIu32 " = array->length; xrl_hc%" PRIu32
-        " = array->capacity; }\n", s, s, s);
+        " = array->capacity; }\n    xrl_hd%" PRIu32 " = false;\n", s, s, s, s);
 }
 static void c_held_flush(LirC *c, uint32_t value) {
-    c_text(c, "    ((XrtArrayBacking *)"); c_value(c, value);
-    c_format(c, ")->length = xrl_hn%" PRIu32 ";\n", c_held_slot(c, value));
+    uint32_t s = c_held_slot(c, value);
+    c_format(c, "    if (xrl_hd%" PRIu32 ") { ((XrtArrayBacking *)", s); c_value(c, value);
+    c_format(c, ")->length = xrl_hn%" PRIu32 "; xrl_hd%" PRIu32 " = false; }\n", s, s);
 }
 /* The ordinary copy-on-write update through the owner's home; the caller
  * completes the update and reloads the view, since the backing may move. */
@@ -535,7 +536,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             c_value(c, v->operands[1]); c_text(c, "), &"); c_value(c, v->operands[1]);
             c_text(c, ", sizeof("); c_value(c, v->operands[1]); c_text(c, "));\n");
         }
-        c_format(c, "    ++xrl_hn%" PRIu32 ";\n", hs);
+        c_format(c, "    ++xrl_hn%" PRIu32 "; xrl_hd%" PRIu32 " = true;\n", hs, hs);
         size_t start = c_cold_open(c, label);
         c_held_update(c, v, element, source);
         c_cold_return(c, label, start);
