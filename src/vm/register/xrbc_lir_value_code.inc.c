@@ -636,8 +636,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         /* An ordinary String still owns its logical home. */
         access.operation=XR_RBC_VALUE_DROP; break;
+    case XR_LIR_ARRAY_DROP:
+        if (c->homes && c->homes->values[access.source].module_array_slot) {
+            *handled=true;
+            return true;
+        }
+        access.operation=XR_RBC_VALUE_DROP; break;
     case XR_LIR_VALUE_DROP:
-    case XR_LIR_SET_DROP: case XR_LIR_MAP_DROP: case XR_LIR_ARRAY_DROP:
+    case XR_LIR_SET_DROP: case XR_LIR_MAP_DROP:
         access.operation=XR_RBC_VALUE_DROP; break;
     case XR_LIR_ARRAY_HOLD:
         if (i->bits > 1 || c->slots[i->result] == UINT32_MAX)
