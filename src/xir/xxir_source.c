@@ -2716,9 +2716,12 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
         authority->kind != XR_MODULE_IDENTITY_PROJECT || ctx->module != (uint32_t)ctx->graph->entry_index ||
         ctx->linkage_kind != XR_XIR_PROGRAM || !source_text_same(ctx, node, authority->physical_root, package->root))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires its owning project's native package");
-    if (package->unit_count != 1 || !package->units || package->units[0].kind != XR_NATIVE_UNIT_C ||
-        package->units[0].source_count != 1 || package->symbol_count)
+    const XrNativeUnit *image = NULL;
+    const XrNativeUnit *source = xr_native_package_scalar_source(package, &image);
+    if (!source)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign declarations currently require a single C source with same-name symbols");
+    if (image && (!decl->name || !xr_native_package_scalar_contract(package, source, decl->name, strlen(decl->name))))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires its shipping scalar contract");
     if (decl->extern_flags & XR_EXTERN_REENTERS)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl->extern_abi, "C") || decl->body || decl->type_param_count ||

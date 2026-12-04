@@ -40,6 +40,12 @@ static bool local_xcrun(XtcHostToolchain *owner, const XtcHostToolchainRequest *
     XrProcessSpec spec; XrProcessResult result = {0};
     xtc_process_spec_init(&spec, "/usr/bin/xcrun", request->timeout_ms);
     spec.environment_source = XTC_PROCESS_ENV_SNAPSHOT; spec.cwd = "/";
+    if (request->system_sdk) {
+        spec.environment_source = XTC_PROCESS_ENV_EXPLICIT;
+        spec.env_count = 1;
+        spec.env_keys[0] = "PATH";
+        spec.env_values[0] = "/usr/bin:/bin";
+    }
     spec.output_limit = request->output_limit;
     spec.argv[1] = option; spec.argv[2] = argument;
     bool okay = local_process(owner, &spec, probe, &result) && local_line(owner, &result.stdout_bytes, output);

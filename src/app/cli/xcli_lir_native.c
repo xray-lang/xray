@@ -29,6 +29,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if XR_CLI_NATIVE_VM_MACHO
+#include "app/toolchain/xtc_dependencies.h"
+#include <sys/stat.h>
+#endif
 #if XR_OS_WINDOWS
 #include "base/xwindows_utf8.h"
 #endif
@@ -200,11 +204,12 @@ static void native_command_init(NativeCommand *command, XrCompileResources *reso
     command->spec.env_keys[0] = "PATH";
     command->spec.env_values[0] = host->posix.path;
     command->spec.env_keys[1] = "TMPDIR";
-    command->spec.env_values[1] = host->workspace_parent;
+    command->spec.env_values[1] = cwd;
 #endif
 }
 
-static bool native_command_run(NativeCommand *command, const char *step, bool prepared) {
+static bool native_command_run_capture(NativeCommand *command, const char *step, bool prepared,
+    XrProcessByteBuffer *captured) {
     XrToolchainProcess *process = NULL;
     XrProcessResult output = {0};
     XrProcessDiagnostic diagnostic = {.operation = "prepare"};
@@ -225,12 +230,29 @@ static bool native_command_run(NativeCommand *command, const char *step, bool pr
         if (output.stderr_bytes.length)
             (void)fwrite(output.stderr_bytes.data, 1, output.stderr_bytes.length, stderr);
     }
+    if (okay && captured) {
+        *captured = output.stdout_bytes;
+        output.stdout_bytes = (XrProcessByteBuffer){0};
+    }
     xtc_process_result_free(&output);
     xtc_process_free(process);
     for (size_t i = 0; i < command->owned_count; ++i)
         xr_compile_resources_free(command->owned[i]);
     return okay;
 }
+
+static bool native_command_run(NativeCommand *command, const char *step, bool prepared) {
+    return native_command_run_capture(command, step, prepared, NULL);
+}
+
+#if XR_OS_MACOS
+/* An admitted package object exposes stable names. Its alias list binds the
+ * generated program's local declaration IDs without changing ordinary links. */
+static bool native_package_link_aliases(NativeCommand *command, const char *path) {
+    return !path || (native_arg(command, "-Xlinker") && native_arg(command, "-alias_list") &&
+        native_arg(command, "-Xlinker") && native_arg(command, path));
+}
+#endif
 
 static bool native_compile(NativeCommand *command, const XtcHostToolchainView *host,
     const NativeInputs *inputs, const char *source, const char *object) {
@@ -296,7 +318,9 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
 }
 
 static bool native_link(NativeCommand *command, const XtcHostToolchainView *host,
-    const NativeInputs *inputs, const char *object, const char *package_object, const char *output) {
+    const NativeInputs *inputs, const char *object, const char *package_object,
+    const char *package_aliases, const char *output) {
+    (void)package_aliases;
 #if XR_OS_WINDOWS
     command->spec.executable = host->linker;
     command->spec.argv[0] = host->linker;
@@ -309,7 +333,7 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
 #else
     bool okay = native_arg(command, object) && native_arg(command, "-o") && native_arg(command, output);
 #if XR_OS_MACOS
-    if (okay) okay = native_arg(command, "-Wl,-dead_strip");
+    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_package_link_aliases(command, package_aliases);
 #else
     if (okay) okay = native_arg(command, "-Wl,--gc-sections");
 #endif
@@ -431,6 +455,24 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     XtcHostDiagnostic diagnostic = {0};
     XtcHostToolchainRequest request = {.compiler = options->compiler, .timeout_ms = 30000,
         .output_limit = 1024 * 1024, .crt = XRT_NATIVE_CRT};
+    uint32_t package_functions = xr_cli_lir_package_function_count(options->module);
+    const XrNativeUnit *package_image = NULL;
+    if (package_functions) xr_native_package_scalar_source(options->package, &package_image);
+#if XR_CLI_NATIVE_VM_MACHO
+    if (package_image) {
+        if (!native_package_private_parent()) {
+            fputs("paired native package needs the protected system temporary directory\n", stderr);
+            return XR_CLI_EXIT_FAIL;
+        }
+        request.workspace_parent = "/private/tmp";
+        request.system_sdk = true;
+    }
+#else
+    if (package_image) {
+        fputs("paired native package images require Apple ARM64\n", stderr);
+        return XR_CLI_EXIT_FAIL;
+    }
+#endif
 #if XR_OS_WINDOWS && (XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN)
     if (!request.compiler) request.compiler = XRT_NATIVE_BUILD_COMPILER;
 #endif
@@ -440,7 +482,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     char selected_path[XR_PATH_LIMIT_MAX_PATH];
     XtcXirWorkspace *workspace = NULL;
     char *c_path = NULL, *object_path = NULL, *exe_path = NULL;
-    char *package_path = NULL, *package_object = NULL;
+    char *package_path = NULL, *package_object = NULL, *package_aliases = NULL;
     uint8_t *bytes = NULL;
     size_t byte_count = 0;
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
@@ -510,13 +552,27 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         fputs("cannot stage generated C\n", stderr);
         goto cleanup;
     }
-    uint32_t package_functions = xr_cli_lir_package_function_count(options->module);
-    if (package_functions &&
-        (xr_path_join_owned(&policy, paths->input, "package.c", &package_path) != XR_OS_IO_OK ||
-         xr_path_join_owned(&policy, paths->output, "package.obj", &package_object) != XR_OS_IO_OK ||
-         !native_package_stage(resources, options, package_functions, package_path))) {
-        fputs("cannot stage the native package C unit\n", stderr);
-        goto cleanup;
+    if (package_functions) {
+        if (xr_path_join_owned(&policy, paths->output, "package.obj", &package_object) != XR_OS_IO_OK)
+            goto cleanup;
+#if XR_CLI_NATIVE_VM_MACHO
+        if (package_image) {
+            NativePackageArtifacts artifacts = {0};
+            bool admitted = native_package_artifacts(resources, options, true, &artifacts) &&
+                xr_path_join_owned(&policy, paths->input, "package.aliases", &package_aliases) == XR_OS_IO_OK &&
+                native_package_aliases(resources, options->module, package_functions, package_aliases) &&
+                xr_os_io_write_new_file_sync(&policy, package_object, artifacts.object,
+                    artifacts.object_size) == XR_OS_IO_OK;
+            xr_compile_resources_free(artifacts.image);
+            xr_compile_resources_free(artifacts.object);
+            if (!admitted) goto cleanup;
+        } else
+#endif
+        if (xr_path_join_owned(&policy, paths->input, "package.c", &package_path) != XR_OS_IO_OK ||
+            !native_package_stage(resources, options, package_functions, package_path, false)) {
+            fputs("cannot stage the native package C unit\n", stderr);
+            goto cleanup;
+        }
     }
     if (options->verbose) fprintf(stderr, "C compiler %s\n", host->compiler);
     NativeCommand command;
@@ -527,7 +583,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
         if (!native_compile(&command, host, &inputs, package_path, package_object)) goto cleanup;
     }
     native_command_init(&command, resources, host, paths->input);
-    if (!native_link(&command, host, &inputs, object_path, package_object, exe_path)) goto cleanup;
+    if (!native_link(&command, host, &inputs, object_path, package_object, package_aliases, exe_path)) goto cleanup;
     if (xr_os_io_read_regular_file(&policy, exe_path, SIZE_MAX - 1, &bytes, &byte_count) != XR_OS_IO_OK) {
         fputs("cannot read linked native program\n", stderr);
         goto cleanup;
@@ -542,6 +598,7 @@ cleanup:
     xr_compile_resources_free(exe_path);
     xr_compile_resources_free(package_path);
     xr_compile_resources_free(package_object);
+    xr_compile_resources_free(package_aliases);
     xtc_host_toolchain_free(toolchain);
     native_inputs_free(&inputs);
     xr_cli_toolchain_config_free(preferences);

@@ -1114,6 +1114,7 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcli_fs.c
     ${XRAY_CLI_ROOT}/xcmd_repl.c
     ${XRAY_CLI_ROOT}/xcmd_run.c
+    ${XRAY_CLI_ROOT}/xcli_vm_package.c
     ${XRAY_CLI_ROOT}/xcmd_build.c
     ${XRAY_CLI_ROOT}/xcmd_deps.c
     ${XRAY_CLI_ROOT}/xcmd_toolchain.c
@@ -1478,6 +1479,9 @@ endif()
 add_library(xray_cli_lir STATIC src/app/cli/xcli_lir.c src/app/cli/xcli_lir_native.c)
 target_link_libraries(xray_cli_lir PUBLIC xray_source_compile xray_lir_lower xray_lir_c
     xray_host_toolchain xray_xir_workspace xray_xir_publication xray_cli_toolchain_config)
+if(APPLE)
+    target_link_libraries(xray_cli_lir PRIVATE xray_toolchain_dependencies)
+endif()
 target_include_directories(xray_cli_lir PUBLIC "${PROJECT_SOURCE_DIR}/src"
     PRIVATE "${PROJECT_BINARY_DIR}/generated")
 target_compile_features(xray_cli_lir PUBLIC c_std_11)

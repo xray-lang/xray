@@ -16,7 +16,7 @@ name = "scalar-fixture"
 version = "1.0.0"
 license = "MIT"
 source = "local"
-audit_mode = "exploratory"
+audit_mode = "{audit_mode}"
 vm = "{vm}"
 
 [[native.unit]]
@@ -49,9 +49,10 @@ def check(xray, root, source, diagnostic=''):
     assert diagnostic in result.stderr, result.stderr
 
 
-def write_package(root, source, *, vm='unsupported', host=None, target_vm=None):
+def write_package(root, source, *, vm='unsupported', host=None, target_vm=None,
+                  audit_mode='exploratory'):
     (root / 'fixture.c').write_bytes(source)
-    manifest = MANIFEST.format(digest=hashlib.sha256(source).hexdigest(), vm=vm)
+    manifest = MANIFEST.format(digest=hashlib.sha256(source).hexdigest(), vm=vm, audit_mode=audit_mode)
     if host:
         manifest += f'\n[native.target."{host}"]\nprofile = "release"\nvm = "{target_vm}"\n'
     (root / 'xray.toml').write_text(manifest, encoding='utf-8')
