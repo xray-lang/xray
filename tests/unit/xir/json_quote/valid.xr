@@ -1,0 +1,7 @@
+import {jsonQuote} from "./json/string-encoding"
+print(jsonQuote(""))
+print(jsonQuote("a\nb\tc\"d\\e"))
+print(jsonQuote("/é你好🚀"))
+var controls: Array<u8> = []
+for (var i = 0; i < 32; i++) { controls.push(i as u8) }
+print(jsonQuote(try! string.fromUtf8(controls[:])))

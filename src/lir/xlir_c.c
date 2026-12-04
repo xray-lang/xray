@@ -1773,7 +1773,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "    }\n");
                 return;
             }
-            c_text(c, "      if (!cold.slow) { ");
+            c_text(c, "      if (XRL_STEP_EXPECT(!cold.slow, 1)) { ");
             if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
             else c_text(c, "(void)value; ");
             c_format(c, "goto xrl_indirect_done%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", c->task_pc);
