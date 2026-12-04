@@ -360,6 +360,8 @@ static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint
     return mask;
 }
 
+#include "xxir_effect_shared_loan_suspend.inc.c"
+
 static XrXirStatus effect_checked_control_project(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, EffectControlSummary **output) {
     if (!output || *output) return XR_XIR_BAD_STRUCTURE;
@@ -753,6 +755,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_cleanup_suspend_project(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
+    if (status == XR_XIR_OK) status = effect_shared_loans_suspend(&build, input, diagnostic);
     if (status==XR_XIR_OK) effects->checked_roots->callback_loans_closed=
         effects->checked_roots->callback_loans_observed && effects->checked_roots->module_access;
     if (status==XR_XIR_OK && (!refiner || !refiner->admit) &&

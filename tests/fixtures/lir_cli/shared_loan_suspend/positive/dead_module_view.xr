@@ -1,0 +1,9 @@
+var buf: Array<i64> = [1, 2, 3]
+fn work() -> i64 { return 1 }
+fn main() {
+    var view: Slice<i64> = buf[:]
+    print(view[0])
+    var t = go work()
+    print(await t)
+}
+main()

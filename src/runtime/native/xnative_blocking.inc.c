@@ -15,13 +15,13 @@ typedef struct XrtBlockingWorker {
     struct XrtBlockingWorker *next;
 } XrtBlockingWorker;
 
-typedef struct XrtWorkerDrive {
+struct XrtWorkerDrive {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *until;
     XrtManagedStatus status;
-    uint64_t timer_wake, previous_worker;
+    uint64_t timer_wake, previous_worker, next_worker;
     bool root, claimed, done;
-} XrtWorkerDrive;
+};
 
 typedef struct XrtMainFailure {
     XrtExecutionFailure error;
@@ -177,7 +177,7 @@ static bool blocking_task_caught(void *context, XrtExecutionFailure *failure) {
 
 static void blocking_drive_steps(void *context) {
     XrtWorkerDrive *drive = context;
-    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root,&drive->timer_wake);
+    drive->status = drive_scalar_tasks(drive->scheduler,drive->until,drive->root,drive);
 }
 
 static bool blocking_drive_caught(void *context, XrtExecutionFailure *failure) {
@@ -192,6 +192,16 @@ static void blocking_drive_loop(void *context) {
     blocking_clear_turn_frames(drive->scheduler);
 }
 
+/* A raw call or a finished await ends the peer's dispatch turn. Leave its
+ * completed channel operations ready on the ordinary queue. */
+static void blocking_merge_peer_ready(XrtSingleScheduler *s) {
+    if (!s->peer_first) return;
+    if (s->last) s->last->next = s->peer_first;
+    else s->first = s->peer_first;
+    s->last = s->peer_last;
+    s->peer_first = s->peer_last = NULL;
+}
+
 static void *blocking_worker(void *context) {
     XrtBlockingPool *pool = context;
     XrtSingleScheduler *s = pool->execution.tasks;
@@ -200,8 +210,9 @@ static void *blocking_worker(void *context) {
     xr_mutex_lock(&pool->lock);
     while (!pool->closing) {
         XrtWorkerDrive *drive = pool->drive;
-        bool relinquished = drive && !drive->claimed && drive->previous_worker == thread;
-        if (relinquished || !blocking_can_substitute(pool) || blocking_at_capacity(pool)) {
+        bool other_worker = drive && !drive->claimed && (drive->previous_worker == thread ||
+            (drive->next_worker && drive->next_worker != thread));
+        if (other_worker || !blocking_can_substitute(pool) || blocking_at_capacity(pool)) {
             if (pool->main_turn_started && !pool->blocked && !pool->host) {
                 ++pool->main_worker_waiters;
                 xr_cond_wait(&pool->main_worker_ready,&pool->lock);
@@ -222,6 +233,8 @@ static void *blocking_worker(void *context) {
             drive->claimed = true;
             drive->previous_worker = 0;
             drive->timer_wake = 0;
+            drive->next_worker = 0;
+            s->ordinary_worker = thread;
         } else drive = NULL;
         xr_mutex_unlock(&pool->lock);
 
@@ -232,18 +245,20 @@ static void *blocking_worker(void *context) {
 
         xr_mutex_lock(&pool->lock);
         XR_CHECK(pool->owner == thread && !s->current,"substitute must finish its turn before returning the lease");
+        s->ordinary_worker = 0;
         if (!completed && !pool->failed) {
             pool->failure = failure;
             pool->failed = true;
         } else xrt_execution_failure_drop(&failure);
-        if (drive && completed && drive->timer_wake) {
-            /* Keep the entry's stack and await pin parked while another
-             * ordinary worker waits for the timer and continues this drive. */
+        if (drive && completed && (drive->timer_wake || drive->next_worker)) {
+            /* Keep the entry's stack and await pin parked while a peer
+             * delivers a channel wake or waits for the timer. */
             drive->claimed = false;
             drive->previous_worker = thread;
             pool->offered = true;
             pool->eligible = drive->timer_wake;
         } else if (drive) {
+            blocking_merge_peer_ready(s);
             /* Return to the entry before starting unsolicited work. A raw
              * caller that has already returned can still reclaim its lease. */
             drive->done = true;
@@ -502,10 +517,13 @@ static bool blocking_release(XrtBlockingPool *pool, XrtBlockingCall *call) {
     XR_CHECK(pool->owner == xr_thread_current_id(),"only the current scheduler owner may return the lease");
     call->pool = pool;
     call->task = s->current;
+    call->ordinary_worker = s->ordinary_worker;
     call->mask = s->native_cancel_mask;
     call->driving = s->driving;
     s->current = NULL;
+    s->ordinary_worker = 0;
     s->native_cancel_mask = false;
+    blocking_merge_peer_ready(s);
     pool->owner = 0;
     return true;
 }
@@ -518,6 +536,7 @@ static void blocking_acquire(XrtBlockingCall *call) {
     if (call->strand.root) XR_CHECK(xrt_managed_strand_reattach(&call->strand) == XRT_MANAGED_OK,
         "the returning thread restores its own native frame chain");
     s->current = call->task;
+    s->ordinary_worker = call->ordinary_worker;
     s->native_cancel_mask = call->mask;
     s->driving = call->driving;
     call->pool = NULL;

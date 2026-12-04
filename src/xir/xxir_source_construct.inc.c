@@ -564,6 +564,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0382: ref of module binding conflicts with callee module access" :
         location.reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN ?
         "E0382: ref of module binding conflicts with an unknown callee" :
+        location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
+        "borrow of shared storage may not cross a call or await that can suspend" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :
@@ -580,6 +582,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
+        location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;
     if ((task_transfer || callable_location) &&
         location.function<ctx->function_count &&
