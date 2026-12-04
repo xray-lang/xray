@@ -105,13 +105,14 @@ XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     XrtTaskResult reason = {0};
     if (!s || xrt_single_cancel_masked(s) || !xrt_native_task_take_cancel(source, &reason)) return false;
-    s->current->unwinding_cancel = true;
-    s->current->cancel_source = reason.source_id;
+    XrtSingleTask *t = xrt_task_current(s);
+    t->unwinding_cancel = true;
+    t->cancel_source = reason.source_id;
     return true;
 }
 _Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
-    if (!s || !s->current || !s->current->unwinding_cancel)
+    const XrtSingleTask *t = xrt_task_current(xrt_execution_tasks());
+    if (!t || !t->unwinding_cancel)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     xrt_native_task_check_result((XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
     XR_UNREACHABLE();
@@ -121,15 +122,14 @@ XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
     xrt_single_checkpoint(xrt_execution_tasks(), source);
 }
 XR_FUNC void xrt_single_checkpoint(XrtSingleScheduler *s, uint32_t source) {
-    XrtSingleTask *task = s ? s->current : NULL;
+    XrtSingleTask *task = xrt_task_current(s);
     if (!task || task->native_cancel_mask || !task->cancel_requested || task->cancel_delivered) return;
     XrtTaskResult result;
     if (xrt_native_task_take_cancel(source,&result)) xrt_native_task_check_result(result,source);
 }
 
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
-    XrtSingleTask *task = s ? s->current : NULL;
+    XrtSingleTask *task = xrt_task_current(xrt_execution_tasks());
     if (!task || !out || !task->cancel_requested || task->cancel_delivered) return false;
     task->cancel_delivered = true;
     *out = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=task->cancel_source ? task->cancel_source : source, .cancel_scope=task->cancel_scope};

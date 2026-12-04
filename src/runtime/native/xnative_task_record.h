@@ -83,18 +83,20 @@ static inline void xrt_single_clear_park(XrtSingleTask *t) {
 /* True when the running task has an undelivered, unmasked cancellation, which
  * xrt_single_checkpoint then delivers. */
 static inline bool xrt_single_cancel_masked(const XrtSingleScheduler *s) {
-    return s && (s->current ? s->current->native_cancel_mask : s->root_cancel_mask);
+    const XrtSingleTask *t = xrt_task_current(s);
+    return t ? t->native_cancel_mask : s && s->root_cancel_mask;
 }
 static inline bool *xrt_single_cancel_mask_slot(XrtSingleScheduler *s) {
     if (!s) return NULL;
-    return s->current ? &s->current->native_cancel_mask : &s->root_cancel_mask;
+    XrtSingleTask *t = xrt_task_current(s);
+    return t ? &t->native_cancel_mask : &s->root_cancel_mask;
 }
 static inline void xrt_single_set_cancel_mask(XrtSingleScheduler *s, bool masked) {
     bool *slot = xrt_single_cancel_mask_slot(s);
     if (slot) *slot = masked;
 }
 static inline bool xrt_single_cancel_due(const XrtSingleScheduler *s) {
-    const XrtSingleTask *t = s->current;
+    const XrtSingleTask *t = xrt_task_current(s);
     return t && !t->native_cancel_mask && t->cancel_requested && !t->cancel_delivered;
 }
 
@@ -111,7 +113,8 @@ static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTas
     if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
     XR_DCHECK(s->billing, "a parked wait was charged when its record was grown");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
-    XrtSingleTask *t = s->current;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    XrtSingleTask *t = dispatch ? dispatch->task : NULL;
     if (!t) {
         s->root_woken = false;
         *empty = (XrtSinglePark){.epoch=++s->root_epoch};
@@ -120,7 +123,7 @@ static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTas
     if (t->state != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
     if (t->pins == UINT32_MAX) return XRT_MANAGED_REFCOUNT;
     ++t->pins;
-    t->park_worker = s->ordinary_worker;
+    t->park_worker = dispatch->ordinary_worker;
     t->wake_pending = false;
     t->park_revoke = revoke;
     t->park_context = borrowed;
