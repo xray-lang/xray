@@ -20,7 +20,7 @@
   "timeout_error_bare_await": {"lowering_error": ":4:7: await Task result or error type is not supported by LIR lowering yet"},
   "timeout_error_first": {"lowering_error": ":4:7: ARRAY_NEW is not supported by LIR lowering yet"},
   "timeout_error_nonzero": {"exit": 0, "stdout": "second\n", "stderr": ""},
-  "timeout_error_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:5:1-5:1\n"},
+  "timeout_error_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:8:1-8:1\n", "set_env": {"XRAY_WORKERS": "1"}},
   "timeout_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation]\n"},
   "timeout_expired": {"exit": 0, "stdout": "child-cleanup\ntimeout\n3\nalive\n", "stderr": ""},
   "parent_scope_cancel": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:22:5-22:5\n"},
