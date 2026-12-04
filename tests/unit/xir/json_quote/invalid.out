@@ -1,0 +1,12 @@
+false
+"{\"name\":}"
+true
+false
+"\"bare\nnewline\""
+true
+false
+"\"\\uD800\""
+true
+false
+"true false"
+true
