@@ -32,7 +32,11 @@ static bool c_task_points(XrLirOp op) {
         c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
-        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_AWAIT_RAISE;
+        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_AWAIT_RAISE ||
+        op == XR_LIR_SCOPE_DRAIN_SLEEP || op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_FINISH_OK ||
+        op == XR_LIR_SCOPE_OPEN_FAILED || op == XR_LIR_SCOPE_RAISE_OPEN || op == XR_LIR_SCOPE_OPEN_STATUS ||
+        op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT;
 }
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
@@ -183,7 +187,8 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_SCOPE_JOIN || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
-        v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || c_task_call_site(c, v);
+        v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || c_task_call_site(c, v);
 }
 
 static bool c_task_spilled(const LirC *c, uint32_t id, uint32_t pc) {
@@ -341,7 +346,7 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_CALL && c_task_call_site(c, v) &&
                 block->instructions[block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE)
                 parks_sleep_failure = true;
-            if (v->op == XR_LIR_SCOPE_JOIN) group = true;
+            if (v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SCOPE_JOIN_CHECK) group = true;
             if (v->op == XR_LIR_STRING_DROP || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) ||
                 (v->op == XR_LIR_VALUE_DROP && xr_lir_channel_endpoint(f->values[v->operands[0] - 1].type))) {
                 uint32_t capability = c_block_group(c, f, b);
@@ -465,6 +470,13 @@ static void c_task_dispatch(LirC *c) {
         c_text(c, "    XrtSleepFailure xrl_sleep_failure = {0};\n");
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SEND)
         c_text(c, "    XrtChannelSendFailure xrl_send_failure = {0};\n");
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirInstructionView *first = &f->blocks[b].instructions[0].view;
+        if (first->op == XR_LIR_SCOPE_BEGIN && first->bits == XR_LIR_SCOPE_CHECKED) {
+            c_text(c,"    XrtManagedStatus xrl_scope_status = XRT_MANAGED_OK;\n");
+            break;
+        }
+    }
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtSingleScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
@@ -830,6 +842,8 @@ static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
     }
     if (c->task_parks_frame) c_text(c, "        if (xrl_frame) frame->root = xrl_root;\n");
     c_task_frame_fields(c, site, true);
+    uint32_t group = c_current_group(c);
+    if (group) c_format(c,"        frame->group = v%u;\n",group);
     c_format(c, "        frame->sleep = pending;\n"
         "        return (XrtTaskStep){.wait_for=pending.ready, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
         " .cancel_masked=xrt_native_task_cancel_masked()};\n",
@@ -948,30 +962,47 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         /* Establish the activation before the group can own any children. A
          * body send parks this same frame and resumes without allocation. */
-        if (c->homes && c->homes->owned_frame_needed) c_values_ensure(c,site);
-        c_format(c, "    v%" PRIu32 " = xrt_native_scope_open_reserved(frame ? 0 : sizeof(*frame), %" PRIu32 ");\n",
-            v->result, site);
+        bool checked = v->bits == XR_LIR_SCOPE_CHECKED;
+        if (checked) {
+            c_format(c,"    v%u = NULL;\n",v->result);
+            if (c->homes && c->homes->owned_frame_needed) {
+                c_checked_managed_frame(c);
+                c_format(c,"        xrl_checked_status = xrt_native_scope_open_checked(frame ? 0 : sizeof(*frame), &v%u);\n"
+                    "      xrl_scope_status = xrl_checked_status; }\n",v->result);
+            } else c_format(c,"    xrl_scope_status = xrt_native_scope_open_checked(frame ? 0 : sizeof(*frame), &v%u);\n",v->result);
+        } else {
+            if (c->homes && c->homes->owned_frame_needed) c_values_ensure(c,site);
+            c_format(c,"    v%u = xrt_native_scope_open_reserved(frame ? 0 : sizeof(*frame), %u);\n",v->result,site);
+        }
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         bool borrowing = false;
         for (uint32_t p=0; p<f->parameter_count; ++p) {
             uint32_t id = f->parameters[p];
             if (!c->task_live[id].spilled || !c_task_borrowed_parameter(c,id)) continue;
             if (!borrowing) {
+                if (checked) c_text(c,"    if (xrl_scope_status == XRT_MANAGED_OK)\n");
                 c_format(c,"    { XrlTaskFrame%u *storage = frame ? frame : xrt_native_scope_reserved(v%u, xrl_task_drop%u);\n",
                     c->function.id,v->result,c->function.id);
                 borrowing = true;
             }
             c_format(c,"      if (!storage->v%u) { if (!xrt_managed_retain(",id);
             c_value(c,id);
-            c_format(c,")) { xrt_native_scope_drop(v%u); xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,%u); } storage->v%u = ",
+            if (checked) c_format(c,")) { xrt_native_scope_drop_unopened(v%u); v%u = NULL; "
+                "xrl_scope_status = XRT_MANAGED_REFCOUNT; goto xrl_scope_prepared%u; } storage->v%u = ",v->result,v->result,v->result,id);
+            else c_format(c,")) { xrt_native_scope_drop(v%u); xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,%u); } storage->v%u = ",
                 v->result,site,id);
             c_value(c,id); c_text(c,"; }\n");
         }
-        if (borrowing) c_text(c,"    }\n");
+        if (borrowing) {
+            c_text(c,"    }\n");
+            if (checked) c_format(c,"xrl_scope_prepared%u: ;\n",v->result);
+        }
         return;
     }
     uint32_t group = v->operands[0];
     if (v->op == XR_LIR_SCOPED_GO) {
+        const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
+        bool checked = xr_lir_internal_value_definition(function,group)->bits == XR_LIR_SCOPE_CHECKED;
         const char *affinity = (v->bits & XR_LIR_GO_MAIN) ? "_main" : "";
         XrLirInstructionView worker = *v;
         ++worker.operands;
@@ -980,14 +1011,16 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         if (worker.operand_count == 1 && xr_lir_channel_endpoint(target->parameter_types[0])) {
             c_format(c,"    v%u = xrt_native_scope_submit%s_endpoint(v%u, xrl_owned_start%u, ",v->result,affinity,group,v->callee);
             c_value(c,worker.operands[0]);
-            c_format(c,", %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",site,v->result,group);
+            c_format(c,", %u);\n",site);
+            if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
             return;
         }
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
             c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
                 v->result,affinity,group,v->callee);
             c_task_mixed_arguments(c,&worker,target->parameter_types);
-            c_format(c,", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n",worker.operand_count,site,v->result,group);
+            c_format(c,", %u, %u);\n",worker.operand_count,site);
+            if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
             return;
         }
         if (v->bits == XR_LIR_GO_SYNC && c_background_worker(target,false)) {
@@ -999,7 +1032,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
         }
         c_task_arguments(c, &worker);
-        c_format(c, ", %u, %u);\n    if (!v%u) goto xrl_scope_abort%u;\n", worker.operand_count, site,v->result,group);
+        c_format(c, ", %u, %u);\n", worker.operand_count,site);
+        if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
         return;
     }
     ++c->task_pc;
@@ -1085,6 +1119,44 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_SCOPE_OPEN_FAILED) {
+        c_format(c,"    v%u = xrl_scope_status != XRT_MANAGED_OK;\n",v->result);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_RAISE_OPEN) {
+        c_format(c,"    xrt_native_scope_raise_open((XrtManagedStatus)v%u, %u);\n",v->operands[1],site);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_OPEN_STATUS) {
+        c_format(c,"    v%u = xrl_scope_status;\n    xrl_scope_status = XRT_MANAGED_OK;\n",v->result);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_SUBMIT_FAILED) {
+        c_format(c,"    v%u = xrt_native_scope_body_failed(v%u);\n",v->result,v->operands[0]);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || v->op == XR_LIR_SCOPE_JOIN_CHECK) {
+        uint32_t group = v->operands[0];
+        bool checking = v->op == XR_LIR_SCOPE_JOIN_CHECK;
+        ++c->task_pc;
+        if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP)
+            c_format(c,"    xrt_native_scope_sleep_failure(v%u, xrl_sleep_failure);\n",group);
+        c_format(c,"    { void *storage = frame; XrtTaskId join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
+            "      if (join) { frame = storage; frame->group = v%u;\n",group,site,group);
+        c_task_save(c, site);
+        c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
+            ".cancel_masked=true}; } }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
+            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,c->task_pc,c->task_pc);
+        c_task_restore_values(c,site);
+        c_format(c,"xrl_ready%u: ;\n",c->task_pc);
+        if (checking) c_format(c,"    v%u = dependency.kind != XRT_TASK_VALUE || dependency.failure;\n",v->result);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_RAISE_DRAINED || v->op == XR_LIR_SCOPE_FINISH_OK) {
+        c_format(c,"    if (frame) frame->group = NULL;\n    %s(v%u, %u);\n",
+            v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_raise_drained",v->operands[0],site);
+        return;
+    }
     if (v->op == XR_LIR_SLEEP_RAISE) {
         c_text(c,"    xrt_native_sleep_raise(xrl_sleep_failure);\n");
         return;

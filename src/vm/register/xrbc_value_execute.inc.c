@@ -2417,7 +2417,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
         XrtTaskId task=0;
         XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source, &task);
-        if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        rbc_scope_submit_status(stack,&module->functions[stack->frames[stack->depth-1].function],pc,status,source);
         rbc_value_register(stack,activation,access.result)->bits=task;
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;

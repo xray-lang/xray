@@ -1,0 +1,9 @@
+import time
+fn child(message: string) { print(message) }
+fn parent(n: i64) {
+    const message = "owned ${n}"
+    defer { print("parent-cleanup") }
+    scope { go child(message); time.sleep(0) }
+    print("parent-body")
+}
+parent(41)
