@@ -38,9 +38,9 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
 
 static void ordinary_atomic_roundtrip(void *context) {
     const bool fail = context && *(const bool *)context;
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     XrtManagedRoot *entry = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(entry,1,&frame) == XRT_MANAGED_OK);
@@ -56,7 +56,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     XrtTaskId publisher = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,second,3,1);
     CHECK(xr_signed_rc_read(&phase->references) == -(references+2));
     XrtTaskResult result = {0};
-    CHECK(xrt_single_await(s,waiter,&result) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK);
     if (fail) CHECK(result.kind==XRT_TASK_PANIC && result.failure && result.failure->kind==XRT_FAILURE_VALUE &&
         result.failure->detail.value.status==XR_XIR_VALUE_OOM && result.failure->detail.value.source_id==1);
     else CHECK(result.kind == XRT_TASK_VALUE && result.value == 40);
@@ -70,7 +70,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     xrt_native_task_release(waiter,1);
     xrt_native_task_release(publisher,1);
     /* A worker resolves its waiter before its own run ends. */
-    CHECK(xrt_single_drain(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     CHECK(!s->live && !s->frames);
     CHECK(xrt_managed_frame_leave(entry,frame) == XRT_MANAGED_OK);
 }
@@ -87,9 +87,9 @@ static void atomic_argument_submit(void *context) {
 
 static void ordinary_atomic_argument_failure(void *unused) {
     (void)unused;
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);
@@ -110,12 +110,12 @@ static void ordinary_atomic_argument_failure(void *unused) {
     XrtBillingStats after = xrt_billing_owner_stats(s->billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks && xr_signed_rc_read(&phase->references) == refs);
     /* No runner claims the task before its cancellation. */
-    xrt_single_lock(s);
+    xrt_sched_lock(s);
     XrtTaskId cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,bad,1,1);
-    CHECK(xrt_single_cancel(s,cancelled,1) == XRT_MANAGED_OK);
-    xrt_single_unlock(s);
+    CHECK(xrt_sched_cancel(s,cancelled,1) == XRT_MANAGED_OK);
+    xrt_sched_unlock(s);
     XrtTaskResult result = {0};
-    CHECK(xrt_single_await(s,cancelled,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
+    CHECK(xrt_sched_await(s,cancelled,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
     CHECK(xr_signed_rc_read(&phase->references) == -refs);
     xrt_native_task_release(cancelled,1);
     CHECK(!s->live && xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);

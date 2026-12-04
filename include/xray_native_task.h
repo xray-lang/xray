@@ -24,8 +24,8 @@ XRAY_API void xrt_native_task_poll_into(XrtTaskId, const struct XrtValueImage *,
 /* The task scheduler of the execution running on this thread. A task never
  * moves to another scheduler, so a step may keep it across suspensions and
  * pass it to the operations that park the running task. */
-typedef struct XrtSingleScheduler XrtSingleScheduler;
-XRAY_API XrtSingleScheduler *xrt_native_task_scheduler(void);
+typedef struct XrtScheduler XrtScheduler;
+XRAY_API XrtScheduler *xrt_native_task_scheduler(void);
 /* A positive sleep owns its timer until finish or unwind. The generic
  * waiter exposes a promise. A suspending activation parks directly and
  * passes ready to its continuation. Zero leaves the token empty. */

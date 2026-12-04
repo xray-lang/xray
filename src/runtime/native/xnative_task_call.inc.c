@@ -31,8 +31,8 @@ typedef struct TaskReturn {
 
 static void task_call_return(void *context) {
     TaskReturn *call = context;
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    xrt_single_set_cancel_mask(scheduler, call->current.cancel_masked);
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    xrt_sched_set_cancel_mask(scheduler, call->current.cancel_masked);
     call->next = call->current.resume(call->current.frame, call->input);
 }
 

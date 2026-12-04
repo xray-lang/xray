@@ -33,7 +33,7 @@ static XrtSchedulerTraceMode scheduler_trace_mode(void) {
     return setting && strcmp(setting, "1") == 0 ? SCHEDULER_TRACE_STARTS : SCHEDULER_TRACE_OFF;
 }
 
-static void scheduler_trace_prepare(XrtSingleScheduler *s) {
+static void scheduler_trace_prepare(XrtScheduler *s) {
     XrtSchedulerTraceMode mode = scheduler_trace_mode();
     if (mode == SCHEDULER_TRACE_OFF) return;
     size_t size = SCHEDULER_TRACE_CAPACITY * sizeof(*s->trace);
@@ -57,12 +57,12 @@ static void scheduler_trace_prepare(XrtSingleScheduler *s) {
     s->trace = storage;
 }
 
-static XrtSchedulerTraceRow *scheduler_trace_row(XrtSingleScheduler *s, XrtTaskId id) {
+static XrtSchedulerTraceRow *scheduler_trace_row(XrtScheduler *s, XrtTaskId id) {
     if (!s->trace || !id || id > SCHEDULER_TRACE_CAPACITY) return NULL;
     return &s->trace[id - 1];
 }
 
-static void scheduler_trace_submit(XrtSingleScheduler *s, const XrtSingleTask *task) {
+static void scheduler_trace_submit(XrtScheduler *s, const XrtTask *task) {
     XrtSchedulerTraceRow *row = scheduler_trace_row(s, task->id);
     if (!row) return;
     row->source = task->start.source_id;
@@ -80,14 +80,14 @@ static void scheduler_trace_start(XrtSchedulerTraceRow *row, bool pool) {
 }
 
 /* The owner publishes completion before waking any observer on either queue. */
-static void scheduler_trace_complete(XrtSingleScheduler *s, const XrtSingleTask *task) {
+static void scheduler_trace_complete(XrtScheduler *s, const XrtTask *task) {
     if (!s->trace_completions || task->private_event || task->id > SCHEDULER_TRACE_CAPACITY) return;
     XrtSchedulerTraceCompletion *completion = &s->trace_completions[task->id - 1];
     completion->finished = xr_time_monotonic_ns();
     completion->thread = xr_thread_current_id();
 }
 
-static void scheduler_trace_dispose(XrtSingleScheduler *s) {
+static void scheduler_trace_dispose(XrtScheduler *s) {
     if (!s->trace) return;
     fprintf(stderr, "scheduler trace %u %u %u\n", s->trace_completions ? 2u : 1u,
         s->last_id, (unsigned)SCHEDULER_TRACE_CAPACITY);

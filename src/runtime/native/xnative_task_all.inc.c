@@ -12,7 +12,7 @@ typedef struct XrtAllInput {
 
 typedef struct XrtTaskAll {
     struct XrtTaskAll *next;
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtManagedHeader *owner;
     XrtTaskId promise;
     uint32_t source;
@@ -30,11 +30,11 @@ static int all_compare_inputs(const void *left, const void *right) {
     return (a>b)-(a<b);
 }
 
-static void all_free(XrtSingleScheduler *s, XrtTaskAll *group) {
+static void all_free(XrtScheduler *s, XrtTaskAll *group) {
     xrt_managed_drop(group->owner);
     xrt_managed_metadata_free(s->billing,group,group->bytes);
 }
-static void all_drop(XrtSingleScheduler *s, XrtTaskAll **link) {
+static void all_drop(XrtScheduler *s, XrtTaskAll **link) {
     XrtTaskAll *group=*link;
     *link=group->next;
     all_free(s,group);
@@ -42,7 +42,7 @@ static void all_drop(XrtSingleScheduler *s, XrtTaskAll **link) {
 
 static void all_cancel_observation(void *context) {
     XrtTaskAll *group=context;
-    XrtSingleScheduler *s=group->scheduler;
+    XrtScheduler *s=group->scheduler;
     if (!aggregate_abandoned(s,group->promise,all_cancel_observation,group)) return;
     XrtTaskAll **link=&s->all_groups;
     while (*link!=group) link=&(*link)->next;
@@ -54,7 +54,7 @@ static void all_cancel_observation(void *context) {
  * The last input can finish on any runner, between the steps of other tasks,
  * so the Array is built in a private frame chain: never in one a task owns,
  * the root task's included. */
-static XrtManagedStatus all_collect(XrtSingleScheduler *s, const XrtArrayBacking *array,
+static XrtManagedStatus all_collect(XrtScheduler *s, const XrtArrayBacking *array,
     XrtManagedHeader **empty) {
     const XrtBackingTypes *types=NULL;
     XrtBillingOwner *billing=NULL;
@@ -74,7 +74,7 @@ static XrtManagedStatus all_collect(XrtSingleScheduler *s, const XrtArrayBacking
         XR_CHECK(status==XRT_MANAGED_OK,"constructed Array has one transferable owner");
         XrtArrayBacking *values=(XrtArrayBacking *)*empty;
         for (size_t i=0; i<array->length; ++i) {
-            XrtSingleTask *task=lookup(s,task_array_row(array,i));
+            XrtTask *task=lookup(s,task_array_row(array,i));
             XR_CHECK(task->state==TASK_DONE && task->step.result.kind==XRT_TASK_VALUE,"successful i64 input");
             memcpy(values->elements+i*sizeof(int64_t),&task->step.result.value,sizeof(int64_t));
         }
@@ -85,7 +85,7 @@ static XrtManagedStatus all_collect(XrtSingleScheduler *s, const XrtArrayBacking
     return status;
 }
 
-static void all_publish(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingleTask *failure,
+static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     const XrtArrayBacking *array, uint32_t source) {
     if (failure && !xrt_task_managed_kind(failure->step.result.kind)) {
         aggregate_publish_selected(s,promise,failure,array,source);
@@ -109,7 +109,7 @@ static void all_publish(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingle
     finish(s,promise);
 }
 
-static void all_finished(XrtSingleScheduler *s, XrtSingleTask *task) {
+static void all_finished(XrtScheduler *s, XrtTask *task) {
     XrtTaskAll **link=&s->all_groups;
     while (*link) {
         XrtTaskAll *group=*link;
@@ -136,14 +136,14 @@ static void all_finished(XrtSingleScheduler *s, XrtSingleTask *task) {
 
 static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskId *empty) {
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
     if (!empty || *empty || !array || !xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64))
         return XRT_MANAGED_ARGUMENT;
-    XrtSingleTask *failure=NULL;
+    XrtTask *failure=NULL;
     size_t pending=0;
     for (size_t i=0; i<array->length; ++i) {
-        XrtSingleTask *task=lookup(s,task_array_row(array,i));
+        XrtTask *task=lookup(s,task_array_row(array,i));
         if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
         /* From here on, every unfinished input reports its completion under the lock. */
         task_watch(task);
@@ -152,7 +152,7 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
             failure=task;
     }
     if (!pending || failure) {
-        XrtManagedStatus status=xrt_single_promise(s,empty);
+        XrtManagedStatus status=xrt_sched_promise(s,empty);
         if (status==XRT_MANAGED_OK) all_publish(s,lookup(s,*empty),failure,array,source);
         return status;
     }
@@ -170,7 +170,7 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     size_t n=0;
     for (size_t i=0; i<array->length; ++i) {
         XrtTaskId id=task_array_row(array,i);
-        XrtSingleTask *task=lookup(s,id);
+        XrtTask *task=lookup(s,id);
         if (task->state!=TASK_DONE) inputs[n++]=(XrtAllInput){.id=id};
         else if (task->step.result.kind!=XRT_TASK_VALUE && (!failure || task->completion_order<failure->completion_order))
             failure=task;
@@ -178,13 +178,13 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     XR_CHECK(n<=pending,"inputs only finish between the passes");
     if (!n || failure) {
         xrt_managed_metadata_free(s->billing,block,bytes);
-        status=xrt_single_promise(s,empty);
+        status=xrt_sched_promise(s,empty);
         if (status==XRT_MANAGED_OK) all_publish(s,lookup(s,*empty),failure,array,source);
         return status;
     }
     if (!xrt_managed_retain(owner)) status=XRT_MANAGED_REFCOUNT;
     else {
-        status=xrt_single_promise(s,empty);
+        status=xrt_sched_promise(s,empty);
         if (status!=XRT_MANAGED_OK) xrt_managed_drop(owner);
     }
     if (status!=XRT_MANAGED_OK) {
@@ -200,16 +200,16 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     }
     group->remaining=group->distinct;
     s->all_groups=group;
-    xrt_single_on_wait_cancel(s,*empty,all_cancel_observation,group);
+    xrt_sched_on_wait_cancel(s,*empty,all_cancel_observation,group);
     return XRT_MANAGED_OK;
 }
 
 XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskId *empty) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
-    xrt_single_lock(s);
+    XrtScheduler *s = xrt_execution_tasks();
+    xrt_sched_lock(s);
     XrtManagedStatus status = task_all_locked(owner, source, empty);
-    xrt_single_unlock(s);
+    xrt_sched_unlock(s);
     return status;
 }
 
