@@ -124,6 +124,32 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
     return completed;
 }
 
+XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *billing, const XrtSourceMap *map,
+    XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
+    XR_CHECK(values && map && run && failure && !failure->kind,
+        "an atomic step starts with an empty private activation");
+    XrtManagedStatus prepared = xrt_native_values_prepare_shared_billing(values,billing);
+    if (prepared != XRT_MANAGED_OK) {
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value={.status=xrt_managed_value_status(prepared)}};
+        return false;
+    }
+    jmp_buf target;
+    const XrtExecutionBinding binding = {.map=*map,.target=&target,.failure=failure,.strings=values,
+        .previous=current_execution};
+    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=map->count});
+    bind_execution(&binding);
+    bool complete = false;
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        complete = true;
+    }
+    XR_CHECK(xrt_value_root_drain(values) == XR_OS_IO_OK,
+        "an atomic step cannot leave a host handle in its private value context");
+    bind_execution(binding.previous);
+    (void)xrt_value_root_bind(previous);
+    return complete;
+}
+
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot run,
     void *context, XrtExecutionFailure *failure) {
     if (!current_execution) {

@@ -400,6 +400,7 @@ static void discard_queue(void *context) {
 
 #include "single_scalar_worker_cases.h"
 #include "single_blocking_cases.h"
+#include "single_atomic_worker_cases.h"
 #include "single_task_call_cases.h"
 #include "single_task_scope_cases.h"
 
@@ -952,6 +953,10 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,ordinary_peer_channel,NULL)==XRT_EXECUTION_COMPLETED);
     bool cancel_peer_ready = true;
     CHECK(xrt_run_embedded(locations,&failure,ordinary_peer_channel,&cancel_peer_ready)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,NULL)==XRT_EXECUTION_COMPLETED);
+    bool fail_atomic_roundtrip = true;
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,&fail_atomic_roundtrip)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_argument_failure,NULL)==XRT_EXECUTION_COMPLETED);
     OrdinaryAllocationProbe await_ordinary = {.await=true};
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
         XRT_EXECUTION_COMPLETED && await_ordinary.ran);

@@ -81,6 +81,9 @@ XR_FUNC XrtManagedStatus xrt_single_spawn_main_owned(XrtSingleScheduler *, XrtNa
  * retires the context on every submission or execution outcome. */
 XR_FUNC XrtManagedStatus xrt_single_spawn_scalar_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_single_spawn_atomic_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
+XR_FUNC void xrt_atomic_task_publish_arguments(void *context);
 /* Owner-thread event sources resolve a promise exactly once. Resolving
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */
@@ -110,6 +113,7 @@ XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *, XrtTaskId, c
 XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTaskResult *output);
 XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);
+XR_FUNC XrtManagedStatus xrt_single_unwind_release(XrtSingleScheduler *, XrtTaskId);
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *);
 XR_FUNC void xrt_single_require_host_uninstalled(const XrtSingleScheduler *);
 XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *);

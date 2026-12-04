@@ -500,6 +500,32 @@ XR_RBC_CASE(TASK_AWAIT) {
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
+    uint32_t source = XR_RBC_SOURCE();
+    XrtTaskId task = (XrtTaskId)XR_RBC_REG(XR_RBC_B());
+    XrtTaskResult result = {0};
+    if (stack->guarded_wait) {
+        result = stack->guarded_dependency;
+        stack->guarded_wait = stack->resuming_wait = false;
+    } else if (!xrt_native_task_await_probe(task, &result, source)) {
+        stack->task_wait = task;
+        stack->task_wait_source = source;
+        stack->guarded_wait = true;
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    bool failed = result.kind != XRT_TASK_VALUE || result.failure;
+    XR_RBC_REG(XR_RBC_A()) = failed;
+    stack->guarded_dependency = failed ? result : (XrtTaskResult){0};
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_AWAIT_RAISE) {
+    XrtTaskId task = (XrtTaskId)XR_RBC_REG(XR_RBC_A());
+    XrtTaskResult result = stack->guarded_dependency;
+    stack->guarded_dependency = (XrtTaskResult){0};
+    XR_RBC_REG(XR_RBC_A()) = 0;
+    xrt_native_task_await_raise(task, result, XR_RBC_SOURCE());
+}
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
     rbc_cancel_point(module, stack, source);
@@ -578,6 +604,11 @@ XR_RBC_CASE(TASK_CANCEL) {
 }
 XR_RBC_CASE(TASK_RELEASE) {
     rbc_task_status(xrt_single_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = 0;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_UNWIND_RELEASE) {
+    rbc_task_status(xrt_single_unwind_release(stack->scheduler, (XrtTaskId)XR_RBC_REG(XR_RBC_A())), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;
     XR_RBC_NEXT();
 }

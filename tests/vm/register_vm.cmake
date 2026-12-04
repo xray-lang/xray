@@ -31,7 +31,7 @@ add_test(NAME rbc_code_owner COMMAND test_rbc_code_owner)
 add_executable(test_rbc_package_bindings
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_package_bindings.c
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lir_cli/native_package/fixture.c)
-target_link_libraries(test_rbc_package_bindings PRIVATE xray_register_vm xray_lir_value_layout)
+target_link_libraries(test_rbc_package_bindings PRIVATE xray_lir_bytecode xray_lir_lower xray_source_compile)
 add_test(NAME rbc_package_bindings COMMAND test_rbc_package_bindings)
 set_tests_properties(rbc_package_bindings PROPERTIES LABELS "unit;vm;native-package;ownership" TIMEOUT 30)
 add_executable(test_rbc_raw_values ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_rbc_raw_values.c)

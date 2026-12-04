@@ -20,6 +20,7 @@ typedef struct XrtScalarJob {
     void *context;
     const int64_t *arguments;
     uint32_t count;
+    bool atomic;
     XrtTaskResult result;
 } XrtScalarJob;
 typedef struct XrtScalarDeque {

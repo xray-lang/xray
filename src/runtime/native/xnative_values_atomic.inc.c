@@ -37,6 +37,14 @@ XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *owner, XrtValueKi
     return xrt_value_kind_is_atomic(kind) && xrt_managed_layout_matches_static(owner, &atomic_cell_spec) &&
         ((const NativeAtomicCell *)owner)->kind == kind;
 }
+XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *owner) {
+    XR_CHECK(xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64),"a published atomic argument is a retained i64 cell");
+    int32_t count = xr_signed_rc_read(&owner->references);
+    XR_CHECK(count && count != INT32_MIN,"a published atomic cell still has owners");
+    /* Only a prior publication can expose this handle to another worker.
+     * Once shared, both owners use the atomic reference-counting band. */
+    if (count > 0) atomic_store_explicit(&owner->references,-count,memory_order_release);
+}
 typedef struct AtomicInitial {
     XrtValueKind kind;
     uint64_t bits;

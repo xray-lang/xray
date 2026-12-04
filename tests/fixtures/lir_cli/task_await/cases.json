@@ -1,4 +1,7 @@
 {
+  "defer_unit_await": {"exit": 1, "stdout": "normal-await\nnormal-cleanup\nchild-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:19:5-19:5\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "defer_unit_await_panic": {"exit": 1, "stdout": "root-cleanup\n", "stderr": "[Uncaught Panic] E0445: awaited-panic\n    at {raw_source}:4:5\n"},
+  "defer_unit_await_waiter_cancelled": {"exit": 1, "stdout": "waiter-armed\nwaiter-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n", "set_env": {"XRAY_WORKERS": "1"}},
   "guarded_sleep_nested_cleanup_task": {"lowering_error": ":8:5: awaited cleanup task may replace the saved timer failure"},
   "guarded_sleep_unobserved_cleanup_task": {"lowering_error": ":7:5: awaited cleanup task may replace the saved timer failure"},
   "guarded_sleep_await_failing_cleanup": {"lowering_error": ":6:5: awaited cleanup task may replace the saved timer failure"},

@@ -46,7 +46,13 @@ static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *
     return function(context).result;
 }
 static XrtTaskResult scalar_execute_job(const XrtScalarJob *job) {
-    if (job->owned) return scalar_owned_entry(job->owned,job->context);
+    if (job->owned) {
+        XrtTaskStep step = job->owned(job->context);
+        if (job->atomic) XR_CHECK(!step.wait_for && !step.resume && !step.frame && !step.drop_frame &&
+            ((step.result.kind == XRT_TASK_VALUE && !step.result.failure) || step.result.failure),
+            "an atomic step publishes only its synchronous scalar or failure");
+        return step.result;
+    }
     return scalar_entry(job->function,job->arguments,job->count);
 }
 /* Prefer local work. After a miss, start at a different victim and visit
@@ -144,11 +150,12 @@ static XrtManagedStatus scalar_pool_prepare(XrtSingleScheduler *s) {
     return XRT_MANAGED_OK;
 }
 static void scalar_publish(XrtScalarPool *pool, XrtSingleTask *task) {
+    if (task->parallel_atomic) xrt_atomic_task_publish_arguments(task->start.context);
     XrtScalarJob *job=pool->free;
     pool->free=job->next;
     ++pool->outstanding;
     *job=(XrtScalarJob){.task=task,.function=task->start.leaf,.owned=task->start.owned,.context=task->start.context,
-        .arguments=(const int64_t *)(task+1),.count=task->argument_count};
+        .arguments=(const int64_t *)(task+1),.count=task->argument_count,.atomic=task->parallel_atomic};
     xr_mutex_lock(&pool->lock);
     scalar_push(&scalar_lanes(pool)[0].ready,job);
     ++pool->queued;
@@ -177,6 +184,12 @@ static void scalar_cancel_queued(XrtScalarPool *pool, XrtSingleTask *task) {
 static XrtSingleTask *scalar_reclaim(XrtScalarPool *pool, XrtScalarJob *job, XrtTaskResult *result) {
     XrtSingleTask *task=job->task;
     *result=job->result;
+    if (job->atomic && result->failure) {
+        if (!xrt_execution_failure_copy(result->failure,&task->failure)) {
+            task->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value={.status=XR_XIR_VALUE_REFCOUNT_LIMIT}};
+            *result = xrt_task_failure_result(&task->failure);
+        } else result->failure = &task->failure;
+    }
     job->next=pool->free;
     pool->free=job;
     --pool->outstanding;

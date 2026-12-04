@@ -572,6 +572,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ATOMIC_STORE: access.operation=XR_RBC_VALUE_ATOMIC_STORE; access.index=(uint32_t)i->bits; break;
     case XR_LIR_CHANNEL_NEW: access.operation=XR_RBC_VALUE_CHANNEL_NEW; break;
     case XR_LIR_CHANNEL_SEND_GUARD: access.operation=XR_RBC_VALUE_CHANNEL_SEND_GUARD; break;
+    case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: access.operation=XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD; break;
     case XR_LIR_CHANNEL_SEND: access.operation=XR_RBC_VALUE_CHANNEL_SEND; break;
     case XR_LIR_CHANNEL_RECV: access.operation=XR_RBC_VALUE_CHANNEL_RECV; break;
     case XR_LIR_CHANNEL_RECV_OR: access.operation=XR_RBC_VALUE_CHANNEL_RECV_OR; break;

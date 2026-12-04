@@ -185,10 +185,11 @@ XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *, XrLirType);
  * Other supported parameter lists are borrowed as ordered, typed words. */
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
     if (!count || !types) return false;
-    if (count == 1) return types[0] == XR_LIR_STRING || xr_lir_task_key_argument(module,types[0]);
+    if (count == 1) return types[0] == XR_LIR_STRING || types[0] == XR_LIR_ATOMIC_I64 || xr_lir_task_key_argument(module,types[0]);
     bool managed = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || xr_lir_task_key_argument(module,types[i])) managed = true;
+        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || types[i] == XR_LIR_ATOMIC_I64 ||
+            xr_lir_task_key_argument(module,types[i])) managed = true;
         else if (types[i] != XR_LIR_I64) return false;
     }
     return managed;

@@ -263,6 +263,7 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    bool package_main_only;
 } XrLirFunctionView;
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
@@ -292,6 +293,9 @@ typedef struct XrLirInstructionView {
 
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
+}
+static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
 }
 
 /* Checked calls produce the first receiver parameter on either selected edge.
