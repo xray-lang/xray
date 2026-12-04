@@ -5,6 +5,9 @@
  * Licensed under the MIT License
  *
  * xnative_task_binding.inc.c - Immutable bindings owned by this scheduler's tasks
+ *
+ * Only the owning task moves its head. Node counts change under the
+ * scheduler lock, since spawned children share the older nodes.
  */
 struct XrtTaskBinding {
     XrtTaskBinding *previous;
@@ -79,7 +82,10 @@ XR_FUNC XrtManagedStatus xrt_single_binding_pop(XrtSingleScheduler *scheduler) {
     XrtSingleTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
     if (!binding || binding->task!=(task?task->id:0)) return XRT_MANAGED_ARGUMENT;
+    /* Children on other runners share the older nodes and their counts. */
+    xrt_single_lock(scheduler);
     *head=binding_retain(binding->previous);
     binding_release(scheduler,binding);
+    xrt_single_unlock(scheduler);
     return XRT_MANAGED_OK;
 }

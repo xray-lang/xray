@@ -44,6 +44,7 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     XrtSleepOperation *operation = token->operation;
     XrtSingleScheduler *scheduler = operation->scheduler;
     *token = (XrtSleepWait){0};
+    xrt_single_lock(scheduler);
     sleep_cancel_wait(operation);
     if (operation->ready == XRT_TASK_PARKED) {
         xrt_single_park_drop(scheduler, operation->park);
@@ -52,13 +53,18 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
         (void)xrt_single_release(scheduler,operation->ready);
     }
     xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+    xrt_single_unlock(scheduler);
 }
 
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
     if (!token || !token->operation || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    /* The timer callback writes the outcome under the scheduler lock. */
+    XrtSingleScheduler *scheduler = token->operation->scheduler;
+    xrt_single_lock(scheduler);
     bool delivered = token->operation->delivered;
     XrtTimerEvent event = token->operation->event;
     xrt_native_sleep_drop(token);
+    xrt_single_unlock(scheduler);
     if (!delivered) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (event == XRT_TIMER_CLOCK_FAILED) xrt_execution_timer_clock_failure(source);
     if (event == XRT_TIMER_SHUTDOWN) xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
@@ -70,6 +76,8 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     if (!ms) return;
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
     if (!scheduler) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    /* A failure below unwinds through this hold; its landing releases it. */
+    xrt_single_lock(scheduler);
     XrtTaskId ready = direct ? XRT_TASK_PARKED : 0;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (!direct) status = xrt_single_promise(scheduler, &ready);
@@ -98,6 +106,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     }
     if (operation->delivered) xrt_native_sleep_finish(empty, source);
     else if (!direct) xrt_single_on_wait_cancel(scheduler,ready,sleep_cancel_wait,operation);
+    xrt_single_unlock(scheduler);
 }
 
 XRAY_API void xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {

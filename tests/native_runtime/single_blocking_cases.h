@@ -25,8 +25,7 @@ static const uint64_t blocking_probe_stalled_ns = UINT64_C(50000000);
 static atomic_bool blocked_scalar_started;
 
 static XrtTaskResult blocked_scalar(const int64_t *arguments, uint32_t count) {
-    /* A detached scalar lane has no guest execution binding. */
-    CHECK(count == 2 && (xrt_execution_tasks() != NULL) == (arguments[1] != 0));
+    CHECK(count == 2 && xrt_execution_tasks() != NULL);
     atomic_store(&blocked_scalar_started, true);
     return (XrtTaskResult){.value=arguments[0]};
 }
@@ -34,7 +33,7 @@ static XrtTaskResult blocked_scalar(const int64_t *arguments, uint32_t count) {
 static void wait_for_blocking_compensation(XrtSingleScheduler *scheduler) {
     XrtBlockingCall call = {.operation="scalar compensation probe", .source_id=1};
     xrt_blocking_enter(&call);
-    CHECK(call.pool);
+    CHECK(call.pool || call.multi);
     uint64_t start = xr_time_monotonic_ns();
     while (!atomic_load(&blocked_scalar_started)) {
         CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
@@ -45,68 +44,81 @@ static void wait_for_blocking_compensation(XrtSingleScheduler *scheduler) {
     CHECK(xrt_execution_tasks() == scheduler);
 }
 
-static void blocking_compensates_scalar(void *fail_pool) {
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    scheduler->requested_workers = 2;
-    if (fail_pool) {
-        /* Warm the substitute separately so fault injection reaches scalar admission. */
-        int64_t warm[] = {0, 1};
-        atomic_store(&blocked_scalar_started, false);
-        XrtTaskId task = xrt_native_task_spawn(blocked_scalar, warm, 2, 1);
-        wait_for_blocking_compensation(scheduler);
-        CHECK(xrt_native_task_await(task, 1).value == 0);
-        xrt_native_task_release(task, 1);
-        CHECK(!scheduler->scalar_pool);
-    }
-    int64_t arguments[] = {42, fail_pool != NULL};
-    atomic_store(&blocked_scalar_started, false);
-    XrtTaskId task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
-    if (fail_pool) xrt_billing_owner_fail_after(scheduler->billing, 0);
-    wait_for_blocking_compensation(scheduler);
-    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
-    CHECK((scheduler->scalar_pool == NULL) == (fail_pool != NULL));
-    CHECK(xrt_native_task_await(task, 1).value == 42);
-    xrt_native_task_release(task, 1);
+/* Calls that may block give their workers' places only once they last: two
+ * workers stuck in such calls still leave the task that frees them to run. */
+typedef struct LongCallProbe {
+    xr_mutex_t lock;
+    xr_cond_t changed;
+    unsigned waiting;
+    bool released;
+} LongCallProbe;
+
+static XrtTaskStep long_call_waiter(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)args;
+    CHECK(!count);
+    LongCallProbe *probe = context;
+    XrtBlockingCall call = {.operation="probe_long",.policy=XRT_BLOCKING_EXTERN_MAY,.source_id=1};
+    xrt_blocking_enter(&call);
+    xr_mutex_lock(&probe->lock);
+    ++probe->waiting;
+    xr_cond_broadcast(&probe->changed);
+    while (!probe->released) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(5000000000)));
+    xr_mutex_unlock(&probe->lock);
+    xrt_blocking_leave(&call);
+    xrt_blocking_rethrow();
+    return (XrtTaskStep){.result.value=(int64_t)role};
 }
 
-static void blocking_bootstrap_with_backlog(void *unused) {
+static XrtTaskStep long_call_releaser(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    CHECK(!count);
+    LongCallProbe *probe = context;
+    xr_mutex_lock(&probe->lock);
+    CHECK(probe->waiting == 2);
+    probe->released = true;
+    xr_cond_broadcast(&probe->changed);
+    xr_mutex_unlock(&probe->lock);
+    return (XrtTaskStep){.result.value=7};
+}
+
+static void long_call_compensation(void *unused) {
+    (void)unused;
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_single_start(s) == XRT_MANAGED_OK);
+    LongCallProbe probe = {0};
+    xr_mutex_init(&probe.lock);
+    xr_cond_init(&probe.changed);
+    XrtTaskId waiters[2] = {0}, releaser = 0;
+    for (uint32_t i = 0; i < 2; ++i)
+        CHECK(xrt_single_spawn(s,long_call_waiter,&probe,i,NULL,0,&waiters[i]) == XRT_MANAGED_OK);
+    xr_mutex_lock(&probe.lock);
+    while (probe.waiting != 2) CHECK(xr_cond_wait_for_ns(&probe.changed,&probe.lock,UINT64_C(5000000000)));
+    xr_mutex_unlock(&probe.lock);
+    CHECK(xrt_single_spawn(s,long_call_releaser,&probe,0,NULL,0,&releaser) == XRT_MANAGED_OK);
+    XrtTaskResult result = {0};
+    CHECK(xrt_single_await(s,releaser,&result) == XRT_MANAGED_OK && result.value == 7);
+    for (uint32_t i = 0; i < 2; ++i) {
+        CHECK(xrt_single_await(s,waiters[i],&result) == XRT_MANAGED_OK && result.value == (int64_t)i);
+        CHECK(xrt_single_release(s,waiters[i]) == XRT_MANAGED_OK);
+    }
+    CHECK(xrt_single_release(s,releaser) == XRT_MANAGED_OK);
+    xr_cond_destroy(&probe.changed);
+    xr_mutex_destroy(&probe.lock);
+}
+
+/* A root inside a foreign call does not hold back a ready scalar task. */
+static void blocking_compensates_scalar(void *unused) {
     (void)unused;
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    const uint64_t entry = xr_thread_current_id();
     scheduler->requested_workers = 2;
+    CHECK(xrt_single_start(scheduler) == XRT_MANAGED_OK);
+    int64_t arguments[] = {42, 1};
     atomic_store(&blocked_scalar_started, false);
-    const int64_t first[] = {42, 1}, second[] = {43, 1};
-    XrtTaskId a = xrt_native_task_spawn(blocked_scalar, first, 2, 1);
-    XrtTaskId b = xrt_native_task_spawn(blocked_scalar, second, 2, 1);
-
-    /* Let the entry publish the first offer while denying worker allocation. */
-    xrt_billing_owner_fail_after(scheduler->billing, 1);
-    XrtBlockingCall short_call = {.operation="early raw return",.source_id=1};
-    xrt_blocking_enter(&short_call);
-    CHECK(short_call.pool);
-    xrt_blocking_leave(&short_call);
-    CHECK(xrt_execution_tasks() == scheduler && xr_thread_current_id() == entry);
-    CHECK(!atomic_load(&blocked_scalar_started));
-
-    /* A subsequent raw wait can provision a substitute for the same records. */
-    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    XrtTaskId task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
     wait_for_blocking_compensation(scheduler);
-    CHECK(xr_thread_current_id() == entry);
-    CHECK(xrt_native_task_await(a, 1).value == 42);
-    CHECK(xrt_native_task_await(b, 1).value == 43);
-    xrt_native_task_release(a, 1);
-    xrt_native_task_release(b, 1);
-
-    /* Reuse the provisioned substitute on a later burst of entry work. */
-    atomic_store(&blocked_scalar_started, false);
-    a = xrt_native_task_spawn(blocked_scalar, first, 2, 1);
-    b = xrt_native_task_spawn(blocked_scalar, second, 2, 1);
-    wait_for_blocking_compensation(scheduler);
-    CHECK(xr_thread_current_id() == entry);
-    CHECK(xrt_native_task_await(a, 1).value == 42);
-    CHECK(xrt_native_task_await(b, 1).value == 43);
-    xrt_native_task_release(a, 1);
-    xrt_native_task_release(b, 1);
+    CHECK(xrt_native_task_await(task, 1).value == 42);
+    xrt_native_task_release(task, 1);
 }
 
 typedef struct BlockingProbe {

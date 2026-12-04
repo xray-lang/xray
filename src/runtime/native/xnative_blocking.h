@@ -11,6 +11,8 @@
 
 struct XrtBlockingPool;
 struct XrtTaskDispatch;
+struct XrtMultiRuntime;
+struct XrtMultiWorker;
 
 typedef enum XrtBlockingPolicy {
     XRT_BLOCKING_HOST,
@@ -29,7 +31,12 @@ typedef struct XrtBlockingCall {
     XrtBlockingPolicy policy;
     uint32_t source_id;
     XrtManagedStrand strand;
-    bool root_cancel_mask;
+    /* MULTI: the runtime and worker this call counts against, whether it
+     * gave its place at once, and whether it passed on a serial interpreter
+     * turn that it takes back on return. */
+    struct XrtMultiRuntime *multi;
+    struct XrtMultiWorker *worker;
+    bool root_cancel_mask, serial, eager;
 } XrtBlockingCall;
 
 XR_FUNC void xrt_blocking_enter(void *call);

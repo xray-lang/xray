@@ -124,7 +124,7 @@ static void all_finished(XrtSingleScheduler *s, XrtSingleTask *task) {
     }
 }
 
-XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *owner,
+static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskId *empty) {
     XrtSingleScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
@@ -176,3 +176,13 @@ XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *owne
     xrt_single_on_wait_cancel(s,*empty,all_cancel_observation,group);
     return XRT_MANAGED_OK;
 }
+
+XRAY_API XrtManagedStatus xrt_native_task_all_i64_checked(XrtManagedHeader *owner,
+    uint32_t source, XrtTaskId *empty) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    xrt_single_lock(s);
+    XrtManagedStatus status = task_all_locked(owner, source, empty);
+    xrt_single_unlock(s);
+    return status;
+}
+

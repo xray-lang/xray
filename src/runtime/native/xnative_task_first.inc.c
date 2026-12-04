@@ -91,7 +91,7 @@ static void race_finished(XrtSingleScheduler *s, XrtSingleTask *winner) {
     }
 }
 
-XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
+static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskId *empty) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     const XrtArrayBacking *array = task_array_backing(s,owner);
@@ -128,3 +128,13 @@ XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
     *empty = promise;
     return XRT_MANAGED_OK;
 }
+
+XRAY_API XrtManagedStatus xrt_native_task_first_checked(XrtManagedHeader *owner,
+    uint32_t source, XrtTaskId *empty) {
+    XrtSingleScheduler *s = xrt_execution_tasks();
+    xrt_single_lock(s);
+    XrtManagedStatus status = task_first_locked(owner, source, empty);
+    xrt_single_unlock(s);
+    return status;
+}
+

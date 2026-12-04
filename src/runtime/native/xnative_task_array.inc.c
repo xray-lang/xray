@@ -45,15 +45,24 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
         XR_CHECK(release_owner(domain->scheduler,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
     }
 }
+static XrtManagedStatus task_array_create(XrtSingleScheduler *, XrtValueKind, unsigned, XrtTaskArrayDomain **);
 static XrtManagedStatus task_array_setup(XrtSingleScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
     if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;
     unsigned index = kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
     XrtManagedStatus status = prepare(s);
     if (status != XRT_MANAGED_OK) return status;
-    if (s->task_arrays[index]) { *out = s->task_arrays[index]; return XRT_MANAGED_OK; }
+    if ((*out = s->task_arrays[index])) return XRT_MANAGED_OK;
+    xrt_single_lock(s);
+    status = task_array_create(s,kind,index,out);
+    xrt_single_unlock(s);
+    return status;
+}
+static XrtManagedStatus task_array_create(XrtSingleScheduler *s, XrtValueKind kind, unsigned index,
+    XrtTaskArrayDomain **out) {
+    if ((*out = s->task_arrays[index])) return XRT_MANAGED_OK;
     if (!xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;
-    status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskArrayDomain),&block);
+    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskArrayDomain),&block);
     if (status != XRT_MANAGED_OK) {
         xrt_billing_owner_drop(s->billing);
         return status;
