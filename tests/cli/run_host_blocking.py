@@ -186,7 +186,8 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
 
 def run_main_backpressure(command, directory):
     directory.mkdir()
-    os.mkfifo(directory / "data.fifo")
+    os.mkfifo(directory / "first.fifo")
+    os.mkfifo(directory / "second.fifo")
     env = dict(os.environ, XRAY_WORKERS="1", XRAY_BLOCKING_THREADS="1",
                XRAY_BLOCKING_THREADS_MAX="1", NO_COLOR="1")
     try:

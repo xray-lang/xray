@@ -205,9 +205,11 @@ static void c_callable_types(LirC *c) {
             "#if defined(__apple_build_version__) && defined(__aarch64__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)\n"
             "#define XRL_GUARDED_STEP_OUTLINE static __attribute__((noinline))\n"
             "#define XRL_PURE_STEP_OUTLINE XRL_GUARDED_STEP_OUTLINE\n"
+            "#define XRL_STEP_EXPECT(test, hot) __builtin_expect((test), (hot))\n"
             "#elif defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)\n"
             "#define XRL_PURE_STEP_OUTLINE static __declspec(noinline)\n"
-            "#define XRL_SCALAR_STEP_RETURN 1\n#endif\n");
+            "#define XRL_SCALAR_STEP_RETURN 1\n#endif\n"
+            "#ifndef XRL_STEP_EXPECT\n#define XRL_STEP_EXPECT(test, hot) (test)\n#endif\n");
     bool opened = false;
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
         if (c->constructed_types[t].shape.kind != XR_LIR_TYPE_CALLABLE || !c->constructed_types[t].layout.size) continue;
@@ -378,12 +380,11 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     if (guard.test && !outlined) {
         const XrLirInstructionView *test=guard.test;
         c_format(c,"#ifdef %s\n",outline);
-        c_text(c,guard.when_true ? "    if (" : "    if (!(");
+        c_text(c,guard.when_true ? "    if (XRL_STEP_EXPECT((" : "    if (XRL_STEP_EXPECT(!(");
         c_callable_step_argument(c,test->operands[0]-1,closure.capture_count);
         c_format(c," %s ",c_predicates[test->predicate]);
         c_callable_step_argument(c,test->operands[1]-1,closure.capture_count);
-        if (!guard.when_true) c_text(c,")");
-        c_format(c,") return xrl_cold_thunk_%" PRIu32 "(context",function.id);
+        c_format(c,"), 0)) return xrl_cold_thunk_%" PRIu32 "(context",function.id);
         for (uint32_t p=0; p<signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
         c_text(c,", cold);\n#endif\n");
         if (scalar) {
