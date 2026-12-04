@@ -17,6 +17,10 @@ on:
         description: Include focused macOS native sanitizer checks
         type: boolean
         default: false
+      scheduler_stress:
+        description: Run every concurrency fixture for 1000 random schedules
+        type: boolean
+        default: false
       baseline_comparison:
         description: Include the earlier compiler on each scalar runner
         type: boolean
@@ -845,6 +849,10 @@ jobs:
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      # Red for reasons outside the runtime: a litmus program still uses the
+      # removed single-value Channel form, the plan cache emits no decision
+      # report, and the public header client does not compile.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -862,6 +870,11 @@ jobs:
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence
       - name: Check native callback and worker retirement
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_single_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
+      - name: Run the concurrency and native-runtime labels
+        if: always() && steps.current.outcome != 'cancelled'
+        run: >-
+          ctest --test-dir build --output-on-failure --no-tests=error -j 4
+          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
@@ -894,9 +907,13 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Thread kernels (TSan)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       TSAN_OPTIONS: halt_on_error=1
+      # Red for reasons outside the runtime: a litmus program still uses the
+      # removed single-value Channel form, the plan cache emits no decision
+      # report, and the public header client does not compile.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -921,6 +938,15 @@ jobs:
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^native_string_backing_ops$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^native_place$|^native_value_plan$|^native_managed_status$|^native_capture_backing$|^rbc_code_owner$'
           timeout 60s ./build-tsan/tests/unit/test_xir_value_allocations --closed-threads > build-tsan/closed-threads.stdout 2> build-tsan/closed-threads.stderr
+      - name: Build the executables of the concurrency and native-runtime labels
+        run: |
+          targets=$(ctest --test-dir build-tsan -N -V -L 'concurrency|native-runtime' |
+            grep -oE 'build-tsan/([A-Za-z0-9_.-]+/)*test_[a-z0-9_]+' | sed 's#.*/##' | sort -u)
+          cmake --build build-tsan --parallel 4 --target $targets
+      - name: Run the concurrency and native-runtime labels
+        run: >-
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4
+          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -930,6 +956,28 @@ jobs:
             build-tsan/CMakeCache.txt
             build-tsan/compile_commands.json
             build-tsan/Testing/Temporary
+
+  scheduler-stress:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scheduler_stress)
+    name: Scheduler stress (1000 rounds)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the compiler
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build --parallel 4 --target xray
+      - name: Run every concurrency fixture under random worker counts and seeds
+        run: python tests/cli/run_scheduler_stress.py --binary build/xray --root . --rounds 1000 --jobs 4 --output build/scheduler-stress
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scheduler-stress-${{ github.sha }}
+          path: build/scheduler-stress/*/report.json
 
   comparison-pair:
     if: >-
