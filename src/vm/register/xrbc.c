@@ -1395,10 +1395,27 @@ static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
     }
 }
 
+typedef struct XrRbcHostedRoot {
+    XrRbcExecution *execution;
+    XrtHostLoop loop;
+    XrtSynchronousRoot run_host;
+    void *context;
+} XrRbcHostedRoot;
+
+static void rbc_hosted_root(void *context) {
+    const XrRbcHostedRoot *host = context;
+    xr_rbc_root(host->execution);
+    if (host->execution->pending->status != XR_RBC_OK) return;
+    xrt_main_install(&host->loop);
+    host->run_host(host->context);
+    xrt_main_uninstall();
+}
+
 typedef struct XrRbcRunHooks {
     const XrtHostExecutionControl *control;
     const XrtTestRetirementHook *retirement;
     XrtMetadataCloser test_close;
+    XrRbcHostedRoot *host;
     bool receives_temp, process_owned;
 } XrRbcRunHooks;
 
@@ -1413,11 +1430,15 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
-    } else status = hooks.receives_temp ?
-        xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, &outcome->temp) :
-        xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, hooks.control);
+    } else {
+        XrtSynchronousRoot root = hooks.host ? rbc_hosted_root : xr_rbc_root;
+        void *context = hooks.host ? (void *)hooks.host : execution;
+        status = hooks.receives_temp ?
+            xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, root, context,
+                &execution->values, &outcome->temp) :
+            xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
+                &execution->values, hooks.control);
+    }
     if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_OUTPUT)
         outcome->status = XR_RBC_OUTPUT_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TYPED_PANIC)
@@ -1458,6 +1479,13 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution) {
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
     const XrtHostExecutionControl *control) {
     return rbc_execution_run(execution, (XrRbcRunHooks){.control=control});
+}
+
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *execution, const XrtHostLoop *loop,
+    XrtSynchronousRoot run_host, void *context, bool receives_temp) {
+    if (!loop || !loop->post || !loop->quit || !run_host) return NULL;
+    XrRbcHostedRoot host = {.execution=execution,.loop=*loop,.run_host=run_host,.context=context};
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host,.receives_temp=receives_temp});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *execution) {

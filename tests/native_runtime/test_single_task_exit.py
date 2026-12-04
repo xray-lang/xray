@@ -21,6 +21,11 @@ def main():
     )
     assert (result.returncode, result.stdout, result.stderr) == (1, "", expected), result
 
+    result = subprocess.run([sys.argv[1], "--main-callback-wrong-thread"], capture_output=True, text=True, timeout=10)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        1, "", "[Fatal] main callback onChange called outside its main thread\n",
+    ), result
+
 
 if __name__ == "__main__":
     main()

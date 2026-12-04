@@ -69,6 +69,7 @@
     "test_lir_cli_host_environment",
     "test_lir_host_stat_control",
     "test_lir_host_remove_control",
+    "test_lir_host_loop",
     "test_lir_cli_string_slice",
     "test_lir_cli_string_index_of",
     "test_lir_cli_f64_try_parse",

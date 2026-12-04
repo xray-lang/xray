@@ -32,6 +32,11 @@ XR_FUNC XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *);
  * chain remains intact, and outstanding allocations abort before owners drop. */
 XR_FUNC XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *);
 
+/* Borrow a frame-chain boundary while the current stack owns the Root.
+ * A callback can retire the frames above it after a caught failure. */
+XR_FUNC XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *);
+XR_FUNC XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *, XrtManagedFrame *boundary);
+
 /* A short native transaction, not a language borrowing permission. The actual
  * Root registers this handle's address and both stable fields. Copying the
  * handle does not copy that registration. Every callback returns normally. */

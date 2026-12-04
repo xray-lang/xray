@@ -14,10 +14,20 @@
 
 static void main_host_offer(XrtBlockingPool *pool) {
     XrtSingleScheduler *s = pool->execution.tasks;
-    if (blocking_demand(s) && !blocking_ensure_monitor(pool)) s->fault = XRT_MANAGED_OOM;
+    if (!pool->host->failure.pending && blocking_demand(s) && !blocking_ensure_monitor(pool))
+        s->fault = XRT_MANAGED_OOM;
     blocking_offer(pool,0);
-    xr_cond_broadcast(&pool->change);
+    blocking_notify_all(pool);
     blocking_host_post(pool);
+}
+
+static void main_park_failure(XrtMainFailure *slot, XrtExecutionFailure *owned) {
+    if (slot->pending) xrt_execution_failure_drop(owned);
+    else {
+        slot->error = *owned;
+        slot->pending = true;
+        *owned = (XrtExecutionFailure){0};
+    }
 }
 
 XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
@@ -59,6 +69,7 @@ static void main_host_dispatch(void *context) {
 
 typedef struct XrtMainDrain {
     XrtSingleScheduler *scheduler;
+    const XrtMainHost *host;
     uint64_t start, budget;
 } XrtMainDrain;
 
@@ -67,7 +78,7 @@ static void main_host_drive(void *context) {
     XrtSingleScheduler *s = drain->scheduler;
     main_host_raise(s);
     s->driving = true;
-    while (s->main_first && s->fault == XRT_MANAGED_OK && !s->unobserved) {
+    while (s->main_first && s->fault == XRT_MANAGED_OK && !s->unobserved && !drain->host->failure.pending) {
         XrtExecutionFailure failure = {0};
         if (!xrt_execution_task_guard(main_host_dispatch,s,&failure) && !task_caught(s,&failure))
             xrt_execution_rethrow_take(&failure);
@@ -76,7 +87,7 @@ static void main_host_drive(void *context) {
         if (!drain->start || now < drain->start || now - drain->start >= drain->budget) break;
     }
     s->driving = false;
-    main_host_raise(s);
+    if (!drain->host->failure.pending) main_host_raise(s);
 }
 
 XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
@@ -99,7 +110,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     if (!blocking_host_ready(pool)) {
         if (host->waiting) {
             host->waiting = false;
-            xr_cond_broadcast(&pool->change);
+            blocking_notify_all(pool);
         }
         xr_mutex_unlock(&pool->lock);
         return false;
@@ -110,12 +121,15 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     blocking_acquire(&turn);
     xr_mutex_unlock(&pool->lock);
 
-    XrtMainDrain drain = {s,xr_time_monotonic_ns(),budget_ns};
-    bool completed = xrt_execution_task_guard(main_host_drive,&drain,&host->failure);
+    XrtMainDrain drain = {s,host,xr_time_monotonic_ns(),budget_ns};
+    XrtExecutionFailure failure = {0};
+    if (!host->failure.pending && !xrt_execution_task_guard(main_host_drive,&drain,&failure))
+        main_park_failure(&host->failure,&failure);
     s->driving = false;
     blocking_clear_turn_frames(s);
 
     xr_mutex_lock(&pool->lock);
+    bool completed = !host->failure.pending;
     bool remains = completed && s->main_first;
     /* The drain already retired its frame chain. There is no stopped turn
      * to register when handing the lease back to the foreign loop. */
@@ -128,7 +142,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     if (completed) main_host_offer(pool);
     else {
         pool->offered = false;
-        xr_cond_broadcast(&pool->change);
+        blocking_notify_all(pool);
     }
     xr_mutex_unlock(&pool->lock);
     if (!completed) {
@@ -156,10 +170,9 @@ XRAY_API void xrt_main_uninstall(void) {
     blocking_acquire(&host->driver);
     xr_mutex_unlock(&pool->lock);
 
-    bool failed = host->quitting;
-    XrtExecutionFailure failure = host->failure;
+    XrtMainFailure failure = host->failure;
     xrt_managed_metadata_free(s->billing,host,sizeof(*host));
-    if (failed) xrt_execution_rethrow_take(&failure);
+    if (failure.pending) xrt_execution_rethrow_take(&failure.error);
     main_host_raise(s);
 }
 

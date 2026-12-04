@@ -14,6 +14,7 @@
 #include "lir/xlir_test_plan.h"
 #define TEST_ROLE_SESSION_CLOSE_CONTROL 1
 #include "../lir/test_role_session_selection.h"
+#include "../lir/lir_host_loop_fixture.h"
 #include "vm/register/xrbc_lir.h"
 #include "lir_vm_result_report.h"
 #include <stdio.h>
@@ -194,6 +195,7 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
 
 int main(int argc, char **argv) {
     bool twice = false, optimize = false, test_plan = false, retry_first = false, defer_close = false;
+    bool hosted = false;
     SessionRequestMode mode = SESSION_REQUEST_NONE;
     bool valid = argc >= 2 && argc <= 8;
     const char *stdlib = NULL, *test_name = NULL, *session_name = NULL;
@@ -203,6 +205,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
         else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
         else if (!strcmp(argv[i], "--test-plan") && !test_plan) test_plan = true;
+        else if (!strcmp(argv[i], "--hosted") && !hosted) hosted = true;
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
         else if (!strcmp(argv[i], "--retry-first") && !retry_first) retry_first = true;
@@ -213,10 +216,11 @@ int main(int argc, char **argv) {
         } else valid = false;
     }
     if (!valid || (test_plan && test_name) || (session_name && (test_plan || test_name || twice)) ||
+        (hosted && (test_plan || test_name || session_name || twice)) ||
         ((retry_first || defer_close || mode != SESSION_REQUEST_NONE) && !session_name) ||
         (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
-            "[--test NAME | --test-plan | --test-session NAME [--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
+            "[--hosted | --test NAME | --test-plan | --test-session NAME [--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
         return 2;
     }
     XrRbcProgram *program = NULL;
@@ -227,19 +231,42 @@ int main(int argc, char **argv) {
     if (session && mode != SESSION_REQUEST_NONE) return run_controlled_action(session, action_count, mode);
     if (session) return run_test_session(session, action_count, retry_first, defer_close);
     if (!program) return 1;
+    const bool receives_temp = hosted && xr_rbc_program_receives_text_result(program);
     int result = 0;
     for (unsigned i = 0; i < (twice ? 2u : 1u) && !result; ++i) {
         XrRbcExecution *execution = NULL;
         XrRbcStatus status = xr_rbc_program_prepare(program, NULL, 0, &execution);
-        XrRbcOutcome *outcome = status == XR_RBC_OK ? xr_rbc_execution_run(execution) : NULL;
+        XrRbcOutcome *outcome = NULL;
+        LirHostLoopFixture host = {0};
+        if (status == XR_RBC_OK && hosted) {
+            const XrtHostLoop loop = host_loop_fixture(&host);
+            outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, receives_temp);
+        } else if (status == XR_RBC_OK) {
+            outcome = xr_rbc_execution_run(execution);
+        }
         if (status == XR_RBC_OK) status = xr_rbc_outcome_status(outcome);
-        xr_rbc_execution_free(&execution);
+        XrOsIoStatus retired = xr_rbc_execution_free(&execution);
         if (i + 1 == (twice ? 2u : 1u)) {
             xr_rbc_program_destroy(program);
             program = NULL;
         }
-        result = (test_name || test_plan) && report_test_failure(outcome) ? 1 : lir_vm_result_report(outcome, status);
+        if (hosted && status == XR_RBC_TEMP_FAILURE) {
+            XrtTempFailure temp = {0};
+            const XrtSourceLocation *source = xr_rbc_outcome_temp_location(outcome);
+            if (xr_rbc_outcome_take_temp(outcome, &temp)) {
+                xrt_temp_failure_report(source);
+                xr_rbc_outcome_free(&outcome);
+                /* The process owns the unresolved rollback until exit. */
+                _Exit(1);
+            }
+        }
+        result = (test_name || test_plan || hosted) && report_test_failure(outcome) ? 1 :
+            lir_vm_result_report(outcome, status);
         xr_rbc_outcome_free(&outcome);
+        if (hosted && retired != XR_OS_IO_OK) {
+            fputs("hosted execution did not retire\n", stderr);
+            result = 2;
+        }
     }
     xr_rbc_program_destroy(program);
     return result;

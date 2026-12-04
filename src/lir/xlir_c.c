@@ -2122,6 +2122,37 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     }
     c_text(c, "}\n\n");
 }
+
+static void c_hosted_entry(LirC *c, XrLirType result) {
+    bool has_result = result != XR_LIR_UNIT;
+    bool managed_result = c_managed_leaf(result);
+    const char *type = managed_result ? "XrtManagedHeader *" : c_type(c, result);
+    c_text(c, "\ntypedef struct XrlHostedEntry {\n"
+        "    XrtHostLoop loop;\n"
+        "    XrtSynchronousRoot run_host;\n"
+        "    void *context;\n");
+    if (has_result) c_format(c, "    %s result;\n", type);
+    c_text(c, "} XrlHostedEntry;\n\n");
+    c_text(c, c->state ? "static void xrl_hosted_invoke(void *context, XrtModuleState *state) {\n" :
+        "static void xrl_hosted_invoke(void *context) {\n");
+    c_text(c, "    XrlHostedEntry *host = context;\n");
+    if (managed_result) c_text(c, "    xrt_standalone_guard_result(&host->result);\n");
+    c_format(c, "    xrl_invoke(%s%s);\n", has_result ? "&host->result" : "NULL", c->state ? ", state" : "");
+    c_text(c, "    xrt_main_install(&host->loop);\n"
+        "    host->run_host(host->context);\n"
+        "    xrt_main_uninstall();\n"
+        "}\n\n");
+    c_format(c, "%s xray_lir_entry_hosted(const XrtHostLoop *loop, XrtSynchronousRoot run_host, void *context) {\n", type);
+    c_text(c, "    if (!loop || !loop->post || !loop->quit || !run_host) abort();\n"
+        "    XrlHostedEntry host = {.loop=*loop, .run_host=run_host, .context=context};\n");
+    const char *runner = c->state ?
+        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
+        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "");
+    if (has_result) c_text(c, "    return host.result;\n");
+    c_text(c, "}\n");
+}
 /* Compiler target macros belong to the emitted target, not this host.
  * The selected binary64 closure must fail before unsupported C can execute. */
 static void c_preamble(LirC *c) {
@@ -2381,13 +2412,15 @@ static bool c_export_symbol_valid(const char *symbol) {
             return false;
     return true;
 }
+typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED } LirCRootKind;
+
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
-    XrLirCDiagnostic *diagnostic, bool standalone, const XrLirFunction *actions, uint32_t action_count,
+    XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
     const char *export_symbol) {
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .export_symbol = export_symbol};
+        .test_action_count = action_count, .export_symbol = export_symbol, .runtime = root_kind == LIR_C_HOSTED};
     if (export_symbol && !c_export_symbol_valid(export_symbol)) {
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "scalar export requires a valid standard library C symbol");
         return c.status;
@@ -2486,6 +2519,8 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK)
         c_admit(&c);
     if (c.status == XR_LIR_C_OK) c_task_calls(&c);
+    if (c.status == XR_LIR_C_OK && c_task_step(&c, request->entry.id))
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
     if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
     if (c.status == XR_LIR_C_OK)
@@ -2493,9 +2528,13 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (export_symbol && (c.runtime || c.runtime_header || c.state || c.callables ||
             c.value_image || c.value_types))
         c_error(&c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_HOSTED)
+        c_text(&c, "#include <stdlib.h>\n");
     if (c.status == XR_LIR_C_OK)
         c_emit(&c, entry.result);
-    if (c.status == XR_LIR_C_OK && standalone) {
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_HOSTED)
+        c_hosted_entry(&c, entry.result);
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_STANDALONE) {
         /* A program built by `xray build` owns no resource profile, so it
          * refuses the product options instead of silently running without
          * them. Exit codes follow the CLI model: 3 unavailable, 2 usage. The
@@ -2573,12 +2612,17 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
 
 XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, false, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, true, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL);
+}
+
+XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
+    XrLirCDiagnostic *diagnostic) {
+    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
@@ -2589,10 +2633,10 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "test session requires an action");
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, false, actions, count, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_scalar_export(const XrLirCRequest *request,
     const char *symbol, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, false, NULL, 0, symbol ? symbol : "");
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "");
 }

@@ -157,9 +157,10 @@ typedef struct MetadataRetirement {
     XrtValueRoot *root;
     XrtBillingOwner *billing;
     XrOsFileMetadataOwner *metadata;
+    XrtManagedHeader *result, *witness;
     size_t cold_bytes;
     unsigned visits, closes;
-    bool fail_guest;
+    bool fail_guest, guard_result;
 } MetadataRetirement;
 
 static MetadataRetirement *metadata_retirement;
@@ -177,6 +178,12 @@ static void metadata_root(void *context) {
     managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
     managed_require(xrt_string_backing_create(frame, 0, types, "live", 4, 0));
     CHECK(xrt_billing_owner_stats(call->billing).bytes > call->cold_bytes);
+    if (call->guard_result) {
+        xrt_standalone_guard_result(&call->result);
+        managed_require(xrt_managed_slot_take(frame, 0, &call->result));
+        CHECK(xrt_managed_retain(call->result));
+        call->witness = call->result;
+    }
     call->metadata->handle = 17; /* Token used only with the injected closer. */
     if (call->fail_guest) xrt_value_failure(XR_XIR_VALUE_BAD_UTF8, 1);
 }
@@ -184,7 +191,12 @@ static void metadata_root(void *context) {
 static XrOsIoStatus metadata_close(XrOsFileMetadataOwner *owner) {
     MetadataRetirement *call = metadata_retirement;
     CHECK(call && call->visits == 1 && owner == call->metadata && owner->handle == 17);
-    CHECK(xrt_billing_owner_stats(call->billing).bytes == call->cold_bytes);
+    if (call->result) {
+        CHECK(!call->closes && call->result == call->witness &&
+            xr_signed_rc_read(&call->witness->references) == 2);
+    } else {
+        CHECK(xrt_billing_owner_stats(call->billing).bytes == call->cold_bytes);
+    }
     CHECK(xrt_value_root_drain(call->root) == XR_OS_IO_BAD_ARGUMENT);
     if (++call->closes <= 2) return XR_OS_IO_IO;
     owner->handle = 0;
@@ -203,15 +215,20 @@ static void implicit_metadata_root(void *context) {
 static void managed_metadata_retirement(void) {
     XrtLocationOwner *where = locations("metadata-close.xr");
     XrtValueRoot *previous = xrt_value_root_active();
-    for (unsigned fail_guest = 0; fail_guest < 2; ++fail_guest) {
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
         XrtValueRoot root = {.byte_limit=1024 * 1024};
-        MetadataRetirement call = {.root=&root, .fail_guest=fail_guest != 0};
+        MetadataRetirement call = {.root=&root, .fail_guest=(scenario & 1) != 0, .guard_result=(scenario & 2) != 0};
         XrtExecutionFailure failure = {0};
         metadata_retirement = &call;
         CHECK(xrt_run_embedded_owned_with_metadata_close(where, &failure, metadata_root, &call, &root, metadata_close) ==
             XRT_EXECUTION_FAILURE);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == fail_guest);
-        CHECK(failure.detail.value.status == (fail_guest ? XR_XIR_VALUE_BAD_UTF8 : XR_XIR_VALUE_IO));
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == (uint32_t)call.fail_guest);
+        CHECK(failure.detail.value.status == (call.fail_guest ? XR_XIR_VALUE_BAD_UTF8 : XR_XIR_VALUE_IO));
+        if (call.guard_result) {
+            CHECK(!call.result && xr_signed_rc_read(&call.witness->references) == 1);
+            xrt_managed_drop(call.witness);
+            call.witness = NULL;
+        }
         unsigned char original_failure[sizeof(failure)];
         memcpy(original_failure, &failure, sizeof(failure));
         CHECK(call.closes == 1 && call.metadata->handle == 17 && !xrt_value_root_empty(&root));
