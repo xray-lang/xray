@@ -14,6 +14,7 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 #include "shared/xr_value_format_core.h"
+#include "os/os_thread.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -139,9 +140,14 @@ XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failu
     _Exit(74);
 }
 
+/* Tasks on different threads print whole records: a text and its newline are
+ * never split by another record. */
+static xr_mutex_t print_lock = XR_MUTEX_INITIALIZER;
+
 static void print_record(const char *bytes, size_t length, bool append_newline, uint32_t source_id) {
     XrtStdoutBinding binding = stdout_binding;
     if (binding.guard) binding.guard(binding.context, true);
+    xr_mutex_lock(&print_lock);
     /* Flush preceding CRT output before bypassing newline translation. */
     XrtIoResult result = xrt_io_flush_stdout();
     XrtOutputOperation operation = XRT_OUTPUT_FLUSH;
@@ -150,6 +156,7 @@ static void print_record(const char *bytes, size_t length, bool append_newline, 
         result = xrt_io_write(1, bytes, length);
         if (!result.failed && append_newline) result = xrt_io_write(1, "\n", 1);
     }
+    xr_mutex_unlock(&print_lock);
     if (binding.guard) binding.guard(binding.context, false);
     if (result.failed) xrt_end_execution(result, operation, source_id);
 }
