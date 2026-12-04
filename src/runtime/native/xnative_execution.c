@@ -693,7 +693,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
             XrtManagedStatus drained=xrt_sched_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
         }
-        if (tasks->live) xrt_sched_report_shutdown(tasks);
+        if (xrt_sched_live(tasks)) xrt_sched_report_shutdown(tasks);
         result = XRT_EXECUTION_COMPLETED;
     } else {
         landing_restore(tasks,0);

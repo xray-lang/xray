@@ -58,7 +58,7 @@ static XrtTaskStep chain(const int64_t *args,uint32_t count) {
 static void basic(void *context) {
     (void)context;
     XrtScheduler *s=xrt_execution_tasks();
-    CHECK(s && !s->live && !s->billing);
+    CHECK(s && !xrt_sched_live(s) && !s->billing);
     int64_t arg=42;
     XrtTaskHandle first=xrt_native_task_spawn(scalar,&arg,1,1);
     xrt_native_task_retain(first,1);
@@ -73,7 +73,7 @@ static void basic(void *context) {
     CHECK(xrt_native_task_await(first,1).value==42 && runs==2);
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(s->live==0 && !xrt_sched_suspensions(s) && !s->frames);
+    CHECK(xrt_sched_live(s)==0 && !xrt_sched_suspensions(s) && !s->frames);
     XrtTaskHandle failed=xrt_native_task_spawn(error,NULL,0,1);
     for (unsigned i=0;i<2;++i) {
         r=xrt_native_task_await(failed,1);
@@ -89,11 +89,11 @@ static void basic(void *context) {
     xrt_native_task_release(root,1);
     depth=5;
     CHECK(xrt_native_task_drive_step(chain(&depth,1),1).value==22);
-    CHECK(!s->live && !s->frames);
+    CHECK(!xrt_sched_live(s) && !s->frames);
     /* A queued task keeps running when its last external owner goes away. */
     XrtTaskHandle detached=xrt_native_task_spawn(scalar,&arg,1,1);
     xrt_native_task_release(detached,1);
-    CHECK(s->live==1 && runs==2);
+    CHECK(xrt_sched_live(s)==1 && runs==2);
 }
 static void panic_task(void *context) {
     (void)context;
@@ -139,7 +139,7 @@ static void fanout(void *context) {
     xrt_native_task_release(a,1);
     xrt_native_task_release(b,1);
     xrt_native_task_release(shared.child,1);
-    CHECK(!s->live);
+    CHECK(!xrt_sched_live(s));
 }
 static XrtTaskStep resolver(void *context,uint32_t worker_id,const int64_t *args,uint32_t count) {
     (void)worker_id;
@@ -180,13 +180,13 @@ static void promise_fanout(void *context) {
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
     xrt_native_task_release(signal,1);
-    CHECK(!s->live && !s->frames);
+    CHECK(!xrt_sched_live(s) && !s->frames);
     /* Reuse charges the same budget as a fresh event. A released handle is
      * dead even when a new record occupies the same allocation. */
     XrtBillingStats idle = xrt_billing_owner_stats(s->billing);
     XrtTaskHandle next = 0;
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(xrt_sched_promise(s,&next)==XRT_MANAGED_OOM && !next && !s->live);
+    CHECK(xrt_sched_promise(s,&next)==XRT_MANAGED_OOM && !next && !xrt_sched_live(s));
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     CHECK(xrt_sched_promise(s,&next)==XRT_MANAGED_OK && next);
     CHECK(xrt_sched_resolve(s,next,(XrtTaskResult){.value=42})==XRT_MANAGED_OK);
@@ -202,7 +202,7 @@ static void promise_fanout(void *context) {
     CHECK(xrt_native_task_await(first,1).value==91);
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(!s->live);
+    CHECK(!xrt_sched_live(s));
     CHECK(xrt_sched_resolve(s,abandoned,(XrtTaskResult){0})==XRT_MANAGED_ARGUMENT);
 }
 static XrtTaskResult cancelled(const int64_t *args,uint32_t count) {
@@ -253,7 +253,7 @@ static void array_result_promise(void *context) {
     xrt_native_task_release(promise, 1);
     CHECK(xr_signed_rc_read(&observed.managed->references) == (context ? -2 : 2));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    CHECK(!scheduler->live);
+    CHECK(!xrt_sched_live(scheduler));
 }
 static XrtTaskResult all_publication_value(const int64_t *arguments, uint32_t count) {
     CHECK(count == 1);
@@ -282,7 +282,7 @@ static void all_result_publication(void *context) {
     /* The last input's runner resolves the group before its own run ends:
      * the records retire once every runner has settled. */
     CHECK(xrt_sched_drain(scheduler) == XRT_MANAGED_OK);
-    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !scheduler->live);
+    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !xrt_sched_live(scheduler));
 }
 static void string_task_array_owners(void *context) {
     (void)context;
@@ -311,7 +311,7 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_retain(a.string));
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(xrt_execution_tasks()->live == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
+    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
     xrt_managed_drop(a.string);
 }
 typedef struct StringObserver {
@@ -441,9 +441,11 @@ static void deny_alloc(void *context) {
 /* A group (first or all) observes its pending inputs through watch nodes on
  * the inputs themselves; none remain once every group has settled. */
 static bool watched(XrtScheduler *s) {
-    for (unsigned i=0; i<XRT_LIVE_SHARDS; ++i)
-        for (XrtTask *t=s->live_shards[i].first; t; t=t->live_next)
-            if (t->watches) return true;
+    for (XrtTaskSlab *slab=atomic_load(&s->slabs); slab; slab=slab->next)
+        for (uint32_t at=0; at<XRT_TASK_SLAB_RECORDS; ++at) {
+            XrtTask *t=xrt_task_slab_record(slab,at);
+            if (atomic_load(&t->state)!=TASK_FREE && t->watches) return true;
+        }
     return false;
 }
 #include "single_task_first_cases.h"
@@ -535,7 +537,7 @@ static void ordinary_worker_resume(void *unused) {
     xrt_native_task_release(id,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!s->live && !s->frames);
+    CHECK(!xrt_sched_live(s) && !s->frames);
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
@@ -583,7 +585,7 @@ static void ordinary_frame_root_failure(void *context) {
     xrt_native_task_release(task,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!s->live && !s->frames);
+    CHECK(!xrt_sched_live(s) && !s->frames);
     CHECK(xrt_managed_frame_leave(probe.entry,frame) == XRT_MANAGED_OK);
 }
 

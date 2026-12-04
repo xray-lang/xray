@@ -651,6 +651,14 @@ XR_FUNCDEF void xrt_metadata_park(XrtBillingOwner *owner, size_t bytes) {
 XR_FUNCDEF XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *owner, size_t bytes) {
     return billing_reserve(owner, bytes);
 }
+XR_FUNCDEF XrtManagedStatus xrt_metadata_parked_allocate(XrtBillingOwner *owner, size_t bytes, void **empty) {
+    if (!owner || !bytes || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
+    void *memory = owner->allocator.allocate(owner->allocator.context, bytes);
+    if (!memory) return XRT_MANAGED_OOM;
+    *empty = memory;
+    return XRT_MANAGED_OK;
+}
 XR_FUNCDEF void xrt_metadata_parked_free_aligned(XrtBillingOwner *owner, void *memory, size_t bytes,
     size_t alignment) {
     if (alignment <= alignof(XrMaxAlignment)) {

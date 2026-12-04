@@ -42,7 +42,7 @@ static void task_array_first(void *context) {
     xrt_native_task_release(later,1);
     xrt_native_task_release(race,1);
     xrt_native_task_release(second,1);
-    CHECK(!s->live && !watched(s));
+    CHECK(!xrt_sched_live(s) && !watched(s));
 }
 
 /* Give the task its single real owner, but prevent the aggregate from taking
@@ -85,7 +85,7 @@ static void first_copy_failure(void *unused) {
     xrt_native_task_release(race,1);
     xrt_native_task_release(inputs[0],1);
     xrt_native_task_release(inputs[1],1);
-    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !s->live);
+    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !xrt_sched_live(s));
 }
 static XrtTaskStep pass_gate(void *borrowed, XrtTaskResult ready) {
     (void)borrowed;
@@ -142,5 +142,5 @@ static void first_cancel_waiter(void *second_waiter) {
     xrt_native_task_release(marker,1);
     xrt_native_task_release(waiter,1);
     xrt_native_task_release(race,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live && !watched(s));
+    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s) && !watched(s));
 }

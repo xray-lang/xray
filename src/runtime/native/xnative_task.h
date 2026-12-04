@@ -50,11 +50,6 @@ typedef struct XrtBlockingLimits {
 } XrtBlockingLimits;
 /* One owner per execution. Zero-init with .values pointing at its live root,
  * dispose before the root drains. No allocation is needed in scheduler NONE. */
-#define XRT_LIVE_SHARDS 16u
-typedef struct XrtLiveShard {
-    _Atomic(bool) locked;
-    XrtTask *first, *last;
-} XrtLiveShard;
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
@@ -63,12 +58,15 @@ struct XrtScheduler {
      * without. */
     XrtTimerWheel *_Atomic timers;
     XrtTimerClock timer_clock;
-    /* Every task record that has not been destroyed, linked through
-     * live_next and live_previous in the shard its number picks, under that
-     * shard's lock, so runners that create and retire tasks rarely meet.
-     * live counts them all. */
-    XrtLiveShard live_shards[XRT_LIVE_SHARDS];
-    _Atomic(size_t) live;
+    /* The slabs of every task record the scheduler made, newest first; they
+     * stay until the scheduler is disposed. A finished task's record rests
+     * in the cache of the processor that retired it, or in free_records, and
+     * serves the next task. records_locked guards adding a slab,
+     * free_records and both counts. */
+    struct XrtTaskSlab *_Atomic slabs;
+    _Atomic(bool) records_locked;
+    XrtTask *free_records;
+    size_t record_count, free_count;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
     XrtTaskScope *scopes;
@@ -96,6 +94,9 @@ struct XrtScheduler {
      * it took over, below which its failures never unwind. */
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
+    /* The root continuation while it holds the root's step: the exhaustion
+     * report counts it as the root, not among the tasks waiting. */
+    struct XrtTask *_Atomic root_task;
     /* The revocation of the root's latest private registration, which a
      * root continuation takes over with it. */
     XrtParkRevoke root_revoke;
@@ -114,7 +115,7 @@ struct XrtScheduler {
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
-    XrtMetadataSpare event_record, channel_promise;
+    XrtMetadataSpare channel_promise;
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;
@@ -245,6 +246,8 @@ typedef struct XrtTaskPark {
 XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
 /* How many times tasks and the root suspended, for tests. */
 XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *);
+/* Tasks whose records are in use: running, waiting, or held by a handle. */
+XR_FUNC size_t xrt_sched_live(XrtScheduler *);
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
