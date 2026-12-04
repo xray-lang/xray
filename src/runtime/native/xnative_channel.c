@@ -35,8 +35,7 @@ typedef struct ChannelQueue {
     void *rows;
     size_t stride, alignment, bytes;
     uint32_t capacity;
-    /* An i64 element has no owners and transfers as its eight bytes. */
-    bool i64;
+    XrtValueKind element_kind;
 } ChannelQueue;
 
 typedef struct ChannelEndpoint {
@@ -134,16 +133,16 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
     if ((kind != XRT_VALUE_SENDER_I64 && kind != XRT_VALUE_RECEIVER_I64) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
     const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
-    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue && end->queue->i64 ? end->queue->element : NULL;
+    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
+        end->queue->element_kind == XRT_VALUE_I64 ? end->queue->element : NULL;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
     if ((kind != XRT_VALUE_SENDER_STRING && kind != XRT_VALUE_RECEIVER_STRING) ||
         !xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
     const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
-    XrtValuePlanSpec spec;
     if (end->sender != (kind == XRT_VALUE_SENDER_STRING) || !end->queue ||
-        xrt_value_plan_view(end->queue->element,&spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_STRING) return NULL;
+        end->queue->element_kind != XRT_VALUE_STRING) return NULL;
     return end->queue->element;
 }
 
@@ -219,7 +218,7 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelQueue *q = memory;
     *q = (ChannelQueue){.billing = types->billing, .element = element, .rows = rows,
         .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity},
-        .i64 = shape.kind == XRT_VALUE_I64};
+        .element_kind = shape.kind};
     atomic_init(&q->ends, 2);
     atomic_init(&q->locked, false);
     ChannelEndpoint *tx = (ChannelEndpoint *)pair.sender;
@@ -265,12 +264,12 @@ static void wait_complete_all_locked(ChannelWaitList *list, XrtChannelResult res
     while (list->head) wait_finish_locked(list, list->head, result, notify);
 }
 static XrtManagedStatus queue_copy(const ChannelQueue *q, const void *source, void *empty) {
-    if (!q->i64) return xrt_value_copy_empty(q->element, source, empty);
+    if (q->element_kind != XRT_VALUE_I64) return xrt_value_copy_empty(q->element, source, empty);
     memcpy(empty, source, sizeof(int64_t));
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *empty) {
-    if (!q->i64) return xrt_value_move_empty(q->element, source, empty);
+    if (q->element_kind != XRT_VALUE_I64) return xrt_value_move_empty(q->element, source, empty);
     memcpy(empty, source, sizeof(int64_t));
     memset(source, 0, sizeof(int64_t));
     return XRT_MANAGED_OK;

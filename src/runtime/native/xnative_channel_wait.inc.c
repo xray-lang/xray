@@ -266,7 +266,7 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *w, int64_t *v
     /* The endpoint was admitted when this waiter was created and the waiter
      * owns it, so only the element still needs its i64 check. */
     ChannelEndpoint *end = w->endpoint;
-    if (!end->queue || !end->queue->i64) return XRT_MANAGED_ARGUMENT;
+    if (!end->queue || end->queue->element_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
     *sending = end->sender;
     return xrt_channel_wait_take(w, end->queue->element, value, ready, result);
 }
@@ -374,7 +374,7 @@ static ChannelEndpoint *channel_i64_admitted(XrtSingleScheduler *s, XrtManagedHe
     const XrtChannelI64Wait *wait, uint32_t source) {
     if (!channel_i64_wait_empty(wait)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     ChannelEndpoint *end = channel_endpoint(endpoint);
-    if (!s || !end || end->sender != sending || !end->queue || !end->queue->i64)
+    if (!s || !end || end->sender != sending || !end->queue || end->queue->element_kind != XRT_VALUE_I64)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     return end;
 }
@@ -400,7 +400,7 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtSingleScheduler *s
     bool sending, int64_t value, XrtChannelI64Wait *empty, bool checkpoint) {
     ChannelEndpoint *end = (ChannelEndpoint *)endpoint;
     if (XR_UNLIKELY(!s || !channel_i64_wait_empty(empty) || !xrt_managed_layout_known(endpoint, &channel_end_spec) || end->sender != sending ||
-        !end->queue || !end->queue->i64 || (checkpoint && xrt_single_cancel_due(s))))
+        !end->queue || end->queue->element_kind != XRT_VALUE_I64 || (checkpoint && xrt_single_cancel_due(s))))
         return (ChannelI64Begun){.step=CHANNEL_I64_ADMIT};
     ChannelQueue *q = end->queue;
     XrtChannelWait *peer = NULL;
