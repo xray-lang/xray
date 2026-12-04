@@ -31,13 +31,16 @@ fn publishReply(phase: Atomic<i64>) -> i64 {
     return 2
 }
 
+// Tasks have no start order, so the publisher starts only once the bridge
+// has finished. The waiter keeps spinning on its own worker meanwhile: the
+// ordinary task must still run while an Atomic job holds a worker.
 fn run() {
     const phase = Atomic(0)
     const waiter = go waitForReply(phase, 8000000)
     const bridge = go passBridge(phase, 8000000)
+    const crossed = await bridge
     const publisher = go publishReply(phase)
     const waiting = await waiter
-    const crossed = await bridge
     const published = await publisher
     print(waiting + crossed + published)
 }

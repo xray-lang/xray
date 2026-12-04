@@ -1,5 +1,4 @@
 fn divide(value: i64) -> i64 {
-    print(value)
     return 12 / value
 }
 
