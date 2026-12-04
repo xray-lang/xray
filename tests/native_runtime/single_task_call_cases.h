@@ -83,7 +83,7 @@ static void direct_calls(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(s->live == 1 && !resumes && !released);
     CHECK(xrt_native_task_drive_step(step, 1).value == 18 + (int64_t)depth);
-    CHECK(resumes == depth && released == depth && s->suspensions == 1 && !s->frames && !s->live);
+    CHECK(resumes == depth && released == depth && xrt_sched_suspensions(s) == 1 && !s->frames && !s->live);
     for (unsigned pass = 0; pass < 2; ++pass) {
         NestedCalls calls = {.throws=pass != 0};
         XrtTaskHandle task = 0;
@@ -124,4 +124,75 @@ static void direct_calls(void *context) {
         step = save_call(step, return_through_caller, i, &resumes, &released);
     step.drop_frame(step.frame);
     CHECK(!resumes && released == 20 && !s->frames);
+}
+
+/* A private registration and a cancellation that claims it after its event
+ * completed it but before that event's wakeup arrived. The revocation reports
+ * that it ended nothing, so the task waits for the event's wakeup and resumes
+ * with its outcome, and the request stays pending; a revocation that does end
+ * the registration resumes the task to its cancellation. */
+typedef struct ParkProbe {
+    XrtTaskHandle task, controller;
+    XrtTaskPark park;
+    bool completed;
+    unsigned revokes;
+    XrtTaskResult seen;
+} ParkProbe;
+static bool park_probe_revoke(void *context) {
+    ParkProbe *probe = context;
+    ++probe->revokes;
+    if (probe->completed) return false;
+    xrt_sched_unpark(xrt_execution_tasks(), probe->park);
+    return true;
+}
+static XrtTaskStep park_probe_resume(void *frame, XrtTaskResult input) {
+    ParkProbe *probe = frame;
+    probe->seen = input;
+    return (XrtTaskStep){.result={.value=input.kind == XRT_TASK_CANCELLED ? -1 : 7}};
+}
+static void park_probe_drop(void *frame) {
+    (void)frame;
+}
+static XrtTaskStep park_probe_control(void *context, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker; (void)args; (void)count;
+    ParkProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtTask *parked = probe->task;
+    /* With one worker the parker has ended its step; with more, it soon will. */
+    while (xrt_park_phase(atomic_load_explicit(&parked->park, memory_order_acquire)) != XRT_PARK_PARKED) {}
+    CHECK(xrt_sched_cancel(s, probe->task, 1) == XRT_MANAGED_OK && probe->revokes == 1);
+    if (probe->completed) {
+        CHECK(xrt_park_phase(atomic_load_explicit(&parked->park, memory_order_acquire)) == XRT_PARK_PARKED);
+        CHECK(atomic_load_explicit(&parked->state, memory_order_relaxed) == TASK_PARKED && !parked->cancel_resume);
+        xrt_sched_unpark(s, probe->park);
+    }
+    /* A repeated wakeup of the same registration changes nothing. */
+    xrt_sched_unpark(s, probe->park);
+    return (XrtTaskStep){.result={.value=0}};
+}
+static XrtTaskStep park_probe_start(void *context, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker; (void)args; (void)count;
+    ParkProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_spawn(s, park_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_park(s, park_probe_revoke, probe, &probe->park) == XRT_MANAGED_OK);
+    return (XrtTaskStep){.wait_for=XRT_TASK_PARKED, .resume=park_probe_resume, .frame=probe,
+        .drop_frame=park_probe_drop};
+}
+static void park_cancel_after_completion(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        ParkProbe probe = {.completed=pass == 0};
+        CHECK(xrt_sched_spawn(s, park_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
+        XrtTaskResult result = {0};
+        CHECK(xrt_sched_await(s, probe.task, &result) == XRT_MANAGED_OK);
+        CHECK(result.kind == XRT_TASK_VALUE && probe.revokes == 1);
+        if (probe.completed) CHECK(probe.seen.kind == XRT_TASK_VALUE && result.value == 7);
+        else CHECK(probe.seen.kind == XRT_TASK_CANCELLED && result.value == -1);
+        CHECK(xrt_sched_await(s, probe.controller, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
+        xrt_native_task_release(probe.controller, 1);
+        xrt_native_task_release(probe.task, 1);
+    }
+    CHECK(!s->live && !s->frames);
 }

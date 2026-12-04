@@ -72,6 +72,9 @@ typedef struct XrtMultiQueue {
 typedef struct XrtMultiProc {
     XrtMultiQueue queue;
     struct XrtMultiProc *next_free;
+    /* Suspensions counted while a thread held this processor; only the
+     * holder writes it. */
+    _Atomic(uint64_t) suspensions;
 } XrtMultiProc;
 
 typedef struct XrtMultiWorker {
@@ -729,6 +732,21 @@ XR_FUNC void xrt_multi_wake_root(XrtScheduler *s) {
     main_host_offer(s);
 }
 
+/* After a task became visible in a queue: a runner to come for it. */
+static void multi_published(XrtScheduler *s) {
+    XrtMultiRuntime *m = s->multi;
+    multi_wakep(s);
+    if (m->hold.solo) return;
+    /* With every processor busy, a long foreign call may be what holds the
+     * work up: let a deeply sleeping monitor look now. */
+    if (!atomic_load_explicit(&m->idle, memory_order_relaxed) &&
+        !atomic_load_explicit(&m->spinning, memory_order_relaxed) &&
+        !atomic_load_explicit(&m->free_count, memory_order_relaxed) &&
+        atomic_load_explicit(&m->monitor_deep, memory_order_relaxed) &&
+        atomic_exchange_explicit(&m->monitor_deep, false, memory_order_relaxed))
+        multi_signal(m, &m->monitor, false);
+}
+
 XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "a ready task is published under the scheduler lock");
@@ -752,16 +770,49 @@ XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     XrtMultiQueue *q = multi_own_queue(s);
     if (q && !atomic_load_explicit(&m->closing, memory_order_relaxed)) queue_put(s, q, t, next);
     else multi_share(s, t);
-    multi_wakep(s);
-    if (m->hold.solo) return;
-    /* With every processor busy, a long foreign call may be what holds the
-     * work up: let a deeply sleeping monitor look now. */
-    if (!atomic_load_explicit(&m->idle, memory_order_relaxed) &&
-        !atomic_load_explicit(&m->spinning, memory_order_relaxed) &&
-        !atomic_load_explicit(&m->free_count, memory_order_relaxed) &&
-        atomic_load_explicit(&m->monitor_deep, memory_order_relaxed) &&
-        atomic_exchange_explicit(&m->monitor_deep, false, memory_order_relaxed))
-        multi_signal(m, &m->monitor, false);
+    multi_published(s);
+}
+
+/* A woken task runs next on the runner that woke it. A runner holding a
+ * processor puts an ordinary task in its own slot without the scheduler
+ * lock; anything else goes through the locked enqueue. */
+static void multi_ready(XrtScheduler *s, XrtTask *t) {
+    XrtMultiRuntime *m = s->multi;
+    XrtMultiQueue *q = t->affinity_main ? NULL : multi_own_queue(s);
+    if (XR_LIKELY(q != NULL) && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
+        atomic_store_explicit(&t->state, TASK_QUEUED, memory_order_relaxed);
+        queue_put(s, q, t, true);
+        if (XR_LIKELY(m->hold.solo)) {
+            if (XR_UNLIKELY(atomic_load_explicit(&m->free_count, memory_order_relaxed))) multi_wakep(s);
+            return;
+        }
+        multi_published(s);
+        return;
+    }
+    xrt_multi_lock(m);
+    xrt_multi_enqueue(s, t, true);
+    xrt_multi_unlock(m);
+}
+
+/* Counts on the processor this thread holds; elsewhere the caller holds
+ * the scheduler lock. */
+static void multi_count_suspension(XrtScheduler *s) {
+    XrtMultiWorker *self = s->multi ? multi_runner(s) : NULL;
+    XrtMultiProc *p = self ? self->proc : NULL;
+    if (p) {
+        atomic_store_explicit(&p->suspensions, atomic_load_explicit(&p->suspensions, memory_order_relaxed) + 1u,
+            memory_order_relaxed);
+        return;
+    }
+    ++s->suspensions;
+}
+
+XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *s) {
+    uint64_t total = s->suspensions;
+    XrtMultiRuntime *m = s->multi;
+    for (unsigned at = 0; m && at < m->proc_count; ++at)
+        total += atomic_load_explicit(&m->procs[at].suspensions, memory_order_relaxed);
+    return total;
 }
 
 /* The runtime is the execution's own machinery, like its thread stacks:

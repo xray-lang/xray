@@ -39,6 +39,14 @@ static void sleep_cancel_wait(void *context) {
     if (operation->ready == XRT_TASK_PARKED) xrt_sched_unpark(operation->scheduler, operation->park);
 }
 
+/* Under the scheduler lock, under which the timer also fires. */
+static bool sleep_revoke(void *context) {
+    XrtSleepOperation *operation = context;
+    if (!xrt_sched_timer_cancel(&operation->timer,operation->generation)) return false;
+    xrt_sched_unpark(operation->scheduler, operation->park);
+    return true;
+}
+
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     if (!token || !token->operation) return;
     XrtSleepOperation *operation = token->operation;
@@ -46,9 +54,7 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     *token = (XrtSleepWait){0};
     xrt_sched_lock(scheduler);
     sleep_cancel_wait(operation);
-    if (operation->ready == XRT_TASK_PARKED) {
-        xrt_sched_park_drop(scheduler, operation->park);
-    } else if (!scheduler->disposing) {
+    if (operation->ready != XRT_TASK_PARKED && !scheduler->disposing) {
         xrt_sched_close_wait(scheduler,operation->ready);
         (void)xrt_sched_release(scheduler,operation->ready);
     }
@@ -92,7 +98,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     XrtSleepOperation *operation = storage;
     *operation = (XrtSleepOperation){.scheduler=scheduler, .ready=ready};
     if (direct) {
-        status = xrt_sched_park(scheduler, sleep_cancel_wait, operation, &operation->park);
+        status = xrt_sched_park(scheduler, sleep_revoke, operation, &operation->park);
         if (status != XRT_MANAGED_OK) {
             xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
             xrt_native_managed_failure(status, source);

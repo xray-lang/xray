@@ -77,7 +77,7 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
         x->stage = 1;
         return (XrtTaskStep){.wait_for=ready, .frame=frame, .drop_frame=frame_drop, .resume=receive_ready};
     }
-    CHECK(id == 2 && x->stage == 1 && scheduler->suspensions == 1);
+    CHECK(id == 2 && x->stage == 1 && xrt_sched_suspensions(scheduler) == 1);
     if (x->cancel) {
         OK(xrt_channel_close(x->pair.sender));
     } else if (x->send_select) {

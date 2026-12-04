@@ -1,0 +1,41 @@
+// A receiver waiting on a buffered channel races its cancellation against
+// the send that would wake it. Whichever runner wins, the value is either
+// received by the task or still in the channel: a cancellation never loses a
+// value the wait already took. The round keeps its receiver, so the send
+// never finds the receiving side gone.
+
+fn receiver(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 }
+}
+
+fn round(value: i64) -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go receiver(rx)
+    if (value % 2 == 0) {
+        tx.send(value)
+        task.cancel()
+    } else {
+        task.cancel()
+        tx.send(value)
+    }
+    // Values are never negative: -1 marks a cancelled task, or a channel
+    // with no value left, which reports closed once the sender is gone; -2
+    // marks anything else.
+    const received = match (task.awaitResult()) {
+        TaskResult.Success { value: got } => got,
+        TaskResult.Cancelled => -1,
+        _ => -2,
+    }
+    const kept = match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 }
+    if ((received == value && kept == -1) || (received == -1 && kept == value)) { return 1 }
+    return 0
+}
+
+var rounds: i64 = 0
+var conserved = true
+for (i in 0..2000) {
+    if (round(i) != 1) { conserved = false }
+    rounds = rounds + 1
+}
+print(rounds)
+print(conserved)
