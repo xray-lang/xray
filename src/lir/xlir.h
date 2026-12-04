@@ -295,6 +295,9 @@ typedef struct XrLirInstructionView {
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
+static inline bool xr_lir_checked_managed(XrLirOp op) {
+    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE;
+}
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
 }
@@ -303,7 +306,7 @@ static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
  * An ordinary forwarded argument starts after that value. */
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
-    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_channel(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
 }
 

@@ -582,7 +582,10 @@ XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
-    bool failed = result.kind != XRT_TASK_VALUE || result.failure;
+    XrRbcRegisterKind kind = function->register_kinds[XR_RBC_B()];
+    XrtTaskResultKind expected = kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING :
+        kind == XR_RBC_TASK_ARRAY_I64 ? XRT_TASK_ARRAY_I64 : XRT_TASK_VALUE;
+    bool failed = result.kind != expected || result.failure;
     XR_RBC_REG(XR_RBC_A()) = failed;
     stack->guarded_dependency = failed ? result : (XrtTaskResult){0};
     XR_RBC_NEXT();
@@ -601,7 +604,7 @@ XR_RBC_CASE(SLEEP) {
     else {
         int64_t milliseconds;
         memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
-        xrt_native_sleep_begin(milliseconds, &stack->sleep, source);
+        xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;
@@ -623,7 +626,7 @@ XR_RBC_CASE(SLEEP_GUARD) {
     } else {
         int64_t milliseconds;
         memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
-        failed = xrt_native_sleep_guard_begin(milliseconds, &stack->sleep, &failure,
+        failed = xrt_native_sleep_guard_park_begin(milliseconds, &stack->sleep, &failure,
             rbc_task_cancel_masked(module, stack), source);
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();

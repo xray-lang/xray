@@ -363,11 +363,10 @@ static void c_checked_managed_frame(LirC *c) {
         "        if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     if (locations) {
         c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32
-            ", &xrl_frame_locations);\n"
-            "          if (xrl_checked_status == XRT_MANAGED_OK) {\n"
-            "            xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n",
-            c->function.id);
-        c_text(c, "          }\n");
+            ", &xrl_frame_locations);\n", c->function.id);
+        c_text(c, "          if (xrl_checked_status == XRT_MANAGED_OK) {\n"
+            "            xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n"
+            "          }\n");
     } else
         c_format(c, "          xrl_checked_status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32
             ", &xrl_frame, &xrl_payload);\n", c->function.id);

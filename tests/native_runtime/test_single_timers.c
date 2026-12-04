@@ -201,6 +201,41 @@ static void guarded_sleep_outcomes(Clock *clock,XrtSingleScheduler *scheduler) {
     const XrtBillingStats after=xrt_billing_owner_stats(scheduler->billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
+
+static void parked_sleep_outcomes(Clock *clock, XrtSingleScheduler *scheduler) {
+    XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
+    size_t live = scheduler->live;
+    XrtSleepWait token = {0};
+    XrtSleepFailure saved = {0};
+    XrtTaskResult result = {0};
+    uint64_t start = clock->now;
+    xrt_native_sleep_park_begin(2, &token, 1);
+    XrtBillingStats armed = xrt_billing_owner_stats(scheduler->billing);
+    CHECK(token.ready == XRT_TASK_PARKED && scheduler->live == live);
+    CHECK(armed.allocations == before.allocations + 1 && armed.blocks == before.blocks + 1);
+    OK(xrt_single_await(scheduler, token.ready, &result));
+    xrt_native_sleep_finish(&token, 1);
+    CHECK(!token.ready && clock->now == start + 2 * MS);
+
+    CHECK(!xrt_native_sleep_guard_park_begin(8, &token, &saved, true, 1));
+    xrt_billing_owner_fail_after(scheduler->billing, 0);
+    CHECK(!xrt_native_sleep_guard_spill(64, &token, &saved, 1));
+    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    CHECK(!token.ready && !xrt_single_timer_pending(scheduler));
+    CHECK(saved.kind == XRT_FAILURE_VALUE && saved.source == 1 && saved.code == XR_XIR_VALUE_OOM);
+
+    clock->now = 0;
+    CHECK(xrt_native_sleep_guard_park_begin(8, &token, &saved, false, 1));
+    CHECK(!token.ready && saved.kind == XRT_FAILURE_HOST_CLOCK && saved.source == 1);
+    clock->now = start + 2 * MS;
+    xrt_native_sleep_park_begin(2, &token, 1);
+    OK(xrt_single_await(scheduler, token.ready, &result));
+    xrt_native_sleep_finish(&token, 1);
+    CHECK(clock->now == start + 4 * MS);
+    XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
+    CHECK(scheduler->live == live && after.bytes == before.bytes && after.blocks == before.blocks);
+}
+
 static void sleep_contract(void *context) {
     Clock *clock = context;
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
@@ -236,6 +271,7 @@ static void sleep_contract(void *context) {
     }
     CHECK(succeeded);
     guarded_sleep_outcomes(clock,scheduler);
+    parked_sleep_outcomes(clock,scheduler);
     start_sleep(&token);
     clock->stopped = true;
     OK(xrt_single_await(scheduler, token.ready, &result));

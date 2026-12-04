@@ -194,6 +194,7 @@ static bool rbc_strings_cell(RbcStringAdmission *s, XrRbcOperands v) {
     return true;
 }
 #include "xrbc_state_transfer.inc.c"
+static bool rbc_string_exit(const RbcStringAdmission *);
 #include "xrbc_value_transfer.inc.c"
 
 static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {

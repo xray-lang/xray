@@ -82,10 +82,12 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         xr_lir_block_at(c->input,c->function,b,&block); xr_lir_block_view(c->input,block,&view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
-            if (instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
+            if (rbc_lir_owned_spawn(c, &instruction) ||
+                instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
+                instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP || instruction.op == XR_LIR_MANAGED_FAILURE ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
@@ -707,6 +709,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_CHECKED_CHANNEL_NEW;
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);
+    case XR_LIR_CHECKED_TASK_AGGREGATE:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_TASK_AGGREGATE;
+        access.index = (uint32_t)i->bits;
+        access.source = i->operand_count;
+        return rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first) &&
+            rbc_lir_checked_primitive(c,i,access);
     case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_LIR_CHECKED_EMPTY_ARRAY:
         *handled = true;

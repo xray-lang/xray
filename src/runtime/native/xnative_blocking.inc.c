@@ -162,7 +162,7 @@ static void blocking_turn(void *context) {
     if (xrt_single_timer_pending(s)) xrt_single_timer_step(s,false);
     if (s->fault == XRT_MANAGED_OK && !s->unobserved) {
         XrtTaskResult result = {0};
-        XrtSingleTask *done = scalar_take(s->scalar_pool,false,false,&result);
+        XrtSingleTask *done = scalar_take(s->scalar_pool,false,&result);
         if (done) step_end(s,done,&(XrtTaskStep){.result=result});
         else if (s->first) run_one(s,claim_ready(&s->first,&s->last));
     }

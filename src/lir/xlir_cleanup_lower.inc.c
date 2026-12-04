@@ -995,37 +995,36 @@ static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *valu
     }
 }
 
-static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t result,
-    const XrXirInstruction *op, LowerGuardOwners *owners) {
+static bool lower_guard_release_tasks(LowerFunction *, uint32_t, XrLirBlock, XrLirSource, uint32_t);
+
+static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t result,
+    XrLirInstruction check, LowerGuardOwners *owners) {
     Lower *c = f->owner;
     if (!f->exits) {
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
     XrLirBlock entry = f->blocks[block], normal = {0}, failure = {0};
-    XrLirType type = lower_type(c, op->type);
     uint32_t frontier = f->source->blocks[block].frontier;
     uint32_t role = lower_cleanup_role(f, frontier);
-    XrLirSource source = lower_source(c);
-    XrLirValue input, fault;
+    XrLirSource source = check.source;
+    XrLirValue fault;
     XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
     if (!types) return false;
-    types[0] = type;
+    types[0] = check.type;
     if (owners->count) memcpy(types + 1, owners->types, owners->count * sizeof(*types));
     bool added = lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &normal));
     types[0] = XR_LIR_U64;
     added = added && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &failure));
     xr_free(types);
-    if (!added || !lower_value(f, op->args[0], &input) ||
+    if (!added ||
         !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &f->values[result])) ||
         !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &fault)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, failure, role, 0, NULL, 0))) return false;
-    bool field = op->op == XR_XIR_TUPLE_FIELD;
-    XrLirInstruction check = {.op=field ? XR_LIR_CHECKED_CHANNEL_FIELD : XR_LIR_CHECKED_CHANNEL_NEW,
-        .type=type,.bits=field ? (uint64_t)op->immediate : 0,.operands=&input,.operand_count=1,
-        .edge_count=2,.edges={{.target=normal,.argument_count=owners->count,.arguments=owners->values},
-            {.target=failure,.argument_count=owners->count,.arguments=owners->values}},.source=source};
+    check.edge_count = 2;
+    check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
+    check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check)) ||
         !lower_cleanup_unwind(f, failure, frontier, 0, NULL)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
@@ -1037,6 +1036,8 @@ static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t res
             .operands=&retired,.operand_count=1,.source=source};
         if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
     }
+    if (check.op == XR_LIR_CHECKED_TASK_AGGREGATE &&
+        !lower_guard_release_tasks(f, block, failure, source, 0)) return false;
     XrLirInstruction rethrow = {.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
         .operands=&fault,.operand_count=1,.source=source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
@@ -1044,6 +1045,17 @@ static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t res
     lower_guard_forward(owners, f->current, f->cell_count);
     f->blocks[block] = normal;
     return true;
+}
+
+static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t result,
+    const XrXirInstruction *op, LowerGuardOwners *owners) {
+    XrLirValue input;
+    if (!lower_value(f, op->args[0], &input)) return false;
+    bool field = op->op == XR_XIR_TUPLE_FIELD;
+    XrLirInstruction check = {.op=field ? XR_LIR_CHECKED_CHANNEL_FIELD : XR_LIR_CHECKED_CHANNEL_NEW,
+        .type=lower_type(f->owner, op->type),.bits=field ? (uint64_t)op->immediate : 0,
+        .operands=&input,.operand_count=1,.source=lower_source(f->owner)};
+    return lower_checked_managed(f, block, result, check, owners);
 }
 
 static bool lower_persistent_task(const LowerFunction *, uint32_t);
