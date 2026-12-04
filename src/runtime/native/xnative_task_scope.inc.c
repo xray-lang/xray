@@ -23,28 +23,6 @@ struct XrtTaskScope {
     XrtExecutionFailure body_failure;
 };
 
-/* Under the lock: a task waiting for another task stops waiting and resumes
- * to its cancellation. */
-static void cancel_wait(XrtScheduler *s, XrtTask *task) {
-    XrtTask *dependency = task->dependency;
-    if (task->wait_previous) task->wait_previous->next = task->next;
-    else dependency->waiting_first = task->next;
-    if (task->next) task->next->wait_previous = task->wait_previous;
-    else dependency->waiting_last = task->wait_previous;
-    task->wait_previous = NULL;
-    /* Keep the dependency pin through resume, just as in the ready path.
-     * Cancellation does not observe its normally published result. */
-    task->cancel_resume = true;
-    xrt_sched_enqueue(s,task);
-    if (dependency->state == TASK_PROMISE && dependency->registration.promise.revoke) {
-        XrtTaskFrameDrop revoke = dependency->registration.promise.revoke;
-        void *context = dependency->registration.promise.context;
-        dependency->registration.promise.revoke = NULL;
-        dependency->registration.promise.context = NULL;
-        revoke(context);
-    }
-}
-
 static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtTaskHandle issuer) {
     if (task->state == TASK_DONE || task->cancel_requested) return;
     /* A runner may test the request without the lock: publish its details
@@ -52,12 +30,7 @@ static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtT
     task->cancel_source = source;
     task->cancel_scope = issuer;
     task->cancel_requested = true;
-    /* A dependency wait changes only under the lock; a private wakeup is
-     * decided by the task's park word. */
-    if (task->state == TASK_WAITING) {
-        if (!task->step.cancel_masked) cancel_wait(s,task);
-        return;
-    }
+    /* The task's park word decides between its wakeup and the request. */
     park_cancel(s,task);
 }
 

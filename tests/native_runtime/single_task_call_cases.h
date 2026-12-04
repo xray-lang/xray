@@ -196,3 +196,76 @@ static void park_cancel_after_completion(void *context) {
     }
     CHECK(!s->live && !s->frames);
 }
+
+/* A task parked on a dependency races its cancellation against the
+ * dependency's completion. A cancellation that comes first takes the task
+ * out of the waiter list and tells the promise its waiter left; one that
+ * comes after the completion leaves the result to the task. A cancellation
+ * requested before the wait revokes it as soon as the step ends. */
+typedef enum { DEPENDENCY_COMPLETED, DEPENDENCY_CANCELLED, DEPENDENCY_CANCELLED_FIRST } DependencyRace;
+typedef struct DependencyProbe {
+    DependencyRace race;
+    XrtTaskHandle promise, task, controller;
+    XrtTask *waiting;
+    unsigned revokes;
+    XrtTaskResult seen;
+} DependencyProbe;
+static void dependency_probe_revoke(void *context) {
+    ++((DependencyProbe *)context)->revokes;
+}
+static XrtTaskStep dependency_probe_resume(void *frame, XrtTaskResult input) {
+    DependencyProbe *probe = frame;
+    probe->seen = input;
+    return (XrtTaskStep){.result={.value=input.kind == XRT_TASK_CANCELLED ? -1 : input.value}};
+}
+static XrtTaskStep dependency_probe_control(void *context, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker; (void)args; (void)count;
+    DependencyProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtTask *waiting = probe->waiting, *promise = probe->promise;
+    while (xrt_park_phase(atomic_load_explicit(&waiting->park, memory_order_acquire)) != XRT_PARK_PARKED) {}
+    CHECK(promise->waiting_first == waiting && promise->waiting_last == waiting);
+    CHECK(atomic_load_explicit(&waiting->state, memory_order_relaxed) == TASK_PARKED);
+    if (probe->race == DEPENDENCY_COMPLETED) {
+        CHECK(xrt_sched_resolve(s, probe->promise, (XrtTaskResult){.value=30}) == XRT_MANAGED_OK);
+        CHECK(!promise->waiting_first && !promise->waiting_last);
+    }
+    CHECK(xrt_sched_cancel(s, waiting, 1) == XRT_MANAGED_OK);
+    CHECK(!promise->waiting_first && !promise->waiting_last);
+    CHECK(probe->revokes == (probe->race == DEPENDENCY_CANCELLED ? 1u : 0u));
+    return (XrtTaskStep){.result={.value=0}};
+}
+static XrtTaskStep dependency_probe_start(void *context, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker; (void)args; (void)count;
+    DependencyProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    probe->waiting = (XrtTask *)xrt_task_current(s);
+    if (probe->race == DEPENDENCY_CANCELLED_FIRST)
+        CHECK(xrt_sched_cancel(s, probe->waiting, 1) == XRT_MANAGED_OK);
+    else
+        CHECK(xrt_sched_spawn(s, dependency_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
+    return (XrtTaskStep){.wait_for=probe->promise, .resume=dependency_probe_resume, .frame=probe,
+        .drop_frame=park_probe_drop};
+}
+static void dependency_cancel_races(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    for (unsigned race = DEPENDENCY_COMPLETED; race <= DEPENDENCY_CANCELLED_FIRST; ++race) {
+        DependencyProbe probe = {.race=(DependencyRace)race};
+        CHECK(xrt_sched_promise(s, &probe.promise) == XRT_MANAGED_OK);
+        xrt_sched_on_wait_cancel(s, probe.promise, dependency_probe_revoke, &probe);
+        CHECK(xrt_sched_spawn(s, dependency_probe_start, &probe, 0, NULL, 0, &probe.task) == XRT_MANAGED_OK);
+        XrtTaskResult result = {0};
+        CHECK(xrt_sched_await(s, probe.task, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
+        if (probe.race == DEPENDENCY_COMPLETED)
+            CHECK(probe.seen.kind == XRT_TASK_VALUE && result.value == 30 && !probe.revokes);
+        else CHECK(probe.seen.kind == XRT_TASK_CANCELLED && result.value == -1 && probe.revokes == 1);
+        if (probe.controller) {
+            CHECK(xrt_sched_await(s, probe.controller, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
+            xrt_native_task_release(probe.controller, 1);
+        }
+        xrt_native_task_release(probe.task, 1);
+        xrt_native_task_release(probe.promise, 1);
+    }
+    CHECK(!s->live && !s->frames);
+}

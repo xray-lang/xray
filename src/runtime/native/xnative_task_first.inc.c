@@ -31,7 +31,7 @@ static void race_drop(XrtScheduler *s, XrtTaskRace *race) {
  * observation only when no other owner or suspended waiter still needs it. */
 static bool aggregate_abandoned(XrtScheduler *s, XrtTaskHandle id, XrtTaskFrameDrop revoke, void *context) {
     XrtTask *promise = task_of(s,id);
-    if (promise->owners && (promise->owners > 1 || promise->waiting_first)) {
+    if (promise->owners && (promise->owners > 1 || waiters_present(promise))) {
         xrt_sched_on_wait_cancel(s,id,revoke,context);
         return false;
     }
