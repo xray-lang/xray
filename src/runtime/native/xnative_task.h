@@ -50,6 +50,11 @@ typedef struct XrtBlockingLimits {
 } XrtBlockingLimits;
 /* One owner per execution. Zero-init with .values pointing at its live root,
  * dispose before the root drains. No allocation is needed in scheduler NONE. */
+#define XRT_LIVE_SHARDS 16u
+typedef struct XrtLiveShard {
+    _Atomic(bool) locked;
+    XrtTask *first, *last;
+} XrtLiveShard;
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
@@ -58,10 +63,12 @@ struct XrtScheduler {
      * without. */
     XrtTimerWheel *_Atomic timers;
     XrtTimerClock timer_clock;
-    /* Every task record that has not been destroyed, in creation order,
-     * linked through live_next and live_previous under the scheduler lock. */
-    XrtTask *live_first, *live_last;
-    size_t live;
+    /* Every task record that has not been destroyed, linked through
+     * live_next and live_previous in the shard its number picks, under that
+     * shard's lock, so runners that create and retire tasks rarely meet.
+     * live counts them all. */
+    XrtLiveShard live_shards[XRT_LIVE_SHARDS];
+    _Atomic(size_t) live;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
     XrtTaskScope *scopes;

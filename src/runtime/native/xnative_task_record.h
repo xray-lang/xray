@@ -44,17 +44,23 @@ struct XrtTask {
     union { XrtTask *next; uint32_t completion_order; };
     /* Numbers tasks in creation order for diagnostics only. */
     uint32_t id;
-    /* Handles and internal references. A task that has not finished is also
-     * kept alive by its own run, which the life word records. */
-    uint32_t owners, pins, argument_count;
+    /* Language handles. The task's references are its pins, one while any
+     * handle remains and one until its run finishes; whoever drops the last
+     * reference retires it, so the record is destroyed exactly once. */
+    _Atomic(uint32_t) owners, refs;
+    uint32_t argument_count;
+    /* The live shard that lists the task. */
+    uint8_t live_shard;
     /* Written under the scheduler lock, except that under MULTI the runner
      * that claims a queued task and finishes an unwatched one writes it
      * without the lock. */
     _Atomic(TaskState) state;
     _Atomic(bool) started;
-    /* TASK_LIFE_* bits: see task_watch and xrt_sched_retire. */
+    /* TASK_LIFE_* bits: see task_watch. */
     _Atomic(uint8_t) life;
-    bool observed, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    /* Set by whoever takes the result, possibly on another runner. */
+    _Atomic(bool) observed;
+    bool cancel_delivered, cancel_resume, private_event, unwinding_cancel;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     bool native_cancel_mask;
@@ -92,15 +98,17 @@ struct XrtTask {
     XrtExecutionFailure failure;
 };
 /* DONE: the task finished. WATCHED: someone under the scheduler lock waits
- * for the completion, so it must be published under the lock. ORPHAN: the
- * task has no owners or pins left, so its completion retires it. A runner
+ * for the completion, so it must be published under the lock. A runner
  * finishes an unwatched task with one compare-and-swap from zero to DONE. */
-enum { TASK_LIFE_DONE = 1u, TASK_LIFE_WATCHED = 2u, TASK_LIFE_ORPHAN = 4u };
+enum { TASK_LIFE_DONE = 1u, TASK_LIFE_WATCHED = 2u };
 _Static_assert(_Alignof(XrtTask) >= _Alignof(int64_t),
     "Copied task arguments follow the aligned task header");
 
-/* Frees a task that has neither owners nor pins left. */
-XR_FUNC void xrt_sched_retire(XrtScheduler *, XrtTask *);
+/* A pin keeps a task's record, and its result, alive. Pinning needs a
+ * reference already held, by a handle, a pin or the run; dropping the last
+ * reference retires the task, reporting a failure nobody observed. */
+XR_FUNC XrtManagedStatus xrt_sched_pin(XrtTask *);
+XR_FUNC void xrt_sched_unpin(XrtScheduler *, XrtTask *);
 /* Frees a held channel waiter that no queue links: a task's when its record
  * is destroyed, the root's when the scheduler is. */
 XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);

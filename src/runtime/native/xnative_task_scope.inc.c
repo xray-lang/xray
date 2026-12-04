@@ -151,8 +151,7 @@ static void scope_release_member(XrtTaskScope *scope, XrtTask *task) {
     task->scope = NULL;
     task->registration.member.link = NULL;
     task->registration.member.next = NULL;
-    --task->pins;
-    xrt_sched_retire(scope->scheduler,task);
+    xrt_sched_unpin(scope->scheduler,task);
 }
 
 static void scope_cancel_members(XrtTaskScope *scope, uint32_t source) {
@@ -281,7 +280,8 @@ static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
  * allocation can fail between creating the child and acquiring it here. */
 static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
     task_watch(task);
-    ++task->pins;
+    /* A fresh record: its own references keep the count far from the top. */
+    atomic_fetch_add_explicit(&task->refs, 1u, memory_order_relaxed);
     task->scope = scope;
     task->observed = true;
     task->registration.member.next = scope->members;
