@@ -460,12 +460,9 @@ XR_RBC_CASE(SCOPE_RAISE_OPEN) {
     xrt_native_scope_raise_open(status, XR_RBC_SOURCE());
 }
 XR_RBC_CASE(SCOPE_MEMBER) {
-    if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
-        return XR_RBC_INVALID;
-    XrtTaskHandle member = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
-    if (member || !stack->group->checked || !xrt_native_scope_body_failed(stack->group->handle))
-        xrt_native_scope_member(stack->group->handle,member,XR_RBC_SOURCE());
-    XR_RBC_NEXT();
+    /* The spawn before this word consumes it; reaching it on its own means
+     * control entered between a spawn and its group. */
+    return XR_RBC_INVALID;
 }
 XR_RBC_CASE(SCOPE_JOIN) {
     if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
@@ -530,13 +527,17 @@ XR_RBC_CASE(TASK_SPAWN_MAIN) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtTaskHandle id = 0;
     uint32_t source = XR_RBC_SOURCE();
+    RbcTaskGroup *group = NULL;
+    if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
     XrtManagedStatus status = rbc_value_publish_worker_plans(module,stack);
     bool main = xr_rbc_word_op(instruction) == XR_RBC_TASK_SPAWN_MAIN;
-    if (status == XRT_MANAGED_OK) status = rbc_submit_scalar_task(module,stack,worker,arguments,count,source,&id,main);
-    rbc_scope_submit_status(stack,function,pc,status,source);
+    if (status == XRT_MANAGED_OK)
+        status = rbc_submit_scalar_task(module,stack,worker,arguments,count,source,group ? group->handle : NULL,&id,main);
+    rbc_scope_submit_status(group,status,source);
     if (id && module->functions[worker].task_name_length)
         xrt_native_task_name(id, module->functions[worker].task_name, module->functions[worker].task_name_length);
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_task_bits(id);
+    if (group) ++pc;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_AWAIT) {

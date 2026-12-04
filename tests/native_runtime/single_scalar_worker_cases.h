@@ -229,18 +229,18 @@ static void scalar_owned_rollback(void *unused) {
     ScalarOwnedFixture *f=scalar_owned_prepare(s,&retired_activations,17);
     XrtTaskHandle task=0;
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,&task)==XRT_MANAGED_OOM);
+    CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,NULL,&task)==XRT_MANAGED_OOM);
     CHECK(!task && !s->frames && !s->live && !s->first && retired_activations==1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskHandle pending=0;
     /* No runner claims the pending task before its cancellation. */
     xrt_sched_lock(s);
     CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,11),
-        scalar_owned_test_drop,1,&pending)==XRT_MANAGED_OK);
+        scalar_owned_test_drop,1,NULL,&pending)==XRT_MANAGED_OK);
     CHECK(xrt_sched_cancel(s,pending,1)==XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,scalar_owned_prepare(s,&retired_activations,17),
-        scalar_owned_test_drop,1,&task)==XRT_MANAGED_OK);
+        scalar_owned_test_drop,1,NULL,&task)==XRT_MANAGED_OK);
     XrtTaskResult r={0};
     CHECK(xrt_sched_await(s,task,&r)==XRT_MANAGED_OK && r.value==17);
     CHECK(xrt_sched_await(s,pending,&r)==XRT_MANAGED_OK && r.kind==XRT_TASK_CANCELLED);
