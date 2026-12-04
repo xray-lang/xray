@@ -4,6 +4,7 @@ fn observe(text: string) -> string {
     try { return jsonCheckDynamicDocument(text) ? "object" : "other" }
     catch (e: JSON.ParseError) {
         if (e == JSON.ParseError.DuplicateField) { return "duplicate" }
+        if (e == JSON.ParseError.OutOfRange) { return "range" }
         if (e == JSON.ParseError.InvalidSyntax) { return "syntax" }
         return "unexpected"
     }
@@ -20,3 +21,14 @@ show("{\"x\\u0000\":0,\"x\":1}")
 show("{\"é\":1,\"e\\u0301\":2}")
 show("1e309")
 show("false")
+show("9223372036854775808")
+show("-9223372036854775808")
+show("-9223372036854775809")
+show("9223372036854775808.0")
+show("-1e-400")
+show("{\"outer\":[{\"value\":9223372036854775808}]}")
+show("[false,{\"value\":1e309}]")
+show("{\"value\":1e309,}")
+show("{\"1e309\":\"9223372036854775808\"}")
+show("{\"value\":1e+}")
+show("{\"value\":1e0}")

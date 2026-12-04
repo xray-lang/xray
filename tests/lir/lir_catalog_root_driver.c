@@ -107,6 +107,7 @@ static const CatalogPath cold_object_paths[] = {
 
 static const CatalogPath cold_dynamic_paths[] = {
     {"json", "json/json/dynamic-document.xr"},
+    {"json", "json/json/float-decoding.xr"},
     {"json", "json/json/syntax.xr"},
     {"json", "json/json/string-decoding.xr"},
     {"json", "json/json/lexical-string.xr"},
