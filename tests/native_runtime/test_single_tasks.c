@@ -703,17 +703,17 @@ static XrtTaskStep main_probe_start(void *context, uint32_t role, const int64_t 
 
 static XrtTaskResult main_only_probe(const int64_t *args, uint32_t count) {
     CHECK(count == 1 && xrt_native_task_is_main());
-    CHECK(!xrt_execution_tasks()->blocking_pool);
+    CHECK(!xrt_sched_threads(xrt_execution_tasks()));
     return (XrtTaskResult){.value=args[0]};
 }
 
 static void main_task_routes(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
-    CHECK(xrt_native_task_is_main() && !s->main_thread && !s->blocking_pool);
+    CHECK(xrt_native_task_is_main() && !s->main_thread && !xrt_sched_threads(s));
     int64_t value = 17;
     XrtTaskHandle lone = xrt_native_task_spawn_main(main_only_probe,&value,1,1);
-    CHECK(xrt_native_task_await(lone,1).value == value && !s->blocking_pool);
+    CHECK(xrt_native_task_await(lone,1).value == value && !xrt_sched_threads(s));
     xrt_native_task_release(lone,1);
     MainTaskProbe probe = {.owner=xr_thread_current_id()};
     XrtTaskHandle main = 0;
@@ -742,7 +742,7 @@ static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int6
         probe->entered = true;
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,0);
         xrt_blocking_enter(&call);
-        CHECK(call.pool);
+        CHECK(call.multi);
         blocking_probe_wait(&probe->waiting,BLOCKING_FIRST,thread);
         xrt_blocking_leave(&call);
         CHECK(xr_thread_current_id() == thread);

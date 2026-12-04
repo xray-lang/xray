@@ -71,7 +71,6 @@ static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass bi
         XrtManagedStatus aborted = xrt_managed_slot_abort(target.frame, target.slot);
         if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK) result.managed = aborted;
     }
-    xrt_blocking_rethrow();
     return result;
 }
 
@@ -122,7 +121,6 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundCla
     if (!result.present)
         XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
             "file read owns the pending byte Array");
-    xrt_blocking_rethrow();
     return result;
 }
 
@@ -165,7 +163,6 @@ XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShap
         .source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     XrOsIoStatus status = xr_os_io_file_write_observed(&file->owner,bytes+start,length-start,&written,&observer);
-    xrt_blocking_rethrow();
     if (status == XR_OS_IO_IO) { *result = -1; return XR_OS_IO_OK; }
     if (status != XR_OS_IO_OK) return status;
     if (written > length - start || written > INT64_MAX) return XR_OS_IO_OVERFLOW;

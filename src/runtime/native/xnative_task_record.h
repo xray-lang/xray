@@ -82,28 +82,17 @@ _Static_assert(_Alignof(XrtTask) >= _Alignof(int64_t),
 /* Frees a task that has neither owners nor pins left. */
 XR_FUNC void xrt_sched_retire(XrtScheduler *, XrtTask *);
 
-/* Under MULTI a ready task joins the run queue of the runner on this thread,
- * or the shared queue elsewhere; next puts it in the runner's slot. */
+/* A ready task joins the run queue of the processor this thread holds, or
+ * the shared queue elsewhere; next puts it in the processor's slot. */
 XR_FUNC void xrt_multi_enqueue(XrtScheduler *, XrtTask *, bool next);
-/* Wakes the MULTI root for its own wakeup or an unobserved panic. */
+/* Wakes the entry thread for the root's own wakeup or an unobserved panic. */
 XR_FUNC void xrt_multi_wake_root(XrtScheduler *);
 static inline void xrt_sched_enqueue(XrtScheduler *s, XrtTask *t) {
-    if (s->multi) {
-        xrt_multi_enqueue(s, t, false);
-        return;
-    }
-    XrtTask **first = t->affinity_main ? &s->main_first : &s->first;
-    XrtTask **last = t->affinity_main ? &s->main_last : &s->last;
-    t->state = TASK_QUEUED;
-    t->next = NULL;
-    if (*last) (*last)->next = t;
-    else *first = t;
-    *last = t;
+    xrt_multi_enqueue(s, t, false);
 }
 /* A woken task runs next on the runner that woke it. */
 static inline void xrt_sched_wake(XrtScheduler *s, XrtTask *t) {
-    if (s->multi) xrt_multi_enqueue(s, t, true);
-    else xrt_sched_enqueue(s, t);
+    xrt_multi_enqueue(s, t, true);
 }
 static inline void xrt_sched_clear_park(XrtTask *t) {
     t->wake_pending = false;
@@ -189,7 +178,7 @@ static XR_AINLINE void sched_unpark_locked(XrtScheduler *s, XrtTaskPark park) {
     if (!t) {
         if (park.epoch == s->root_epoch) {
             s->root_woken = true;
-            if (s->multi) xrt_multi_wake_root(s);
+            xrt_multi_wake_root(s);
         }
         return;
     }

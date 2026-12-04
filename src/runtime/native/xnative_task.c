@@ -48,10 +48,14 @@ typedef union XrtTaskFrame {
 _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
     "Continuation payload must preserve fundamental alignment");
 
+static XrtManagedStatus multi_prepare(XrtScheduler *);
+/* A scheduler gets its billing owner and its runtime on first use; an
+ * execution creates the runtime before its root runs. */
 static XrtManagedStatus prepare(XrtScheduler *s) {
     if (!s || !s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
     if (s->fault != XRT_MANAGED_OK) return s->fault;
-    return s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    return status == XRT_MANAGED_OK && !s->multi ? multi_prepare(s) : status;
 }
 #include "xnative_task_binding.inc.c"
 /* A handle is the record's address, and its holder keeps the record alive,
@@ -251,21 +255,21 @@ static void report_unobserved(XrtScheduler *s,XrtTask *t) {
     if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
         ++t->pins;
         s->unobserved=t;
-        if (s->multi) xrt_multi_wake_root(s);
+        xrt_multi_wake_root(s);
     }
 }
 static void multi_halt_update(XrtScheduler *);
 static bool multi_halted(const XrtScheduler *);
 static void raise_unobserved(XrtScheduler *s) {
-    /* Under MULTI the halt flag follows the unobserved failure. A failure
-     * this thread recorded is visible to it; one recorded elsewhere is
-     * raised at a later boundary. */
-    if (s && s->multi && !multi_halted(s)) return;
+    /* The halt flag follows the unobserved failure. A failure this thread
+     * recorded is visible to it; one recorded elsewhere is raised at a
+     * later boundary. */
+    if (!s || !s->multi || !multi_halted(s)) return;
     if (xrt_task_dispatch_driving(s) || xrt_execution_tasks()!=s) return;
     xrt_sched_lock(s);
     XrtTask *failure=s->unobserved;
     s->unobserved=NULL;
-    if (failure && s->multi) multi_halt_update(s);
+    if (failure) multi_halt_update(s);
     xrt_sched_unlock(s);
     if (failure) xrt_native_task_check_result(failure->step.result,failure->start.source_id);
 }
@@ -431,7 +435,7 @@ static void finish_task(XrtScheduler *s,XrtTask *t) {
  * run keeps the record alive until DONE reaches the life word at the end,
  * whatever the watchers release meanwhile. */
 static void finish_watchers(XrtScheduler *s,XrtTask *t) {
-    if (s->multi) multi_finished(s,t);
+    multi_finished(s,t);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_complete(s,t);
 #endif
@@ -689,7 +693,7 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
         else s->fault = published;
     }
 }
-/* Under MULTI a step that ends a plain task nobody watches finishes it
+/* A step that ends a plain task nobody watches finishes it
  * without the scheduler lock: no group, scope, waiter, frame, binding or
  * dependency is involved. Returns false when the step needs the locked
  * path; a watcher that arrives meanwhile sends only the watcher half there. */
@@ -738,10 +742,10 @@ static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
 
 static void multi_acquire_serial(XrtMultiRuntime *);
 static void multi_release_serial(XrtMultiRuntime *);
-/* Under MULTI the caller does not hold the scheduler lock: the step runs
- * without it and settles under it unless it finishes unwatched. Every task
- * then owns its native frame chain, so a continuation can resume on any
- * runner. */
+static bool multi_serial(const XrtScheduler *);
+/* The caller does not hold the scheduler lock: the step runs without it and
+ * settles under it unless it finishes unwatched. Every task owns its native
+ * frame chain, so a continuation can resume on any runner. */
 static void run_one(XrtScheduler *s, XrtTask *t) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
@@ -751,11 +755,11 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
 #endif
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
-    if (s->multi && !t->isolated_scalar) t->own_frame_root = true;
+    if (!t->isolated_scalar) t->own_frame_root = true;
     if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
-    bool serial = s->multi && s->serial_tasks && !t->isolated_scalar;
+    bool serial = !t->isolated_scalar && multi_serial(s);
     if (serial) multi_acquire_serial(s->multi);
     XrtTaskStep next=invoke(t);
     if (serial) multi_release_serial(s->multi);
@@ -767,7 +771,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
         next.result.failure=&t->failure;
     }
-    if (s->multi && step_end_unwatched(s,t,&next)) return;
+    if (step_end_unwatched(s,t,&next)) return;
     xrt_sched_lock(s);
     step_end(s,t,&next);
     xrt_sched_unlock(s);
@@ -793,9 +797,6 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});
     return true;
 }
-static void multi_blocking_enter(XrtScheduler *, XrtBlockingCall *);
-static void multi_blocking_leave(XrtBlockingCall *);
-#include "xnative_blocking.inc.c"
 #include "xnative_multi.inc.c"
 
 static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id,
@@ -805,7 +806,6 @@ static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint3
     xrt_blocking_enter(&call);
     int64_t result = bridge(value);
     xrt_blocking_leave(&call);
-    xrt_blocking_rethrow();
     return result;
 }
 XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
@@ -839,58 +839,15 @@ static bool drive_done(const XrtScheduler *s,const XrtTask *until,bool root) {
 static XR_NOINLINE bool bound_here(const XrtScheduler *s) {
     return xrt_execution_tasks()==s;
 }
-static XrtManagedStatus drive_single_tasks(XrtScheduler *s,XrtTask *until,bool root) {
-    while (s->fault==XRT_MANAGED_OK && !drive_done(s,until,root)) {
-        bool host_wait = blocking_pending(s);
-        if (host_wait && blocking_pause(s,true)) continue;
-        if (s->timers && xrt_sched_timer_pending(s)) xrt_sched_timer_step(s, !s->first && !host_wait);
-        if (drive_done(s,until,root)) break;
-        if (!s->first) {
-            if (host_wait && blocking_pause(s,false)) continue;
-            if (s->timers && xrt_sched_timer_pending(s)) continue;
-            break;
-        }
-        run_one(s,claim_ready(&s->first,&s->last));
-        if (s->unobserved && bound_here(s)) break;
-    }
-    return s->fault;
-}
-static XrtManagedStatus drive_main_tasks(XrtScheduler *s,XrtTask *until,bool root) {
-    XR_CHECK(s->main_thread == xr_thread_current_id(),"only the attached entry drives main-domain tasks");
-    bool ran_main = false;
-    while (s->fault==XRT_MANAGED_OK && !s->unobserved && !drive_done(s,until,root)) {
-        bool host_wait = blocking_pending(s);
-        if (host_wait && blocking_pause(s,true)) continue;
-        bool timers = xrt_sched_timer_pending(s);
-        if (timers) xrt_sched_timer_step(s,!s->main_first && !s->first && !host_wait);
-        if (drive_done(s,until,root) || s->fault!=XRT_MANAGED_OK) break;
-        if (s->main_first && (!ran_main || !s->first)) {
-            run_one(s,claim_ready(&s->main_first,&s->main_last));
-            ran_main = true;
-        } else if (s->first) {
-            XrtManagedStatus status = blocking_background_turn(s);
-            if (status != XRT_MANAGED_OK) s->fault = status;
-            ran_main = false;
-        } else if (host_wait && blocking_pause(s,false)) continue;
-        else if (!xrt_sched_timer_pending(s)) break;
-    }
-    return s->fault;
-}
-
 static XrtManagedStatus drive_tasks(XrtScheduler *s,XrtTask *until,bool root) {
-    if (s->multi) return multi_drive(s,until,root);
-    if (s->main_thread) return drive_main_tasks(s,until,root);
-    return drive_single_tasks(s,until,root);
+    return multi_drive(s,until,root);
 }
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *s) {
-    if (s->multi) {
-        xrt_sched_lock(s);
-        bool runnable = multi_has_runnable((XrtScheduler *)s);
-        xrt_sched_unlock(s);
-        return runnable;
-    }
-    /* A sleeping task still has to reach its terminal state. */
-    return s->first || s->main_first || blocking_pending(s) || xrt_sched_timer_pending(s);
+    if (!s->multi) return false;
+    xrt_sched_lock(s);
+    bool runnable = multi_has_runnable((XrtScheduler *)s);
+    xrt_sched_unlock(s);
+    return runnable;
 }
 typedef struct Drive {
     XrtScheduler *scheduler;
@@ -906,12 +863,15 @@ static void drive_body(void *context) {
 }
 static bool drive_caught(void *context,XrtExecutionFailure *failure) {
     Drive *d=context;
-    if (scheduler_task_caught(d->scheduler,failure)) return true;
+    if (multi_task_caught(d->scheduler,failure)) return true;
+    multi_entry_leave(d->scheduler);
     xrt_task_dispatch = d->previous_dispatch;
     return false;
 }
 static XrtManagedStatus drive(XrtScheduler *s,XrtTask *until,bool root) {
     if (!s || xrt_task_dispatch_driving(s) || s->disposing) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus prepared = prepare(s);
+    if (prepared != XRT_MANAGED_OK) return prepared;
     XrtTaskDispatch dispatch = {.scheduler=s,.driving=true};
     Drive d={.scheduler=s,.until=until,.previous_dispatch=xrt_task_dispatch,.root=root};
     xrt_task_dispatch = &dispatch;
@@ -1006,7 +966,6 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size,uint32_t source) {
 XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     if (!s || s->disposing) return;
     multi_dispose(s);
-    blocking_dispose(s);
     s->disposing=true;
     task_array_detach(s);
     while (s->races) race_drop(s,&s->races);
@@ -1322,7 +1281,8 @@ static void root_body(void *context) {
 }
 static bool root_caught(void *context,XrtExecutionFailure *failure) {
     RootLoop *r=context;
-    if (scheduler_task_caught(r->scheduler,failure)) return true;
+    if (multi_task_caught(r->scheduler,failure)) return true;
+    multi_entry_leave(r->scheduler);
     root_advance(r,&(XrtTaskStep){0});
     xrt_task_dispatch = r->previous_dispatch;
     return false;
