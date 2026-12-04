@@ -56,16 +56,19 @@ static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *co
     return atomic_is_lock_free(&cell->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 
+static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {
+    if (values->atomic_cell_ops) return XRT_MANAGED_OK;
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(values->billing, &atomic_cell_spec, &plan);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_ops_bind(values->billing, plan, &values->atomic_cell_ops);
+    if (plan) xrt_runtime_type_plan_drop(plan);
+    return status;
+}
+
 static void native_atomic_new(XrtManagedFrame *frame, size_t slot, AtomicInitial initial, uint32_t source) {
     struct XrtNativeValues *values = native_values(source);
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    if (!values->atomic_cell_ops) {
-        XrtRuntimeTypePlan *plan = NULL;
-        status = xrt_runtime_type_plan_new_synchronized(values->billing, &atomic_cell_spec, &plan);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_managed_ops_bind(values->billing, plan, &values->atomic_cell_ops);
-        if (plan) xrt_runtime_type_plan_drop(plan);
-    }
+    XrtManagedStatus status = native_atomic_cell_ops(values);
     XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_slot_construct(frame, slot, values->atomic_cell_ops, sizeof(NativeAtomicCell), &init);
