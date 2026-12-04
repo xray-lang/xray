@@ -301,6 +301,9 @@ def main():
         assert (code, output, error) == (74, b'', b''), (code, output, error)
         code, output, error = run('real-buffered-broken-pipe', mode='pipe-flush', pipe=True)
         assert (code, output, error) == (74, b'', b''), (code, output, error)
+        # Another thread leaves SIGPIPE unblocked, as a worker or sanitizer thread does.
+        code, output, error = run('real-threaded-broken-pipe', mode='threaded-pipe', pipe=True)
+        assert (code, output, error) == (74, b'', b''), (code, output, error)
         for mode in ('write-error', 'empty-error', 'flush-error'):
             code, output, error = run('string-' + mode, mode='string-' + mode)
             operation = b'flush' if mode == 'flush-error' else b'write'

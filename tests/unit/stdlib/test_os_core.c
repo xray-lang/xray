@@ -22,6 +22,10 @@
 #ifndef XR_OS_WINDOWS
 #include <sys/types.h>
 #include <unistd.h>
+#ifndef XR_OS_WINDOWS
+#include <pthread.h>
+#include <signal.h>
+#endif
 #endif
 
 TEST(os_core_platform_matches_target) {
@@ -240,6 +244,34 @@ static void *group_spawn_worker(void *arg) {
     return NULL;
 }
 
+#ifndef XR_OS_WINDOWS
+/* A parent that ignores SIGPIPE and blocks it on the spawning thread, as a
+ * standalone program's worker may, still starts children with the default:
+ * the child shell dies of its own SIGPIPE instead of reaching exit 3. */
+TEST(os_proc_child_starts_with_default_sigpipe) {
+    struct sigaction ignore, previous_action;
+    memset(&ignore, 0, sizeof(ignore));
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    ASSERT_EQ_INT(sigaction(SIGPIPE, &ignore, &previous_action), 0);
+    sigset_t pipe_set, previous_mask;
+    sigemptyset(&pipe_set);
+    sigaddset(&pipe_set, SIGPIPE);
+    ASSERT_EQ_INT(pthread_sigmask(SIG_BLOCK, &pipe_set, &previous_mask), 0);
+    const char *argv[] = {"sh", "-c", "kill -PIPE $$; exit 3", NULL};
+    XrProcId child = XR_PROC_INVALID;
+    XrProcSpawnOptions options = {0};
+    options.memory = xr_proc_system_memory();
+    XrOsProcStatus status = xr_proc_spawn("sh", argv, &options, &child);
+    ASSERT_EQ_INT(pthread_sigmask(SIG_SETMASK, &previous_mask, NULL), 0);
+    ASSERT_EQ_INT(sigaction(SIGPIPE, &previous_action, NULL), 0);
+    ASSERT_EQ_INT(status, XR_PROC_OK);
+    int code = 0;
+    ASSERT_EQ_INT(xr_proc_wait(child, &code), 0);
+    ASSERT_EQ_INT(code, -1);
+}
+#endif
+
 TEST(os_proc_new_group_spawn_survives_contention) {
     GroupSpawnCtx ctx[GROUP_SPAWN_WORKERS];
     xr_thread_t threads[GROUP_SPAWN_WORKERS];
@@ -316,6 +348,7 @@ RUN_TEST_SUITE("OS Proc");
 RUN_TEST(os_proc_try_wait_reports_running_then_killed);
 RUN_TEST(os_proc_try_wait_reaps_finished_child);
 #ifndef XR_OS_WINDOWS
+RUN_TEST(os_proc_child_starts_with_default_sigpipe);
 RUN_TEST(os_proc_new_group_spawn_survives_contention);
 #endif
 
