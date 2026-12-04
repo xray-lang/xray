@@ -419,6 +419,8 @@ int main(void) {
             command.append("-fsanitize=address")
         if args.ubsan:
             command.append("-fsanitize=undefined")
+        if args.tsan:
+            command.extend(["-fsanitize=thread", "-fno-omit-frame-pointer"])
     run(command, cwd=root)
     completed = run([binary], cwd=empty, env=dict(os.environ, XRAY_STDLIB_PATH=str(empty)))
     wanted = b"4.0\n-7.0\n"
@@ -477,6 +479,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--asan", action="store_true")
     parser.add_argument("--ubsan", action="store_true")
+    parser.add_argument("--tsan", action="store_true")
     parser.add_argument("native_test", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,28 @@
+import { File } from io
+import os
+import path
+
+fn peer() -> i64 {
+    const progress = File.openWrite(path.from("progress"), false)!
+    progress.close()
+    return 1
+}
+
+fn readPipe(pipeName: string) {
+    const file = File.open(path.from(pipeName))!
+    // Queue the peer after open so the blocking read must lend the worker lease.
+    const other = go peer()
+    const bytes = file.read(1)!
+    file.close()
+    if (len(bytes) == 1 && bytes[0] == 65) { print(65) }
+    else { print(-1) }
+    print(await other)
+}
+
+fn run() {
+    const pipeName = os.getenv("XRAY_TEST_READ_PIPE")!
+    const reader = go readPipe(pipeName)
+    await reader
+}
+
+run()

@@ -1,0 +1,33 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xnative_blocking.h - Exclusive execution lease around raw host calls
+ */
+#ifndef XNATIVE_BLOCKING_H
+#define XNATIVE_BLOCKING_H
+#include "xnative_managed_root.h"
+
+struct XrtBlockingPool;
+struct XrtSingleTask;
+
+/* Stable storage on the calling thread. The OS observer never owns the
+ * suspended activation or returns it through a different C stack. */
+typedef struct XrtBlockingCall {
+    struct XrtBlockingPool *pool;
+    struct XrtSingleTask *task;
+    struct XrtBlockingCall *next;
+    struct XrtBlockingCall **link;
+    const char *operation;
+    uint32_t source_id;
+    XrtManagedStrand strand;
+    bool mask, driving;
+} XrtBlockingCall;
+
+XR_FUNC void xrt_blocking_enter(void *call);
+XR_FUNC void xrt_blocking_leave(void *call);
+/* Propagate a substitute's execution-level failure only after the host leaf
+ * has cleaned up all unpublished provider state. */
+XR_FUNC void xrt_blocking_rethrow(void);
+#endif

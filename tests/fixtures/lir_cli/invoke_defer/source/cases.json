@@ -6,15 +6,15 @@
     "source_error": ":2:13: error: E0395: defer cannot return from its owning function"
   },
   "generator_suspend": {
-    "source_error": ":2:0: error: E0392: defer may suspend or create a task"
+    "source_error": ":2:5: error: E0392: defer may suspend or create a task"
   },
   "generator_spawn": {
-    "source_error": ":5:0: error: E0392: defer may suspend or create a task"
+    "source_error": ":5:9: error: E0392: defer may suspend or create a task"
   },
   "nosuspend_deferred_helper": {
     "source_error": ":4:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason checked -> finish -> $cleanup3 (suspending operation)"
   },
   "nosuspend_literal": {
-    "source_error": ":4:0: error: declared no_suspend function may suspend or call an unqualified callable. Reason $closure2 -> $cleanup3 (suspending operation)"
+    "source_error": ":4:5: error: declared no_suspend function may suspend or call an unqualified callable. Reason $closure2 -> $cleanup3 (suspending operation)"
   }
 }

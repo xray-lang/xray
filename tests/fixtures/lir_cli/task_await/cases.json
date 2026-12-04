@@ -1,7 +1,7 @@
 {
-  "guarded_sleep_nested_cleanup_task": {"lowering_error": ":7:4: awaited cleanup task may replace the saved timer failure"},
-  "guarded_sleep_unobserved_cleanup_task": {"lowering_error": ":6:4: awaited cleanup task may replace the saved timer failure"},
-  "guarded_sleep_await_failing_cleanup": {"lowering_error": ":5:4: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_nested_cleanup_task": {"lowering_error": ":8:5: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_unobserved_cleanup_task": {"lowering_error": ":7:5: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_await_failing_cleanup": {"lowering_error": ":6:5: awaited cleanup task may replace the saved timer failure"},
   "guarded_sleep_await_cleanup": {"exit": 1, "stdout": "cleanup\nchild\n42\nrestored\n3\n", "stderr": "[Uncaught Cancellation] at {source}:24:1-24:1\n"},
   "guarded_sleep_captures": {"exit": 0, "stdout": "cleanup\n0\ntrue\n", "stderr": ""},
   "guarded_sleep_cancel": {"exit": 0, "stdout": "child-cleanup\n3\n3\nalive\n", "stderr": ""},

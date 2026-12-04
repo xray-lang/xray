@@ -13,6 +13,7 @@
  */
 
 #include "xrbc_internal.h"
+#include "xrbc_process.h"
 #include "xrbc_ctfe.h"
 #include "xrbc_value_code.h"
 #include "xrbc_code_owner.h"
@@ -1385,21 +1386,29 @@ static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
     }
 }
 
-static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution,
-    const XrtHostExecutionControl *control, bool receives_temp, const XrtTestRetirementHook *hook,
-    XrtMetadataCloser test_close) {
-    if (!execution || execution->consumed || (control && !control->current)) return NULL;
+typedef struct XrRbcRunHooks {
+    const XrtHostExecutionControl *control;
+    const XrtTestRetirementHook *retirement;
+    XrtMetadataCloser test_close;
+    bool receives_temp, process_owned;
+} XrRbcRunHooks;
+
+static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks hooks) {
+    if (!execution || execution->consumed || (hooks.control && !hooks.control->current)) return NULL;
     execution->consumed = true;
     XrRbcOutcome *outcome = execution->pending;
     XrtExecutionStatus status;
-    if (test_close) {
+    if (hooks.test_close) {
         status = xrt_run_embedded_test_action(outcome->locations, &outcome->failure,
-            xr_rbc_root, execution, &execution->values, test_close, hook, control);
-    } else status = receives_temp ?
+            xr_rbc_root, execution, &execution->values, hooks.test_close, hooks.retirement, hooks.control);
+    } else if (hooks.process_owned) {
+        status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
+            &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
+    } else status = hooks.receives_temp ?
         xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, &outcome->temp) :
         xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, control);
+            &execution->values, hooks.control);
     if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_OUTPUT)
         outcome->status = XR_RBC_OUTPUT_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TYPED_PANIC)
@@ -1434,22 +1443,27 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution,
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run(XrRbcExecution *execution) {
-    return rbc_execution_run(execution, NULL, false, NULL, NULL);
+    return rbc_execution_run(execution, (XrRbcRunHooks){0});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
     const XrtHostExecutionControl *control) {
-    return rbc_execution_run(execution, control, false, NULL, NULL);
+    return rbc_execution_run(execution, (XrRbcRunHooks){.control=control});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *execution) {
-    return rbc_execution_run(execution, NULL, true, NULL, NULL);
+    return rbc_execution_run(execution, (XrRbcRunHooks){.receives_temp=true});
+}
+
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *execution, bool receives_temp) {
+    return rbc_execution_run(execution, (XrRbcRunHooks){.receives_temp=receives_temp, .process_owned=true});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *execution,
     const XrtTestRetirementHook *hook, XrtMetadataCloser close_metadata,
     const XrtHostExecutionControl *control) {
-    return close_metadata ? rbc_execution_run(execution, control, false, hook, close_metadata) : NULL;
+    return close_metadata ? rbc_execution_run(execution,
+        (XrRbcRunHooks){.control=control, .retirement=hook, .test_close=close_metadata}) : NULL;
 }
 
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *execution) {

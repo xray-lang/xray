@@ -30,16 +30,25 @@ typedef struct XrtHostFileStagedResult {
     XrtNativeFileResult location;
     size_t temporary_owner_offset;
 } XrtHostFileStagedResult;
+typedef struct XrtHostFileTarget {
+    XrtManagedFrame *frame;
+    size_t slot;
+    uint32_t source_id;
+} XrtHostFileTarget;
+typedef struct XrtHostFileWriteInput {
+    const XrtManagedHeader *file, *data;
+    int64_t offset;
+} XrtHostFileWriteInput;
 
 XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *, XrtManagedLease identity, XrtManagedOps **);
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtManagedFrame *, size_t slot, XrtBoundClass,
+XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtHostFileTarget, XrtBoundClass,
     const XrOsIoPolicy *, const XrtStringBacking *);
-XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtManagedFrame *, size_t slot, XrtBoundClass,
+XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget, XrtBoundClass,
     const XrOsIoPolicy *, const XrtStringBacking *, bool append);
 /* Publish an exact byte Array to the slot only after one successful read.
  * EOF and valid zero-length requests publish an empty Array. Ordinary
  * refusals leave the slot and its current owner unchanged. */
-XR_FUNC XrtHostFileRead xrt_host_file_read(XrtManagedFrame *, size_t slot, XrtBoundClass,
+XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget, XrtBoundClass,
     const XrtManagedHeader *file, const XrtBackingTypes *, int64_t max_bytes);
 XR_FUNC void xrt_host_file_open_publish(const XrtNativeFileResult *, XrtBoundClass,
     const XrtStringBacking *, bool append, uint32_t source_id);
@@ -51,6 +60,6 @@ XR_FUNC XrtHostFileOpen xrt_host_file_open_read_publish(const XrtHostFileStagedR
 XR_FUNC XrtHostFileRead xrt_host_file_read_publish(const XrtHostFileStagedResult *,
     XrtBoundClass, const XrtManagedHeader *file, const XrtBackingTypes *, int64_t max_bytes, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass, const XrtManagedHeader *, bool *closed);
-XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass, XrNativeHostShape, const XrtManagedHeader *file,
-    const XrtManagedHeader *data, int64_t offset, int64_t *result);
+XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass, XrNativeHostShape, XrtHostFileWriteInput,
+    int64_t *result, uint32_t source_id);
 #endif // XNATIVE_HOST_FILE_H

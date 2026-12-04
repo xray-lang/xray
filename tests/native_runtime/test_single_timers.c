@@ -38,6 +38,20 @@ static void mark(void *arg, XrtTimerEvent event) {
     Observation *o = arg;
     ++o->calls; o->at = o->clock->now; o->event = event;
 }
+static void due_after_cascade(XrtSingleScheduler *s, Clock *clock) {
+    XrtTimerEntry entry = {0};
+    Observation outcome = {.clock=clock};
+    uint64_t generation = 0;
+    clock->now = 2 * MS;
+    OK(xrt_single_timer_arm(s,&entry,1030,mark,&outcome,&generation));
+    clock->now = 1024 * MS;
+    CHECK(!xrt_single_timer_due(s) && !outcome.calls && entry.wheel);
+    clock->now = 1032 * MS;
+    CHECK(xrt_single_timer_due(s) && !outcome.calls && entry.wheel);
+    xrt_single_timer_step(s,false);
+    CHECK(outcome.calls == 1 && outcome.at == clock->now && outcome.event == XRT_TIMER_DUE);
+    CHECK(!xrt_single_timer_due(s));
+}
 static void tick_boundaries(XrtSingleScheduler *s, Clock *clock) {
     const int64_t delays[] = {1048591, 1025, 1023, 7, 1, 86400000};
     enum { N = sizeof(delays) / sizeof(delays[0]) };
@@ -268,6 +282,10 @@ int main(void) {
     tick_boundaries(&scheduler, &clock);
     bounds_and_budget(&scheduler, &clock);
     failures_and_shutdown(&scheduler, &clock);
+    scheduler = (XrtSingleScheduler){.values=&values, .billing=billing};
+    OK(xrt_single_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
+    due_after_cascade(&scheduler,&clock);
+    xrt_single_dispose(&scheduler);
     XrtBillingStats final = xrt_billing_owner_stats(billing);
     CHECK(final.blocks == initial.blocks && final.bytes == initial.bytes);
     xrt_billing_owner_drop(billing);

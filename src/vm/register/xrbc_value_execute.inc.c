@@ -1656,7 +1656,8 @@ static XrtManagedStatus rbc_value_host_file_write(XrRbcStack *stack, RbcValueAct
     if (!input) return XRT_MANAGED_ARGUMENT;
     int64_t offset, count;
     memcpy(&offset, &input->bits, sizeof(offset));
-    XrOsIoStatus host = xrt_host_file_write(binding, shape, file, data, offset, &count);
+    XrtHostFileWriteInput write_input = {file, data, offset};
+    XrOsIoStatus host = xrt_host_file_write(binding, shape, write_input, &count, source);
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     output->bits = (uint64_t)count;
     return XRT_MANAGED_OK;

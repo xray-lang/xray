@@ -12,12 +12,18 @@
 
 typedef struct XrtSingleTask XrtSingleTask;
 typedef struct XrtTaskBinding XrtTaskBinding;
+typedef struct XrtBlockingLimits {
+    unsigned initial, increment, maximum;
+    uint64_t stalled_ns, exhausted_ns;
+} XrtBlockingLimits;
 /* One owner per execution. Zero-init with .values pointing at its live root,
  * dispose before the root drains. No allocation is needed in scheduler NONE. */
 struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
     struct XrtScalarPool *scalar_pool;
+    struct XrtBlockingPool *blocking_pool;
+    XrtBlockingLimits blocking_limits;
     XrtTimerWheel *timers;
     XrtTimerClock timer_clock;
     XrtSingleTask **buckets;
@@ -36,6 +42,7 @@ struct XrtSingleScheduler {
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
     bool driving, disposing, native_cancel_mask, root_woken;
+    bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */

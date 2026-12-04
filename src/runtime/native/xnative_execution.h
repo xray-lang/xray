@@ -133,6 +133,10 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
  * handle stays in the owner for close-only retry via xrt_value_root_drain. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings);
+/* A process entry can exit on blocking thread exhaustion. The optional
+ * temporary receiver and ordinary failure outcomes use the embedded boundary. */
+XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtExecutionFailure *,
+    XrtSynchronousRoot, void *context, XrtValueRoot *, XrtTempFailure *receiver);
 /* The host owns a stable descriptor and live context for the synchronous
  * call. The callback observes the request through that context. Neither the
  * Root nor a pending close retains the descriptor or the context. */
@@ -207,7 +211,24 @@ XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
  * must remain live until the binding is cleared. The guard is always released
  * before publishing a write failure into the execution boundary. */
 typedef void (*XrtStdoutGuard)(void *context, bool acquire);
+typedef struct XrtStdoutBinding { XrtStdoutGuard guard; void *context; } XrtStdoutBinding;
 XR_FUNC void xrt_stdout_set_guard(XrtStdoutGuard, void *context);
+XR_FUNC XrtStdoutBinding xrt_stdout_get_guard(void);
+
+struct XrtSingleScheduler;
+/* Only the immutable execution view and execution-lifetime owners cross the
+ * lease. The receiver installs its own C landing pad and value binding. */
+typedef struct XrtExecutionLoan {
+    struct XrtSingleScheduler *tasks;
+    XrtValueRoot *values;
+    XrtSourceMap map;
+    const XrtHostExecutionControl *host_control;
+    XrtTempFailure *temp;
+    XrtStdoutBinding stdout_guard;
+} XrtExecutionLoan;
+XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
+XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, XrtSynchronousRoot,
+    XrtExecutionCaught, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id);

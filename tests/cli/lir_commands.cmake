@@ -507,6 +507,13 @@ add_test(NAME test_lir_cli_channel_select
         --output ${PROJECT_BINARY_DIR}/lir-cli-channel-select)
 set_tests_properties(test_lir_cli_channel_select PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+if(WIN32 OR UNIX)
+    add_test(NAME test_lir_cli_host_blocking
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_host_blocking.py
+            $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/host_blocking)
+    set_tests_properties(test_lir_cli_host_blocking PROPERTIES TIMEOUT 120 LABELS "cli;lir;native;concurrency")
+endif()
+
 add_test(NAME test_lir_cli_channel_timeout
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
