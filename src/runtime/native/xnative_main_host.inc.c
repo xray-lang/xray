@@ -77,7 +77,8 @@ static void main_host_drive(void *context) {
     const XrtMainDrain *drain = context;
     XrtSingleScheduler *s = drain->scheduler;
     main_host_raise(s);
-    s->driving = true;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    dispatch->driving = true;
     while (s->main_first && s->fault == XRT_MANAGED_OK && !s->unobserved && !drain->host->failure.pending) {
         XrtExecutionFailure failure = {0};
         if (!xrt_execution_task_guard(main_host_dispatch,s,&failure) && !task_caught(s,&failure))
@@ -86,7 +87,7 @@ static void main_host_drive(void *context) {
         uint64_t now = xr_time_monotonic_ns();
         if (!drain->start || now < drain->start || now - drain->start >= drain->budget) break;
     }
-    s->driving = false;
+    dispatch->driving = false;
     if (!drain->host->failure.pending) main_host_raise(s);
 }
 
@@ -130,7 +131,6 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
         main_park_failure(&host->failure,&failure);
     XR_CHECK(!dispatch.task,"the host drain retires its last task activation");
     xrt_task_dispatch = previous_dispatch;
-    s->driving = false;
     blocking_clear_turn_frames(s);
 
     xr_mutex_lock(&pool->lock);

@@ -29,7 +29,7 @@ typedef struct XrtBlockingCall {
     XrtBlockingPolicy policy;
     uint32_t source_id;
     XrtManagedStrand strand;
-    bool root_cancel_mask, driving;
+    bool root_cancel_mask;
 } XrtBlockingCall;
 
 XR_FUNC void xrt_blocking_enter(void *call);

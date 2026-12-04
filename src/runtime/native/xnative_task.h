@@ -18,6 +18,7 @@ typedef struct XrtTaskDispatch {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *task;
     uint64_t ordinary_worker;
+    bool driving;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtSingleScheduler *s) {
@@ -31,6 +32,10 @@ static inline XrtSingleTask *xrt_task_current(const XrtSingleScheduler *s) {
 static inline uint64_t xrt_task_dispatch_worker(const XrtSingleScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     return dispatch ? dispatch->ordinary_worker : 0;
+}
+static inline bool xrt_task_dispatch_driving(const XrtSingleScheduler *s) {
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    return dispatch && dispatch->driving;
 }
 typedef struct XrtBlockingLimits {
     unsigned initial, increment, maximum;
@@ -64,7 +69,7 @@ struct XrtSingleScheduler {
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
     uint64_t main_thread;
-    bool driving, disposing, root_cancel_mask, root_woken;
+    bool disposing, root_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;
     XrtMetadataSpare event_record, channel_promise;
