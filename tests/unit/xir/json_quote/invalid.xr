@@ -1,0 +1,12 @@
+import {jsonQuote} from "./json/string-encoding"
+
+fn check(raw: string) {
+    print(JSON.isValid(raw))
+    print(jsonQuote(raw))
+    print(JSON.isValid(jsonQuote(raw)))
+}
+
+check("{\"name\":}")
+check("\"bare\nnewline\"")
+check("\"\\uD800\"")
+check("true false")

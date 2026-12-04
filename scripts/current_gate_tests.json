@@ -34,6 +34,8 @@
     "test_lir_cli_json_scalar",
     "test_stdlib_json_syntax",
     "test_stdlib_json_numbers",
+    "test_stdlib_json_quote",
+    "test_stdlib_json_unquote",
     "test_json_isvalid",
     "test_json_parse_error",
     "test_json_parse_error_owner",

@@ -1,0 +1,13 @@
+import {jsonUnquote} from "./json/string-decoding"
+
+print(jsonUnquote("\"\"")! == "")
+print(jsonUnquote("\"raw 雪😀\"")!)
+print(jsonUnquote("\"left\\u4E2D\\ud83d\\uDE00右\"")!)
+const nul = jsonUnquote("\"x\\u0000y\"")!.copyBytes()
+print(len(nul) == 3 && nul[0] == 120 && nul[1] == 0 && nul[2] == 121)
+const short = jsonUnquote("\"\\b\\f\\n\\r\\t\\/\\\"\\\\\"")!.copyBytes()
+print(len(short) == 8 && short[0] == 8 && short[1] == 12 && short[2] == 10 &&
+    short[3] == 13 && short[4] == 9 && short[5] == 47 && short[6] == 34 && short[7] == 92)
+const edges = jsonUnquote("\"\\u007F\\u0080\\u07FF\\u0800\\uD7FF\\uE000\\uFFFF\\uD800\\uDC00\\uDBFF\\uDFFF\"")!.copyBytes()
+print(len(edges) == 25 && edges[0] == 127 && edges[1] == 194 &&
+    edges[21] == 244 && edges[22] == 143 && edges[23] == 191 && edges[24] == 191)
