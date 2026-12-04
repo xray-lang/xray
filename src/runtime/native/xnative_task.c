@@ -49,6 +49,8 @@ _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
     "Continuation payload must preserve fundamental alignment");
 
 static XrtManagedStatus multi_prepare(XrtScheduler *);
+static void multi_ready(XrtScheduler *, XrtTask *);
+static void multi_count_suspension(XrtScheduler *);
 /* A scheduler gets its billing owner and its runtime on first use; an
  * execution creates the runtime before its root runs. */
 static XrtManagedStatus prepare(XrtScheduler *s) {
@@ -218,6 +220,7 @@ static void destroy(XrtScheduler *s,XrtTask *t) {
         timeout_abandon(t->registration.promise.context);
     drop_start_context(&t->start);
     if (t->step.drop_frame) t->step.drop_frame(t->step.frame);
+    if (t->held) xrt_channel_held_free(s,t->held);
     task_drop_frame_root(t);
     if (xrt_task_managed_kind(t->step.result.kind)) xrt_managed_drop(t->step.result.managed);
     xrt_execution_failure_drop(&t->failure);
@@ -429,7 +432,7 @@ static XrtManagedStatus register_wait(XrtScheduler *s,XrtTask *t) {
         xrt_sched_wake(s,t);
     } else {
         t->state=TASK_WAITING;
-        ++s->suspensions;
+        multi_count_suspension(s);
         t->wait_previous=dep->waiting_last;
         if (dep->waiting_last) dep->waiting_last->next=t;
         else dep->waiting_first=t;
@@ -438,18 +441,117 @@ static XrtManagedStatus register_wait(XrtScheduler *s,XrtTask *t) {
     }
     return XRT_MANAGED_OK;
 }
-/* A private wakeup may already have fired while the step was registering. */
-static XrtManagedStatus park_step(XrtScheduler *s,XrtTask *t) {
+/* Wakes the task parked at epoch, once: see xrt_sched_park_arm. */
+static void park_wake(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
+    uint64_t word=atomic_load_explicit(&t->park,memory_order_acquire);
+    for (;;) {
+        if (xrt_park_epoch(word)!=epoch) return;
+        unsigned next;
+        switch (xrt_park_phase(word)) {
+        case XRT_PARK_ARMED: case XRT_PARK_ARMED_CANCEL: next=XRT_PARK_WOKEN; break;
+        case XRT_PARK_PARKED: next=XRT_PARK_IDLE; break;
+        case XRT_PARK_REVOKING: next=XRT_PARK_REVOKED; break;
+        default: return;
+        }
+        if (atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
+                memory_order_acq_rel,memory_order_acquire)) {
+            if (next==XRT_PARK_IDLE) multi_ready(s,t);
+            return;
+        }
+    }
+}
+/* Under the lock: the root's own wakeup, or the wakeup of the root
+ * continuation that took the root's pending wait over. */
+static void root_unpark_locked(XrtScheduler *s,uint64_t epoch) {
+    if (epoch!=s->root_epoch) return;
+    XrtTask *adopted=s->root_adopted;
+    if (adopted) {
+        s->root_adopted=NULL;
+        ++s->root_epoch;
+        park_wake(s,adopted,xrt_park_epoch(atomic_load_explicit(&adopted->park,memory_order_acquire)));
+        return;
+    }
+    s->root_woken=true;
+    xrt_multi_wake_root(s);
+}
+XR_FUNC void xrt_sched_unpark(XrtScheduler *s,XrtTaskPark park) {
+    if (!s || s->disposing) return;
+    if (park.task) {
+        park_wake(s,park.task,park.epoch);
+        return;
+    }
+    xrt_sched_lock(s);
+    root_unpark_locked(s,park.epoch);
+    xrt_sched_unlock(s);
+}
+/* Under the lock, holding the REVOKING phase of a parked registration:
+ * revocation completes the registration, whose wakeup then arrives as
+ * REVOKED and the task resumes to its cancellation here. When its event
+ * completed it first, that wakeup is on its way: the registration goes back
+ * to PARKED for it, and the task resumes with the event's outcome. Returns
+ * with the task given up. */
+static void park_revoke_claimed(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
+    XrtParkRevoke revoke=t->park_revoke;
+    void *context=t->park_context;
+    XR_CHECK(revoke, "a parked registration names its revocation");
+    t->park_revoke=NULL;
+    t->park_context=NULL;
+    t->cancel_resume=revoke(context);
+    uint64_t word=xrt_park_word(epoch,XRT_PARK_REVOKING);
+    if (atomic_compare_exchange_strong_explicit(&t->park,&word,xrt_park_word(epoch,XRT_PARK_PARKED),
+            memory_order_acq_rel,memory_order_acquire)) return;
+    XR_CHECK(xrt_park_phase(word)==XRT_PARK_REVOKED, "only the wakeup changes a revoking registration");
+    atomic_store_explicit(&t->park,xrt_park_word(epoch+1u,XRT_PARK_IDLE),memory_order_release);
+    xrt_sched_enqueue(s,t);
+}
+/* Under the lock: a cancellation request reaches a parked task, or one that
+ * is about to park, which then revokes at its step end. */
+static void park_cancel(XrtScheduler *s,XrtTask *t) {
+    uint64_t word=atomic_load_explicit(&t->park,memory_order_seq_cst);
+    for (;;) {
+        uint64_t epoch=xrt_park_epoch(word);
+        unsigned phase=xrt_park_phase(word), next;
+        if (phase==XRT_PARK_ARMED) next=XRT_PARK_ARMED_CANCEL;
+        /* The step a task parked with is published by the word. */
+        else if (phase==XRT_PARK_PARKED && !t->step.cancel_masked) next=XRT_PARK_REVOKING;
+        else return;
+        if (atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
+                memory_order_seq_cst,memory_order_seq_cst)) {
+            if (next==XRT_PARK_REVOKING) park_revoke_claimed(s,t,epoch);
+            return;
+        }
+    }
+}
+/* Ends a step that returned XRT_TASK_PARKED; the last thing that touches
+ * the task, which another runner may resume as soon as it is parked. A
+ * wakeup that came while the step ran requeues it here, and a cancellation
+ * that came meanwhile revokes the registration first. */
+static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
     if (!t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
-    if (t->wake_pending) {
-        xrt_sched_clear_park(t);
-        xrt_sched_wake(s,t);
+    atomic_store_explicit(&t->state,TASK_PARKED,memory_order_relaxed);
+    multi_count_suspension(s);
+    uint64_t word=atomic_load_explicit(&t->park,memory_order_seq_cst);
+    for (;;) {
+        uint64_t epoch=xrt_park_epoch(word);
+        unsigned phase=xrt_park_phase(word);
+        if (phase==XRT_PARK_WOKEN) {
+            atomic_store_explicit(&t->park,xrt_park_word(epoch,XRT_PARK_IDLE),memory_order_relaxed);
+            multi_ready(s,t);
+            return XRT_MANAGED_OK;
+        }
+        if (phase!=XRT_PARK_ARMED && phase!=XRT_PARK_ARMED_CANCEL) return XRT_MANAGED_ARGUMENT;
+        bool cancel=!t->step.cancel_masked && (phase==XRT_PARK_ARMED_CANCEL ||
+            (atomic_load_explicit(&t->cancel_requested,memory_order_seq_cst) && !t->cancel_delivered));
+        unsigned next=cancel ? XRT_PARK_REVOKING : XRT_PARK_PARKED;
+        if (!atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
+                memory_order_seq_cst,memory_order_seq_cst)) continue;
+        if (cancel) {
+            xrt_sched_lock(s);
+            park_revoke_claimed(s,t,epoch);
+            xrt_sched_unlock(s);
+        }
         return XRT_MANAGED_OK;
     }
-    t->state=TASK_PARKED;
-    ++s->suspensions;
-    if (t->cancel_requested && !t->cancel_delivered && !t->step.cancel_masked) cancel_wait(s,t);
-    return XRT_MANAGED_OK;
 }
 static void multi_finished(XrtScheduler *, const XrtTask *);
 /* The part of a completion that touches only the task: it ends with DONE
@@ -692,17 +794,20 @@ XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure
 }
 
 /* A running step leaves the task's previous step and dependency in place, so
- * the driving loop's landing pad can settle a failed step from the task alone. */
+ * the driving loop's landing pad can settle a failed step from the task alone.
+ * A parked step is committed last: from then on another runner may resume
+ * the task. */
 static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     XrtTask *previous_dependency=t->dependency;
     void *previous_frame=t->step.frame;
     XrtTaskFrameDrop previous_drop=t->step.drop_frame;
+    bool parks=next->wait_for==XRT_TASK_PARKED;
     t->dependency=NULL;
     t->cancel_resume=false;
     t->step=*next;
     drop_start_context(&t->start);
-    if (next->wait_for!=XRT_TASK_PARKED) xrt_sched_clear_park(t);
-    if (next->wait_for==XRT_TASK_PARKED) s->fault=park_step(s,t);
+    if (!parks) xrt_park_settle(t);
+    if (parks) {}
     else if (next->wait_for) s->fault=register_wait(s,t);
     else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
@@ -713,11 +818,36 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
         --previous_dependency->pins;
         xrt_sched_retire(s,previous_dependency);
     }
-    if (!next->wait_for && s->fault == XRT_MANAGED_OK) {
+    if (parks) {
+        XrtManagedStatus status=park_commit(s,t);
+        if (status!=XRT_MANAGED_OK) s->fault=status;
+    } else if (!next->wait_for && s->fault == XRT_MANAGED_OK) {
         XrtManagedStatus published = task_result_publish(s, &t->step.result);
         if (published == XRT_MANAGED_OK) finish(s,t);
         else s->fault = published;
     }
+}
+/* A step that parks a task with no dependency to release, no start context
+ * to drop and its frame kept parks it without the scheduler lock. Returns
+ * false when the step needs the locked path. */
+static bool step_end_parked(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
+#if XR_SCHEDULER_TRACE
+    (void)s; (void)t; (void)next;
+    return false;
+#else
+    if (next->wait_for!=XRT_TASK_PARKED || t->dependency || t->start.drop_context ||
+        (t->step.drop_frame && (t->step.frame!=next->frame || t->step.drop_frame!=next->drop_frame)))
+        return false;
+    t->cancel_resume=false;
+    t->step=*next;
+    XrtManagedStatus status=park_commit(s,t);
+    if (XR_UNLIKELY(status!=XRT_MANAGED_OK)) {
+        xrt_sched_lock(s);
+        s->fault=status;
+        xrt_sched_unlock(s);
+    }
+    return true;
+#endif
 }
 /* A step that ends a plain task nobody watches finishes it
  * without the scheduler lock: no group, scope, waiter, frame, binding or
@@ -797,7 +927,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
         next.result.failure=&t->failure;
     }
-    if (step_end_unwatched(s,t,&next)) return;
+    if (step_end_parked(s,t,&next) || step_end_unwatched(s,t,&next)) return;
     xrt_sched_lock(s);
     step_end(s,t,&next);
     xrt_sched_unlock(s);
@@ -1008,7 +1138,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     scope_dispose_all(s);
     xrt_metadata_spare_dispose(s->billing, &s->event_record);
     xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
-    xrt_metadata_pool_dispose(s->billing, &s->channel_waits);
+    if (s->root_held) xrt_channel_held_free(s,s->root_held);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_dispose(s);
@@ -1302,8 +1432,13 @@ static void root_adopt(RootLoop *r) {
             s->root_woken=false;
             xrt_sched_wake(s,t);
         } else {
+            /* The root's wakeup arrives through the root's epoch, and a
+             * cancellation revokes the root's registration. */
+            t->park_revoke=s->root_revoke;
+            t->park_context=s->root_revoke_context;
             t->state=TASK_PARKED;
-            ++s->suspensions;
+            atomic_store_explicit(&t->park,xrt_park_word(1u,XRT_PARK_PARKED),memory_order_release);
+            multi_count_suspension(s);
             s->root_adopted=t;
         }
     } else status=register_wait(s,t);
@@ -1385,7 +1520,7 @@ static void root_body(void *context) {
         }
         xrt_sched_lock(s);
         XrtTask *dependency=parked ? NULL : task_of(s,step.wait_for);
-        if (!r->waiting && (parked ? !s->root_woken : dependency->state!=TASK_DONE)) ++s->suspensions;
+        if (!r->waiting && (parked ? !s->root_woken : dependency->state!=TASK_DONE)) multi_count_suspension(s);
         xrt_sched_unlock(s);
         r->waiting=true;
         r->dispatch.driving=true;

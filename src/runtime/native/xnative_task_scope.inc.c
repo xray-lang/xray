@@ -23,22 +23,9 @@ struct XrtTaskScope {
     XrtExecutionFailure body_failure;
 };
 
+/* Under the lock: a task waiting for another task stops waiting and resumes
+ * to its cancellation. */
 static void cancel_wait(XrtScheduler *s, XrtTask *task) {
-    if (task->state == TASK_PARKED) {
-        /* Revocation completes the private registration, which unparks the
-         * task; it is enqueued here only if that wakeup cannot happen. */
-        task->cancel_resume = true;
-        XrtTaskFrameDrop revoke = task->park_revoke;
-        void *context = task->park_context;
-        task->park_revoke = NULL;
-        task->park_context = NULL;
-        if (revoke) revoke(context);
-        if (task->state == TASK_PARKED) {
-            ++task->park_epoch;
-            xrt_sched_enqueue(s,task);
-        }
-        return;
-    }
     XrtTask *dependency = task->dependency;
     if (task->wait_previous) task->wait_previous->next = task->next;
     else dependency->waiting_first = task->next;
@@ -65,8 +52,13 @@ static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtT
     task->cancel_source = source;
     task->cancel_scope = issuer;
     task->cancel_requested = true;
-    if ((task->state != TASK_WAITING && task->state != TASK_PARKED) || task->step.cancel_masked) return;
-    cancel_wait(s,task);
+    /* A dependency wait changes only under the lock; a private wakeup is
+     * decided by the task's park word. */
+    if (task->state == TASK_WAITING) {
+        if (!task->step.cancel_masked) cancel_wait(s,task);
+        return;
+    }
+    park_cancel(s,task);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *s, XrtTaskHandle id, uint32_t source) {
