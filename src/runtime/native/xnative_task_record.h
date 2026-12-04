@@ -17,6 +17,17 @@
 #include "base/xchecks.h"
 
 typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE } TaskState;
+/* A completion observer linked on the task it observes, newest first.
+ * notify runs under the scheduler lock after the node has left the list:
+ * with the finished task, once it is DONE, or with NULL when the scheduler
+ * disposes of the observer. */
+typedef struct XrtTaskWatch XrtTaskWatch;
+struct XrtTaskWatch {
+    XrtTaskWatch *next, *previous;
+    XrtTask *task;
+    void (*notify)(XrtScheduler *, XrtTask *, XrtTaskWatch *);
+    void *context;
+};
 typedef struct TaskStart {
     XrtTaskEntry worker;
     XrtNativeTaskWorker leaf;
@@ -53,6 +64,7 @@ struct XrtTask {
     void *park_context;
     XrtTaskHandle cancel_scope;
     XrtTaskScope *scope;
+    XrtTaskWatch *watches;
     XrtTaskBinding *bindings;
     /* A private event promise cannot also be a lexical GO member. */
     union {
