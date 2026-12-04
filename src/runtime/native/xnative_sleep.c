@@ -67,7 +67,7 @@ XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
     xrt_single_unlock(scheduler);
     if (!delivered) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (event == XRT_TIMER_CLOCK_FAILED) xrt_execution_timer_clock_failure(source);
-    if (event == XRT_TIMER_SHUTDOWN) xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    if (event == XRT_TIMER_SHUTDOWN) xrt_single_raise_wait_cancelled(scheduler, source);
 }
 
 static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool direct) {
