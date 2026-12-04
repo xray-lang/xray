@@ -1,0 +1,23 @@
+// A step resumed after a scoped send reloads the Sender parameter that the
+// next iteration sends on.
+fn member(rx: Receiver<i64>) {
+    for (i in 0..3) {
+        match (rx.recv()) {
+            Recv.Value { value: n } => print(n),
+            _ => print(-1),
+        }
+    }
+}
+fn owner(tx: Sender<i64>, rx: Receiver<i64>) {
+    scope {
+        go member(rx)
+        for (i in 0..3) { tx.send(i + 41) }
+    }
+    print(0)
+}
+fn main() {
+    const (tx, rx) = Channel<i64>(0)
+    const task = go owner(tx, rx)
+    await task
+}
+main()
