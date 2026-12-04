@@ -135,7 +135,7 @@ unsafe extern "C" {
 
 规范 §5.2.9 现在要求每个 extern 声明的完整类型合同写在 `xray.toml` 的 NativePackagePlan 里。本方案把**签名事实**挪回源码，**构建事实**留在 manifest。2026-11-09 用户采用这一放法（P2），模拟与数据见[决策记录](../../../../xray-docs/analysis/341-decision-2-extern-contract-placement-2026-11-09-cn.md)：现有 manifest 契约在解析器之外没有读取者；xray-ports 四个包的 manifest 22,864 行中 99.2% 是从源码签名复述的逐符号样板，954 个契约全部写着 `blocking = "never"`，包括会阻塞的 `pread`；同一组 13 个界面函数，P2 的写法量约为 P1 的八分之一。
 
-连带决定：manifest 的符号映射改为可选，只在 Xray 名与 C 名不同时写（953 个真实符号没有一个改名）；删除 NativePackagePlan 的契约 schema 与解析，xray-ports 的 manifest 去掉契约部分，不留兼容；修饰的默认值在实现时确定，原则是漏写时安全（例如未写的函数按可能阻塞处理）。
+连带决定：manifest 的符号映射改为可选，只在 Xray 名与 C 名不同时写（953 个真实符号没有一个改名）；删除 NativePackagePlan 的契约 schema 与解析，xray-ports 的 manifest 去掉契约部分，不留兼容。外部调用的 `blocks` 语义及省略时的默认行为由规范 §5.2.9 定义。
 
 | 写在源码 extern 签名上 | 留在 manifest |
 |---|---|

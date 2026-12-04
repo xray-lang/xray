@@ -12,6 +12,12 @@
 struct XrtBlockingPool;
 struct XrtSingleTask;
 
+typedef enum XrtBlockingPolicy {
+    XRT_BLOCKING_HOST,
+    XRT_BLOCKING_EXTERN_MAY,
+    XRT_BLOCKING_EXTERN_EAGER
+} XrtBlockingPolicy;
+
 /* Stable storage on the calling thread. The OS observer never owns the
  * suspended activation or returns it through a different C stack. */
 typedef struct XrtBlockingCall {
@@ -20,6 +26,7 @@ typedef struct XrtBlockingCall {
     struct XrtBlockingCall *next;
     struct XrtBlockingCall **link;
     const char *operation;
+    XrtBlockingPolicy policy;
     uint32_t source_id;
     XrtManagedStrand strand;
     uint64_t ordinary_worker;

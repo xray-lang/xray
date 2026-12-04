@@ -345,6 +345,8 @@ try main()
 
 `extern "C"` 函数与 `CFn` 回调必须不抛业务错误。导出给 C 的 Xray 函数也必须不抛错；需要跨边界报告失败时，先在 Xray 包装函数中捕获错误并转换为 C 状态码。
 
+在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
+
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
@@ -1658,6 +1660,8 @@ try main()
 #### 5.2.9 `extern "C"` C FFI Declaration Blocks
 
 `extern "C"` functions and `CFn` callbacks must not throw business errors. A Xray function exported to C must also be non-throwing. To report failure across the boundary, catch it in a Xray wrapper and convert it to a C status code.
+
+In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
 
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 

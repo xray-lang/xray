@@ -651,14 +651,21 @@ typedef struct XrtWorkerDrive XrtWorkerDrive;
 static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *, XrtSingleTask *, bool, XrtWorkerDrive *);
 #include "xnative_blocking.inc.c"
 
-XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
+static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id,
+    XrtBlockingPolicy policy) {
     XR_CHECK(bridge, "A package C call requires a typed bridge");
-    XrtBlockingCall call = {.operation = "extern C", .source_id = source_id};
+    XrtBlockingCall call = {.operation = "extern C", .policy = policy, .source_id = source_id};
     xrt_blocking_enter(&call);
     int64_t result = bridge(value);
     xrt_blocking_leave(&call);
     xrt_blocking_rethrow();
     return result;
+}
+XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
+    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EXTERN_MAY);
+}
+XRAY_API int64_t xrt_package_call_blocking_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
+    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EXTERN_EAGER);
 }
 #include "xnative_main_host.inc.c"
 #include "xnative_main_callback.inc.c"

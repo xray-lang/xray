@@ -806,7 +806,9 @@ XR_RBC_CASE(PACKAGE_CALL_I64) {
     if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()))) return XR_RBC_INVALID;
     uint32_t slot = XR_RBC_A();
     int64_t input = xr_rbc_signed(XR_RBC_REG(slot));
-    XR_RBC_REG(slot) = (uint64_t)xrt_package_call_i64(binding->bridge, input, XR_RBC_SOURCE());
+    XR_RBC_REG(slot) = (uint64_t)(binding->blocks ?
+        xrt_package_call_blocking_i64(binding->bridge, input, XR_RBC_SOURCE()) :
+        xrt_package_call_i64(binding->bridge, input, XR_RBC_SOURCE()));
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(PRINT_LITERAL) {

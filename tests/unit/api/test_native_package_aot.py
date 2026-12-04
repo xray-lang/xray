@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from test_native_package_source_contract import CALL, NATIVE_C, declaration, write_package
+from test_native_package_source_contract import CALL, FUNCTION, NATIVE_C, declaration, write_package
 
 
 def native_main_probe():
@@ -21,7 +21,8 @@ def native_main_probe():
 
 
 def run(*args):
-    return subprocess.run(args, capture_output=True, encoding='utf-8', timeout=30)
+    # The Xray diagnostic is UTF-8 and can include local-code-page MSVC output.
+    return subprocess.run(args, capture_output=True, encoding='utf-8', errors='backslashreplace', timeout=30)
 
 
 def main():
@@ -31,15 +32,20 @@ def main():
         root = Path(directory)
         entry = root / 'main.xr'
         result_path = root / ('scalar.exe' if os.name == 'nt' else 'scalar')
-        entry.write_text(declaration('main safe ') +
-                         f'fn main_work() {{ assert(Task.isMain()); {CALL}}}\n'
-                         'go(main) main_work()\n', encoding='utf-8')
         write_package(root, native_main_probe())
-
-        result = run(xray, 'build', *compiler, '-o', str(result_path), str(entry))
-        assert result.returncode == 0, result.stdout + result.stderr
-        result = run(str(result_path))
-        assert result.returncode == 0 and result.stdout == '42\n', result.stdout + result.stderr
+        generated = root / 'main.c'
+        for modifier, call in [('', 'xrt_package_call_i64'),
+                               (' blocks', 'xrt_package_call_blocking_i64')]:
+            entry.write_text(declaration('main safe ', FUNCTION + modifier) +
+                             f'fn main_work() {{ assert(Task.isMain()); {CALL}}}\n'
+                             'go(main) main_work()\n', encoding='utf-8')
+            result = run(xray, 'build', '-c', '-o', str(generated), str(entry))
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f'{call}(xrp_call_' in generated.read_text(encoding='utf-8')
+            result = run(xray, 'build', *compiler, '-o', str(result_path), str(entry))
+            assert result.returncode == 0, result.stdout + result.stderr
+            result = run(str(result_path))
+            assert result.returncode == 0 and result.stdout == '42\n', result.stdout + result.stderr
         result = run(xray, 'run', str(entry))
         assert result.returncode != 0 and 'native package VM policy' in result.stderr
 
