@@ -16,7 +16,7 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 
-typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_WAITING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE } TaskState;
+typedef enum TaskState { TASK_QUEUED, TASK_RUNNING, TASK_PARKED, TASK_PROMISE, TASK_RESOLVING, TASK_DONE } TaskState;
 /* A completion observer linked on the task it observes, newest first.
  * notify runs under the scheduler lock after the node has left the list:
  * with the finished task, once it is DONE, or with NULL when the scheduler
@@ -39,7 +39,14 @@ typedef struct TaskStart {
 } TaskStart;
 struct XrtTask {
     XrtScheduler *scheduler;
-    XrtTask *live_next, *live_previous, *waiting_first, *waiting_last, *dependency, *wait_previous;
+    XrtTask *live_next, *live_previous, *dependency;
+    /* Tasks parked until this one finishes, linked through their next and
+     * wait_previous under waiters_locked. Once the state is DONE nothing joins
+     * the list; the completion empties it and wakes each waiter at the epoch
+     * it parked with, wait_epoch. */
+    XrtTask *waiting_first, *waiting_last, *wait_previous;
+    _Atomic(bool) waiters_locked;
+    uint64_t wait_epoch;
     /* Terminal tasks have left every ready and dependency queue. */
     union { XrtTask *next; uint32_t completion_order; };
     /* Numbers tasks in creation order for diagnostics only. */
@@ -51,9 +58,8 @@ struct XrtTask {
     uint32_t argument_count;
     /* The live shard that lists the task. */
     uint8_t live_shard;
-    /* Written under the scheduler lock, except that under MULTI the runner
-     * that claims a queued task and finishes an unwatched one writes it
-     * without the lock. */
+    /* A promise changes it under the scheduler lock; a task's runner changes
+     * it without, and so do the wakeups that queue it. */
     _Atomic(TaskState) state;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */
