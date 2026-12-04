@@ -127,6 +127,7 @@ typedef struct XrtChannelWinner {
 /* Preparation owns the endpoints and send messages. Polling takes a joint
  * snapshot and commits at most one arm. Entropy must be uniform; REROLL
  * requests another draw. The timer owner supplies due against its deadline.
+ * The selecting task serializes poll, deadline, watch registration and take.
  * A received value remains owned until take or selection drop. */
 XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *, const XrtChannelArm *,
     uint32_t count, XrtChannelFallback, XrtChannelSelection **empty);
@@ -146,7 +147,8 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
  * commits both participants and invalidates its siblings; a selection
  * cannot rendezvous with itself. The scheduler polls again after wake or
  * timer expiry to receive the winning tag.
- * Dropping this watch revokes every registration without another callback. */
+ * Dropping the watch revokes its registrations. A ready callback claimed
+ * before revocation can run after drop returns and holds the wake lease. */
 typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
     XrtChannelSelectWatch **empty);

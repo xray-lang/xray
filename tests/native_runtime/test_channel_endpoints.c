@@ -189,6 +189,46 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     drop_pair(pair);
 }
 
+static void count_select_wake(void *context) {
+    ++*(unsigned *)context;
+}
+
+static void retry_failed_select_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
+    XrtBillingStats before = xrt_billing_owner_stats(f->billing);
+    XrtChannelPair pair = make_pair(f, plan, 0);
+    XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, pair.sender, plan, &text};
+    XrtChannelSelection *selection = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
+    CHECK(fixture_select_poll(selection, 0, false).choice == XRT_CHANNEL_PENDING);
+    XrtChannelSelectWatch *watch = NULL;
+    unsigned wakes = 0;
+    XrtChannelWake wake = {.ready=count_select_wake, .lease={.context=&wakes}};
+    OK(xrt_channel_select_watch(selection, wake, &watch));
+
+    XrtManagedHeader *occupied = text;
+    XrtChannelResult result;
+    CHECK(xrt_managed_retain(occupied));
+    CHECK(xrt_channel_try_recv(pair.receiver, plan, &occupied, &result) == XRT_MANAGED_ARGUMENT);
+    CHECK(occupied == text && wakes == 1);
+    xrt_managed_drop(occupied);
+    XrtManagedHeader *received = NULL;
+    OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
+    CHECK(result == XRT_CHANNEL_EMPTY && !received);
+    xrt_channel_select_watch_drop(watch);
+    watch = NULL;
+
+    CHECK(fixture_select_poll(selection, 0, false).choice == XRT_CHANNEL_PENDING);
+    OK(xrt_channel_select_watch(selection, wake, &watch));
+    OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
+    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 2);
+    XrtChannelWinner winner = fixture_select_poll(selection, 0, false);
+    CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.result == XRT_CHANNEL_SENT);
+    xrt_managed_drop(received);
+    xrt_channel_select_watch_drop(watch);
+    xrt_channel_select_drop(selection);
+    drop_pair(pair);
+    check_usage(f, before);
+}
+
 static void owned_payload(Fixture *f) {
     XrtBackingTypes types = {0};
     XrtManagedRoot *root = NULL;
@@ -205,6 +245,7 @@ static void owned_payload(Fixture *f) {
     OK(xrt_string_backing_create(frame, 0, &types, "owned", 5, 0));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     ready_string_exchange(f, plan, text);
+    retry_failed_select_transfer(f, plan, text);
 
     XrtChannelPair p = make_pair(f, plan, 1);
     XrtChannelArm input = {XRT_CHANNEL_ARM_SEND, p.sender, plan, &text};
