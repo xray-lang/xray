@@ -204,6 +204,41 @@ def run_cold_assertions(args, work, fixtures):
         require(native == vm and not source.exists(), (vm, native, case))
 
 
+def run_cold_scalar_format(args, work, fixtures):
+    work = work / "plain-scalar-format"
+    root = work / "stdlib"
+    source = root / "time/plain_scalar_format.xr"
+    source.parent.mkdir(parents=True)
+    fixtures = fixtures / "plain_scalar_format"
+    shutil.copyfile(fixtures / "provider.xr", source)
+    consumer = work / "consumer"
+    shutil.copytree(fixtures / "consumer", consumer)
+    packet, digest = work / "provider.checked", work / "provider.sha256"
+    produced = invoke(work, "produce", [args.driver, "cold-produce", root, source, packet])
+    require(produced == (0, b"", b"") and packet.is_file(), (produced, work))
+    digest.write_bytes(hashlib.sha256(packet.read_bytes()).digest())
+    source.rename(work / "removed-provider.xr")
+
+    prefix = [args.driver, "cold-format", root, packet, digest, consumer]
+    generated = work / "consumer.c"
+    binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
+    require(not source.exists(), source)
+    vm = invoke(work, "vm-and-emit", [*prefix, consumer / "success.xr", generated, "both"])
+    expected = b"-9223372036854775808\n18446744073709551615\n-0.0\n1.25\ntrue\n12\n"
+    require(vm == (0, expected, b"") and generated.is_file(), (vm, work))
+    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    require(build[0] == 0 and binary.is_file(), (build, work))
+    native = invoke(work, "native", [binary])
+    require(native == vm and not source.exists(), (vm, native, work))
+
+    rejected = work / "rejected.c"
+    results = [invoke(work, f"reject-{mode}", [*prefix, consumer / "wrong-type.xr", rejected, mode])
+               for mode in ("vm", "native")]
+    mismatch = b"Source status 3 at 3:21: expression cannot satisfy its declared type\n"
+    require(results == [(1, b"", mismatch)] * 2, (results, work))
+    require(not rejected.exists() and not source.exists(), work)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -233,6 +268,7 @@ def main():
     run_generic_forward(args, work, fixtures)
     run_json_parse(args, work, fixtures)
     run_cold_assertions(args, work, fixtures)
+    run_cold_scalar_format(args, work, fixtures)
     print(f"Catalog root execution controls passed in {work}")
 
 

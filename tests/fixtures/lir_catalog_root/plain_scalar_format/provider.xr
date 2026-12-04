@@ -1,0 +1,10 @@
+const prepared: string = string(12)
+
+export fn formatInteger(value: i64) -> string { return string(value) }
+export fn formatWord() -> string {
+    var value: u64 = 18446744073709551615
+    return string(value)
+}
+export fn formatFloat(value: f64) -> string { return string(value) }
+export fn formatBool(value: bool) -> string { return string(value) }
+export fn formatPrepared() -> string { return prepared }

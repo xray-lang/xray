@@ -12,7 +12,15 @@
 static XrXirStatus xir_library_range_text_verify(const XrXirModule *module, uint32_t function);
 
 static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t function,
-    XrCompileRequestControl *control) {
+    const XrXirInstruction *op, XrCompileRequestControl *control) {
+    const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
+    if (!identity->nominal_owner && identity->method_kind == XR_XIR_NON_MEMBER &&
+        op->type == XR_XIR_STRING) {
+        // Primitive casts in nonmember bodies have no nominal witness to relocate.
+        XrXirType input = xr_xir_operand_type(&module->functions[function], op->args[0]);
+        if (input == XR_XIR_BOOL || input == XR_XIR_RUNE || xr_xir_type_is_number(input))
+            return xir_receive_poll(control);
+    }
     XirStringableRead read = xir_stringable_read(control);
     if (xir_stringable_text_helper(module, function, &read)) return XR_XIR_OK;
     if (read.status != XR_XIR_OK) return read.status;
@@ -377,7 +385,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
 
             const XrXirInstruction *op=&fn->instructions[i];
             if (op->op==XR_XIR_TO_STRING) {
-                status = library_catalog_to_string(m, f, NULL);
+                status = library_catalog_to_string(m, f, op, NULL);
                 if (status != XR_XIR_OK) return status;
                 continue;
             }

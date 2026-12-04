@@ -1,0 +1,8 @@
+import {formatInteger, formatWord, formatFloat, formatBool, formatPrepared} from "std/time/plain_scalar_format"
+
+print(formatInteger(-9223372036854775807 - 1))
+print(formatWord())
+print(formatFloat(-0.0))
+print(formatFloat(1.25))
+print(formatBool(true))
+print(formatPrepared())

@@ -1,0 +1,3 @@
+import {formatInteger} from "std/time/plain_scalar_format"
+
+print(formatInteger("not an integer"))

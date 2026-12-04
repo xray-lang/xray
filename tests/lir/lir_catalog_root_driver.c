@@ -179,10 +179,12 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
     const bool produce = !strcmp(argv[1], "cold-produce");
-    const bool execute = !strcmp(argv[1], "cold-execute");
+    const bool format = !strcmp(argv[1], "cold-format");
+    const bool execute = format || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
-    CHECK((produce && argc == 5) || (execute && argc == 10) || ((reject || reject_digest) && argc == 5));
+    CHECK((produce && argc == 5) || (execute && argc == (format ? 9 : 10)) ||
+        ((reject || reject_digest) && argc == 5));
     XrOsIoPolicy policy = xr_compile_io_policy(context->resources);
     char *physical = NULL;
     CHECK(xr_realpath_owned(&policy, argv[2], &physical) == XR_OS_IO_OK);
@@ -202,7 +204,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     else CHECK(status == XR_XIR_OK && checked);
     xr_xir_compile_artifact_free(checked);
 
-    XrXirLibraryModuleInput binding = {{XR_MODULE_IDENTITY_STDLIB, "time", physical}, assertion_module};
+    const char *logical = format ? "time/plain_scalar_format.xr" : assertion_module;
+    XrXirLibraryModuleInput binding = {{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
     XrXirLibraryInput input = {.packet = packet, .length = size, .modules = &binding, .module_count = 1};
     memcpy(input.sha256, digest, sizeof(input.sha256));
     XrXirLibraryCatalog *catalog = NULL;
@@ -214,20 +217,33 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         xr_compile_resources_free(physical);
         return 0;
     }
+    if (status != XR_XIR_OK) fprintf(stderr, "cold catalog: %u\n", (unsigned)status);
     CHECK(status == XR_XIR_OK && catalog);
     size_t count = 0;
     const XrModuleResourceBinding *rows = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
-    CHECK(count == 1 && rows && rows[0].checked && !strcmp(rows[0].logical_path, assertion_module));
+    CHECK(count == 1 && rows && rows[0].checked && !strcmp(rows[0].logical_path, logical));
     CHECK(!strcmp(rows[0].authority.physical_root, physical));
     char *consumer = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
     XrXirSourceResult source = {0};
-    CHECK(source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM,
-        catalog, NULL, &source) == XR_XIR_OK);
+    status = source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM, catalog, NULL, &source);
     xr_xir_compile_library_catalog_free(catalog);
     xr_compile_resources_free(consumer);
     xr_compile_resources_free(physical);
+    if (format) {
+        bool both = !strcmp(argv[8], "both");
+        bool vm = both || !strcmp(argv[8], "vm");
+        bool native = both || !strcmp(argv[8], "native");
+        CHECK(vm || native);
+        if (status != XR_XIR_OK) {
+            CHECK(!source.checked && !source.snapshot);
+            return 1;
+        }
+        execute_source(&source, context->resources, argv[6], argv[7], vm, native);
+        return 0;
+    }
+    CHECK(status == XR_XIR_OK);
     cold_check_declaration(source.snapshot);
 
     ColdSite site = {argv[8], 0, 0, 0};

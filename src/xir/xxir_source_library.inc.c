@@ -296,7 +296,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
     }
     case XR_XIR_TO_STRING: {
         XrXirStatus status = map->unit ?
-            library_catalog_to_string(map->unit->library, function, ctx->request) : XR_XIR_BAD_STRUCTURE;
+            library_catalog_to_string(map->unit->library, function, original, ctx->request) : XR_XIR_BAD_STRUCTURE;
         if (status != XR_XIR_OK) return source_fail(ctx, NULL, status, "library text conversion body is not admitted");
         break;
     }
