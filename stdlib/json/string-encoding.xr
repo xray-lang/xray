@@ -1,0 +1,37 @@
+// Encode a string value or an object key as one complete JSON token.
+export fn jsonQuote(text: string) -> string {
+    const input = text.bytes()
+    const digits = "0123456789abcdef"
+    const hex = digits.bytes()
+    var output = Array<u8>.withCapacity(len(input) + 2)
+    output.push(34 as u8)
+    for (var i = 0; i < len(input); i++) {
+        const byte = input[i]
+        const escaped = match (byte as i64) {
+            34 => 34,
+            92 => 92,
+            8 => 98,
+            9 => 116,
+            10 => 110,
+            12 => 102,
+            13 => 114,
+            _ => 0,
+        }
+        if (escaped != 0) {
+            output.push(92 as u8)
+            output.push(escaped as u8)
+        } else if (byte < 32) {
+            output.push(92 as u8)
+            output.push(117 as u8)
+            output.push(48 as u8)
+            output.push(48 as u8)
+            output.push(hex[(byte as i64) >> 4])
+            output.push(hex[(byte as i64) & 15])
+        } else {
+            output.push(byte)
+        }
+    }
+    output.push(34 as u8)
+    // Only ASCII bytes are replaced, and each replacement is ASCII.
+    return try! string.fromUtf8(output[:])
+}
