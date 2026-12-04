@@ -133,7 +133,7 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
     XrtChannelWait *notify = NULL;
     channel_lock(q);
     if (failed) w->result = timer == XRT_CHANNEL_DEADLINE_BAD_CLOCK ? XRT_CHANNEL_BAD_CLOCK : XRT_CHANNEL_CANCELLED;
-    else status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL, NULL) :
+    else status = end->sender ? channel_send_locked(q, w->value, &w->result, &notify, NULL, NULL, false) :
         channel_recv_locked(q, w->value, &w->result, &notify, NULL);
     if (status == XRT_MANAGED_OK) {
         atomic_fetch_add_explicit(&w->refs, 1, memory_order_relaxed);
