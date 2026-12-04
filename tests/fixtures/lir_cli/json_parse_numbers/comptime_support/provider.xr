@@ -1,0 +1,1 @@
+export const decoded = comptime (try! JSON.parse<i64>("42"))

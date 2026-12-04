@@ -20,5 +20,13 @@
   },
   "encode_only": {
     "source_error": ":2:22: error: type argument does not prove the declared constraint"
+  },
+  "comptime": {
+    "exit": 0,
+    "stdout": "41\n2.5\ntrue\ntrue\ntrue\n42\n42\n",
+    "stderr": ""
+  },
+  "comptime_bad_type": {
+    "source_error": ":1:17: error: comptime forced try raised panic"
   }
 }

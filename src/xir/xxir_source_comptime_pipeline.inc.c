@@ -183,6 +183,16 @@ static void source_comptime_context_free(SourceContext *ctx,SourceContext *paren
     xr_xir_compile_construction_free(ctx->construction);
     while (ctx->memory) { SourceMemory *next=ctx->memory->next;xr_compile_resources_free(ctx->memory);ctx->memory=next; }
 }
+static void source_comptime_inherit_module_owners(SourceContext *replay, const SourceContext *source) {
+    /* These ordinals refer to the same authenticated module graph. */
+    replay->prelude_module = source->prelude_module;
+    replay->core_factory = source->core_factory;
+    replay->json_types_module = source->json_types_module;
+    replay->json_syntax_module = source->json_syntax_module;
+    replay->json_inspection_module = source->json_inspection_module;
+    replay->json_parse_module = source->json_parse_module;
+}
+
 #include "xxir_source_comptime_library.inc.c"
 static void source_program_comptime_receive(SourceContext *ctx,XrXirSourceResult *output);
 static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output) {
@@ -204,7 +214,7 @@ static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output
     received.binding_readers=ctx->binding_readers;
     received.interactive=ctx->interactive;received.type_query=ctx->type_query;received.repl_tail=ctx->repl_tail;
     received.history_input=ctx->history_input;received.self_unit=ctx->self_unit;
-    received.prelude_module=ctx->prelude_module;received.core_factory=ctx->core_factory;
+    source_comptime_inherit_module_owners(&received, ctx);
     received.remaining_blocks=ctx->remaining_blocks;received.remaining_instructions=ctx->remaining_instructions;
     received.comptime_input=ctx->comptime_sites;
     /* Both Source owners stay live for this synchronous receiving pass. */

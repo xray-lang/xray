@@ -1,0 +1,25 @@
+import {decoded} from "./comptime_support/provider"
+
+fn catchesTypeMismatch() -> bool {
+    try {
+        JSON.parse<i64>("1.0")
+        return false
+    } catch (error: JSON.ParseError) {
+        return error == JSON.ParseError.TypeMismatch
+    }
+}
+
+const integer = comptime (try! JSON.parse<i64>("41"))
+const fraction = comptime (try! JSON.parse<f64>("2.5"))
+const flag = comptime (try! JSON.parse<bool>("true"))
+const valid = comptime JSON.isValid("{\"x\":[true,0]}")
+const recovered = comptime catchesTypeMismatch()
+const independent = comptime (2 + 3)
+
+print(integer)
+print(fraction)
+print(flag)
+print(valid)
+print(recovered)
+print(decoded)
+print(independent + (try! JSON.parse<i64>("37")))

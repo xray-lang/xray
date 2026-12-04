@@ -1,0 +1,2 @@
+const invalid = comptime (try! JSON.parse<i64>("1.0"))
+print(invalid)
