@@ -135,6 +135,8 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     for (size_t i=0; i<array->length; ++i) {
         XrtSingleTask *task=lookup(s,task_array_row(array,i));
         if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
+        /* Watched inputs finish under the lock, so both passes agree. */
+        task_watch(task);
         if (task->state!=TASK_DONE) ++pending;
         else if (task->step.result.kind!=XRT_TASK_VALUE && (!failure || task->completion_order<failure->completion_order))
             failure=task;

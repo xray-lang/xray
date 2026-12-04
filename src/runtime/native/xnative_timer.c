@@ -19,7 +19,9 @@ struct XrtTimerWheel {
     XrtTimerEntry *slots[LEVELS * WIDTH];
     uint64_t occupied[LEVELS][WORDS], groups[LEVELS];
     uint64_t cursor, last_ns;
-    unsigned count;
+    /* Changed under the scheduler lock; xrt_single_timer_armed reads it
+     * without. */
+    _Atomic(unsigned) count;
     int draining;
 };
 
@@ -164,6 +166,11 @@ XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *entry, uint64_t generation) 
 }
 XR_FUNC bool xrt_single_timer_pending(const XrtSingleScheduler *s) {
     return s && s->timers && s->timers->count;
+}
+
+XR_FUNC bool xrt_single_timer_armed(const XrtSingleScheduler *s) {
+    const XrtTimerWheel *wheel = atomic_load_explicit(&s->timers, memory_order_acquire);
+    return wheel && atomic_load_explicit(&wheel->count, memory_order_relaxed);
 }
 
 XR_FUNC uint64_t xrt_single_timer_next_system_wake(const XrtSingleScheduler *s, uint64_t now) {

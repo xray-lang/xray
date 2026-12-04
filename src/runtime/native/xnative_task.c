@@ -9,6 +9,7 @@
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
+#include "base/xplatform.h"
 #include "xnative_execution.h"
 #include "xnative_blocking.h"
 #include "xray_native_values.h"
@@ -95,6 +96,16 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
 
 static XrtManagedStatus submit_locked(XrtSingleScheduler *, TaskStart, const int64_t *, uint32_t,
     XrtTaskId *, TaskRoute, uint64_t);
+/* A scope holds the child it is submitting back from every run queue until
+ * the child is its member. Under MULTI a runner on another thread could
+ * otherwise claim it, or even finish it unwatched, before the scope watches
+ * it. Only the submitting thread knows the child until then. */
+static XR_THREAD_LOCAL bool submit_holding;
+static XR_THREAD_LOCAL XrtSingleTask *submit_held;
+XR_FUNC void xrt_single_hold_submission(bool hold) {
+    XR_CHECK(!hold || !submit_held, "a held child joins its scope before the next submission");
+    submit_holding = hold;
+}
 static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int64_t *arguments,
     uint32_t count, XrtTaskId *empty, TaskRoute route) {
     if (!s || !empty || *empty || (count && !arguments))
@@ -126,7 +137,7 @@ static XrtManagedStatus submit_locked(XrtSingleScheduler *s, TaskStart start, co
         xrt_managed_metadata_allocate(s->billing, bytes, &block);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSingleTask *t=block;
-    *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.pins=1,.start=start,.argument_count=count,
+    *t=(XrtSingleTask){.id=++s->last_id,.owners=1,.start=start,.argument_count=count,
         .private_event=event,.isolated_scalar=route==TASK_ROUTE_SCALAR,.affinity_main=route==TASK_ROUTE_MAIN,
         .parallel_atomic=route==TASK_ROUTE_ATOMIC};
     if (main_thread) s->main_thread = main_thread;
@@ -141,7 +152,11 @@ static XrtManagedStatus submit_locked(XrtSingleScheduler *s, TaskStart start, co
     if (!event) scheduler_trace_submit(s, t);
 #endif
     if (event) t->state=TASK_PROMISE;
-    else xrt_single_enqueue(s,t);
+    else if (submit_holding) {
+        submit_holding = false;
+        t->state = TASK_QUEUED;
+        submit_held = t;
+    } else xrt_single_enqueue(s,t);
     *empty=t->id;
     return XRT_MANAGED_OK;
 }
@@ -250,14 +265,21 @@ static void report_unobserved(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
         ++t->pins;
         s->unobserved=t;
-        if (s->multi) xrt_multi_ready(s,NULL);
+        if (s->multi) xrt_multi_wake_root(s);
     }
 }
+static void multi_halt_update(XrtSingleScheduler *);
+static bool multi_halted(const XrtSingleScheduler *);
 static void raise_unobserved(XrtSingleScheduler *s) {
+    /* Under MULTI the halt flag follows the unobserved failure. A failure
+     * this thread recorded is visible to it; one recorded elsewhere is
+     * raised at a later boundary. */
+    if (s && s->multi && !multi_halted(s)) return;
     if (xrt_task_dispatch_driving(s) || xrt_execution_tasks()!=s) return;
     xrt_single_lock(s);
     XrtSingleTask *failure=s->unobserved;
     s->unobserved=NULL;
+    if (failure && s->multi) multi_halt_update(s);
     xrt_single_unlock(s);
     if (failure) xrt_native_task_check_result(failure->step.result,failure->start.source_id);
 }
@@ -268,8 +290,12 @@ XR_FUNC void xrt_single_report_shutdown(XrtSingleScheduler *s) {
     xrt_single_unlock(s);
     raise_unobserved(s);
 }
+/* The last of the owners, the pins and the run retires the task. The run
+ * ends with DONE in the life word; whichever of the run and the last
+ * release comes second retires. */
 XR_FUNC void xrt_single_retire(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (t->owners || t->pins) return;
+    if (!(atomic_fetch_or_explicit(&t->life, TASK_LIFE_ORPHAN, memory_order_acq_rel) & TASK_LIFE_DONE)) return;
     report_unobserved(s,t);
     if (t->pins) return;
     XrtSingleTask **link=&s->buckets[t->id % s->capacity];
@@ -368,6 +394,12 @@ static XrtTaskStep invoke(XrtSingleTask *t) {
     if (t->start.native) return t->start.native(arguments,t->argument_count);
     return (XrtTaskStep){.result=scalar_entry(t->start.leaf,arguments,t->argument_count)};
 }
+/* Marks a task watched: from now on it completes under the scheduler lock,
+ * so whoever watches it hears of the completion. Call it under the lock
+ * and before testing whether the task is done. */
+static void task_watch(XrtSingleTask *t) {
+    atomic_fetch_or_explicit(&t->life, TASK_LIFE_WATCHED, memory_order_seq_cst);
+}
 static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
     XrtSingleTask *dep=lookup(s,t->step.wait_for);
     if (!dep || !t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
@@ -378,8 +410,9 @@ static XrtManagedStatus register_wait(XrtSingleScheduler *s,XrtSingleTask *t) {
         if (at==t) return XRT_MANAGED_ARGUMENT;
     ++dep->pins;
     t->dependency=dep;
+    task_watch(dep);
     if (dep->state==TASK_DONE) {
-        xrt_single_enqueue(s,t);
+        xrt_single_wake(s,t);
     } else {
         t->state=TASK_WAITING;
         ++s->suspensions;
@@ -396,7 +429,7 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (!t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
     if (t->wake_pending) {
         xrt_single_clear_park(t);
-        xrt_single_enqueue(s,t);
+        xrt_single_wake(s,t);
         return XRT_MANAGED_OK;
     }
     t->state=TASK_PARKED;
@@ -405,15 +438,22 @@ static XrtManagedStatus park_step(XrtSingleScheduler *s,XrtSingleTask *t) {
     return XRT_MANAGED_OK;
 }
 static void multi_finished(XrtSingleScheduler *, const XrtSingleTask *);
-static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
+/* The part of a completion that touches only the task: it ends with DONE
+ * in the state, after the result. */
+static void finish_task(XrtSingleScheduler *s,XrtSingleTask *t) {
     task_drop_frame_root(t);
+    t->completion_order=atomic_fetch_add_explicit(&s->completions,1u,memory_order_relaxed)+1u;
     t->state=TASK_DONE;
+}
+/* The rest, under the scheduler lock: watchers, groups and retirement. The
+ * run keeps the record alive until DONE reaches the life word at the end,
+ * whatever the watchers release meanwhile. */
+static void finish_watchers(XrtSingleScheduler *s,XrtSingleTask *t) {
     if (s->multi) multi_finished(s,t);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_complete(s,t);
 #endif
     binding_clear(s,&t->bindings);
-    t->completion_order=++s->completions;
     if (!t->private_event) {
         if (s->races) race_finished(s,t);
         if (s->all_groups) all_finished(s,t);
@@ -423,12 +463,16 @@ static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
     while (waiter) {
         XrtSingleTask *next=waiter->next;
         waiter->wait_previous=NULL;
-        xrt_single_enqueue(s,waiter);
+        xrt_single_wake(s,waiter);
         waiter=next;
     }
     t->waiting_first=t->waiting_last=NULL;
-    --t->pins;
+    atomic_fetch_or_explicit(&t->life,TASK_LIFE_DONE,memory_order_acq_rel);
     xrt_single_retire(s,t);
+}
+static void finish(XrtSingleScheduler *s,XrtSingleTask *t) {
+    finish_task(s,t);
+    finish_watchers(s,t);
 }
 XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *s, XrtTaskId *empty) {
     return submit(s,(TaskStart){0},NULL,0,empty,TASK_ROUTE_WORKER);
@@ -656,23 +700,59 @@ static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *n
         else s->fault = published;
     }
 }
+/* Under MULTI a step that ends a plain task nobody watches finishes it
+ * without the scheduler lock: no group, scope, waiter, frame, binding or
+ * dependency is involved. Returns false when the step needs the locked
+ * path; a watcher that arrives meanwhile sends only the watcher half there. */
+static bool step_end_unwatched(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *next) {
+#if XR_SCHEDULER_TRACE
+    (void)s; (void)t; (void)next;
+    return false;
+#else
+    XrtTaskResultKind kind=next->result.kind;
+    if (next->wait_for || next->resume || next->frame || next->drop_frame || next->result.failure ||
+        (unsigned)kind>XRT_TASK_ARRAY_I64 || kind==XRT_TASK_ERROR || kind==XRT_TASK_PANIC ||
+        kind==XRT_TASK_CANCELLED || (xrt_task_managed_kind(kind) && !next->result.managed) ||
+        t->dependency || t->step.drop_frame || t->start.drop_context || t->bindings || t->private_event ||
+        s->fault!=XRT_MANAGED_OK || atomic_load_explicit(&t->life,memory_order_relaxed))
+        return false;
+    t->cancel_resume=false;
+    t->step=*next;
+    XrtManagedStatus published=task_result_publish(s,&t->step.result);
+    if (published!=XRT_MANAGED_OK) {
+        xrt_single_lock(s);
+        s->fault=published;
+        xrt_single_unlock(s);
+        return true;
+    }
+    finish_task(s,t);
+    uint8_t clear=0;
+    if (atomic_compare_exchange_strong_explicit(&t->life,&clear,TASK_LIFE_DONE,memory_order_acq_rel,
+            memory_order_acquire))
+        return true;
+    xrt_single_lock(s);
+    finish_watchers(s,t);
+    xrt_single_unlock(s);
+    return true;
+#endif
+}
 /* Steps run without a landing pad of their own; the driving loop holds one. */
 static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {
     XrtSingleTask *t=*first;
     *first=t->next;
     if (!*first) *last=NULL;
     t->state=TASK_RUNNING;
-    t->started=true;
+    atomic_store_explicit(&t->started,true,memory_order_relaxed);
     t->next=NULL;
     return t;
 }
 
-static bool multi_step_begin(XrtSingleScheduler *, const XrtSingleTask *);
-static void multi_step_end(XrtSingleScheduler *, bool serial);
-static void multi_step_settled(XrtSingleScheduler *);
-/* Under MULTI the caller holds the scheduler lock exactly once. The step
- * itself runs without it; every task then owns its native frame chain, so a
- * continuation can resume on any runner. */
+static void multi_acquire_serial(XrtMultiRuntime *);
+static void multi_release_serial(XrtMultiRuntime *);
+/* Under MULTI the caller does not hold the scheduler lock: the step runs
+ * without it and settles under it unless it finishes unwatched. Every task
+ * then owns its native frame chain, so a continuation can resume on any
+ * runner. */
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
@@ -685,19 +765,23 @@ static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     if (s->multi && !t->isolated_scalar) t->own_frame_root = true;
     if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
         "ordinary task steps do not nest the scheduler drive");
-    bool multi = s->multi != NULL, serial = multi && multi_step_begin(s,t);
+    XR_CHECK(!xrt_single_lock_depth(s), "a step starts outside every scheduler operation");
+    bool serial = s->multi && s->serial_tasks && !t->isolated_scalar;
+    if (serial) multi_acquire_serial(s->multi);
     XrtTaskStep next=invoke(t);
-    if (multi) multi_step_end(s,serial);
+    if (serial) multi_release_serial(s->multi);
     if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;
-    if (multi) multi_step_settled(s);
     if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
         if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
         next.result.failure=&t->failure;
     }
+    if (s->multi && step_end_unwatched(s,t,&next)) return;
+    xrt_single_lock(s);
     step_end(s,t,&next);
+    xrt_single_unlock(s);
 }
 /* A failure reached the driving loop's landing pad. The running task, if any,
  * takes it as its result and driving goes on; anything else leaves. */
@@ -812,7 +896,7 @@ static XrtManagedStatus drive_tasks(XrtSingleScheduler *s,XrtSingleTask *until,b
 XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
     if (s->multi) {
         xrt_single_lock(s);
-        bool runnable = s->first || s->main_first || multi_has_runnable(s);
+        bool runnable = multi_has_runnable((XrtSingleScheduler *)s);
         xrt_single_unlock(s);
         return runnable;
     }
@@ -862,6 +946,14 @@ XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *s,XrtTaskId id,Xrt
     XrtSingleTask *t=lookup(s,id);
     XrtManagedStatus status = !t || !t->owners || !out ? XRT_MANAGED_ARGUMENT :
         t->pins==UINT32_MAX ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OK;
+    /* A finished task needs no drive. */
+    if (status==XRT_MANAGED_OK && t->state==TASK_DONE && !s->unobserved && s->fault==XRT_MANAGED_OK &&
+        !xrt_task_dispatch_driving(s)) {
+        t->observed=true;
+        *out=t->step.result;
+        xrt_single_unlock(s);
+        return XRT_MANAGED_OK;
+    }
     if (status==XRT_MANAGED_OK) ++t->pins;
     xrt_single_unlock(s);
     if (status!=XRT_MANAGED_OK) return status;

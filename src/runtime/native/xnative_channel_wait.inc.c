@@ -540,7 +540,8 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     ChannelEndpoint *end = w->endpoint;
     /* Recycling stays inline unless it retires the task, overflows the pool,
      * releases the endpoint's last reference or needs the scheduler lock. */
-    if (XR_UNLIKELY(s->multi || s->disposing || (t && t->pins == 1 && !t->owners) ||
+    if (XR_UNLIKELY(s->multi || s->disposing || (t && !t->owners &&
+            t->pins == ((atomic_load_explicit(&t->life, memory_order_relaxed) & TASK_LIFE_DONE) ? 1u : 0u)) ||
         s->channel_waits.count >= XRT_METADATA_POOL_LIMIT || xr_signed_rc_read(&end->header.references) <= 1))
         return channel_i64_resume_rest(wait, root, parked, homes, source);
     if (frame) {
