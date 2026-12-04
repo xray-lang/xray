@@ -1,0 +1,214 @@
+"""Run concurrency fixtures under random worker counts and scheduler seeds.
+
+Every fixture directory holds a cases.json that states the exact exit status,
+stdout and stderr of each entry program. The language promises no order for
+task start or completion, so a fixture's stated output must hold under every
+schedule. This runner builds each native program once and then runs every
+case once per round, each time with a worker count drawn from --workers and a
+fresh XRAY_SCHEDULER_SEED. A case whose set_env pins XRAY_WORKERS keeps that
+count and still gets a fresh seed. Any difference from the stated output is a
+failure: either the fixture depends on one schedule or the runtime is wrong.
+
+Each failure prints the environment that reproduces it. The master seed,
+printed at the start, replays the whole draw sequence with --seed. A program
+the native backend does not build yet is listed and skipped; the fixture's
+own lane owns that refusal.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import random
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import proc
+from xraytest.diagnostics import fixture_stderr
+
+# Fixture directories whose programs spawn tasks, wait on channels or timers,
+# or run task cleanup. Directories with a dedicated runner that asserts a
+# worker-count-specific result (atomic_task_workers) are not listed.
+DEFAULT_FIXTURES = (
+    "await_cancel",
+    "channel_blocking",
+    "channel_local",
+    "channel_select",
+    "channel_timeout",
+    "invoke_defer/suspending",
+    "invoke_defer/task_exit",
+    "invoke_try_assert",
+    "main_affinity",
+    "task_await",
+    "task_check_cancelled",
+    "task_scope",
+    "time_sleep",
+)
+KINDS = ("CRASH", "RC", "CONTENT", "ORDER", "STDERR")
+
+
+class Case:
+    def __init__(self, name, source, expected, set_env):
+        self.name, self.source, self.expected, self.set_env = name, source, expected, set_env
+        self.executable = None
+
+
+def load_cases(root, directories, selected):
+    """Read every runnable case; refusal cases have no runtime output to check."""
+    cases = []
+    for directory in directories:
+        fixtures = root / "tests/fixtures/lir_cli" / directory
+        table = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))
+        utf8 = any("source" in case for case in table.values())
+        stdout_key, stderr_key = ("stdout_utf8", "stderr_utf8") if utf8 else ("stdout", "stderr")
+        for name, case in table.items():
+            if "source_error" in case or "lowering_error" in case or "setup" in case:
+                continue
+            label = f"{directory}/{name}"
+            if selected and label not in selected and name not in selected:
+                continue
+            source = fixtures / case.get("source", f"{name}.xr")
+            expected = (case["exit"], case[stdout_key].encode("utf-8"),
+                        fixture_stderr(case[stderr_key], source))
+            cases.append(Case(label, source, expected, case.get("set_env", {})))
+    return cases
+
+
+def classify(got, expected):
+    """CRASH: a timeout or a signal. RC: another exit status. CONTENT: stdout
+    lines added or lost. ORDER: the same stdout lines in another order.
+    STDERR: stdout matches and only stderr differs."""
+    if got[0] is None or got[0] < 0:
+        return "CRASH"
+    if got[0] != expected[0]:
+        return "RC"
+    if got[1] != expected[1]:
+        return "ORDER" if sorted(got[1].splitlines()) == sorted(expected[1].splitlines()) else "CONTENT"
+    return "STDERR"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--compiler", help="Use this native C provider")
+    parser.add_argument("--fixtures", action="append", default=[],
+                        help="Fixture directory under tests/fixtures/lir_cli; repeatable")
+    parser.add_argument("--case", action="append", default=[],
+                        help="Run only this case, as NAME or DIRECTORY/NAME; repeatable")
+    parser.add_argument("--rounds", type=int, default=1000)
+    parser.add_argument("--workers", default="1,2,4,8", help="Comma-separated worker counts to draw from")
+    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument("--seed", type=int, help="Master seed for the worker and scheduler seed draws")
+    parser.add_argument("--timeout", type=float, default=30.0, help="Seconds allowed for one run")
+    args = parser.parse_args()
+    root, binary = args.root.resolve(), args.binary.resolve()
+    workers = [int(value) for value in args.workers.split(",")]
+    if args.rounds < 1 or args.jobs < 1 or not workers or min(workers) < 1:
+        parser.error("rounds, jobs and every worker count must be positive")
+    cases = load_cases(root, args.fixtures or DEFAULT_FIXTURES, set(args.case))
+    if not cases:
+        parser.error("no runnable cases matched")
+    found = {case.name for case in cases} | {case.name.rsplit("/", 1)[1] for case in cases}
+    if set(args.case) - found:
+        parser.error("unknown cases: " + ", ".join(sorted(set(args.case) - found)))
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="scheduler-stress-", dir=args.output.resolve()))
+    environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
+    environment.pop("XRAY_WORKERS", None)
+    environment.pop("XRAY_SCHEDULER_SEED", None)
+    if os.name == "nt":
+        environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
+    local = threading.local()
+
+    def scratch():
+        # Each pool thread runs its programs in its own directory.
+        if not hasattr(local, "cwd"):
+            local.cwd = Path(tempfile.mkdtemp(prefix="cwd-", dir=work))
+        return local.cwd
+
+    def build(source):
+        executable = work / "bin" / (source.parent.name + "__" + source.stem + (".exe" if os.name == "nt" else ""))
+        command = [binary, "build", source, "-o", executable]
+        if args.compiler:
+            command += ["--cc", args.compiler]
+        result = proc.run(command, cwd=scratch(), env=environment, timeout=120)
+        ok = not result.returncode and not result.timed_out and executable.is_file()
+        return source, executable if ok else None, result
+
+    (work / "bin").mkdir()
+    built, broken = {}, []
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for source, executable, result in pool.map(build, sorted({case.source for case in cases})):
+            built[source] = executable
+            if executable is None:
+                broken.append((source, result.returncode, result.stderr[-2000:]))
+    for source, code, stderr in broken:
+        reason = stderr.decode("utf-8", "replace").strip().splitlines()
+        print(f"SKIP {source.relative_to(root)}: exit={code} {reason[0] if reason else ''}", flush=True)
+    for case in cases:
+        case.executable = built[case.source]
+    cases = [case for case in cases if case.executable]
+
+    master = args.seed if args.seed is not None else int.from_bytes(os.urandom(4), "little")
+    rng = random.Random(master)
+    print(f"{len(cases)} cases, {len(broken)} sources skipped, {args.rounds} rounds, workers {workers}, "
+          f"{args.jobs} jobs, master seed {master}", flush=True)
+
+    def run(case, count, seed):
+        settings = dict(case.set_env)
+        settings.setdefault("XRAY_WORKERS", str(count))
+        settings["XRAY_SCHEDULER_SEED"] = str(seed)
+        result = proc.run([case.executable], cwd=scratch(), env=dict(environment, **settings), timeout=args.timeout)
+        code = None if result.timed_out else result.returncode
+        return (code, result.stdout, result.stderr), settings
+
+    mismatches, total, started = [], 0, time.monotonic()
+    tally = {}
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for round_index in range(args.rounds):
+            draws = [(case, rng.choice(workers), rng.randrange(1, 1 << 31)) for case in cases]
+            futures = {pool.submit(run, case, count, seed): case for case, count, seed in draws}
+            for future in concurrent.futures.as_completed(futures):
+                case = futures[future]
+                got, settings = future.result()
+                total += 1
+                if got == case.expected:
+                    continue
+                kind = classify(got, case.expected)
+                tally.setdefault(kind, {}).setdefault(case.name, 0)
+                tally[kind][case.name] += 1
+                replay = " ".join(f"{key}={value}" for key, value in sorted(settings.items()))
+                mismatches.append({"round": round_index, "case": case.name, "kind": kind, "env": settings,
+                                   "exit": got[0], "stdout": got[1].decode("utf-8", "replace"),
+                                   "stderr": got[2].decode("utf-8", "replace")})
+                print(f"MISMATCH {kind} round {round_index} {case.name}: {replay} {case.executable}\n"
+                      f"  got  exit={got[0]} stdout={got[1][:300]!r} stderr={got[2][:300]!r}\n"
+                      f"  want exit={case.expected[0]} stdout={case.expected[1][:300]!r} "
+                      f"stderr={case.expected[2][:300]!r}", flush=True)
+            if (round_index + 1) % 50 == 0 or round_index + 1 == args.rounds:
+                print(f"round {round_index + 1}: {total} runs, {len(mismatches)} mismatches, "
+                      f"{time.monotonic() - started:.0f}s", flush=True)
+
+    print(f"done: {total} runs, {len(mismatches)} mismatches, {len(broken)} sources skipped")
+    for kind in KINDS:
+        for name, count in sorted(tally.get(kind, {}).items()):
+            print(f"  {kind:7} {count:5} {name}")
+    report = {"master_seed": master, "rounds": args.rounds, "workers": workers, "cases": len(cases),
+              "runs": total, "skipped": [str(source.relative_to(root)) for source, _, _ in broken],
+              "mismatches": mismatches}
+    (work / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"report: {work / 'report.json'}")
+    return 1 if mismatches else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
