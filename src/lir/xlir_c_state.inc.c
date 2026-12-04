@@ -65,6 +65,21 @@ static void c_state_check_access(LirC *c, uint32_t reference, uint32_t source) {
     c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
 }
 
+/* Lazy cache admission preserves the first evaluated reference and read,
+ * including diagnostics, across zero-trip loops and conditional paths. */
+static bool c_state_stable_reference(LirC *c, uint32_t value) {
+    if (c_task_step(c, c->function.id)) return false;
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    const XrLirInstructionView *v = xr_lir_internal_value_definition(f, value);
+    XrLirStateReference shape;
+    if (!v || v->op != XR_LIR_STATE_REFERENCE ||
+        xr_lir_state_reference_view(c->request->module,
+            (XrLirValue){c->request->module, c->function.id, value}, &shape) != XR_LIR_OK ||
+        shape.mutable || shape.payload != XR_LIR_ARRAY) return false;
+    const XrLirValueData *state = &f->values[v->operands[0] - 1];
+    return state->parameter && !state->block;
+}
+
 static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t reference = v->operands[0];
     XrLirStateReference shape = {0};
@@ -75,6 +90,13 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
     }
     if (v->op == XR_LIR_STATE_WRITE && !shape.mutable) {
         c_error(c, XR_LIR_C_INVALID_LIR, "module reference is immutable"); return;
+    }
+    if (v->op == XR_LIR_STATE_READ && c->homes && c->homes->values[v->result].module_array_slot) {
+        c_format(c, "    if (v%" PRIu32 " == NULL) {\n", v->result);
+        c_state_check_access(c, reference, source);
+        c_format(c, "    memcpy(&v%" PRIu32 ", xrl_access%" PRIu32 ".payload, sizeof(v%" PRIu32 "));\n    }\n",
+            v->result, reference, v->result);
+        return;
     }
     c_state_check_access(c, reference, source);
     if (v->op == XR_LIR_STATE_READ) {
@@ -172,6 +194,8 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     if (v->op == XR_LIR_STATE_REFERENCE) {
+        if (c_state_stable_reference(c, v->result))
+            c_format(c, "    if (xrl_access%" PRIu32 ".reference == NULL)\n", v->result);
         c_text(c, "    xrt_module_require(xrt_module_cache(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu64 "), &xrl_access%" PRIu32 ")", v->bits, v->result);

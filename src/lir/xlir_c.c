@@ -1371,12 +1371,15 @@ static void c_declarations(LirC *c) {
             parameter |= c->view.parameters[p] == id;
         if (!parameter) {
             if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
-            c_format(c, "    %s v%" PRIu32 ";\n",
-                c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id);
+            bool module_array = c->homes && c->homes->values[id].module_array_slot;
+            c_format(c, "    %s v%" PRIu32 "%s;\n",
+                c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id,
+                module_array ? " = NULL" : "");
             c_format(c, "    (void)&v%" PRIu32 ";\n", id);
         }
         if (c_value_type(c, id) == XR_LIR_STATE_REF) {
-            c_format(c, "    XrtModuleAccess xrl_access%" PRIu32 ";\n", id);
+            c_format(c, "    XrtModuleAccess xrl_access%" PRIu32 "%s;\n", id,
+                c_state_stable_reference(c, id) ? " = {0}" : "");
             c_format(c, "    (void)&xrl_access%" PRIu32 ";\n", id);
         }
     }

@@ -1266,6 +1266,15 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         return status==XRT_MANAGED_OK ? rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},borrow) : status;
     }
     if (access.operation==XR_RBC_VALUE_STATE_READ) {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        if (home->module_array_slot) {
+            const XrtModuleAccess *slot = &stack->module_accesses[(size_t)(home->module_array_slot - 1) * 2 + 1];
+            XrRbcRegister *borrow = rbc_value_register(stack, activation, access.result);
+            if (!borrow || operand->state_ref != slot || (*slot->flags & slot->required_flags) != slot->required_flags)
+                return XRT_MANAGED_ARGUMENT;
+            memcpy(&borrow->array, slot->payload, sizeof(borrow->array));
+            return XRT_MANAGED_OK;
+        }
         XrtExternalOwner external;
         XrtManagedStatus status=xrt_module_external_owner(operand->state_ref->reference,0,&external);
         XrtPlace destination;
