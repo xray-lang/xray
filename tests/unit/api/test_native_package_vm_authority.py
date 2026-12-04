@@ -204,8 +204,13 @@ def check_msvc_image_admission(xray, root, entry):
                 result.stdout + result.stderr)
         assert not rejected.exists()
 
-    image.write_bytes(image.read_bytes() + b'\x00')
-    refused('package VM image could not be read at its authorized SHA-256')
+    audited = image.read_bytes()
+    changed = audited + b'\x00'
+    image.write_bytes(changed)
+    expected_hash = hashlib.sha256(audited).hexdigest()
+    actual_hash = hashlib.sha256(changed).hexdigest()
+    refused(f'E-NATIVE-HASH-MISMATCH: {image.name} differs from audited hash '
+            f'(expected {expected_hash}, actual {actual_hash})')
     different = MSVC_LEAF_C.replace(b'/ 2', b'/ 3').replace(b'* 2', b'* 3')
     write_msvc_image(root, MSVC_LEAF_C, image_source=different)
     refused('package VM image differs from the verified typed C build')
