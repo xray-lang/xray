@@ -9,6 +9,7 @@
 #include "../lir/lir_source_fixture.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_builder.h"
+#include "lir/xlir_array.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_c.h"
 #include "lir/xlir_sccp.h"
@@ -418,6 +419,106 @@ static void owner_transfers(void) {
         counts[XR_RBC_OWNER_ARRAY_GET] >= 1 && counts[XR_RBC_OWNER_ARRAY_LEN] >= 1 &&
         counts[XR_RBC_OWNER_STRING_LENGTH] >= 1 && counts[XR_RBC_OWNER_RETURN] >= 3);
     CHECK(run(program, 3) == 19019 && run(program, 10) == 40040);
+    xr_rbc_program_destroy(program);
+}
+
+/* Many independent scopes exceed the register window in SSA names, while
+ * each loop has two live held views. Both must survive the back edge. */
+static void held_view_register_pressure(void) {
+    const char header[] = "fn totalFrom(seed: i64) -> i64 {\n    var total: i64 = 0\n";
+    const char scope[] =
+        "    if (seed >= 0) {\n"
+        "        var left: Array<i64> = [seed, 2, 3, 4]\n"
+        "        var right: Array<i64> = [seed + 100, 5, 6, 7]\n"
+        "        var index = 0\n"
+        "        while (index < len(left)) {\n"
+        "            left[index] = left[index] + 10\n"
+        "            right[index] = right[index] + left[index]\n"
+        "            index += 1\n"
+        "        }\n"
+        "        total += left[0] + right[0]\n"
+        "    }\n";
+    const char footer[] = "    return total\n}\ntotalFrom(7)\n";
+    enum { scope_count = 48 };
+    char source[sizeof(header) - 1 + scope_count * (sizeof(scope) - 1) + sizeof(footer)];
+    char *next = source;
+    memcpy(next, header, sizeof(header) - 1);
+    next += sizeof(header) - 1;
+    for (uint32_t i = 0; i < scope_count; ++i) {
+        memcpy(next, scope, sizeof(scope) - 1);
+        next += sizeof(scope) - 1;
+    }
+    memcpy(next, footer, sizeof(footer));
+    XrRbcProgram *program = callable(source);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t held_sets = 0;
+    for (size_t f = 0; f < module->function_count; ++f)
+        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
+            if (xr_rbc_word_op(module->functions[f].code[pc]) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
+    CHECK(held_sets >= 2 * scope_count);
+    CHECK(run(program, 7) == 6768 && run(program, UINT64_MAX) == 0);
+    xr_rbc_program_destroy(program);
+}
+
+/* An unconditional edge swaps two held views without scalar operands or a
+ * branch condition that would already reserve a bits temporary. */
+static void held_view_parallel_copy(void) {
+    XrLirModule *lir = NULL;
+    XrLirFunction function;
+    XrLirBlock block;
+    OK(xr_lir_array_module_create(NULL, &lir));
+    OK(xr_lir_declare_function(lir,
+        &(XrLirFunctionSpec){.name="swap",.name_length=4,.result=XR_LIR_UNIT}, &function));
+    OK(xr_lir_define_function(lir, function));
+    OK(xr_lir_add_block(lir, function, NULL, 0, &block));
+    OK(xr_lir_set_entry(lir, function, block));
+    const XrLirType elements[] = {XR_LIR_U8, XR_LIR_I64};
+    XrLirValue edge[2];
+    for (uint32_t i = 2; i > 0; --i) {
+        XrLirValue owner;
+        uint32_t intrinsic;
+        OK(xr_lir_array_operation(lir, elements[i - 1], XR_LIR_ARRAY_OP_NEW, &intrinsic));
+        OK(xr_lir_emit_value(lir, block,
+            &(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,.intrinsic=intrinsic}, &owner));
+        OK(xr_lir_emit_value(lir, block, &(XrLirInstruction){
+            .op=XR_LIR_ARRAY_HOLD,.type=XR_LIR_ARRAY,.operands=&owner,.operand_count=1}, &edge[i - 1]));
+    }
+    for (uint32_t i = 0; i < XR_RBC_REGISTER_COUNT_MAX / 2; ++i) {
+        const XrLirType types[] = {XR_LIR_ARRAY, XR_LIR_ARRAY};
+        XrLirBlock next;
+        OK(xr_lir_add_block(lir, function, types, 2, &next));
+        for (uint32_t p = 0; p < 2; ++p) {
+            XrLirValue value;
+            OK(xr_lir_block_parameter(lir, next, p, &value));
+            OK(xr_lir_set_array_shape(lir, value, &(XrLirArrayShape){elements[p]}));
+            OK(xr_lir_set_held(lir, value));
+        }
+        OK(xr_lir_set_terminator(lir, block, &(XrLirInstruction){
+            .op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{next,edge,2}}}));
+        for (uint32_t p = 0; p < 2; ++p) OK(xr_lir_block_parameter(lir, next, p, &edge[p]));
+        block = next;
+    }
+    for (uint32_t p = 0; p < 2; ++p) {
+        XrLirValue owner;
+        OK(xr_lir_emit_value(lir, block, &(XrLirInstruction){
+            .op=XR_LIR_ARRAY_UNHOLD,.type=XR_LIR_ARRAY,.operands=&edge[p],.operand_count=1}, &owner));
+        OK(xr_lir_emit_effect(lir, block, &(XrLirInstruction){
+            .op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,.operands=&owner,.operand_count=1}));
+    }
+    OK(xr_lir_set_terminator(lir, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}));
+    OK(xr_lir_module_finish(lir, NULL));
+    XrRbcProgram *program = NULL;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    XrRbcCompileStatus status = xr_rbc_compile(lir, function, &program, &diagnostic);
+    if (status != XR_RBC_COMPILE_OK) fprintf(stderr, "compile: %s\n", diagnostic.message);
+    CHECK(status == XR_RBC_COMPILE_OK && program);
+    xr_lir_module_destroy(lir);
+    const XrRbcFunction *entry = &xr_rbc_program_view(program)->functions[0];
+    size_t moves = 0;
+    for (size_t pc = 0; pc < entry->code_count; ++pc)
+        if (xr_rbc_word_op(entry->code[pc]) == XR_RBC_MOV) ++moves;
+    uint64_t bits = 0;
+    CHECK(moves == 3 && execute(program, NULL, 0, &bits) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
 }
 
@@ -1731,6 +1832,8 @@ int main(int argc, char **argv) {
     local_string_words();
     owner_calls();
     owner_transfers();
+    held_view_register_pressure();
+    held_view_parallel_copy();
     landing_formals();
     literal_table_reads();
     dispatch_replicas();

@@ -209,6 +209,176 @@ static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget
     c->slots[value] = c->slot_count++;
     return true;
 }
+
+typedef struct {
+    uint64_t first, last;
+    uint32_t value;
+} RbcHeldRange;
+
+typedef struct {
+    RbcHeldRange *ranges;
+    const uint32_t *ordinals;
+    uint64_t *live_in, *live;
+    size_t words;
+    uint32_t count;
+} RbcHeldLiveness;
+
+static void rbc_lir_held_live_set(RbcHeldLiveness *held, uint32_t value, bool live) {
+    uint32_t ordinal = held->ordinals[value];
+    if (!ordinal) return;
+    uint64_t mask = UINT64_C(1) << (ordinal % 64);
+    uint64_t *word = &held->live[ordinal / 64];
+    if (live) *word |= mask;
+    else *word &= ~mask;
+}
+
+static bool rbc_lir_held_live_pass(RbcLirCompiler *c, RbcHeldLiveness *held) {
+    bool changed = false;
+    size_t bytes = held->words * sizeof(*held->live);
+    for (uint32_t n = c->view.block_count; n > 0; --n) {
+        XrLirBlock block;
+        XrLirBlockView view;
+        XrLirInstructionView end;
+        xr_lir_block_at(c->input, c->function, n - 1, &block);
+        xr_lir_block_view(c->input, block, &view);
+        xr_lir_instruction_view(c->input, block, view.instruction_count - 1, &end);
+        memset(held->live, 0, bytes);
+        for (uint32_t e = 0; e < end.edge_count; ++e) {
+            const uint64_t *next = held->live_in + (size_t)end.edges[e].target * held->words;
+            for (size_t word = 0; word < held->words; ++word) held->live[word] |= next[word];
+            for (uint32_t a = 0; a < end.edges[e].argument_count; ++a)
+                rbc_lir_held_live_set(held, end.edges[e].arguments[a], true);
+        }
+        for (uint32_t k = view.instruction_count; k > 0; --k) {
+            XrLirInstructionView i;
+            xr_lir_instruction_view(c->input, block, k - 1, &i);
+            rbc_lir_held_live_set(held, i.result, false);
+            for (uint32_t a = 0; a < i.operand_count; ++a)
+                rbc_lir_held_live_set(held, i.operands[a], true);
+        }
+        for (uint32_t p = 0; p < view.parameter_count; ++p)
+            rbc_lir_held_live_set(held, view.parameters[p], false);
+        uint64_t *old = held->live_in + (size_t)block.id * held->words;
+        if (memcmp(old, held->live, bytes)) {
+            memcpy(old, held->live, bytes);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+static void rbc_lir_held_touch(RbcHeldLiveness *held, uint32_t ordinal, uint64_t point) {
+    if (!ordinal) return;
+    RbcHeldRange *range = &held->ranges[ordinal - 1];
+    if (!range->first) range->first = point;
+    range->last = point;
+}
+
+static void rbc_lir_held_touch_live(RbcHeldLiveness *held, uint32_t block, uint64_t point) {
+    const uint64_t *live = held->live_in + (size_t)block * held->words;
+    for (uint32_t v = 1; v <= held->count; ++v)
+        if (live[v / 64] & (UINT64_C(1) << (v % 64))) rbc_lir_held_touch(held, v, point);
+}
+
+/* Positions follow block order. Cover live-in and live-out at both ends so
+ * a value used after a back edge cannot share a register with its latch. */
+static void rbc_lir_held_ranges(RbcLirCompiler *c, RbcHeldLiveness *held) {
+    uint64_t point = 1;
+    for (uint32_t n = 0; n < c->view.block_count; ++n) {
+        XrLirBlock block;
+        XrLirBlockView view;
+        xr_lir_block_at(c->input, c->function, n, &block);
+        xr_lir_block_view(c->input, block, &view);
+        rbc_lir_held_touch_live(held, block.id, point);
+        for (uint32_t p = 0; p < view.parameter_count; ++p)
+            rbc_lir_held_touch(held, held->ordinals[view.parameters[p]], point);
+        for (uint32_t k = 0; k < view.instruction_count; ++k) {
+            XrLirInstructionView i;
+            xr_lir_instruction_view(c->input, block, k, &i);
+            ++point;
+            rbc_lir_held_touch(held, held->ordinals[i.result], point);
+            for (uint32_t a = 0; a < i.operand_count; ++a)
+                rbc_lir_held_touch(held, held->ordinals[i.operands[a]], point);
+            for (uint32_t e = 0; e < i.edge_count; ++e) {
+                rbc_lir_held_touch_live(held, i.edges[e].target, point);
+                for (uint32_t a = 0; a < i.edges[e].argument_count; ++a)
+                    rbc_lir_held_touch(held, held->ordinals[i.edges[e].arguments[a]], point);
+            }
+        }
+        ++point;
+    }
+}
+
+static int rbc_lir_held_range_order(const void *a, const void *b) {
+    const RbcHeldRange *left = a, *right = b;
+    if (left->first != right->first) return left->first < right->first ? -1 : 1;
+    return (left->value > right->value) - (left->value < right->value);
+}
+
+static bool rbc_lir_place_held_ranges(RbcLirCompiler *c, RbcHeldRange *ranges, uint32_t count, uint32_t budget) {
+    uint64_t ends[XR_RBC_REGISTER_COUNT_MAX] = {0};
+    uint32_t first = c->slot_count;
+    qsort(ranges, count, sizeof(*ranges), rbc_lir_held_range_order);
+    for (uint32_t i = 0; i < count; ++i) {
+        const RbcHeldRange *range = &ranges[i];
+        uint32_t slot = first;
+        while (slot < c->slot_count && ends[slot] >= range->first) ++slot;
+        if (slot == budget)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "held Array views exceed register capacity");
+        if (slot == c->slot_count) ++c->slot_count;
+        c->slots[range->value] = slot;
+        ends[slot] = range->last;
+    }
+    return true;
+}
+
+static bool rbc_lir_share_held_slots(RbcLirCompiler *c, uint32_t count, uint32_t budget) {
+    size_t words = (size_t)count / 64 + 1;
+    size_t blocks = (size_t)c->view.block_count;
+    if (blocks > SIZE_MAX / sizeof(uint64_t) / words - 2)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "held Array view workspace exceeds address space");
+    uint64_t *live = xr_calloc((blocks + 2) * words, sizeof(*live));
+    RbcHeldRange *ranges = xr_calloc(count, sizeof(*ranges));
+    uint32_t *ordinals = xr_calloc((size_t)c->view.value_count + 1, sizeof(*ordinals));
+    bool ok = live && ranges && ordinals;
+    if (ok) {
+        uint32_t n = 0;
+        for (uint32_t v = 1; v <= c->view.value_count; ++v) {
+            if (c->slots[v] != UINT32_MAX || !rbc_lir_held(c, v)) continue;
+            ranges[n].value = v;
+            ordinals[v] = ++n;
+        }
+        RbcHeldLiveness held = {ranges, ordinals, live, live + (blocks + 1) * words, words, count};
+        while (rbc_lir_held_live_pass(c, &held)) {}
+        rbc_lir_held_ranges(c, &held);
+        ok = rbc_lir_place_held_ranges(c, ranges, count, budget);
+    } else rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate held Array view workspace");
+    xr_free(ordinals);
+    xr_free(ranges);
+    xr_free(live);
+    return ok;
+}
+
+static bool rbc_lir_held_slots(RbcLirCompiler *c, uint32_t *budget) {
+    uint32_t count = 0;
+    for (uint32_t v = 1; v <= c->view.value_count; ++v)
+        if (c->slots[v] == UINT32_MAX && rbc_lir_held(c, v)) ++count;
+    if (!count) return true;
+    /* The owner remains in its common home. Reuse only the view registers,
+     * outside instruction scratch and the call window. */
+    if (count > *budget - c->slot_count) {
+        if (!c->temporary_bits && !c->control_scratch && *budget > c->slot_count) {
+            /* Reused views may form a cycle in a parallel edge copy. */
+            c->temporary_bits = 1;
+            --*budget;
+        }
+        return rbc_lir_share_held_slots(c, count, *budget);
+    }
+    for (uint32_t v = 1; v <= c->view.value_count; ++v)
+        if (c->slots[v] == UINT32_MAX && rbc_lir_held(c, v)) c->slots[v] = c->slot_count++;
+    return true;
+}
+
 static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
     for(uint32_t v=1;v<=c->view.value_count;++v) {
         c->state_scratch |= rbc_lir_value_type(c,v)==XR_LIR_STATE;
@@ -249,12 +419,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
                 !rbc_lir_pin_value(c, i.operands[0], budget)) return false;
         }
     }
-    for (uint32_t v = 1; v <= c->view.value_count; ++v) {
-        if (c->slots[v] != UINT32_MAX || !rbc_lir_held(c, v)) continue;
-        if (c->slot_count == budget)
-            return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"held Array views exceed register capacity");
-        c->slots[v] = c->slot_count++;
-    }
+    if (!rbc_lir_held_slots(c, &budget)) return false;
     for(uint32_t v=1;v<=c->view.value_count;++v) {
         XrLirType type=rbc_lir_value_type(c,v);
         if(c->slots[v]!=UINT32_MAX ||
