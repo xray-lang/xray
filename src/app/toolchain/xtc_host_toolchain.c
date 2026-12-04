@@ -14,6 +14,7 @@
 #include <string.h>
 #ifdef XR_OS_WINDOWS
 #include <windows.h>
+#include <shlobj.h>
 #include "../../base/xwindows_utf8.h"
 #else
 #include <stdio.h>
@@ -27,6 +28,11 @@ struct XtcHostToolchain {
     XtcHostDiagnostic diagnostic;
     char *strings[64];
     uint32_t count;
+#ifdef XR_OS_WINDOWS
+    XtcXirFileLease *installed_paths[24];
+    uint32_t installed_count;
+    bool installed_msvc;
+#endif
 };
 static bool local_fail(XtcHostToolchain *owner, XtcHostStatus status,
     XtcHostDomain domain, int code) {
@@ -134,6 +140,20 @@ static bool local_path_receive(XtcHostToolchain *owner, const char *path, bool d
     xr_compile_resources_free(absolute); return false;
 }
 static bool local_path(XtcHostToolchain *owner, const char *path, bool directory, const char **output) {
+#ifdef XR_OS_WINDOWS
+    if (owner->installed_msvc) {
+        if (owner->installed_count == sizeof(owner->installed_paths) / sizeof(owner->installed_paths[0]))
+            return local_fail(owner, XTC_HOST_BUDGET, XTC_HOST_SELF, 0);
+        XtcXirFileLease *lease = NULL;
+        XrXirTargetStatus status = directory ? xtc_xir_file_lease_directory_open(owner->resources, path, &lease) :
+            xtc_xir_file_lease_open(owner->resources, path, &lease);
+        if (!local_lease_status(owner, status)) return false;
+        owner->installed_paths[owner->installed_count++] = lease;
+        *output = directory ? xtc_xir_file_lease_directory_facts(lease)->path :
+            xtc_xir_file_lease_facts(lease)->path;
+        return true;
+    }
+#endif
     char *absolute=NULL;
     return local_path_receive(owner,path,directory,&absolute) && local_keep(owner,absolute,output);
 }
@@ -198,6 +218,7 @@ static bool local_process(XtcHostToolchain *owner, const XrProcessSpec *spec,
 #endif
 #ifdef XR_OS_WINDOWS
 #include "xtc_host_toolchain_windows.inc.c"
+#include "xtc_host_toolchain_installed_msvc.inc.c"
 #elif defined(XTC_HOST_POSIX)
 #include "xtc_host_toolchain_posix.inc.c"
 #endif
@@ -210,6 +231,13 @@ XR_FUNC XtcHostStatus xtc_host_toolchain_open(XrCompileResources *resources,
         if (diagnostic) *diagnostic = initial;
         return initial.status;
     }
+#if !defined(XR_OS_WINDOWS) || !defined(XR_ARCH_X86_64)
+    if (request->installed_msvc) {
+        initial.status = XTC_HOST_UNSUPPORTED;
+        if (diagnostic) *diagnostic = initial;
+        return initial.status;
+    }
+#endif
 #if !(defined(XR_OS_WINDOWS) && defined(XR_ARCH_X86_64)) && !defined(XTC_HOST_POSIX)
     initial.status = XTC_HOST_UNSUPPORTED;
     if (diagnostic) *diagnostic = initial;
@@ -226,7 +254,17 @@ XR_FUNC XtcHostStatus xtc_host_toolchain_open(XrCompileResources *resources,
     owner->crt = request->crt;
     owner->diagnostic.stage = XTC_HOST_WORKSPACE;
     bool okay = local_workspace(owner, request->workspace_parent);
-    if (okay) { owner->diagnostic.stage = XTC_HOST_DISCOVERY; okay = local_discover(owner, request); }
+    if (okay) {
+        owner->diagnostic.stage = XTC_HOST_DISCOVERY;
+#ifdef XR_OS_WINDOWS
+        if (request->installed_msvc) {
+            owner->installed_msvc = true;
+            okay = installed_msvc_discover(owner, request);
+        }
+        else
+#endif
+        okay = local_discover(owner, request);
+    }
     XtcHostStatus status = owner->diagnostic.status;
     if (diagnostic) *diagnostic = owner->diagnostic;
     if (okay) *output = owner;
@@ -239,6 +277,10 @@ XR_FUNC const XtcHostToolchainView *xtc_host_toolchain_view(const XtcHostToolcha
 }
 XR_FUNC void xtc_host_toolchain_free(XtcHostToolchain *owner) {
     if (!owner) return;
+#ifdef XR_OS_WINDOWS
+    for (uint32_t i = owner->installed_count; i; --i)
+        xtc_xir_file_lease_free(owner->installed_paths[i - 1]);
+#endif
     for (uint32_t i = 0; i < owner->count; ++i) xr_compile_resources_free(owner->strings[i]);
     xr_compile_resources_free(owner);
 }

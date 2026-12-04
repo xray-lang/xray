@@ -29,11 +29,22 @@ static bool local_workspace(XtcHostToolchain *owner, const char *explicit_parent
     if (okay) okay = local_path(owner, candidate, true, &owner->view.workspace_parent);
     xr_compile_resources_free(candidate); xr_compile_resources_free(wide); return okay;
 }
+static size_t local_path_spelling(wchar_t *path, size_t size) {
+    while (size > 3 && (path[size - 1] == L'/' || path[size - 1] == L'\\')) --size;
+    for (size_t i = 0; i < size; ++i)
+        if (path[i] == L'/') path[i] = L'\\';
+    return size;
+}
+
 static bool local_equal_path(XtcHostToolchain *owner, const char *a, const char *b, bool *same) {
     wchar_t *left = NULL, *right = NULL; size_t left_size = 0, right_size = 0;
     bool okay = local_io(owner, xr_win_utf8_owned(&owner->policy, a, &left, &left_size)) &&
         local_io(owner, xr_win_utf8_owned(&owner->policy, b, &right, &right_size));
     if (okay) {
+        if (owner->installed_msvc) {
+            left_size = local_path_spelling(left, left_size);
+            right_size = local_path_spelling(right, right_size);
+        }
         int compared = CompareStringOrdinal(left, (int)left_size, right, (int)right_size, TRUE);
         if (!compared) { DWORD error = GetLastError(); okay = local_io(owner, io_windows_status(error)); owner->diagnostic.os_error = error; }
         else *same=compared==CSTR_EQUAL;
