@@ -1,0 +1,2 @@
+import {check} from "std/time/cold_assertion"
+print(check(-1, 5, 5))

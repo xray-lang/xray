@@ -894,6 +894,8 @@ static void checked_module(CheckedCursor *c, XrXirModule *m, XrXirConstruction *
     c->status = module.status;
     c->next_poll = module.next_poll;
 }
+#include "xxir_checked_source_ranges.inc.c"
+
 static XrXirStatus checked_digest(const uint8_t *bytes,size_t size,uint8_t digest[32],
     XrCompileRequestControl *control) {
     XrSHA256Context sha;
@@ -930,7 +932,10 @@ static XrXirStatus checked_encode_mode(const XrXirArtifact *artifact,XrXirChecke
         XR_XIR_OK, false, control, 0, source_target};
     XrXirModule module = artifact->module;
     XrXirConstruction *construction = artifact->construction;
+    XirCheckedSourceRanges source_ranges = artifact->source_ranges;
     checked_module(&c,&module,&construction,evaluation?XR_XIR_EVIDENCE_EVALUATION:XR_XIR_EVIDENCE_INSTANCE);
+    if (!evaluation && module.linkage_kind == XR_XIR_LIBRARY)
+        checked_source_ranges(&c, &source_ranges);
     if (c.status != XR_XIR_OK) return checked_error(c.status, diagnostic);
     size_t size = c.position;
     uint8_t *bytes = xir_type_copy_zero(&artifact->context,size,1,&allocation_status,control);
@@ -949,6 +954,8 @@ static XrXirStatus checked_encode_mode(const XrXirArtifact *artifact,XrXirChecke
         checked_u32(&c,root->caller);checked_u32(&c,root->instruction);checked_u32(&c,root->callee);
     }
     checked_module(&c,&module,&construction,evaluation?XR_XIR_EVIDENCE_EVALUATION:XR_XIR_EVIDENCE_INSTANCE);
+    if (!evaluation && module.linkage_kind == XR_XIR_LIBRARY)
+        checked_source_ranges(&c, &source_ranges);
     if (c.status != XR_XIR_OK || c.position != size) {
         xr_compile_resources_free(bytes); return checked_error(c.status != XR_XIR_OK ? c.status : XR_XIR_BAD_STRUCTURE, diagnostic);
     }

@@ -76,6 +76,7 @@ void xr_xir_compile_artifact_free(XrXirArtifact *artifact) {
     xr_xir_compile_construction_free(artifact->construction);
     xr_compile_resources_free(artifact->layouts);
     xr_xir_compile_checked_packet_free(&artifact->checked_packet);
+    xr_compile_resources_free(artifact->source_ranges.rows);
     xr_xir_compile_generics_free((XrXirGeneric *) artifact->module.generics, artifact->module.function_count);
     xr_xir_compile_declarations_free((XrXirDeclarations *) artifact->module.declarations);
     xr_xir_compile_types_free((XrXirTypes *) artifact->module.types);

@@ -248,6 +248,15 @@ static XrXirArtifact *source_artifact_clone(const XrXirCompileContext *context,
     XrXirArtifact *copy=clone_module_receiving(context,&source->module,source->construction,status,NULL,control);
     if(!copy)return NULL;
     copy->target=source->target;
+    if (source->source_ranges.count) {
+        copy->source_ranges.rows = xir_type_copy_bytes(context, source->source_ranges.rows,
+            source->source_ranges.count, sizeof(*source->source_ranges.rows), status, control);
+        if (*status != XR_XIR_OK) {
+            xr_xir_compile_artifact_free(copy);
+            return NULL;
+        }
+        copy->source_ranges.count = source->source_ranges.count;
+    }
     if(source->module.provenance&&source->module.provenance->kind==XR_XIR_EVIDENCE_TEMPLATE) {
 #if XR_XIR_PARANOID
         if(!source->source_facts)*status=XR_XIR_BAD_STRUCTURE;

@@ -7,6 +7,7 @@
  * xxir_source_debug_collect.inc.c - Publish the checked recipe correspondence
  */
 #include "xxir_source_generated_debug.inc.c"
+#include "xxir_source_checked_ranges.inc.c"
 static XrXirStatus source_debug_publish(SourceContext *ctx,XrXirSourceResult *output) {
     const XrXirModule *module=xr_xir_compile_artifact_module(output->checked);
     if (!module || module->function_count!=(uint64_t)ctx->function_count+ctx->generated_debug_count)
@@ -51,5 +52,6 @@ static XrXirStatus source_debug_publish(SourceContext *ctx,XrXirSourceResult *ou
         if (globals[s].declaration) globals[count++]=globals[s];
     }
     XrXirSourceDebugView debug={functions,module->function_count,count ? globals : NULL,count};
-    return xr_xir_compile_source_snapshot_debug_copy(output->snapshot,&debug,module);
+    XrXirStatus status = xr_xir_compile_source_snapshot_debug_copy(output->snapshot,&debug,module);
+    return status == XR_XIR_OK ? source_checked_ranges_collect(ctx, output->checked, functions) : status;
 }

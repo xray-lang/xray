@@ -24,8 +24,16 @@
 void xr_xir_compile_checked_packet_free(XrXirCheckedPacket *packet) {
     if (packet) { xr_compile_resources_free(packet->bytes); *packet = (XrXirCheckedPacket) {0}; }
 }
-XR_FUNC XrXirStatus xir_checked_write(const XrXirArtifact *artifact, XrXirCheckedPacket *output,
-    XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
+XR_FUNC XrXirStatus xir_checked_library_ranges_verify(const XrXirArtifact *artifact,
+    XrCompileRequestControl *control) {
+    if (!artifact || artifact->module.stage != XR_XIR_CHECKED ||
+        artifact->module.linkage_kind != XR_XIR_LIBRARY || artifact->evaluation_only)
+        return XR_XIR_BAD_STAGE;
+    return checked_source_ranges_validate(artifact, true, control);
+}
+
+static XrXirStatus checked_write_mode(const XrXirArtifact *artifact, XrXirCheckedPacket *output,
+    XrXirDiagnostic *diagnostic, bool require_library_ranges, XrCompileRequestControl *control) {
     if (!artifact) return XR_XIR_BAD_STRUCTURE;
     if (!output || output->bytes || output->length) return checked_error(XR_XIR_BAD_STRUCTURE, diagnostic);
 
@@ -36,14 +44,21 @@ XR_FUNC XrXirStatus xir_checked_write(const XrXirArtifact *artifact, XrXirChecke
     if (status!=XR_XIR_OK) return checked_error(status,diagnostic);
     status = xir_artifact_verify(artifact,diagnostic,control);
     if (status != XR_XIR_OK) return status;
+    status = checked_source_ranges_validate(artifact, require_library_ranges, control);
+    if (status != XR_XIR_OK) return checked_error(status, diagnostic);
     return checked_encode(artifact, output, diagnostic, control);
+}
+XR_FUNC XrXirStatus xir_checked_write(const XrXirArtifact *artifact, XrXirCheckedPacket *output,
+    XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
+    return checked_write_mode(artifact, output, diagnostic, false, control);
 }
 XR_FUNC XrXirStatus xr_xir_compile_checked_write(const XrXirArtifact *artifact,
     XrXirCheckedPacket *output, XrXirDiagnostic *diagnostic) {
-    return xir_checked_write(artifact,output,diagnostic,NULL);
+    return checked_write_mode(artifact, output, diagnostic, true, NULL);
 }
 static XrXirStatus checked_read_mode(const XrXirCompileContext *compile_context,const void *bytes,size_t length,
-    XrXirArtifact **output,XrXirDiagnostic *diagnostic,bool evaluation,XrCompileRequestControl *control) {
+    XrXirArtifact **output,XrXirDiagnostic *diagnostic,bool evaluation,bool require_library_ranges,
+    XrCompileRequestControl *control) {
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
@@ -82,11 +97,15 @@ static XrXirStatus checked_read_mode(const XrXirCompileContext *compile_context,
     XirEvaluationRoot root={0};
     if (evaluation) { root.caller=checked_u32(&c,0);root.instruction=checked_u32(&c,0);root.callee=checked_u32(&c,0); }
     checked_module(&c,&artifact->module,&artifact->construction,evaluation?XR_XIR_EVIDENCE_EVALUATION:XR_XIR_EVIDENCE_INSTANCE);
+    if (!evaluation && artifact->module.linkage_kind == XR_XIR_LIBRARY)
+        checked_source_ranges(&c, &artifact->source_ranges);
     if (evaluation && c.status==XR_XIR_OK) {
         if (!xir_effect_evidence_is_evaluation(&artifact->module)) c.status=XR_XIR_BAD_STAGE;
         else ((XrXirProvenance *)artifact->module.provenance)->evaluation=root;
     }
     if (c.status==XR_XIR_OK && c.position!=length) c.status=XR_XIR_BAD_STRUCTURE;
+    if (c.status==XR_XIR_OK)
+        c.status=checked_source_ranges_validate(artifact, require_library_ranges, control);
     if (c.status!=XR_XIR_OK) goto decode_failure;
     /* Decoding and semantic verification share the allocation owner. */
 
@@ -103,15 +122,15 @@ decode_failure:
 }
 XR_FUNC XrXirStatus xr_xir_compile_checked_read(const XrXirCompileContext *context,const void *bytes,size_t length,
     XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
-    return checked_read_mode(context,bytes,length,output,diagnostic,false,NULL);
+    return checked_read_mode(context,bytes,length,output,diagnostic,false,true,NULL);
 }
 XR_FUNC XrXirStatus xir_checked_read(const XrXirCompileContext *context,const void *bytes,size_t length,
     XrXirArtifact **output,XrXirDiagnostic *diagnostic,XrCompileRequestControl *control) {
-    return checked_read_mode(context,bytes,length,output,diagnostic,false,control);
+    return checked_read_mode(context,bytes,length,output,diagnostic,false,false,control);
 }
 XR_FUNC XrXirStatus xir_evaluation_read(const XrXirCompileContext *context,const void *bytes,size_t length,
     XrXirArtifact **output,XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
-    return checked_read_mode(context,bytes,length,output,diagnostic,true,control);
+    return checked_read_mode(context,bytes,length,output,diagnostic,true,false,control);
 }
 XR_FUNC XrXirStatus xir_evaluation_write(const XrXirArtifact *artifact,XrXirCheckedPacket *output,
     XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
@@ -119,6 +138,7 @@ XR_FUNC XrXirStatus xir_evaluation_write(const XrXirArtifact *artifact,XrXirChec
     if (artifact->module.stage!=XR_XIR_CHECKED || !artifact->evaluation_only ||
         !xir_effect_evidence_is_evaluation(&artifact->module)) return checked_error(XR_XIR_BAD_STAGE,diagnostic);
     XrXirStatus status=xir_receive_poll(control);
+    if (status==XR_XIR_OK) status=checked_source_ranges_validate(artifact,false,control);
     if (status==XR_XIR_OK) status=xir_artifact_verify(artifact,diagnostic,control);
     return status==XR_XIR_OK?checked_evaluation_encode(artifact,output,diagnostic,control):status;
 }

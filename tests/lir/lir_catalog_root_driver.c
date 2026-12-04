@@ -7,6 +7,8 @@
  * lir_catalog_root_driver.c - Execute a Checked stdlib dependency selected by its root
  */
 #include "lir_catalog_execution.h"
+#include "runtime/native/xnative_execution.h"
+#include "shared/xr_value_format_core.h"
 
 typedef struct CatalogPath {
     const char *namespace_id;
@@ -83,7 +85,175 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     return catalog;
 }
 
+static const char assertion_module[] = "time/cold_assertion.xr";
+
+static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
+    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot);
+    CHECK(view && view->complete);
+    unsigned matched = 0;
+    for (uint32_t i = 0; i < view->declaration_count; ++i) {
+        const XrXirSourceDeclaration *declaration = &view->declarations[i];
+        if (declaration->kind != XR_XIR_SOURCE_FUNCTION || !declaration->name ||
+            strcmp(declaration->name, "check")) continue;
+        const XrXirSourceRange *range = &declaration->range;
+        CHECK(range->module < view->module_count && view->modules[range->module].identity &&
+            !strcmp(view->modules[range->module].identity, "stdlib-module-v1:module=4:time:path=22:time/cold_assertion.xr"));
+        CHECK(range->line == 12 && range->column == 11 && range->end_line == 12 && range->end_column == 16);
+        ++matched;
+    }
+    CHECK(matched == 1);
+}
+
+static void cold_produce(const XrXirCompileContext *context, const char *root,
+    const char *entry, const char *output) {
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "time", root};
+    XrXirSourceResult source = {0};
+    CHECK(source_check(context, &authority, entry, root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
+    const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
+    CHECK(module && module->declarations && module->declarations->module_count == 1);
+    /* Emit the independent opcode coordinates so a packet test can remove a
+     * required panic point even when other instructions share its source span. */
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *function = &module->functions[f];
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            if (function->instructions[i].op == XR_XIR_PANIC_ERROR)
+                printf("%u %u\n", f, i + 1);
+        }
+    }
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+    FILE *file = fopen(output, "wb");
+    CHECK(file && fwrite(packet.bytes, 1, packet.length, file) == packet.length);
+    CHECK(fclose(file) == 0);
+    xr_xir_compile_checked_packet_free(&packet);
+}
+
+typedef struct ColdSite {
+    const char *path;
+    unsigned line, column, end_column;
+} ColdSite;
+
+static void cold_check_site(const XrtSourceLocation *actual, const ColdSite *expected) {
+    CHECK(actual && actual->path && actual->path_length == strlen(expected->path));
+    for (size_t i = 0; i < actual->path_length; ++i) {
+        char a = actual->path[i], b = expected->path[i];
+#if XR_OS_WINDOWS
+        if (a == '\\') a = '/';
+        if (b == '\\') b = '/';
+#endif
+        CHECK(a == b);
+    }
+    CHECK(actual->line == expected->line && actual->end_line == expected->line);
+    CHECK(actual->column == expected->column && actual->end_column == expected->end_column);
+}
+
+static int cold_panic_write(void *context, const void *bytes, size_t length) {
+    (void)context;
+    return !xrt_io_write(2, bytes, length).failed;
+}
+
+static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
+    const ColdSite *site = observation;
+    XrRbcStatus status = xr_rbc_outcome_status(outcome);
+    if (!site->line) {
+        CHECK(status == XR_RBC_OK);
+        return 0;
+    }
+    if (site->line == 15) {
+        XrtArithmeticPanic panic;
+        const XrtLocationOwner *locations = NULL;
+        CHECK(status == XR_RBC_TYPED_PANIC && xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations));
+        CHECK(panic.code == 420);
+        cold_check_site(xrt_locations_get(locations, panic.source_id), site);
+        XrValueFormatSink sink = {NULL, cold_panic_write};
+        CHECK(xr_value_format_panic(sink, panic.code, 0, 0, 0, 0, NULL, 0, 0));
+    } else {
+        const XrtTryAssertFailure *failure = xr_rbc_outcome_try_assert(outcome);
+        CHECK(status == XR_RBC_TRY_ASSERT && failure);
+        cold_check_site(xrt_try_assert_location(failure), site);
+        CHECK(xrt_try_assert_report(failure));
+    }
+    return 1;
+}
+
+static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
+    const bool produce = !strcmp(argv[1], "cold-produce");
+    const bool execute = !strcmp(argv[1], "cold-execute");
+    const bool reject = !strcmp(argv[1], "cold-reject");
+    const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
+    CHECK((produce && argc == 5) || (execute && argc == 10) || ((reject || reject_digest) && argc == 5));
+    XrOsIoPolicy policy = xr_compile_io_policy(context->resources);
+    char *physical = NULL;
+    CHECK(xr_realpath_owned(&policy, argv[2], &physical) == XR_OS_IO_OK);
+    if (produce) {
+        cold_produce(context, physical, argv[3], argv[4]);
+        xr_compile_resources_free(physical);
+        return 0;
+    }
+
+    size_t size = 0, digest_size = 0;
+    char *packet = xr_file_read_all(argv[3], "rb", &size);
+    char *digest = xr_file_read_all(argv[4], "rb", &digest_size);
+    CHECK(packet && digest && digest_size == 32);
+    XrXirArtifact *checked = NULL;
+    XrXirStatus status = xr_xir_compile_checked_read(context, packet, size, &checked, NULL);
+    if (reject) CHECK(status == XR_XIR_BAD_STRUCTURE && !checked);
+    else CHECK(status == XR_XIR_OK && checked);
+    xr_xir_compile_artifact_free(checked);
+
+    XrXirLibraryModuleInput binding = {{XR_MODULE_IDENTITY_STDLIB, "time", physical}, assertion_module};
+    XrXirLibraryInput input = {.packet = packet, .length = size, .modules = &binding, .module_count = 1};
+    memcpy(input.sha256, digest, sizeof(input.sha256));
+    XrXirLibraryCatalog *catalog = NULL;
+    status = xr_xir_compile_library_catalog_new_v2(context, &input, 1, &catalog);
+    xr_free(digest);
+    xr_free(packet);
+    if (!execute) {
+        CHECK(status == XR_XIR_BAD_STRUCTURE && !catalog);
+        xr_compile_resources_free(physical);
+        return 0;
+    }
+    CHECK(status == XR_XIR_OK && catalog);
+    size_t count = 0;
+    const XrModuleResourceBinding *rows = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
+    CHECK(count == 1 && rows && rows[0].checked && !strcmp(rows[0].logical_path, assertion_module));
+    CHECK(!strcmp(rows[0].authority.physical_root, physical));
+    char *consumer = NULL;
+    CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
+    XrXirSourceResult source = {0};
+    CHECK(source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM,
+        catalog, NULL, &source) == XR_XIR_OK);
+    xr_xir_compile_library_catalog_free(catalog);
+    xr_compile_resources_free(consumer);
+    xr_compile_resources_free(physical);
+    cold_check_declaration(source.snapshot);
+
+    ColdSite site = {argv[8], 0, 0, 0};
+    if (!strcmp(argv[9], "first-rejected")) site = (ColdSite){argv[8], 13, 18, 38};
+    else if (!strcmp(argv[9], "second-rejected")) site = (ColdSite){argv[8], 14, 19, 40};
+    else if (!strcmp(argv[9], "dynamic-divisor-zero")) site = (ColdSite){argv[8], 15, 5, 5};
+    else CHECK(!strcmp(argv[9], "success"));
+    return execute_source_observed(&source, context->resources, argv[6], argv[7],
+        true, true, cold_outcome, &site);
+}
+
 int main(int argc, char **argv) {
+#if XR_OS_WINDOWS
+    CHECK(_setmode(_fileno(stdout), _O_BINARY) >= 0);
+    CHECK(_setmode(_fileno(stderr), _O_BINARY) >= 0);
+#endif
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrXirCompileContext context = {0};
+    context.limits = xr_xir_compile_default_limits();
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    if (argc >= 2 && !strncmp(argv[1], "cold-", 5)) {
+        int result = cold_command(&context, argc, argv);
+        xr_compile_resources_release(context.resources);
+        return result;
+    }
+
     bool transitive = argc == 11 && !strcmp(argv[10], "transitive");
     bool json_parse = argc == 11 && !strcmp(argv[10], "json-parse");
     CHECK(argc == 10 || transitive || json_parse);
@@ -94,14 +264,6 @@ int main(int argc, char **argv) {
     bool disk = !strcmp(argv[2], "disk");
     bool slash = !strcmp(argv[2], "slash");
     CHECK(disk || slash || !strcmp(argv[2], "native"));
-#if XR_OS_WINDOWS
-    CHECK(_setmode(_fileno(stdout), _O_BINARY) >= 0);
-    CHECK(_setmode(_fileno(stderr), _O_BINARY) >= 0);
-#endif
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
-    XrXirCompileContext context = {0};
-    context.limits = xr_xir_compile_default_limits();
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
 
     XrOsIoPolicy policy = xr_compile_io_policy(context.resources);
     char *physical = NULL;

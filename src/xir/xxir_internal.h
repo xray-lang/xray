@@ -20,6 +20,7 @@
 
 #include "xxir.h"
 #include "xxir_checked.h"
+#include "xxir_checked_source_ranges.h"
 #include "xxir_effects.h"
 #include "xxir_effect_control_internal.h"
 #include "xxir_execution_internal.h"
@@ -168,6 +169,7 @@ struct XrXirArtifact {
     XrXirTarget target;
     XrXirFunctionLayout *layouts;
     XrXirCheckedPacket checked_packet;
+    XirCheckedSourceRanges source_ranges;
     uint8_t checked_identity[32];
     XirSourceFacts *source_facts;
     XrXirEffects *checked_effects;
@@ -355,6 +357,10 @@ XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
 XR_FUNC XrXirStatus xr_xir_compile_checked_read_lower(const XrXirCompileContext *context,
     const void *bytes, size_t length, const XrXirTarget *target,
     XrXirArtifact **output, XrXirDiagnostic *diagnostic);
+
+/* Verify the diagnostic inventory at an ordinary Library publication boundary. */
+XR_FUNC XrXirStatus xir_checked_library_ranges_verify(const XrXirArtifact *artifact,
+    XrCompileRequestControl *control);
 
 /* Encoding still requires fresh full admission. Request callbacks are borrowed
  * synchronously and never become part of the packet or its input artifact. */

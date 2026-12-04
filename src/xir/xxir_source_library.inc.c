@@ -12,6 +12,7 @@
 #include "xxir_internal.h"
 #include "xxir_library_import_shape.inc.c"
 #include "xxir_source_library_names.inc.c"
+#include "xxir_source_receive_control.inc.c"
 static bool source_library_display_names(SourceContext *,uint32_t,const XrXirLiteral *,const uint32_t *,uint32_t);
 static bool source_owned_checked(const XrModuleSpec *spec) {
     return spec->representation==XR_MODULE_CHECKED_LIBRARY || spec->representation==XR_MODULE_CHECKED_HISTORY;
@@ -77,6 +78,8 @@ static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t modu
     if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library verification failed");return NULL;}
     status=library_catalog_shape(library,construction);
     if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library import subset is not admitted");return NULL;}
+    status=xir_checked_library_ranges_verify(artifact,ctx->request);
+    if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library diagnostic ranges are invalid");return NULL;}
     return source_library_view(ctx,module,artifact,library)?library:NULL;
 }
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module) {
@@ -458,6 +461,36 @@ static bool source_library_function_query(SourceContext *ctx,uint32_t declaratio
     }
     return true;
 }
+static bool source_library_function_ranges(SourceContext *ctx, const SourceLibraryMap *map,
+    uint32_t original, uint32_t target, XrXirSourceRange *declaration) {
+    const XirCheckedSourceRanges *source = &map->unit->artifact->source_ranges;
+    uint32_t row = xir_checked_source_range_begin(source, original);
+    if (row == source->count || source->rows[row].function != original) return true;
+
+    uint32_t module = ctx->bodies[target].module;
+    const XirCheckedSourceRange *first = &source->rows[row];
+    if (!first->point) {
+        *declaration = (XrXirSourceRange){module, (int)first->line, (int)first->column,
+            (int)first->end_line, (int)first->end_column};
+        ++row;
+    }
+    uint32_t count = ctx->functions[target].instruction_count;
+    XrXirSourceDebugPoint *points = source_receive_alloc(ctx, count, sizeof(*points));
+    if (!points) return false;
+    uint32_t progress = 0;
+    for (; row < source->count && source->rows[row].function == original; ++row) {
+        const XirCheckedSourceRange *location = &source->rows[row];
+        if (!source_receive_step(ctx, &progress)) return false;
+        if (!location->point || location->point > count)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library diagnostic coordinate was not relocated");
+        points[location->point - 1].range = (XrXirSourceRange){module, (int)location->line,
+            (int)location->column, (int)location->end_line, (int)location->end_column};
+    }
+    ctx->bodies[target].debug_points = points;
+    return true;
+}
+
+
 static bool source_library_function(SourceContext *ctx, const XrXirModule *library,
     const SourceLibraryMap *map, uint32_t index) {
     uint32_t target = map->functions[index];
@@ -511,6 +544,8 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
     ctx->bodies[target].module = module;
     ctx->bodies[target].checked_library = true;
     ctx->bodies[target].parameters = (XrXirType *)function->parameters;
+    XrXirSourceRange declaration_range = {module,0,0,0,0};
+    if (!source_library_function_ranges(ctx,map,index,target,&declaration_range)) return false;
     if (!source_parameter_names_import_function(ctx,library,index,target)) return false;
     if (!source_library_generic(ctx,library,map,index,target) ||
         !source_library_effect(ctx,library,map,index,target)) return false;
@@ -562,7 +597,7 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
         method->kind=SOURCE_FUNCTION;method->index=target;method->module=module;method->checked_library=true;
         ctx->function=target;
         if (!source_query_declare(ctx,method,XR_XIR_SOURCE_FUNCTION,nominal->declaration,
-            (XrXirSourceRange){module,0,0,0,0})) return false;
+            declaration_range)) return false;
         ctx->bodies[target].declaration=method->declaration;
         ctx->bodies[target].generic_owner=ctx->generics[target].parameter_count ? method->declaration : 0;
         if (!source_library_function_query(ctx,method->declaration)) return false;
@@ -585,7 +620,7 @@ static bool source_library_function(SourceContext *ctx, const XrXirModule *libra
     if (!symbol) return false;
     symbol->kind = SOURCE_FUNCTION; symbol->index = target; symbol->module = module; ctx->function = target;
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, 0,
-        (XrXirSourceRange){module,0,0,0,0})) return false;
+        declaration_range)) return false;
     ctx->bodies[target].declaration = symbol->declaration;
     ctx->bodies[target].generic_owner = ctx->generics[target].parameter_count ? symbol->declaration : 0;
     if (!source_library_function_query(ctx,symbol->declaration)) return false;

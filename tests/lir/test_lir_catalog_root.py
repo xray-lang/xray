@@ -1,9 +1,12 @@
 """Exercise real Catalog-backed register VM and native programs."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
+import struct
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
@@ -89,6 +92,118 @@ def run_json_parse(args, work, fixtures):
              b"42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n", closure="json-parse")
 
 
+COLD_RANGE = struct.Struct("<6I")
+COLD_ASSERTIONS = ((13, 18, 13, 38), (14, 19, 14, 40))
+COLD_CASES = {
+    "success": (0, b"5\n", b""),
+    "first-rejected": (1, b"", b"[Uncaught Panic] E0446: try! failed: RejectedValue.First\n"),
+    "second-rejected": (1, b"", b"[Uncaught Panic] E0446: try! failed: RejectedValue.Second\n"),
+    "dynamic-divisor-zero": (1, b"", b"[Uncaught Panic] E0420: division by zero\n"),
+}
+
+
+def cold_range_trailer(packet, panic_sites):
+    require(packet[:8] == b"XRCHK\0\0\0" and len(packet) >= 68, "Checked header")
+    require(struct.unpack_from("<Q", packet, 24)[0] == len(packet) - 64, "Checked length")
+    require(hashlib.sha256(packet[:32] + packet[64:]).digest() == packet[32:64], "Checked digest")
+    matches = []
+    for count in range(2, (len(packet) - 68) // COLD_RANGE.size + 1):
+        start = len(packet) - 4 - count * COLD_RANGE.size
+        if struct.unpack_from("<I", packet, start)[0] != count:
+            continue
+        rows = list(COLD_RANGE.iter_unpack(packet[start + 4:]))
+        positions = {row[:2]: row[2:] for row in rows}
+        if {positions.get(site) for site in panic_sites} == set(COLD_ASSERTIONS):
+            matches.append((start, rows))
+    require(len(matches) == 1, ("Library range trailer", len(matches)))
+    start, rows = matches[0]
+    keys = [row[:2] for row in rows]
+    require(keys == sorted(set(keys)), ("range ordering", keys))
+    require(panic_sites[0][0] == panic_sites[1][0] and
+            (panic_sites[0][0], 0, 12, 11, 12, 16) in rows, "check declaration")
+    return start, rows
+
+
+def cold_seal(data):
+    data = bytearray(data)
+    struct.pack_into("<Q", data, 24, len(data) - 64)
+    data[32:64] = hashlib.sha256(data[:32] + data[64:]).digest()
+    return bytes(data)
+
+
+def check_cold_rejections(args, work, root, packet, panic_sites):
+    start, rows = cold_range_trailer(packet, panic_sites)
+    target = next(index for index, row in enumerate(rows) if row[:2] == panic_sites[0])
+    variants = {
+        "duplicate": [rows[0], *rows],
+        "order": [rows[1], rows[0], *rows[2:]],
+        "missing-panic": rows[:target] + rows[target + 1:],
+        "invalid-point": [*rows[:-1], (rows[-1][0], 0xffffffff, *rows[-1][2:])],
+        "reversed-span": [*rows[:target], (*rows[target][:4], 1, 1), *rows[target + 1:]],
+    }
+    packets = {}
+    for label, changed in variants.items():
+        trailer = struct.pack("<I", len(changed)) + b"".join(COLD_RANGE.pack(*row) for row in changed)
+        packets[label] = cold_seal(packet[:start] + trailer)
+    packets["truncated"] = cold_seal(packet[:-1])
+    corrupt = bytearray(packet)
+    corrupt[32] ^= 1
+    packets["inner-digest"] = bytes(corrupt)
+    packets["outer-digest"] = packet
+    for label, data in packets.items():
+        case = work / label
+        case.mkdir()
+        path, digest = case / "provider.checked", case / "provider.sha256"
+        path.write_bytes(data)
+        outer = bytearray(hashlib.sha256(data).digest())
+        mode = "cold-reject"
+        if label == "outer-digest":
+            outer[0] ^= 1
+            mode = "cold-reject-digest"
+        digest.write_bytes(outer)
+        result = invoke(case, "read-and-admit", [args.driver, mode, root, path, digest])
+        require(result == (0, b"", b""), (label, result, case))
+
+
+def run_cold_assertions(args, work, fixtures):
+    work = work / "cold-assertion"
+    root = work / "stdlib"
+    source = root / "time/cold_assertion.xr"
+    source.parent.mkdir(parents=True)
+    fixtures = fixtures / "cold_assertion"
+    shutil.copyfile(fixtures / "provider-input.xr", source)
+    consumer = work / "consumer"
+    shutil.copytree(fixtures / "consumer", consumer)
+    packet, digest = work / "provider.checked", work / "provider.sha256"
+    produced = invoke(work, "produce", [args.driver, "cold-produce", root, source, packet])
+    require(produced[0] == 0 and not produced[2] and packet.is_file(), (produced, work))
+    lines = produced[1].splitlines()
+    require(len(lines) == 2 and all(re.fullmatch(rb"[0-9]+ [0-9]+", line) for line in lines), produced)
+    panic_sites = [tuple(map(int, line.split())) for line in lines]
+    require(len(set(panic_sites)) == 2, panic_sites)
+    source.rename(work / "removed-provider.xr")
+    content = packet.read_bytes()
+    digest.write_bytes(hashlib.sha256(content).digest())
+    check_cold_rejections(args, work, root, content, panic_sites)
+    expected_locations = {*COLD_ASSERTIONS, (15, 5, 15, 5)}
+    for name, expected in COLD_CASES.items():
+        case = work / name
+        case.mkdir()
+        generated = case / "consumer.c"
+        binary = case / ("consumer.exe" if os.name == "nt" else "consumer")
+        require(not source.exists(), source)
+        vm = invoke(case, "vm-and-emit", [args.driver, "cold-execute", root, packet, digest,
+                    consumer, consumer / f"{name}.xr", generated, source, name])
+        require(vm == expected and generated.is_file() and not binary.exists(), (vm, case))
+        locations = {tuple(map(int, re.findall(rb"UINT32_C\(([0-9]+)\)", line)))
+                     for line in generated.read_bytes().splitlines() if b"cold_assertion.xr" in line}
+        require(expected_locations <= locations, (locations, case))
+        build = invoke(case, "native-build", compile_command(args, generated, binary))
+        require(build[0] == 0 and binary.is_file(), (build, case))
+        native = invoke(case, "native", [binary])
+        require(native == vm and not source.exists(), (vm, native, case))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -117,6 +232,7 @@ def main():
     run_transitive(args, work)
     run_generic_forward(args, work, fixtures)
     run_json_parse(args, work, fixtures)
+    run_cold_assertions(args, work, fixtures)
     print(f"Catalog root execution controls passed in {work}")
 
 

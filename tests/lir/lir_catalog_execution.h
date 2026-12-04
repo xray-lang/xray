@@ -46,7 +46,9 @@ static XrXirStatus source_check(const XrXirCompileContext *context,
     return status;
 }
 
-static void run_vm(const XrLirLowered *lowered) {
+typedef int (*CatalogOutcomeObserver)(const XrRbcOutcome *, const void *);
+
+static int run_vm(const XrLirLowered *lowered, CatalogOutcomeObserver observe, const void *expected) {
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
     XrRbcCompileStatus compile = xr_rbc_compile(lowered->module, lowered->entry, &program, &diagnostic);
@@ -56,9 +58,13 @@ static void run_vm(const XrLirLowered *lowered) {
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    CHECK(outcome);
+    int result = 0;
+    if (observe) result = observe(outcome, expected);
+    else CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
     xr_rbc_outcome_free(&outcome);
     CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
+    return result;
 }
 
 static void emit_native(const XrLirLowered *lowered, XrCompileResources *resources,
@@ -75,8 +81,9 @@ static void emit_native(const XrLirLowered *lowered, XrCompileResources *resourc
     xr_lir_c_output_free(&output);
 }
 
-static void execute_source(XrXirSourceResult *source, XrCompileResources *resources,
-    const char *entry, const char *output, bool vm, bool native) {
+static int execute_source_observed(XrXirSourceResult *source, XrCompileResources *resources,
+    const char *entry, const char *output, bool vm, bool native,
+    CatalogOutcomeObserver observe, const void *expected) {
     XrXirArtifact *closed = NULL;
     XrXirDiagnostic diagnostic = {0};
     XrXirStatus specialized = xr_xir_compile_specialize(source->checked, &closed, &diagnostic, NULL);
@@ -92,8 +99,14 @@ static void execute_source(XrXirSourceResult *source, XrCompileResources *resour
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(source);
     if (native) emit_native(&lowered, resources, entry, output);
-    if (vm) run_vm(&lowered);
+    int result = vm ? run_vm(&lowered, observe, expected) : 0;
     xr_lir_lowered_free(&lowered);
+    return result;
+}
+
+static void execute_source(XrXirSourceResult *source, XrCompileResources *resources,
+    const char *entry, const char *output, bool vm, bool native) {
+    CHECK(execute_source_observed(source, resources, entry, output, vm, native, NULL, NULL) == 0);
 }
 
 #endif
