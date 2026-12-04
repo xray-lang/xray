@@ -1,0 +1,6 @@
+import {lookup, lookupText} from "std/time/plain_map"
+
+print(lookup("answer"))
+print(lookup("absent"))
+print(lookupText("answer"))
+print(lookupText("absent"))

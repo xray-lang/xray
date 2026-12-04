@@ -1,0 +1,6 @@
+export fn lookup(key: string) -> JSON.Value? {
+    var entries = Map<string, JSON.Value>()
+    const value: JSON.Value = 42
+    entries.set("answer", value)
+    return entries.get(key)
+}

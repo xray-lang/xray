@@ -15,6 +15,26 @@ typedef struct CatalogPath {
     const char *logical;
 } CatalogPath;
 
+static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirModule *module,
+    const CatalogPath *paths, size_t count, const char *physical, const char *bound,
+    XrXirLibraryModuleInput *bindings) {
+    for (size_t i = 0; i < count; ++i) {
+        XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
+        XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
+        char *canonical = NULL;
+        CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
+            &canonical) == XR_MODULE_OK);
+        for (size_t ordinal = 0; ordinal < count; ++ordinal) {
+            const XrXirSourceModule *actual = &module->declarations->modules[ordinal];
+            if (actual->name_length == strlen(canonical) &&
+                !memcmp(actual->name, canonical, actual->name_length))
+                bindings[ordinal] = (XrXirLibraryModuleInput){binding, paths[i].logical};
+        }
+        xr_compile_resources_free(canonical);
+    }
+    for (size_t i = 0; i < count; ++i) CHECK(bindings[i].logical_path);
+}
+
 static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     const char *physical, const char *bound, const char *entry, const char *fixture,
     bool transitive, bool json_parse) {
@@ -46,21 +66,7 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     size_t count = json_parse ? parse_count : transitive ? 2 : 1;
     CHECK(module && module->declarations && module->declarations->module_count == count);
     XrXirLibraryModuleInput bindings[sizeof(parse_paths) / sizeof(*parse_paths)] = {0};
-    for (size_t i = 0; i < count; ++i) {
-        XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
-        XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
-        char *canonical = NULL;
-        CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
-            &canonical) == XR_MODULE_OK);
-        for (size_t ordinal = 0; ordinal < count; ++ordinal) {
-            const XrXirSourceModule *actual = &module->declarations->modules[ordinal];
-            if (actual->name_length == strlen(canonical) &&
-                !memcmp(actual->name, canonical, actual->name_length))
-                bindings[ordinal] = (XrXirLibraryModuleInput){binding, paths[i].logical};
-        }
-        xr_compile_resources_free(canonical);
-    }
-    for (size_t i = 0; i < count; ++i) CHECK(bindings[i].logical_path);
+    bind_catalog_paths(context, module, paths, count, physical, bound, bindings);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_source_result_free(&source);
@@ -87,6 +93,18 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 
 static const char assertion_module[] = "time/cold_assertion.xr";
 
+static const CatalogPath cold_object_paths[] = {
+    {"json", "json/object_cold_root.xr"},
+    {"json", "json/json/integer-object-decoding.xr"},
+    {"json", "json/json/scalar-object-decoding.xr"},
+    {"json", "json/json/string-encoding.xr"},
+    {"json", "json/json/string-decoding.xr"},
+    {"json", "json/json/syntax.xr"},
+    {"json", "json/json/number-decoding.xr"},
+    {"json", "json/json/lexical-string.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
+
 static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot);
     CHECK(view && view->complete);
@@ -105,15 +123,17 @@ static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
 }
 
 static void cold_produce(const XrXirCompileContext *context, const char *root,
-    const char *entry, const char *output) {
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "time", root};
+    const char *entry, const char *output, bool object) {
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, object ? "json" : "time", root};
     XrXirSourceResult source = {0};
     CHECK(source_check(context, &authority, entry, root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
-    CHECK(module && module->declarations && module->declarations->module_count == 1);
+    CHECK(module && module->declarations);
+    size_t count = object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) : 1;
+    CHECK(module->declarations->module_count == count);
     /* Emit the independent opcode coordinates so a packet test can remove a
      * required panic point even when other instructions share its source span. */
-    for (uint32_t f = 0; f < module->function_count; ++f) {
+    for (uint32_t f = 0; !object && f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; i < function->instruction_count; ++i) {
             if (function->instructions[i].op == XR_XIR_PANIC_ERROR)
@@ -178,18 +198,23 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 }
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
-    const bool produce = !strcmp(argv[1], "cold-produce");
+    const bool produce_object = !strcmp(argv[1], "cold-produce-object");
+    const bool produce = produce_object || !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
-    const bool execute = format || !strcmp(argv[1], "cold-execute");
+    const bool object = !strcmp(argv[1], "cold-object");
+    const bool map = !strcmp(argv[1], "cold-map");
+    const bool reject_map = !strcmp(argv[1], "cold-reject-map");
+    const bool plain = format || object || map;
+    const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
-    CHECK((produce && argc == 5) || (execute && argc == (format ? 9 : 10)) ||
-        ((reject || reject_digest) && argc == 5));
+    CHECK((produce && argc == 5) || (execute && argc == (plain ? 9 : 10)) ||
+        ((reject || reject_digest || reject_map) && argc == 5));
     XrOsIoPolicy policy = xr_compile_io_policy(context->resources);
     char *physical = NULL;
     CHECK(xr_realpath_owned(&policy, argv[2], &physical) == XR_OS_IO_OK);
     if (produce) {
-        cold_produce(context, physical, argv[3], argv[4]);
+        cold_produce(context, physical, argv[3], argv[4], produce_object);
         xr_compile_resources_free(physical);
         return 0;
     }
@@ -202,18 +227,35 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     XrXirStatus status = xr_xir_compile_checked_read(context, packet, size, &checked, NULL);
     if (reject) CHECK(status == XR_XIR_BAD_STRUCTURE && !checked);
     else CHECK(status == XR_XIR_OK && checked);
+    const char *logical = format ? "time/plain_scalar_format.xr" : (map || reject_map) ?
+        "time/plain_map.xr" : assertion_module;
+    XrXirLibraryModuleInput bindings[sizeof(cold_object_paths) / sizeof(*cold_object_paths)] = {0};
+    size_t module_count = 1;
+    if (object) {
+        module_count = sizeof(cold_object_paths) / sizeof(*cold_object_paths);
+        const XrXirModule *module = xr_xir_compile_artifact_module(checked);
+        CHECK(module && module->declarations && module->declarations->module_count == module_count);
+        bind_catalog_paths(context, module, cold_object_paths, module_count, physical, physical, bindings);
+    } else {
+        bindings[0] = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
+    }
     xr_xir_compile_artifact_free(checked);
 
-    const char *logical = format ? "time/plain_scalar_format.xr" : assertion_module;
-    XrXirLibraryModuleInput binding = {{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
-    XrXirLibraryInput input = {.packet = packet, .length = size, .modules = &binding, .module_count = 1};
+    XrXirLibraryInput input = {.packet = packet, .length = size, .modules = bindings, .module_count = module_count};
     memcpy(input.sha256, digest, sizeof(input.sha256));
     XrXirLibraryCatalog *catalog = NULL;
+    XrCompileResourceStats before = {0};
+    if (reject_map) CHECK(xr_compile_resources_stats(context->resources, &before) == XR_COMPILE_RESOURCE_OK);
     status = xr_xir_compile_library_catalog_new_v2(context, &input, 1, &catalog);
     xr_free(digest);
     xr_free(packet);
     if (!execute) {
-        CHECK(status == XR_XIR_BAD_STRUCTURE && !catalog);
+        if (reject_map) {
+            CHECK(status == XR_XIR_BAD_STAGE && !catalog);
+            XrCompileResourceStats after = {0};
+            CHECK(xr_compile_resources_stats(context->resources, &after) == XR_COMPILE_RESOURCE_OK);
+            CHECK(after.held_bytes == before.held_bytes);
+        } else CHECK(status == XR_XIR_BAD_STRUCTURE && !catalog);
         xr_compile_resources_free(physical);
         return 0;
     }
@@ -221,17 +263,22 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     CHECK(status == XR_XIR_OK && catalog);
     size_t count = 0;
     const XrModuleResourceBinding *rows = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
-    CHECK(count == 1 && rows && rows[0].checked && !strcmp(rows[0].logical_path, logical));
-    CHECK(!strcmp(rows[0].authority.physical_root, physical));
+    CHECK(count == module_count && rows);
+    for (size_t i = 0; i < count; ++i) {
+        CHECK(rows[i].checked && !strcmp(rows[i].logical_path, bindings[i].logical_path));
+        CHECK(!strcmp(rows[i].authority.physical_root, physical));
+    }
     char *consumer = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);
-    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
+    XrModuleIdentityAuthority authority = object ?
+        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB, "json", physical} :
+        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
     XrXirSourceResult source = {0};
     status = source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM, catalog, NULL, &source);
     xr_xir_compile_library_catalog_free(catalog);
     xr_compile_resources_free(consumer);
     xr_compile_resources_free(physical);
-    if (format) {
+    if (plain) {
         bool both = !strcmp(argv[8], "both");
         bool vm = both || !strcmp(argv[8], "vm");
         bool native = both || !strcmp(argv[8], "native");

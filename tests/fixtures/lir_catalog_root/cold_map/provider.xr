@@ -1,0 +1,11 @@
+export fn lookup(key: string) -> i64 {
+    var entries = Map<string, i64>()
+    entries.set("answer", 42)
+    if (!entries.containsKey(key)) { return -1 }
+    return entries.get(key)!
+}
+
+export fn lookupText(key: string) -> string {
+    const entries: Map<string, string> = {"answer": "alpha"}
+    return entries.get(key) ?? "missing"
+}

@@ -33,8 +33,9 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
 /* These operations carry no artifact-global ordinal outside their type.
  * Values, blocks, field ordinals and generic argument slices remain local to
  * the copied body. Calls, references, literals and requirements map separately. */
-static bool library_catalog_local_instruction(XrXirOp op) {
-    switch (op) {
+static bool library_catalog_local_instruction(const XrXirModule *module,
+    const XrXirFunction *function, const XrXirInstruction *op) {
+    switch (op->op) {
     case XR_XIR_ASSERT_CONDITION:case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_INVOKE_DISCARD:case XR_XIR_PANIC_CATCH:
     case XR_XIR_PTR_NULL:case XR_XIR_PTR_READONLY:case XR_XIR_PTR_OFFSET:
@@ -167,6 +168,19 @@ static bool library_catalog_local_instruction(XrXirOp op) {
     case XR_XIR_EQUAL:
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
         return true;
+    case XR_XIR_MAP_NEW: case XR_XIR_MAP_SET: case XR_XIR_MAP_GET: case XR_XIR_HASH_CONTAINS: {
+        /* Common verification owns operand shape and writable roots.
+         * This subset follows the physical Map families of these operations. */
+        if (module->linkage_kind != XR_XIR_LIBRARY) return false;
+        XrXirType receiver = op->type;
+        if (op->op != XR_XIR_MAP_NEW) {
+            uint32_t id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
+            receiver = xr_xir_operand_type(function, id);
+        }
+        const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
+        return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
+            (map->result == XR_XIR_I64 || (map->result == XR_XIR_STRING && op->op == XR_XIR_MAP_GET));
+    }
     default: return false;
     }
 }
@@ -393,7 +407,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 if (!xir_json_codec_site_at(construction, f, i)) return XR_XIR_BAD_STRUCTURE;
                 continue;
             }
-            if (!library_catalog_local_instruction(op->op) &&
+            if (!library_catalog_local_instruction(m, fn, op) &&
                 op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_GO && op->op!=XR_XIR_GO_MAIN &&
                 op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op!=XR_XIR_GENERATOR_NEW &&
                 op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT && op->op!=XR_XIR_ERROR_IS &&

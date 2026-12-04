@@ -239,6 +239,75 @@ def run_cold_scalar_format(args, work, fixtures):
     require(not rejected.exists() and not source.exists(), work)
 
 
+def produce_cold_packet(args, work, root, provider, *, mode="cold-produce"):
+    packet, digest = work / "provider.checked", work / "provider.sha256"
+    result = invoke(work, "produce", [args.driver, mode, root, provider, packet])
+    require(result == (0, b"", b"") and packet.is_file(), (result, work))
+    digest.write_bytes(hashlib.sha256(packet.read_bytes()).digest())
+    return packet, digest
+
+
+def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
+    work.mkdir()
+    generated = work / "consumer.c"
+    binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
+    vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
+                consumer, generated, "both"])
+    require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
+    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    require(build[0] == 0 and binary.is_file(), (build, work))
+    native = invoke(work, "native", [binary])
+    require(native == vm, (vm, native, work))
+
+
+def run_cold_maps(args, work, fixtures):
+    fixtures /= "cold_map"
+    for name in ("provider", "rejected-provider"):
+        case = work / f"cold-map-{name}"
+        root = case / "stdlib"
+        provider = root / "time/plain_map.xr"
+        provider.parent.mkdir(parents=True)
+        shutil.copyfile(fixtures / f"{name}.xr", provider)
+        packet, digest = produce_cold_packet(args, case, root, provider)
+        provider.rename(case / "removed-provider.xr")
+        require(not provider.exists(), provider)
+        if name == "provider":
+            run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
+                          fixtures / "consumer.xr", b"42\n-1\nalpha\nmissing\n")
+        else:
+            result = invoke(case, "checked-read-and-reject", [args.driver, "cold-reject-map", root, packet, digest])
+            require(result == (0, b"", b""), (result, case))
+        require(not provider.exists(), provider)
+
+
+def run_cold_json_objects(args, work):
+    case = work / "cold-json-objects"
+    root = case / "stdlib"
+    namespace = root / "json"
+    # The frozen consumers import ./json/...; a nested provider directory
+    # preserves those imports and the source bytes under the JSON authority.
+    nested = namespace / "json"
+    shutil.copytree(args.source_root / "stdlib/json", nested)
+    provider = namespace / "object_cold_root.xr"
+    provider.write_bytes(
+        b'import {jsonIntegerObject} from "./json/integer-object-decoding"\n'
+        b'import {jsonScalarObject} from "./json/scalar-object-decoding"\n'
+        b'import {jsonQuote} from "./json/string-encoding"\n'
+    )
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-object")
+    provider.rename(case / "removed-root.xr")
+    nested.rename(case / "removed-json")
+    require(not provider.exists() and not nested.exists(), namespace)
+
+    fixtures = args.source_root / "tests/unit/xir/json_objects"
+    for name in ("valid", "invalid"):
+        consumer = namespace / f"{name}.xr"
+        shutil.copyfile(fixtures / consumer.name, consumer)
+        expected = (fixtures / f"{name}.out").read_bytes().replace(b"\r\n", b"\n")
+        run_cold_pair(args, case / name, "cold-object", root, packet, digest, consumer, expected)
+        require(not provider.exists() and not nested.exists(), namespace)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -269,6 +338,8 @@ def main():
     run_json_parse(args, work, fixtures)
     run_cold_assertions(args, work, fixtures)
     run_cold_scalar_format(args, work, fixtures)
+    run_cold_maps(args, work, fixtures)
+    run_cold_json_objects(args, work)
     print(f"Catalog root execution controls passed in {work}")
 
 

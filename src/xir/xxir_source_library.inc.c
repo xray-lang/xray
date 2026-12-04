@@ -310,7 +310,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
          * messages relocate through CONST_STRING; common checking owns effects. */
         break;
     default:
-        if (!library_catalog_local_instruction(result.op))
+        if (!library_catalog_local_instruction(map->unit->library, &map->unit->library->functions[function], original))
             return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"library instruction remapping is not admitted");
         break;
     }
