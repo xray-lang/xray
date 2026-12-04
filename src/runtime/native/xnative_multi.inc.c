@@ -1637,7 +1637,7 @@ static void multi_report_group(const XrtBlockingReportRow *row, size_t count) {
 static void count_waiting(XrtScheduler *s, XrtTask *task, void *context) {
     (void)s;
     TaskState state = atomic_load_explicit(&task->state, memory_order_relaxed);
-    *(size_t *)context += state == TASK_QUEUED || state == TASK_WAITING || state == TASK_PARKED;
+    *(size_t *)context += state == TASK_QUEUED || state == TASK_PARKED;
 }
 
 /* Copies the calls in flight and the waiting tasks under the lock, then

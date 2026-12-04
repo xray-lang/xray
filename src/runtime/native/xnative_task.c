@@ -67,34 +67,35 @@ static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
     XR_DCHECK(handle->scheduler == s, "a task handle names a record of its own scheduler");
     return handle;
 }
-static void live_lock(XrtLiveShard *shard) {
-    while (atomic_exchange_explicit(&shard->locked, true, memory_order_acquire)) {
-        while (atomic_load_explicit(&shard->locked, memory_order_relaxed)) {}
+/* Guards a short list section: a live shard or a task's waiters. */
+static void spin_lock(_Atomic(bool) *locked) {
+    while (atomic_exchange_explicit(locked, true, memory_order_acquire)) {
+        while (atomic_load_explicit(locked, memory_order_relaxed)) {}
     }
 }
-static void live_unlock(XrtLiveShard *shard) {
-    atomic_store_explicit(&shard->locked, false, memory_order_release);
+static void spin_unlock(_Atomic(bool) *locked) {
+    atomic_store_explicit(locked, false, memory_order_release);
 }
 static void live_link(XrtScheduler *s, XrtTask *t) {
     t->live_shard = (uint8_t)(t->id % XRT_LIVE_SHARDS);
     XrtLiveShard *shard = &s->live_shards[t->live_shard];
-    live_lock(shard);
+    spin_lock(&shard->locked);
     t->live_next = NULL;
     t->live_previous = shard->last;
     if (shard->last) shard->last->live_next = t;
     else shard->first = t;
     shard->last = t;
-    live_unlock(shard);
+    spin_unlock(&shard->locked);
     atomic_fetch_add_explicit(&s->live, 1u, memory_order_relaxed);
 }
 static void live_unlink(XrtScheduler *s, XrtTask *t) {
     XrtLiveShard *shard = &s->live_shards[t->live_shard];
-    live_lock(shard);
+    spin_lock(&shard->locked);
     if (t->live_previous) t->live_previous->live_next = t->live_next;
     else shard->first = t->live_next;
     if (t->live_next) t->live_next->live_previous = t->live_previous;
     else shard->last = t->live_previous;
-    live_unlock(shard);
+    spin_unlock(&shard->locked);
     t->live_next = t->live_previous = NULL;
     atomic_fetch_sub_explicit(&s->live, 1u, memory_order_release);
 }
@@ -105,9 +106,9 @@ static void live_unlink(XrtScheduler *s, XrtTask *t) {
 static void live_each(XrtScheduler *s, void (*visit)(XrtScheduler *, XrtTask *, void *), void *context) {
     for (uint32_t i = 0; i < XRT_LIVE_SHARDS; ++i) {
         XrtLiveShard *shard = &s->live_shards[i];
-        live_lock(shard);
+        spin_lock(&shard->locked);
         for (XrtTask *t = shard->first; t; t = t->live_next) visit(s, t, context);
-        live_unlock(shard);
+        spin_unlock(&shard->locked);
     }
 }
 typedef enum TaskRoute { TASK_ROUTE_WORKER, TASK_ROUTE_SCALAR, TASK_ROUTE_MAIN, TASK_ROUTE_ATOMIC } TaskRoute;
@@ -397,7 +398,6 @@ static void watch_notify_all(XrtScheduler *s, XrtTask *t, bool finished) {
 }
 static void scope_member_finished(XrtScheduler *, XrtTask *);
 static void scope_dispose_all(XrtScheduler *);
-static void cancel_wait(XrtScheduler *, XrtTask *);
 
 /* The last handle is gone. Nobody can resolve a promise any more, so it
  * ends cancelled; then the handles' reference goes. */
@@ -477,30 +477,6 @@ static XrtTaskStep invoke(XrtTask *t) {
  * and before testing whether the task is done. */
 static void task_watch(XrtTask *t) {
     atomic_fetch_or_explicit(&t->life, TASK_LIFE_WATCHED, memory_order_seq_cst);
-}
-static XrtManagedStatus register_wait(XrtScheduler *s,XrtTask *t) {
-    XrtTask *dep=task_of(s,t->step.wait_for);
-    if (!dep || !t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
-    /* Each waiting task has a single outgoing edge. Reject dependency cycles
-     * before linking or charging the dependency with another reference. */
-    for (XrtTask *at=dep; at; at=at->state==TASK_WAITING ? at->dependency : NULL)
-        if (at==t) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus pinned=xrt_sched_pin(dep);
-    if (pinned!=XRT_MANAGED_OK) return pinned;
-    t->dependency=dep;
-    task_watch(dep);
-    if (dep->state==TASK_DONE) {
-        xrt_sched_wake(s,t);
-    } else {
-        t->state=TASK_WAITING;
-        multi_count_suspension(s);
-        t->wait_previous=dep->waiting_last;
-        if (dep->waiting_last) dep->waiting_last->next=t;
-        else dep->waiting_first=t;
-        dep->waiting_last=t;
-        if (t->cancel_requested && !t->cancel_delivered && !t->step.cancel_masked) cancel_wait(s,t);
-    }
-    return XRT_MANAGED_OK;
 }
 /* Wakes the task parked at epoch, once: see xrt_sched_park_arm. */
 static void park_wake(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
@@ -614,13 +590,105 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
         return XRT_MANAGED_OK;
     }
 }
+/* A task that waits for another parks on its own word, registered in the
+ * dependency's waiter list; the dependency's completion is the wakeup. The
+ * list has its own lock, so waiting, completing and cancelling a wait take
+ * no scheduler lock. A wait that nothing can end leaves every runner idle,
+ * which the driving entry reports. */
+
+/* Under the scheduler lock, for a cancellation of a task parked on its
+ * dependency: the task leaves the waiter list, unless the completion emptied
+ * it first and its wakeup resumes the task with the result. A promise hears
+ * that its waiter left. */
+static bool dependency_revoke(void *context) {
+    XrtTask *t=context, *dep=t->dependency;
+    spin_lock(&dep->waiters_locked);
+    bool linked=atomic_load_explicit(&dep->state,memory_order_relaxed)!=TASK_DONE;
+    if (linked) {
+        if (t->wait_previous) t->wait_previous->next=t->next;
+        else dep->waiting_first=t->next;
+        if (t->next) t->next->wait_previous=t->wait_previous;
+        else dep->waiting_last=t->wait_previous;
+        t->wait_previous=NULL;
+    }
+    spin_unlock(&dep->waiters_locked);
+    if (!linked) return false;
+    if (dep->state==TASK_PROMISE && dep->registration.promise.revoke) {
+        XrtTaskFrameDrop revoke=dep->registration.promise.revoke;
+        void *promise_context=dep->registration.promise.context;
+        dep->registration.promise.revoke=NULL;
+        dep->registration.promise.context=NULL;
+        revoke(promise_context);
+    }
+    park_wake(t->scheduler,t,t->wait_epoch);
+    return true;
+}
+/* The runner of t, at the end of the step that waits for t->step.wait_for:
+ * pins the dependency and arms t's park word, then joins the waiter list
+ * unless the dependency finished, which sets *ready and leaves t unparked.
+ * The caller commits the park. */
+static XrtManagedStatus dependency_park(XrtScheduler *s,XrtTask *t,bool *ready) {
+    XrtTask *dep=task_of(s,t->step.wait_for);
+    if (!dep || dep==t || !t->step.resume || (!!t->step.frame != !!t->step.drop_frame)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus pinned=xrt_sched_pin(dep);
+    if (pinned!=XRT_MANAGED_OK) return pinned;
+    t->dependency=dep;
+    *ready=atomic_load_explicit(&dep->state,memory_order_acquire)==TASK_DONE;
+    if (*ready) return XRT_MANAGED_OK;
+    uint64_t epoch=xrt_park_epoch(atomic_load_explicit(&t->park,memory_order_relaxed))+1u;
+    t->park_revoke=dependency_revoke;
+    t->park_context=t;
+    t->wait_epoch=epoch;
+    atomic_store_explicit(&t->park,xrt_park_word(epoch,XRT_PARK_ARMED),memory_order_release);
+    spin_lock(&dep->waiters_locked);
+    *ready=atomic_load_explicit(&dep->state,memory_order_acquire)==TASK_DONE;
+    if (!*ready) {
+        t->next=NULL;
+        t->wait_previous=dep->waiting_last;
+        if (dep->waiting_last) dep->waiting_last->next=t;
+        else dep->waiting_first=t;
+        dep->waiting_last=t;
+    }
+    spin_unlock(&dep->waiters_locked);
+    if (*ready) {
+        /* Nothing can wake this epoch; a cancellation that marked it waits
+         * for the next checkpoint. */
+        t->park_revoke=NULL;
+        t->park_context=NULL;
+        atomic_store_explicit(&t->park,xrt_park_word(epoch,XRT_PARK_IDLE),memory_order_relaxed);
+    }
+    return XRT_MANAGED_OK;
+}
+/* After DONE: the waiters' links belong to the waker until each wakeup,
+ * after which the waiter may run anywhere. */
+static void waiters_release(XrtScheduler *s,XrtTask *t) {
+    spin_lock(&t->waiters_locked);
+    XrtTask *waiter=t->waiting_first;
+    t->waiting_first=t->waiting_last=NULL;
+    spin_unlock(&t->waiters_locked);
+    while (waiter) {
+        XrtTask *next=waiter->next;
+        uint64_t epoch=waiter->wait_epoch;
+        waiter->wait_previous=NULL;
+        park_wake(s,waiter,epoch);
+        waiter=next;
+    }
+}
+/* True while a task waits for t. */
+static bool waiters_present(XrtTask *t) {
+    spin_lock(&t->waiters_locked);
+    bool present=t->waiting_first!=NULL;
+    spin_unlock(&t->waiters_locked);
+    return present;
+}
 static void multi_finished(XrtScheduler *, const XrtTask *);
-/* The part of a completion that touches only the task: it ends with DONE
- * in the state, after the result. */
+/* The part of a completion that touches only the task and its waiters: it
+ * publishes DONE after the result, then wakes the waiters. */
 static void finish_task(XrtScheduler *s,XrtTask *t) {
     task_drop_frame_root(t);
     t->completion_order=atomic_fetch_add_explicit(&s->completions,1u,memory_order_relaxed)+1u;
-    t->state=TASK_DONE;
+    atomic_store_explicit(&t->state,TASK_DONE,memory_order_seq_cst);
+    waiters_release(s,t);
 }
 /* The rest, under the scheduler lock: watchers, groups and retirement. The
  * run keeps the record alive until DONE reaches the life word at the end,
@@ -634,14 +702,6 @@ static void finish_watchers(XrtScheduler *s,XrtTask *t) {
     if (!t->root_continuation) binding_clear(s,&t->bindings);
     watch_notify_all(s,t,true);
     if (t->scope) scope_member_finished(s,t);
-    XrtTask *waiter=t->waiting_first;
-    while (waiter) {
-        XrtTask *next=waiter->next;
-        waiter->wait_previous=NULL;
-        xrt_sched_wake(s,waiter);
-        waiter=next;
-    }
-    t->waiting_first=t->waiting_last=NULL;
     atomic_fetch_or_explicit(&t->life,TASK_LIFE_DONE,memory_order_acq_rel);
     /* The run's reference. */
     xrt_sched_unpin(s,t);
@@ -855,96 +915,66 @@ XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure
     return result;
 }
 
-/* A running step leaves the task's previous step and dependency in place, so
- * the driving loop's landing pad can settle a failed step from the task alone.
- * A parked step is committed last: from then on another runner may resume
- * the task. */
+/* A task's last step finishes it without the scheduler lock, unless a
+ * watcher wants the completion under the lock or the task hands bindings
+ * back; a watcher that arrives meanwhile sends only the watcher half there. */
+static void finish_step(XrtScheduler *s,XrtTask *t) {
+    finish_task(s,t);
+#if !XR_SCHEDULER_TRACE
+    uint8_t clear=0;
+    if (!t->bindings && atomic_compare_exchange_strong_explicit(&t->life,&clear,TASK_LIFE_DONE,
+            memory_order_acq_rel,memory_order_acquire)) {
+        xrt_sched_unpin(s,t);
+        return;
+    }
+#endif
+    xrt_sched_lock(s);
+    finish_watchers(s,t);
+    xrt_sched_unlock(s);
+}
+static XR_NOINLINE void step_fault(XrtScheduler *s,XrtManagedStatus status) {
+    xrt_sched_lock(s);
+    s->fault=status;
+    xrt_sched_unlock(s);
+}
+/* Ends a step without the scheduler lock. A running step leaves the task's
+ * previous step and dependency in place, so the driving loop's landing pad
+ * can settle a failed step from the task alone. A step that parks or waits
+ * is committed last: from then on another runner may resume the task.
+ * Frame and start-context destructors run under the scheduler lock, which
+ * guards the shared records they release; they are not on the common path,
+ * where a step keeps its frame or has none. */
 static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     XrtTask *previous_dependency=t->dependency;
     void *previous_frame=t->step.frame;
     XrtTaskFrameDrop previous_drop=t->step.drop_frame;
-    bool parks=next->wait_for==XRT_TASK_PARKED;
+    if (previous_drop && previous_frame==next->frame && previous_drop==next->drop_frame) previous_drop=NULL;
+    bool parks=next->wait_for==XRT_TASK_PARKED, ready=false;
+    XrtManagedStatus fault=XRT_MANAGED_OK;
     t->dependency=NULL;
     t->cancel_resume=false;
     t->step=*next;
-    drop_start_context(&t->start);
     if (!parks) xrt_park_settle(t);
     if (parks) {}
-    else if (next->wait_for) s->fault=register_wait(s,t);
+    else if (next->wait_for) fault=dependency_park(s,t,&ready);
     else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
-        s->fault=XRT_MANAGED_ARGUMENT;
-    if (previous_drop && (previous_frame!=next->frame || previous_drop!=next->drop_frame))
-        previous_drop(previous_frame);
+        fault=XRT_MANAGED_ARGUMENT;
+    if (previous_drop || t->start.drop_context) {
+        xrt_sched_lock(s);
+        drop_start_context(&t->start);
+        if (previous_drop) previous_drop(previous_frame);
+        xrt_sched_unlock(s);
+    }
     if (previous_dependency) xrt_sched_unpin(s,previous_dependency);
-    if (parks) {
-        XrtManagedStatus status=park_commit(s,t);
-        if (status!=XRT_MANAGED_OK) s->fault=status;
-    } else if (!next->wait_for && s->fault == XRT_MANAGED_OK) {
-        XrtManagedStatus published = task_result_publish(s, &t->step.result);
-        if (published == XRT_MANAGED_OK) finish(s,t);
-        else s->fault = published;
+    if (fault!=XRT_MANAGED_OK) {}
+    else if (ready) multi_ready(s,t);
+    else if (next->wait_for) fault=park_commit(s,t);
+    else if (atomic_load_explicit(&s->fault,memory_order_relaxed)==XRT_MANAGED_OK) {
+        fault=task_result_publish(s,&t->step.result);
+        if (fault==XRT_MANAGED_OK) finish_step(s,t);
     }
-}
-/* A step that parks a task with no dependency to release, no start context
- * to drop and its frame kept parks it without the scheduler lock. Returns
- * false when the step needs the locked path. */
-static bool step_end_parked(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
-#if XR_SCHEDULER_TRACE
-    (void)s; (void)t; (void)next;
-    return false;
-#else
-    if (next->wait_for!=XRT_TASK_PARKED || t->dependency || t->start.drop_context ||
-        (t->step.drop_frame && (t->step.frame!=next->frame || t->step.drop_frame!=next->drop_frame)))
-        return false;
-    t->cancel_resume=false;
-    t->step=*next;
-    XrtManagedStatus status=park_commit(s,t);
-    if (XR_UNLIKELY(status!=XRT_MANAGED_OK)) {
-        xrt_sched_lock(s);
-        s->fault=status;
-        xrt_sched_unlock(s);
-    }
-    return true;
-#endif
-}
-/* A step that ends a plain task nobody watches finishes it
- * without the scheduler lock: no group, scope, waiter, frame, binding or
- * dependency is involved. Returns false when the step needs the locked
- * path; a watcher that arrives meanwhile sends only the watcher half there. */
-static bool step_end_unwatched(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
-#if XR_SCHEDULER_TRACE
-    (void)s; (void)t; (void)next;
-    return false;
-#else
-    XrtTaskResultKind kind=next->result.kind;
-    if (next->wait_for || next->resume || next->frame || next->drop_frame || next->result.failure ||
-        (unsigned)kind>XRT_TASK_ARRAY_I64 || kind==XRT_TASK_ERROR || kind==XRT_TASK_PANIC ||
-        kind==XRT_TASK_CANCELLED || (xrt_task_managed_kind(kind) && !next->result.managed) ||
-        t->dependency || t->step.drop_frame || t->start.drop_context || t->bindings || t->private_event ||
-        s->fault!=XRT_MANAGED_OK || atomic_load_explicit(&t->life,memory_order_relaxed))
-        return false;
-    t->cancel_resume=false;
-    t->step=*next;
-    XrtManagedStatus published=task_result_publish(s,&t->step.result);
-    if (published!=XRT_MANAGED_OK) {
-        xrt_sched_lock(s);
-        s->fault=published;
-        xrt_sched_unlock(s);
-        return true;
-    }
-    finish_task(s,t);
-    uint8_t clear=0;
-    if (atomic_compare_exchange_strong_explicit(&t->life,&clear,TASK_LIFE_DONE,memory_order_acq_rel,
-            memory_order_acquire)) {
-        xrt_sched_unpin(s,t);
-        return true;
-    }
-    xrt_sched_lock(s);
-    finish_watchers(s,t);
-    xrt_sched_unlock(s);
-    return true;
-#endif
+    if (XR_UNLIKELY(fault!=XRT_MANAGED_OK)) step_fault(s,fault);
 }
 /* Steps run without a landing pad of their own; the driving loop holds one. */
 static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
@@ -960,8 +990,8 @@ static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
 static void multi_acquire_serial(XrtMultiRuntime *);
 static void multi_release_serial(XrtMultiRuntime *);
 static bool multi_serial(const XrtScheduler *);
-/* The caller does not hold the scheduler lock: the step runs without it and
- * settles under it unless it finishes unwatched. Every task owns its native
+/* The caller does not hold the scheduler lock: the step runs and ends
+ * without it. Every task owns its native
  * frame chain, so a continuation can resume on any runner. */
 static void run_one(XrtScheduler *s, XrtTask *t) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
@@ -985,13 +1015,16 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     dispatch->task = NULL;
     if (next.result.failure) {
         /* A continuation can propagate the dependency's borrowed failure. */
-        if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) s->fault=XRT_MANAGED_REFCOUNT;
+        if (!xrt_execution_failure_copy(next.result.failure,&t->failure)) step_fault(s,XRT_MANAGED_REFCOUNT);
         next.result.failure=&t->failure;
     }
-    if (step_end_parked(s,t,&next) || step_end_unwatched(s,t,&next)) return;
+#if XR_SCHEDULER_TRACE
     xrt_sched_lock(s);
     step_end(s,t,&next);
     xrt_sched_unlock(s);
+#else
+    step_end(s,t,&next);
+#endif
 }
 /* A failure reached the driving loop's landing pad. The running task, if any,
  * takes it as its result and driving goes on; anything else leaves. */
@@ -1492,6 +1525,9 @@ static void root_adopt(RootLoop *r) {
     task_watch(t);
     live_link(s,t);
     s->root_frame_base=xrt_managed_frame_boundary(chain);
+    /* Once parked the continuation may run on another runner at once, with
+     * the root's bindings. */
+    s->root_bindings=NULL;
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (r->step.wait_for==XRT_TASK_PARKED) {
         if (s->root_woken) {
@@ -1507,9 +1543,16 @@ static void root_adopt(RootLoop *r) {
             multi_count_suspension(s);
             s->root_adopted=t;
         }
-    } else status=register_wait(s,t);
-    if (status==XRT_MANAGED_OK) s->root_bindings=NULL;
-    else live_unlink(s,t);
+    } else {
+        bool ready=false;
+        status=dependency_park(s,t,&ready);
+        if (status==XRT_MANAGED_OK && ready) xrt_sched_wake(s,t);
+        else if (status==XRT_MANAGED_OK) status=park_commit(s,t);
+    }
+    if (status!=XRT_MANAGED_OK) {
+        s->root_bindings=t->bindings;
+        live_unlink(s,t);
+    }
     xrt_sched_unlock(s);
     if (status!=XRT_MANAGED_OK) {
         xrt_managed_metadata_free(s->billing,block,sizeof(XrtTask));
