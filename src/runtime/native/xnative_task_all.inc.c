@@ -50,15 +50,24 @@ static void all_cancel_observation(void *context) {
 }
 
 /* Build one ordinary Array<i64> at the point all values are available. The
- * input snapshot pins each producer throughout this single, ordered pass. */
+ * input snapshot pins each producer throughout this single, ordered pass.
+ * The last input can finish on any runner, between the steps of other tasks,
+ * so the Array is built in a private frame chain: never in one a task owns,
+ * the root task's included. */
 static XrtManagedStatus all_collect(XrtSingleScheduler *s, const XrtArrayBacking *array,
     XrtManagedHeader **empty) {
     const XrtBackingTypes *types=NULL;
-    XrtManagedStatus status=xrt_native_values_backings(s->values,&types);
+    XrtBillingOwner *billing=NULL;
     XrtManagedFrame *frame=NULL;
-    XrtManagedRoot *root=xrt_native_values_existing_root(s->values);
+    XrtManagedRoot *root=NULL;
+    XrtManagedStatus status=xrt_native_values_backings(s->values,&types);
+    if (status==XRT_MANAGED_OK) status=xrt_native_values_prepare(s->values,&billing);
+    if (status==XRT_MANAGED_OK) status=xrt_managed_root_new(billing,&root);
     if (status==XRT_MANAGED_OK) status=xrt_managed_frame_enter(root,1,&frame);
-    if (status!=XRT_MANAGED_OK) return status;
+    if (status!=XRT_MANAGED_OK) {
+        XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"an unused collection root is released");
+        return status;
+    }
     status=xrt_array_backing_i64_create(frame,0,types,NULL,0,array->length);
     if (status==XRT_MANAGED_OK) {
         status=xrt_managed_slot_take(frame,0,empty);
@@ -72,6 +81,7 @@ static XrtManagedStatus all_collect(XrtSingleScheduler *s, const XrtArrayBacking
         values->length=array->length;
     }
     XR_CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK,"collection releases its empty frame");
+    XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"collection releases its private frame chain");
     return status;
 }
 
@@ -135,7 +145,7 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     for (size_t i=0; i<array->length; ++i) {
         XrtSingleTask *task=lookup(s,task_array_row(array,i));
         if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
-        /* Watched inputs finish under the lock, so both passes agree. */
+        /* From here on, every unfinished input reports its completion under the lock. */
         task_watch(task);
         if (task->state!=TASK_DONE) ++pending;
         else if (task->step.result.kind!=XRT_TASK_VALUE && (!failure || task->completion_order<failure->completion_order))
@@ -151,6 +161,27 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     void *block=NULL;
     XrtManagedStatus status=xrt_managed_metadata_allocate(s->billing,bytes,&block);
     if (status!=XRT_MANAGED_OK) return status;
+    /* A runner sets DONE without the lock and delivers the completion under
+     * it afterwards, so inputs can finish after the first pass. This pass
+     * alone decides: an input it finds unfinished reports to the group later,
+     * and one it finds finished is settled here. States only advance, so the
+     * first pass's count bounds the rows. */
+    XrtAllInput *inputs=(XrtAllInput *)((XrtTaskAll *)block+1);
+    size_t n=0;
+    for (size_t i=0; i<array->length; ++i) {
+        XrtTaskId id=task_array_row(array,i);
+        XrtSingleTask *task=lookup(s,id);
+        if (task->state!=TASK_DONE) inputs[n++]=(XrtAllInput){.id=id};
+        else if (task->step.result.kind!=XRT_TASK_VALUE && (!failure || task->completion_order<failure->completion_order))
+            failure=task;
+    }
+    XR_CHECK(n<=pending,"inputs only finish between the passes");
+    if (!n || failure) {
+        xrt_managed_metadata_free(s->billing,block,bytes);
+        status=xrt_single_promise(s,empty);
+        if (status==XRT_MANAGED_OK) all_publish(s,lookup(s,*empty),failure,array,source);
+        return status;
+    }
     if (!xrt_managed_retain(owner)) status=XRT_MANAGED_REFCOUNT;
     else {
         status=xrt_single_promise(s,empty);
@@ -162,12 +193,6 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     }
     XrtTaskAll *group=block;
     *group=(XrtTaskAll){.next=s->all_groups,.scheduler=s,.owner=owner,.promise=*empty,.source=source,.bytes=bytes};
-    XrtAllInput *inputs=all_inputs(group);
-    size_t n=0;
-    for (size_t i=0; i<array->length; ++i) {
-        XrtTaskId id=task_array_row(array,i);
-        if (lookup(s,id)->state!=TASK_DONE) inputs[n++]=(XrtAllInput){.id=id};
-    }
     qsort(inputs,n,sizeof(XrtAllInput),all_compare_inputs);
     for (size_t i=0; i<n; ++i) {
         if (!i || inputs[i-1].id!=inputs[i].id)
