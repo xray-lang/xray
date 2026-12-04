@@ -983,6 +983,8 @@ int main(int argc,char **argv) {
     BlockingProbeMode hard_limit = BLOCKING_BACKPRESSURE;
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, &hard_limit) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, blocking_without_work, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, blocking_compensates_scalar, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, blocking_compensates_scalar, &failure) == XRT_EXECUTION_COMPLETED);
     scalar_deque_transfer();
     CHECK(xrt_run_embedded(locations,&failure,scalar_handoff,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, scalar_scope_handoff, NULL) == XRT_EXECUTION_COMPLETED);

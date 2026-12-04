@@ -20,6 +20,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if XR_SCHEDULER_TRACE
+#include "os/os_thread.h"
+#include "xnative_scheduler_trace.inc.c"
+#endif
 #include "xnative_scalar_worker.inc.c"
 
 typedef union XrtTaskFrame {
@@ -109,6 +113,10 @@ static XrtManagedStatus submit(XrtSingleScheduler *s, TaskStart start, const int
     t->hash_next=s->buckets[slot];
     s->buckets[slot]=t;
     ++s->live;
+#if XR_SCHEDULER_TRACE
+    if (t->id == 1) scheduler_trace_prepare(s);
+    if (!event) scheduler_trace_submit(s, t);
+#endif
     if (event) t->state=TASK_PROMISE;
     else xrt_single_enqueue(s,t);
     *empty=t->id;
@@ -573,8 +581,27 @@ static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {
     t->next=NULL;
     return t;
 }
+
+/* Only the lease owner selects and pins a ready task for the pool. An
+ * in-flight host call lets an isolated leaf run without a second ready task. */
+static bool publish_ready_scalar(XrtSingleScheduler *s, bool host_blocked, bool timers) {
+    XrtSingleTask *first = s->first;
+    bool peer = first->next != NULL;
+    bool eligible = (first->isolated_scalar && (peer || host_blocked)) ||
+        (first->parallel_atomic && (peer || timers));
+    if (!eligible || first->cancel_requested || (s->scalar_pool && !s->scalar_pool->free)) return false;
+    XrtManagedStatus status = scalar_pool_prepare(s);
+    if (status != XRT_MANAGED_OK && host_blocked) return false;
+    s->fault = status;
+    if (status == XRT_MANAGED_OK) scalar_publish(s->scalar_pool, claim_ready(&s->first, &s->last));
+    return true;
+}
+
 static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     s->current=t;
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_start(scheduler_trace_row(s, t->id), false);
+#endif
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
     if (s->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
@@ -692,16 +719,11 @@ static XrtManagedStatus drive_scalar_tasks(XrtSingleScheduler *s,XrtSingleTask *
         if (done) {
             step_end(s,done,&(XrtTaskStep){.result=result});
         } else if (s->first) {
-            XrtSingleTask *first = s->first, *next = first->next;
-            /* The timer can supply work even when the Atomic task is the sole
-             * ready one. Its peer may depend on the owner reaching that wake. */
-            if ((!pool || pool->free) && !first->cancel_requested &&
-                ((next && first->isolated_scalar) || ((next || timers) && first->parallel_atomic))) {
-                s->fault=scalar_pool_prepare(s);
-                if (s->fault==XRT_MANAGED_OK) scalar_publish(s->scalar_pool,claim_ready(&s->first,&s->last));
-            } else if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar) {
-                return blocking_drive_worker(s,until,root);
-            } else run_one(s,claim_ready(&s->first,&s->last));
+            if (!publish_ready_scalar(s,false,timers)) {
+                if (loan_entry && !host_wait && !s->unobserved && !s->first->isolated_scalar)
+                    return blocking_drive_worker(s,until,root);
+                run_one(s,claim_ready(&s->first,&s->last));
+            }
         } else if (host_wait && blocking_pause(s,false)) continue;
         else if (working && timers) scalar_wait_for_worker(pool,true);
         else if (!working && !timers) break;
@@ -861,6 +883,9 @@ XR_FUNC void xrt_single_dispose(XrtSingleScheduler *s) {
     xrt_metadata_pool_dispose(s->billing, &s->channel_waits);
     while (s->frames) xrt_native_task_frame_free(s->frames+1);
     if (s->buckets) xrt_managed_metadata_free(s->billing,s->buckets,s->capacity*sizeof(*s->buckets));
+#if XR_SCHEDULER_TRACE
+    scheduler_trace_dispose(s);
+#endif
     *s=(XrtSingleScheduler){0};
 }
 static void check_status(XrtManagedStatus status,uint32_t source) {
