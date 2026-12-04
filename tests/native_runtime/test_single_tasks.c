@@ -234,8 +234,8 @@ static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
     return (XrtTaskResult){.kind=XRT_TASK_STRING, .string=owned};
 }
 static void array_result_promise(void *context) {
-    (void)context;
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = context ? 2 : 1;
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
@@ -252,9 +252,34 @@ static void array_result_promise(void *context) {
     CHECK(xrt_native_task_try_ready(promise, &observed, 1));
     xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, frame, 2, 1);
     xrt_native_task_release(promise, 1);
-    CHECK(atomic_load_explicit(&observed.managed->references, memory_order_relaxed) == 2);
+    CHECK(xr_signed_rc_read(&observed.managed->references) == (context ? -2 : 2));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(!scheduler->live);
+}
+static XrtTaskResult all_publication_value(const int64_t *arguments, uint32_t count) {
+    CHECK(count == 1);
+    return (XrtTaskResult){.value=arguments[0]};
+}
+static void all_result_publication(void *context) {
+    (void)context;
+    XrtSingleScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
+    int64_t input[] = {17,31};
+    XrtTaskId tasks[] = {xrt_native_task_spawn_scalar(all_publication_value,input,1,1),
+        xrt_native_task_spawn_scalar(all_publication_value,input+1,1,1)};
+    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,tasks,2,1);
+    XrtManagedHeader *inputs = NULL;
+    CHECK(xrt_managed_slot_borrow(frame,0,&inputs) == XRT_MANAGED_OK);
+    XrtTaskId all = 0;
+    CHECK(xrt_native_task_all_i64_checked(inputs,1,&all) == XRT_MANAGED_OK);
+    XrtTaskResult result = xrt_native_task_await(all,1);
+    CHECK(result.kind == XRT_TASK_ARRAY_I64 && xr_signed_rc_read(&result.managed->references) == -1);
+    xrt_native_task_release(all,1);
+    for (size_t i = 0; i < 2; ++i) xrt_native_task_release(tasks[i],1);
+    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !scheduler->live);
 }
 static void string_task_array_owners(void *context) {
     (void)context;
@@ -1046,6 +1071,8 @@ int main(int argc,char **argv) {
         CHECK(xrt_run_embedded(locations,&failure,scalar_handoff_group,&lane_counts[i])==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *array=NULL;
     CHECK(xrt_run_embedded(locations, &failure, array_result_promise, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, array_result_promise, &failure) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, all_result_publication, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_task_array_owners,NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_copy_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_cancel_waiter,NULL)==XRT_EXECUTION_COMPLETED);

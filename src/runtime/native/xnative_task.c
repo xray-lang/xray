@@ -147,7 +147,12 @@ XR_FUNC XrtManagedStatus xrt_single_spawn_main_at(XrtSingleScheduler *s, XrtSing
 static XrtManagedStatus spawn_owned(XrtSingleScheduler *s, XrtNativeTaskOwnedStart worker,
     void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskId *empty, TaskRoute route) {
     TaskStart start={.owned=worker,.context=context,.drop_context=drop,.worker_id=worker_id,.source_id=source};
-    XrtManagedStatus status=worker && drop ? submit(s,start,NULL,0,empty,route) : XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = worker && drop ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK && s && s->requested_workers > 1 && drop == xrt_native_task_drop_managed_argument) {
+        status = prepare(s);
+        if (status == XRT_MANAGED_OK) status = xrt_managed_publish(s->billing, context);
+    }
+    if (status == XRT_MANAGED_OK) status = submit(s,start,NULL,0,empty,route);
     if (status!=XRT_MANAGED_OK && drop) drop(context);
     return status;
 }
@@ -414,11 +419,24 @@ static XrtManagedStatus promise_copy_result(XrtSingleTask *t, XrtTaskResult *res
     if (xrt_task_managed_kind(result->kind) && !xrt_managed_retain(result->managed)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
 }
+static XrtManagedStatus task_result_publish(const XrtSingleScheduler *s, const XrtTaskResult *result) {
+    if (s->requested_workers < 2) return XRT_MANAGED_OK;
+    if (xrt_task_managed_kind(result->kind)) return xrt_managed_publish(s->billing, result->managed);
+    if (result->failure && result->failure->kind == XRT_FAILURE_MESSAGE_PANIC)
+        return xrt_managed_publish(s->billing, result->failure->detail.message.message);
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus resolve_promise(XrtSingleScheduler *s, XrtTaskId id, XrtTaskResult result, bool timeout_expired) {
     XrtSingleTask *t=lookup(s,id);
     if (!t || !t->owners || t->state!=TASK_PROMISE) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=promise_copy_result(t,&result);
     if (status!=XRT_MANAGED_OK) return status;
+    status = task_result_publish(s, &result);
+    if (status != XRT_MANAGED_OK) {
+        if (xrt_task_managed_kind(result.kind)) xrt_managed_drop(result.managed);
+        xrt_execution_failure_drop(&t->failure);
+        return status;
+    }
     t->registration.promise.revoke=NULL;
     t->registration.promise.timeout_expired=timeout_expired;
     t->step.result=result;
@@ -583,7 +601,10 @@ static void step_end(XrtSingleScheduler *s,XrtSingleTask *t,const XrtTaskStep *n
         --previous_dependency->pins;
         xrt_single_retire(s,previous_dependency);
     }
-    if (!next->wait_for && s->fault==XRT_MANAGED_OK) finish(s,t);
+    if (!next->wait_for && s->fault == XRT_MANAGED_OK) {
+        s->fault = task_result_publish(s, &t->step.result);
+        if (s->fault == XRT_MANAGED_OK) finish(s,t);
+    }
 }
 /* Steps run without a landing pad of their own; the driving loop holds one. */
 static XrtSingleTask *claim_ready(XrtSingleTask **first, XrtSingleTask **last) {

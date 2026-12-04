@@ -185,6 +185,9 @@ typedef bool (*XrtValueOwnerVisit)(void *context, XrtManagedHeader **owner);
  * without visiting anything. All-zero bytes own nothing at any depth. */
 XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payload,
     XrtValueOwnerVisit, void *context);
+XR_FUNC XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *, const void *,
+    XrtManagedPublication *);
+XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, XrtBillingOwner *);
 
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned

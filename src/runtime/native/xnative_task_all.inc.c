@@ -86,9 +86,12 @@ static void all_publish(XrtSingleScheduler *s, XrtSingleTask *promise, XrtSingle
     promise->registration.promise.context=NULL;
     XrtManagedHeader *values=NULL;
     XrtManagedStatus status=failure ? XRT_MANAGED_ARGUMENT : all_collect(s,array,&values);
+    XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64,.managed=values};
+    if (status == XRT_MANAGED_OK) status = task_result_publish(s, &result);
     if (status==XRT_MANAGED_OK) {
-        promise->step.result=(XrtTaskResult){.kind=XRT_TASK_ARRAY_I64,.managed=values};
+        promise->step.result=result;
     } else {
+        xrt_managed_drop(values);
         promise->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
         promise->step.result=xrt_task_failure_result(&promise->failure);
