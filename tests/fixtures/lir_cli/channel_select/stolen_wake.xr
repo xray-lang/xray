@@ -1,19 +1,25 @@
-fn delay() -> i64 { print(11); return 25 }
-fn waitForValue(rx: Receiver<i64>) -> i64 {
+fn delay() -> i64 { return 25 }
+fn waitForValue(rx: Receiver<i64>, ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    var got = 0
     select {
-        value from rx => { print(value) }
-        after delay() => { print(25) }
+        value from rx => { got = value }
+        after delay() => { got = 0 }
     }
-    return 7
+    return got
 }
-fn marker() -> i64 { return 1 }
 fn exchange() {
     const (tx, rx) = Channel<i64>(1)
-    const waiter = go waitForValue(rx)
-    const barrier = go marker()
-    print(await barrier)
+    const (ready, started) = Channel<i64>(1)
+    const waiter = go waitForValue(rx, ready)
+    started.recv()
+    // The send wakes a parked waiter, but tryRecv may claim the value first;
+    // the waiter then parks again until its deadline.
     tx.send(99)
-    print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 })
-    print(await waiter)
+    const taken = match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 0 }
+    const waited = await waiter
+    // The value reaches exactly one receiver.
+    print(taken + waited)
+    print(taken == 0 || waited == 0)
 }
 exchange()

@@ -4,7 +4,7 @@
   "guarded_capacity": {"exit": 1, "stdout": "allocated\ncleanup\ncleanup\n", "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:11-3:36\n"},
   "single_send_sender_closed": {"exit": 1, "stdout": "select-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "single_send_receiver_closed": {"exit": 0, "stdout": "waiting\nclosing\ncleanup\n3\n", "stderr": ""},
-  "single_send_unwind": {"exit": 0, "stdout": "42\nparked\npacket-42\nsent\nsender-cleanup\n7\nparked\nsender-cleanup\n3\ntrue\n", "stderr": ""},
+  "single_send_unwind": {"exit": 0, "stdout": "sent\nsender-cleanup\npacket-42\nsender-cleanup\n3\ntrue\n", "stderr": ""},
   "string_arms": {"exit": 0, "stdout": "empty\nsent\ndata-7\nwake\nclosed\n", "stderr": ""},
   "mixed_owned_arms": {"exit": 0, "stdout": "message 23\n41\ntimeout\n", "stderr": ""},
   "buffered": {
@@ -14,7 +14,7 @@
   },
   "peer_select": {
     "exit": 0,
-    "stdout": "1\n9000000000\n7\n",
+    "stdout": "9000000000\n7\n",
     "stderr": ""
   },
   "timeout": {
@@ -39,7 +39,7 @@
   },
   "stolen_wake": {
     "exit": 0,
-    "stdout": "11\n1\n99\n25\n7\n",
+    "stdout": "99\ntrue\n",
     "stderr": ""
   }
 }

@@ -1,6 +1,7 @@
 fn producer(tx: Sender<i64>) -> i64 {
-    select { 9000000000 to tx => { print(1) } }
-    return 7
+    var sent = 6
+    select { 9000000000 to tx => { sent = 7 } }
+    return sent
 }
 fn receive() {
     const (tx, rx) = Channel<i64>(0)

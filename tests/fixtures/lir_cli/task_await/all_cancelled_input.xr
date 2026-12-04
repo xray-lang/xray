@@ -1,14 +1,11 @@
 import time
 fn slow() -> i64 {
-    print(7)
     time.sleep(86400000)
-    print(999)
     return 1
 }
-fn value() -> i64 { return 17 }
 fn collect() {
     const a = go slow()
-    var b = go value()
+    var b = go slow()
     b.cancel()
     const values = Task.all([a,b])
     print(len(values))

@@ -1,13 +1,14 @@
-fn writer(tx: Sender<i64>) -> i64 {
+fn writer(tx: Sender<i64>, ready: Sender<i64>) -> i64 {
     print(1)
+    ready.send(1)
     return match (tx.sendTimeout(41, 60000)) { SendResult.Closed => 3, _ => -1 }
 }
-fn marker() -> i64 { return 2 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
-    const child = go writer(tx)
-    const started = go marker()
-    print(await started)
+    const (ready, started) = Channel<i64>(1)
+    const child = go writer(tx, ready)
+    started.recv()
+    print(2)
     rx.close()
     print(await child)
 }

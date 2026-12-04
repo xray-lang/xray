@@ -2,17 +2,20 @@ import time
 fn offset(bias: i64) -> fn(i64) -> i64 {
     return fn(x: i64) -> i64 { return bias + x }
 }
-fn sleeper() -> i64 {
+fn sleeper(ready: Sender<i64>) -> i64 {
     print(1)
+    ready.send(1)
     time.sleep(86400000)
     return 99
 }
 fn marker() -> i64 { return 2 }
 fn example() {
     const add = offset(40)
-    var child = go sleeper()
-    const started = go marker()
-    print(add(await started))
+    const (ready, started) = Channel<i64>(1)
+    var child = go sleeper(ready)
+    started.recv()
+    const mark = go marker()
+    print(add(await mark))
     child.cancel()
     const n = await child
     print(add(n))

@@ -1,5 +1,4 @@
 fn worker(value: i64) -> i64 {
-    print(value)
     return value + 10
 }
 

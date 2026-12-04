@@ -1,9 +1,13 @@
-fn cell(n: i64) { print(n) }
+fn cell(n: i64, out: Sender<i64>) { out.send(n) }
 fn owner() {
-    const tasks = [go cell(51), go cell(67)]
+    const (out, cells) = Channel<i64>(2)
+    const tasks = [go cell(51, out), go cell(67, out)]
     await tasks[1]
     await tasks[0]
     await tasks[1]
+    var sum = 0
+    for (i in 0..2) { sum = sum + match (cells.recv()) { Recv.Value { value: n } => n, _ => 0 } }
+    print(sum)
     print(83)
 }
 owner()

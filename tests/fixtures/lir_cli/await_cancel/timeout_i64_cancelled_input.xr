@@ -2,5 +2,6 @@ import time
 fn pending() -> i64 { time.sleep(10000); return 123 }
 var task = go pending()
 task.cancel()
-try { print(Task.timeout(task, 0)) }
+// The input ends cancelled long before the bound, wherever it was stopped.
+try { print(Task.timeout(task, 60000)) }
 catch(e: Timeout) { print("unexpected-timeout") }

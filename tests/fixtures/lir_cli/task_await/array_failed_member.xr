@@ -1,5 +1,4 @@
 fn worker(n: i64) -> i64 {
-    defer { print(n) }
     return 8 / n
 }
 

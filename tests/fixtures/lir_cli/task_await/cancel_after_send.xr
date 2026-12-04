@@ -1,20 +1,14 @@
-fn worker(tx: Sender<i64>) {
-    print(1)
+fn worker(tx: Sender<i64>) -> i64 {
     tx.send(41)
-    print(4)
-}
-fn marker() -> i64 { return 2 }
-fn observe(rx: Receiver<i64>) -> i64 {
-    return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 3 }
+    return 4
 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
     var task = go worker(tx)
-    const started = go marker()
-    print(await started)
-    print(observe(rx))
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => 3 })
+    // The send has completed; the worker reaches no later suspension point.
     task.cancel()
     task.cancel()
-    await task
+    print(await task)
 }
 example()
