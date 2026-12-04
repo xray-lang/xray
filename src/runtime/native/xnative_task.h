@@ -60,8 +60,6 @@ struct XrtScheduler {
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     XrtManagedOps *failure_snapshot_ops;
-    struct XrtTaskRace *races;
-    struct XrtTaskAll *all_groups;
     /* Counts finished tasks; any runner may advance it. */
     _Atomic(uint32_t) completions;
     const XrtSourceMap *sources;
