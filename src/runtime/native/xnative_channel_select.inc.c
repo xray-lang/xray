@@ -178,7 +178,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
                 } else if (status == XRT_MANAGED_OK) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_SEND:
-                status = channel_send_locked(q, arm->value, &current.result, &notify, s, NULL);
+                status = channel_send_locked(q, arm->value, &current.result, &notify, s, NULL, false);
                 if (status == XRT_MANAGED_OK && current.result == XRT_CHANNEL_FULL) current.choice = XRT_CHANNEL_REROLL;
                 break;
             case XRT_CHANNEL_ARM_CLOSED:

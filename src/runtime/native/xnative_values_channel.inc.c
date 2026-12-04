@@ -80,10 +80,7 @@ XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *frame,size_t first_
 
 /* The governed SendResult and Recv declarations both place success at zero,
  * the nonblocking miss at one and Closed at three. */
-static uint32_t native_channel_try_send(XrtManagedHeader *sender, const XrtValuePlan *plan,
-    const void *value, uint32_t source_id) {
-    XrtChannelResult result;
-    native_channel_check(xrt_channel_try_send(sender, plan, value, &result), source_id);
+static uint32_t native_channel_send_tag(XrtChannelResult result, uint32_t source_id) {
     switch (result) {
     case XRT_CHANNEL_SENT: return 0;
     case XRT_CHANNEL_FULL: return 1;
@@ -105,7 +102,10 @@ static uint32_t native_channel_try_recv(XrtManagedHeader *receiver, const XrtVal
 }
 
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *sender, int64_t value, uint32_t source_id) {
-    return native_channel_try_send(sender, xrt_channel_endpoint_i64_plan(sender, XRT_VALUE_SENDER_I64), &value, source_id);
+    XrtChannelResult result;
+    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(sender, XRT_VALUE_SENDER_I64);
+    native_channel_check(xrt_channel_try_send(sender, plan, &value, &result), source_id);
+    return native_channel_send_tag(result, source_id);
 }
 
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *receiver, int64_t *value, uint32_t source_id) {
@@ -114,7 +114,9 @@ XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *receiver, in
 
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *sender, XrtManagedHeader *value, uint32_t source_id) {
     if (!xrt_backing_string_matches(value)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
-    return native_channel_try_send(sender, xrt_channel_endpoint_string_plan(sender, XRT_VALUE_SENDER_STRING), &value, source_id);
+    XrtChannelResult result;
+    native_channel_check(xrt_channel_try_send_string(sender, value, &result), source_id);
+    return native_channel_send_tag(result, source_id);
 }
 
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *receiver, XrtManagedHeader **empty, uint32_t source_id) {
