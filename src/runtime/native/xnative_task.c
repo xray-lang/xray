@@ -900,7 +900,8 @@ XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *s) {
         xrt_single_unlock(s);
         return runnable;
     }
-    return s->first || s->main_first || blocking_pending(s);
+    /* A sleeping task still has to reach its terminal state. */
+    return s->first || s->main_first || blocking_pending(s) || xrt_single_timer_pending(s);
 }
 typedef struct Drive {
     XrtSingleScheduler *scheduler;
