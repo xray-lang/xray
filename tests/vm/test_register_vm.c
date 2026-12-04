@@ -937,6 +937,7 @@ static void test_prepare_unreachable(void) {
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 24),
         /* Only sealed compiler code can split cancellation delivery across a cleanup. */
         XR_RBC_TASK_BEGIN_CANCEL_UNWIND, XR_RBC_TASK_RAISE_CANCEL, XR_RBC_CHANNEL_SEND_RAISE,
+        XR_RBC_TASK_MASK_CLEANUP, XR_RBC_TASK_RESTORE_CLEANUP,
         XR_RBC_SLEEP_GUARD, XR_RBC_SLEEP_RAISE,
         255, XR_RBC_MOV | (3u << 8), XR_RBC_MOV | (3u << 16), XR_RBC_MOV | (1u << 24),
         XR_RBC_ADD | (3u << 8), XR_RBC_ADD | (3u << 16), XR_RBC_ADD | (3u << 24),

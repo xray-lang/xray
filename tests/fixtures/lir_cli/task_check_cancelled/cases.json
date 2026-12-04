@@ -34,5 +34,10 @@
     "exit": 1,
     "stdout": "1\n4\n",
     "stderr": "[Uncaught Cancellation] at {source}:4:5-4:5\n"
+  },
+  "request_during_cleanup_wait": {
+    "exit": 0,
+    "stdout": "3\n4\n9\n",
+    "stderr": ""
   }
 }

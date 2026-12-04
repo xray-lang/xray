@@ -563,6 +563,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_CHECK_CANCELLED:
         if (a || b || c) return false;
         break;
+    case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
+        if (!xr_rbc_module_code_owner(module) || a || b || c) return false;
+        break;
     case XR_RBC_TASK_IS_MAIN:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
@@ -736,7 +739,11 @@ static XrRbcRegister *xr_rbc_cell(XrRbcStack *stack, const XrRbcModule *module,
 #include "xrbc_aggregate_call.inc.c"
 #include "xrbc_owned_function.inc.c"
 /* Cleanup bodies are explicit calls. Their ordinary and nested callees share
- * the mask for as long as the cleanup frame remains on this stack. */
+ * the mask for as long as the cleanup frame remains on this stack. The
+ * runtime's waits, scopes and cancellation unwinding read the execution's own
+ * mask instead, which compiled code raises around every cleanup call
+ * (TASK_MASK_CLEANUP) and sets back from these frames once it returns
+ * (TASK_RESTORE_CLEANUP). */
 static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *stack) {
     for (size_t depth = stack->depth; depth; --depth)
         if (module->functions[stack->frames[depth - 1].function].cleanup_only) return true;
