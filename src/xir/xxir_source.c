@@ -2755,6 +2755,7 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     identity->promises |= XR_XIR_FUNCTION_PACKAGE_C;
     if (decl->extern_flags & XR_EXTERN_SAFE) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_SAFE;
     if (decl->extern_flags & XR_EXTERN_MAIN) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_MAIN;
+    if (decl->extern_flags & XR_EXTERN_BLOCKS) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_BLOCKS;
     return true;
 }
 
