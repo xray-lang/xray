@@ -45,7 +45,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
     case XRT_CHANNEL_IMPOSSIBLE: xrt_typed_panic(XR_ERR_CORO_DEADLOCK, source);
-    case XRT_CHANNEL_STOPPED: xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    case XRT_CHANNEL_STOPPED: xrt_single_raise_wait_cancelled(xrt_execution_tasks(), source);
     case XRT_CHANNEL_CLOCK_FAILED: xrt_execution_timer_clock_failure(source);
     default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
