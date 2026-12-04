@@ -11,6 +11,12 @@
 #include "xnative_managed.h"
 
 typedef struct XrtTask XrtTask;
+/* Ends a parked registration on behalf of a cancellation. Returns true when
+ * it ended the registration itself, whose wakeup then resumes the task to its
+ * cancellation, and false when the event completed it first: that wakeup
+ * resumes the task with the event's outcome, and the request waits for the
+ * task's next checkpoint, so a value a wait already took is never lost. */
+typedef bool (*XrtParkRevoke)(void *context);
 typedef struct XrtTaskBinding XrtTaskBinding;
 /* A driving thread supplies this activation across task entries and recovery.
  * The execution's queues may outlive a dispatch or move to a different worker. */
@@ -69,7 +75,10 @@ struct XrtScheduler {
     union XrtTaskFrame *frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
-    uint32_t last_id, root_epoch;
+    uint32_t last_id;
+    uint64_t root_epoch;
+    /* Suspensions counted where no processor is held; each processor counts
+     * its own. xrt_sched_suspensions adds them up. */
     uint64_t suspensions;
     uint64_t main_thread;
     bool disposing, root_cancel_mask, root_woken;
@@ -80,6 +89,10 @@ struct XrtScheduler {
      * it took over, below which its failures never unwind. */
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
+    /* The revocation of the root's latest private registration, which a
+     * root continuation takes over with it. */
+    XrtParkRevoke root_revoke;
+    void *root_revoke_context;
     bool exit_on_blocking_exhaustion;
     /* Set by the first task whose temporary-path rollback fails, which the
      * execution's receiver takes. Rollbacks that fail after it wait in
@@ -95,8 +108,9 @@ struct XrtScheduler {
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
     XrtMetadataSpare event_record, channel_promise;
-    /* Held channel waiters, one per blocking i64 operation in flight. */
-    XrtMetadataPool channel_waits;
+    /* The root's held channel waiter, made by its first blocking i64
+     * operation. Each task makes its own. */
+    void *root_held;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. An execution creates it before
      * its root runs; a bare scheduler on first use. */
@@ -215,8 +229,15 @@ XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTas
 #define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
 typedef struct XrtTaskPark {
     XrtTask *task;
-    uint32_t epoch;
+    uint64_t epoch;
 } XrtTaskPark;
+/* Enqueues the parker of a private wakeup, or wakes the root, once; a stale
+ * or repeated wakeup changes nothing. It takes the scheduler lock only for
+ * the root or when this thread holds no processor; a caller may hold it,
+ * but never a channel queue lock. */
+XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+/* How many times tasks and the root suspended, for tests. */
+XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *);
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);

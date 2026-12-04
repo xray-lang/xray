@@ -73,7 +73,7 @@ static void basic(void *context) {
     CHECK(xrt_native_task_await(first,1).value==42 && runs==2);
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(s->live==0 && !s->suspensions && !s->frames);
+    CHECK(s->live==0 && !xrt_sched_suspensions(s) && !s->frames);
     XrtTaskHandle failed=xrt_native_task_spawn(error,NULL,0,1);
     for (unsigned i=0;i<2;++i) {
         r=xrt_native_task_await(failed,1);
@@ -84,8 +84,8 @@ static void basic(void *context) {
     XrtTaskHandle root=xrt_native_task_spawn_step(chain,&depth,1,1);
     r=xrt_native_task_await(root,1);
     CHECK(r.kind==XRT_TASK_VALUE && r.value==depth+17 && drops==(unsigned)depth);
-    CHECK(s->suspensions==(uint64_t)depth && !s->frames);
-    CHECK(xrt_native_task_await(root,1).value==depth+17 && s->suspensions==(uint64_t)depth);
+    CHECK(xrt_sched_suspensions(s)==(uint64_t)depth && !s->frames);
+    CHECK(xrt_native_task_await(root,1).value==depth+17 && xrt_sched_suspensions(s)==(uint64_t)depth);
     xrt_native_task_release(root,1);
     depth=5;
     CHECK(xrt_native_task_drive_step(chain(&depth,1),1).value==22);
@@ -135,7 +135,7 @@ static void fanout(void *context) {
     shared.child=xrt_native_task_spawn(scalar,&value,1,1);
     CHECK(xrt_native_task_await(b,1).value==29);
     CHECK(xrt_native_task_await(a,1).value==29 && shared.visits==2);
-    CHECK(s->suspensions==2 && !s->frames);
+    CHECK(xrt_sched_suspensions(s)==2 && !s->frames);
     xrt_native_task_release(a,1);
     xrt_native_task_release(b,1);
     xrt_native_task_release(shared.child,1);
@@ -147,7 +147,7 @@ static XrtTaskStep resolver(void *context,uint32_t worker_id,const int64_t *args
     CHECK(count==0);
     SharedWait *shared=context;
     XrtScheduler *s=xrt_execution_tasks();
-    CHECK(shared->visits==2 && s->suspensions==2);
+    CHECK(shared->visits==2 && xrt_sched_suspensions(s)==2);
     CHECK(xrt_sched_resolve(s,shared->child,(XrtTaskResult){.value=30})==XRT_MANAGED_OK);
     CHECK(xrt_sched_resolve(s,shared->child,(XrtTaskResult){.value=10})==XRT_MANAGED_ARGUMENT);
     return (XrtTaskStep){0};
@@ -524,7 +524,7 @@ static void ordinary_worker_resume(void *unused) {
     XrtTaskHandle scalar = xrt_native_task_spawn_scalar(scalar_hold,&expected,1,1);
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,ordinary_drive_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(id,1).value == 42 && s->suspensions == 1);
+    CHECK(xrt_native_task_await(id,1).value == 42 && xrt_sched_suspensions(s) == 1);
     CHECK(probe.started && probe.resumed && xr_thread_current_id() == probe.entry && xrt_native_task_is_main());
     CHECK(xrt_managed_frame_boundary(probe.root) == entry);
     XrtManagedHeader *kept = NULL;
@@ -727,7 +727,7 @@ static void main_task_routes(void *context) {
     CHECK(xrt_sched_spawn_main_at(s,main_probe_start,&probe,0,NULL,0,1,NULL,&main) == XRT_MANAGED_OK);
     xrt_native_task_name(main,"main",4);
     CHECK(xrt_native_task_await(main,1).value == 42 && probe.visits == 3);
-    CHECK(s->suspensions == 1 && xrt_native_task_is_main() && !xrt_sched_has_runnable(s));
+    CHECK(xrt_sched_suspensions(s) == 1 && xrt_native_task_is_main() && !xrt_sched_has_runnable(s));
     xrt_native_task_release(main,1);
     xrt_native_task_release(probe.ordinary,1);
 }
@@ -933,6 +933,7 @@ int main(int argc,char **argv) {
     inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,park_cancel_after_completion,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,promise_fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,panic_task,NULL)==XRT_EXECUTION_FAILURE);

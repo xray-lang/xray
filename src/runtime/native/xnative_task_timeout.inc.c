@@ -97,16 +97,17 @@ static XrtTaskStep timeout_forward(void *context) {
     return step;
 }
 
-static void timeout_clock_revoke(void *context) {
+/* Under the scheduler lock, under which the timer also fires. */
+static bool timeout_clock_revoke(void *context) {
     XrtTaskTimeout *wait = context;
-    (void)xrt_sched_timer_cancel(&wait->timer,wait->generation);
+    if (!xrt_sched_timer_cancel(&wait->timer,wait->generation)) return false;
     xrt_sched_unpark(wait->scheduler,wait->park);
+    return true;
 }
 
 static void timeout_clock_drop(void *context) {
     XrtTaskTimeout *wait = context;
-    timeout_clock_revoke(wait);
-    xrt_sched_park_drop(wait->scheduler,wait->park);
+    (void)timeout_clock_revoke(wait);
     wait->park = (XrtTaskPark){0};
     timeout_drop(wait);
 }
@@ -155,10 +156,7 @@ static XrtTaskStep timeout_clock_locked(XrtTaskTimeout *wait) {
         ++wait->owners;
         return (XrtTaskStep){.wait_for=XRT_TASK_PARKED,.resume=timeout_clock_resume,.frame=wait,.drop_frame=timeout_clock_drop};
     }
-    if (wait->park.task) {
-        xrt_sched_park_drop(s,wait->park);
-        wait->park = (XrtTaskPark){0};
-    }
+    wait->park = (XrtTaskPark){0};
     if (status == XRT_MANAGED_OK) return timeout_clock_resume(wait,(XrtTaskResult){0});
     XrtExecutionFailure failure = {.kind=XRT_FAILURE_VALUE,
         .detail.value={.status=xrt_managed_value_status(status),.source_id=wait->source}};

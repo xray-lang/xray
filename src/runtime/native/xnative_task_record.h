@@ -57,11 +57,16 @@ struct XrtTask {
     bool observed, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
-    /* A private wakeup that arrived while its own step was still running. */
-    bool wake_pending, native_cancel_mask;
-    uint32_t cancel_source, park_epoch;
-    XrtTaskFrameDrop park_revoke;
+    bool native_cancel_mask;
+    uint32_t cancel_source;
+    /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
+     * the revocation of its registration before it arms the word. */
+    _Atomic(uint64_t) park;
+    XrtParkRevoke park_revoke;
     void *park_context;
+    /* The task's held channel waiter, made by its first blocking i64
+     * operation and kept until the record is destroyed. */
+    void *held;
     XrtTaskHandle cancel_scope;
     XrtTaskScope *scope;
     XrtTaskWatch *watches;
@@ -96,6 +101,9 @@ _Static_assert(_Alignof(XrtTask) >= _Alignof(int64_t),
 
 /* Frees a task that has neither owners nor pins left. */
 XR_FUNC void xrt_sched_retire(XrtScheduler *, XrtTask *);
+/* Frees a held channel waiter that no queue links: a task's when its record
+ * is destroyed, the root's when the scheduler is. */
+XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);
 
 /* A ready task joins the run queue of the processor this thread holds, or
  * the shared queue elsewhere; next puts it in the processor's slot. */
@@ -108,11 +116,6 @@ static inline void xrt_sched_enqueue(XrtScheduler *s, XrtTask *t) {
 /* A woken task runs next on the runner that woke it. */
 static inline void xrt_sched_wake(XrtScheduler *s, XrtTask *t) {
     xrt_multi_enqueue(s, t, true);
-}
-static inline void xrt_sched_clear_park(XrtTask *t) {
-    t->wake_pending = false;
-    t->park_revoke = NULL;
-    t->park_context = NULL;
 }
 /* True when the running task has an undelivered, unmasked cancellation, which
  * xrt_sched_checkpoint then delivers. */
@@ -151,83 +154,84 @@ static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s
 }
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
- * instead of a promise. The id is never assigned to a task. xrt_sched_park
- * names the parker: the running task, or the root when no task runs. A
- * parked task stays pinned until xrt_sched_park_drop. xrt_sched_unpark
- * enqueues it, or wakes the root, and ignores a stale or repeated wakeup.
+ * instead of a promise. The id is never assigned to a task. The running task
+ * arms a registration with xrt_sched_park_arm, which names the parker: the
+ * running task, or the root when no task runs. The registration completes
+ * exactly once, by its event or by its revocation, and its completer calls
+ * xrt_sched_unpark once, after it last touched the registration. Until that
+ * wakeup nothing else resumes the task, so the completer may still read the
+ * registration after it released the lock that decided it, and the task
+ * record stays alive: a task that has not finished is kept by its own run.
+ *
+ * The task's park word holds the epoch of its latest registration above
+ * the phase. Only the running task arms a new epoch; every other change is
+ * a compare-and-swap at the epoch the changer holds, so a stale wakeup or
+ * cancellation never matches:
+ *
+ *   IDLE         no registration waits.
+ *   ARMED        the running step registered and has not ended.
+ *   ARMED_CANCEL a cancellation arrived while armed; the step end revokes.
+ *   WOKEN        the wakeup arrived while armed; the step end requeues.
+ *   PARKED       the step ended parked; its wakeup enqueues the task.
+ *   REVOKING     a canceller holds the parked registration and revokes it.
+ *   REVOKED      the wakeup arrived while revoking; the canceller enqueues.
+ *
  * Cancelling a parked task calls revoke, which must complete the private
- * registration so that it unparks the task; the root is never revoked. The
- * scheduler must already be prepared: its billing owner exists. Each of the
- * three takes the scheduler lock; a caller holding a channel queue lock must
- * already hold it. */
-static XR_AINLINE XrtManagedStatus sched_park_locked(XrtScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
+ * registration so that it unparks the task, unless its event completed it
+ * first; see XrtParkRevoke. The root itself is never revoked, but a root
+ * continuation that took its registration over is. The root parks under the
+ * scheduler lock. */
+enum {
+    XRT_PARK_IDLE, XRT_PARK_ARMED, XRT_PARK_ARMED_CANCEL, XRT_PARK_WOKEN,
+    XRT_PARK_PARKED, XRT_PARK_REVOKING, XRT_PARK_REVOKED,
+};
+#define XRT_PARK_PHASE_BITS 3u
+static inline uint64_t xrt_park_word(uint64_t epoch, unsigned phase) {
+    return epoch << XRT_PARK_PHASE_BITS | phase;
+}
+static inline uint64_t xrt_park_epoch(uint64_t word) {
+    return word >> XRT_PARK_PHASE_BITS;
+}
+static inline unsigned xrt_park_phase(uint64_t word) {
+    return (unsigned)(word & ((1u << XRT_PARK_PHASE_BITS) - 1u));
+}
+/* The running task registers a private wakeup, or the root under the
+ * scheduler lock. No other lock is needed, so a channel queue lock may be
+ * held. */
+static XR_AINLINE XrtManagedStatus xrt_sched_park_arm(XrtScheduler *s, XrtParkRevoke revoke, void *borrowed,
     XrtTaskPark *empty) {
-    XR_DCHECK(s->billing, "a parked wait was charged when its record was grown");
-    if (s->fault != XRT_MANAGED_OK) return s->fault;
-    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
-    XrtTask *t = dispatch ? dispatch->task : NULL;
+    XrtManagedStatus fault = atomic_load_explicit(&s->fault, memory_order_relaxed);
+    if (XR_UNLIKELY(fault != XRT_MANAGED_OK)) return fault;
+    XrtTask *t = xrt_task_current(s);
     if (!t) {
+        XR_DCHECK(xrt_sched_lock_depth(s), "the root parks under the scheduler lock");
         s->root_woken = false;
+        s->root_revoke = revoke;
+        s->root_revoke_context = borrowed;
         *empty = (XrtTaskPark){.epoch=++s->root_epoch};
         return XRT_MANAGED_OK;
     }
-    if (t->state != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
-    if (t->pins == UINT32_MAX) return XRT_MANAGED_REFCOUNT;
-    ++t->pins;
-    t->wake_pending = false;
+    if (atomic_load_explicit(&t->state, memory_order_relaxed) != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
+    uint64_t epoch = xrt_park_epoch(atomic_load_explicit(&t->park, memory_order_relaxed)) + 1u;
     t->park_revoke = revoke;
     t->park_context = borrowed;
-    *empty = (XrtTaskPark){.task=t, .epoch=++t->park_epoch};
+    atomic_store_explicit(&t->park, xrt_park_word(epoch, XRT_PARK_ARMED), memory_order_release);
+    *empty = (XrtTaskPark){.task=t, .epoch=epoch};
     return XRT_MANAGED_OK;
 }
-static XR_AINLINE XrtManagedStatus xrt_sched_park(XrtScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
+static XR_AINLINE XrtManagedStatus xrt_sched_park(XrtScheduler *s, XrtParkRevoke revoke, void *borrowed,
     XrtTaskPark *empty) {
     if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
     xrt_sched_lock(s);
-    XrtManagedStatus status = sched_park_locked(s,revoke,borrowed,empty);
+    XrtManagedStatus status = xrt_sched_park_arm(s,revoke,borrowed,empty);
     xrt_sched_unlock(s);
     return status;
 }
-static XR_AINLINE void sched_unpark_locked(XrtScheduler *s, XrtTaskPark park) {
-    XrtTask *t = park.task;
-    if (!t) {
-        if (park.epoch != s->root_epoch) return;
-        XrtTask *adopted = s->root_adopted;
-        if (adopted) {
-            /* The root continuation took this wait over: it wakes like any
-             * parked task, once. */
-            s->root_adopted = NULL;
-            ++s->root_epoch;
-            xrt_sched_clear_park(adopted);
-            xrt_sched_wake(s, adopted);
-            return;
-        }
-        s->root_woken = true;
-        xrt_multi_wake_root(s);
-        return;
-    }
-    if (t->park_epoch != park.epoch) return;
-    ++t->park_epoch;
-    if (t->state == TASK_PARKED) {
-        xrt_sched_clear_park(t);
-        xrt_sched_wake(s, t);
-    } else if (t->state == TASK_RUNNING) {
-        t->park_revoke = NULL;
-        t->park_context = NULL;
-        t->wake_pending = true;
-    }
-}
-static XR_AINLINE void xrt_sched_unpark(XrtScheduler *s, XrtTaskPark park) {
-    if (!s || s->disposing) return;
-    xrt_sched_lock(s);
-    sched_unpark_locked(s,park);
-    xrt_sched_unlock(s);
-}
-static XR_AINLINE void xrt_sched_park_drop(XrtScheduler *s, XrtTaskPark park) {
-    XrtTask *t = park.task;
-    if (!s || s->disposing || !t) return;
-    xrt_sched_lock(s);
-    if (--t->pins == 0 && !t->owners) xrt_sched_retire(s, t);
-    xrt_sched_unlock(s);
+/* A step that ends without parking leaves no registration armed; a wakeup
+ * of it that comes later finds the word idle and changes nothing. */
+static XR_AINLINE void xrt_park_settle(XrtTask *t) {
+    uint64_t word = atomic_load_explicit(&t->park, memory_order_relaxed);
+    if (xrt_park_phase(word) != XRT_PARK_IDLE)
+        atomic_store_explicit(&t->park, xrt_park_word(xrt_park_epoch(word), XRT_PARK_IDLE), memory_order_relaxed);
 }
 #endif

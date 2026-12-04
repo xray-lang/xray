@@ -6,6 +6,7 @@
 #include "xray_native_channel.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_task_record.h"
 #include "shared/xerror_codes.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,14 +78,14 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
 static void rendezvous(Fixture *f, bool park_send) {
     new_pair(f, 0);
     f->park_send = park_send; f->stage = 0;
-    uint64_t before = f->scheduler->suspensions;
+    uint64_t before = xrt_sched_suspensions(f->scheduler);
     XrtTaskHandle first = 0, second = 0;
     OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
     OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, first, &value));
     CHECK(value.kind == XRT_TASK_VALUE && value.value == 77 && f->stage == 3);
-    CHECK(f->scheduler->suspensions == before + 1);
+    CHECK(xrt_sched_suspensions(f->scheduler) == before + 1);
     OK(xrt_sched_release(f->scheduler, first)); OK(xrt_sched_release(f->scheduler, second));
     drop_pair(f);
 }
@@ -176,16 +177,17 @@ static void check_usage(XrtBillingOwner *owner, XrtBillingStats before) {
     XrtBillingStats after = xrt_billing_owner_stats(owner);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
 }
-/* A blocking operation parks on a held waiter from the scheduler's pool.
- * Only growing the pool bills, and only the scheduler. Once grown, blocking
- * neither allocates nor fails, and dropping the wait returns its waiter. */
+/* A blocking operation parks on its parker's own held waiter, here the
+ * root's. Only making it bills, and only the scheduler. Once made, blocking
+ * neither allocates nor fails, and dropping the wait keeps the waiter for
+ * the next operation. */
 static void dropped_and_rollback(Fixture *f) {
     Attempt a = {.fixture=f};
     new_pair(f, 0);
     XrtScheduler *s = f->scheduler;
     XrtBillingOwner *owner = s->billing, *endpoints = f->types->billing;
-    XrtMetadataPool kept = s->channel_waits;
-    s->channel_waits = (XrtMetadataPool){0};
+    void *kept = s->root_held;
+    s->root_held = NULL;
     XrtBillingStats before = xrt_billing_owner_stats(owner);
     XrtExecutionFailure failure = {0};
     xrt_billing_owner_fail_after(owner, 0);
@@ -193,32 +195,33 @@ static void dropped_and_rollback(Fixture *f) {
     xrt_billing_owner_fail_after(owner, SIZE_MAX);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
     xrt_execution_failure_drop(&failure);
-    CHECK(!a.wait.ready && !a.wait.operation && !s->channel_waits.count);
+    CHECK(!a.wait.ready && !a.wait.operation && !s->root_held);
     check_usage(owner, before);
     int64_t number = 0;
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
     xrt_billing_owner_fail_after(owner, 1);
     xrt_billing_owner_fail_after(endpoints, 0);
     start_send(&a);
-    CHECK(a.wait.ready && a.wait.operation && !s->channel_waits.count);
+    void *held = s->root_held;
+    CHECK(a.wait.ready && held && (void *)a.wait.operation == held);
     xrt_native_channel_i64_wait_drop(&a.wait); /* pending, never awaited */
-    CHECK(!a.wait.ready && !a.wait.operation && s->channel_waits.count == 1);
+    CHECK(!a.wait.ready && !a.wait.operation && s->root_held == held);
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
     before = xrt_billing_owner_stats(owner);
     XrtBillingStats endpoint_usage = xrt_billing_owner_stats(endpoints);
     xrt_billing_owner_fail_after(owner, 0);
     for (unsigned i = 0; i < 3; ++i) {
         start_send(&a);
-        CHECK(a.wait.ready && !s->channel_waits.count);
+        CHECK(a.wait.ready && (void *)a.wait.operation == held);
         xrt_native_channel_i64_wait_drop(&a.wait);
-        CHECK(s->channel_waits.count == 1);
+        CHECK(s->root_held == held);
     }
     xrt_billing_owner_fail_after(owner, SIZE_MAX);
     xrt_billing_owner_fail_after(endpoints, SIZE_MAX);
     check_usage(owner, before);
     check_usage(endpoints, endpoint_usage);
-    xrt_metadata_pool_dispose(owner, &s->channel_waits);
-    s->channel_waits = kept;
+    xrt_channel_held_free(s, held);
+    s->root_held = kept;
     before = xrt_billing_owner_stats(owner);
     start_send(&a); CHECK(a.wait.ready);
     xrt_billing_owner_fail_after(owner, 0);

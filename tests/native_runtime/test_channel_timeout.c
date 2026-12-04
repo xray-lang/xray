@@ -314,7 +314,7 @@ static void real_wait(void *context) {
     OK(xrt_sched_spawn(f->scheduler, timed_worker, f, 1, NULL, 0, &task));
     XrtTaskResult value = {0};
     OK(xrt_sched_await(f->scheduler, task, &value));
-    CHECK(value.kind == XRT_TASK_VALUE && value.value == 27 && f->scheduler->suspensions == 1);
+    CHECK(value.kind == XRT_TASK_VALUE && value.value == 27 && xrt_sched_suspensions(f->scheduler) == 1);
     CHECK(xr_time_monotonic_ns() >= start + 3 * MS);
     OK(xrt_sched_release(f->scheduler, task));
     pair_drop(f);
