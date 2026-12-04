@@ -15,8 +15,8 @@
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "%d: %s\n", __LINE__, #test); exit(1); } } while (0)
 
-static void check_borrowed(const XrXirSourceRequest *request, const char *code, const char *logical,
-    XrXirStatus expected) {
+static void check_borrowed_reason(const XrXirSourceRequest *request, const char *code, const char *logical,
+    XrXirStatus expected, const char *reason) {
     AstNode *program = NULL;
     CHECK(xr_compile_parse(request->session, code, &program) == XR_PARSE_OK);
     const char provenance[] = "// diagnostic source";
@@ -26,9 +26,33 @@ static void check_borrowed(const XrXirSourceRequest *request, const char *code, 
     XrXirStatus status = xr_xir_compile_source_check_ast(request, &input, &result, &diagnostic, NULL);
     if (status != expected) fprintf(stderr, "borrowed AST status %d: %s\n", (int)status, diagnostic.message);
     CHECK(status == expected);
+    if (reason) CHECK(strstr(diagnostic.message, reason));
     CHECK((result.checked != NULL) == (expected == XR_XIR_OK));
     xr_xir_compile_source_result_free(&result);
     xr_program_destroy(program);
+}
+
+static void check_borrowed(const XrXirSourceRequest *request, const char *code, const char *logical,
+    XrXirStatus expected) {
+    check_borrowed_reason(request, code, logical, expected, NULL);
+}
+
+static void check_encode_identity(const XrXirSourceRequest *request) {
+    check_borrowed(request,
+        "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n", NULL, XR_XIR_OK);
+    check_borrowed_reason(request,
+        "fn wrong() throws(JSON.EncodeError) { throw JSON.ParseError.OutOfRange }\n",
+        NULL, XR_XIR_BAD_TYPE, "E0331");
+    check_borrowed_reason(request,
+        "fn wrong() throws(JSON.ParseError) { throw JSON.EncodeError.NonFiniteNumber }\n",
+        NULL, XR_XIR_BAD_TYPE, "E0331");
+    check_borrowed_reason(request,
+        "enum EncodeError { NonFiniteNumber }\n"
+        "fn wrong() throws(JSON.EncodeError) { throw EncodeError.NonFiniteNumber }\n",
+        NULL, XR_XIR_BAD_TYPE, "E0331");
+    check_borrowed_reason(request,
+        "fn missing() -> EncodeError { return EncodeError.NonFiniteNumber }\n", NULL,
+        XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
 }
 
 int main(void) {
@@ -60,17 +84,24 @@ int main(void) {
     if (status != XR_XIR_OK) fprintf(stderr, "catalog status %d\n", (int)status);
     CHECK(status == XR_XIR_OK);
     xr_xir_compile_checked_packet_free(&packet);
+    size_t published = 0;
+    const XrModuleResourceBinding *entries = xr_xir_compile_library_catalog_resources_v2(catalog, &published);
+    CHECK(entries && published == 1 && entries[0].checked && !entries[0].dependency_count);
+    CHECK(!strcmp(entries[0].logical_path, "json/types.xr"));
 
     XrModuleIdentityAuthority memory = {XR_MODULE_IDENTITY_MEMORY, "json-type-consumer", NULL};
     XrXirSourceRequest consumer = {.context=&context, .session=session, .authority=&memory,
         .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     const char use[] = "fn error() -> JSON.ParseError { return JSON.ParseError.TypeMismatch }\n";
     const char policy[] = "fn ignore() -> JSON.UnknownFields { return JSON.UnknownFields.Ignore }\n";
+    check_encode_identity(&consumer);
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
     check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     const char validator[] = "fn accepts(text: string) -> bool { return JSON.isValid(text) }\n";
     check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
+    consumer.stdlib_path = XR_JSON_STDLIB_ROOT;
     consumer.libraries = catalog;
+    check_encode_identity(&consumer);
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
     check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
@@ -82,7 +113,12 @@ int main(void) {
     check_borrowed(&provider, "export enum ParseError { Different }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
     check_borrowed(&provider,
         "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
-        "export enum UnknownFields { Ignore, Reject }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+        "export enum UnknownFields { Ignore, Reject }\n"
+        "export enum EncodeError { NonFiniteNumber }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+    check_borrowed(&provider,
+        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
+        "export enum UnknownFields { Reject, Ignore }\n"
+        "export enum EncodeError { OutOfRange }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
 
     XrXirSourceGenerationConfig config = {.context=context, .namespace_id="json-history"};
     XrXirSourceGenerations *history = NULL;
@@ -90,7 +126,9 @@ int main(void) {
     const char *const snippets[] = {use, validator, "fn unrelated() -> i64 { return 42 }\n", policy,
         "fn keep(policy: JSON.UnknownFields) -> JSON.UnknownFields { return policy }\n",
         "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n",
-        "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n"};
+        "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n",
+        "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n",
+        "fn sameEncodingError() -> bool { return encodeError() == JSON.EncodeError.NonFiniteNumber }\n"};
     for (size_t i = 0; i < sizeof(snippets) / sizeof(*snippets); ++i) {
         XrXirSourceText text = {NULL, snippets[i], strlen(snippets[i])};
         uint64_t serial = 0;

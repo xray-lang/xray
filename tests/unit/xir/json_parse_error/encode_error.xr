@@ -1,0 +1,16 @@
+fn emit(shouldFail: bool) throws(JSON.EncodeError) -> i64 {
+    if (shouldFail) { throw JSON.EncodeError.NonFiniteNumber }
+    return 42
+}
+
+fn observe(shouldFail: bool) -> string {
+    try { return string(emit(shouldFail)) }
+    catch (e: JSON.EncodeError) {
+        const member: JSON.EncodeError = JSON.EncodeError.NonFiniteNumber
+        return e == member ? "non-finite" : "unexpected"
+    }
+}
+
+print(observe(false))
+print(observe(true))
+print(observe(false))

@@ -13,3 +13,8 @@ export enum UnknownFields {
     Reject,
     Ignore
 }
+
+// Business errors raised while encoding a JSON document.
+export enum EncodeError {
+    NonFiniteNumber
+}

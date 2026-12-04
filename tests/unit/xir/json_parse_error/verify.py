@@ -23,7 +23,7 @@ def main():
         work = Path(directory)
         cases = (("classify", expected), ("shadow", expected), ("callback_effect", b"42\n"),
                  ("pattern", b"error\ninteger\n"), ("policy", b"reject\nignore\nfalse\n"),
-                 ("policy_shadow", b"local\n"))
+                 ("policy_shadow", b"local\n"), ("encode_error", b"42\nnon-finite\n42\n"))
         for name, output in cases:
             source = fixtures / f"{name}.xr"
             image = work / (name + (".exe" if sys.platform == "win32" else ""))
@@ -38,6 +38,7 @@ def main():
         for name, diagnostic in (
             ("unqualified", b"name does not resolve to an admitted nominal type"),
             ("unknown_member", b"unknown enum variant"),
+            ("encode_error_bad_variant", b"unknown enum variant"),
             ("policy_bad_variant", b"unknown enum variant"),
             ("policy_unqualified", b"name does not resolve to an admitted nominal type"),
             ("unhandled", b"E0330"),

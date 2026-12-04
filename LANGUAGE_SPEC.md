@@ -784,6 +784,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Iterator<T, E>` | prelude |
 | `JSON.Decodable` | resolver built-in |
 | `JSON.Encodable` | resolver built-in |
+| `JSON.EncodeError` | resolver built-in |
 | `JSON.Object` | resolver built-in |
 | `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |

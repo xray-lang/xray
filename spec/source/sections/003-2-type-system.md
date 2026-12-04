@@ -69,6 +69,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Iterator<T, E>` | prelude |
 | `JSON.Decodable` | 解析器内建 |
 | `JSON.Encodable` | 解析器内建 |
+| `JSON.EncodeError` | 解析器内建 |
 | `JSON.Object` | 解析器内建 |
 | `JSON.ParseError` | 解析器内建 |
 | `JSON.Path` | 解析器内建 |
@@ -1223,6 +1224,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Iterator<T, E>` | prelude |
 | `JSON.Decodable` | resolver built-in |
 | `JSON.Encodable` | resolver built-in |
+| `JSON.EncodeError` | resolver built-in |
 | `JSON.Object` | resolver built-in |
 | `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |

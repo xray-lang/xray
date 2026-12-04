@@ -1050,8 +1050,8 @@ def render_prelude_source(root):
             raise ValueError(f'invalid JSON enum declaration: {name}')
         json_enums[name] = variants
         source = source[declaration.end():].lstrip()
-    if set(json_enums) != {'ParseError', 'UnknownFields'}:
-        raise ValueError('expected the ParseError and UnknownFields declarations in json/types.xr')
+    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError'}:
+        raise ValueError('expected the ParseError, UnknownFields, and EncodeError declarations in json/types.xr')
     for name, variants in json_enums.items():
         lines.append(f'static const char *const xir_json_{name}_variants[] = {{' +
                      ', '.join(c_string(v) for v in variants) + '};')
