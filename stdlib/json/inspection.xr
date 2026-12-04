@@ -1,0 +1,38 @@
+export fn jsonIsNull(value: JSON.Value) -> bool {
+    return value is null
+}
+
+export fn jsonIsBool(value: JSON.Value) -> bool {
+    return value is bool
+}
+
+export fn jsonIsInt(value: JSON.Value) -> bool {
+    return value is i64
+}
+
+export fn jsonIsFloat(value: JSON.Value) -> bool {
+    return value is f64
+}
+
+export fn jsonIsString(value: JSON.Value) -> bool {
+    return value is string
+}
+
+export fn jsonIsArray(value: JSON.Value) -> bool {
+    return value is Array<JSON.Value>
+}
+
+export fn jsonIsObject(value: JSON.Value) -> bool {
+    return value is JSON.Object
+}
+
+export fn jsonKindOf(value: JSON.Value) -> string {
+    if (jsonIsNull(value)) { return "null" }
+    if (jsonIsBool(value)) { return "bool" }
+    if (jsonIsInt(value)) { return "int" }
+    if (jsonIsFloat(value)) { return "float" }
+    if (jsonIsString(value)) { return "string" }
+    if (jsonIsArray(value)) { return "array" }
+    // Object is the remaining arm of the closed JSON value domain.
+    return "object"
+}

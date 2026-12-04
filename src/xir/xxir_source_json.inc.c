@@ -37,6 +37,29 @@ static SourceName *source_json_nominal(SourceContext *ctx, const char *space, co
         return NULL;
     return source_json_declaration(ctx, ctx->json_types_module, name);
 }
+typedef struct SourceJsonInspector {
+    const char *member;
+    const char *declaration;
+    XrXirType result;
+} SourceJsonInspector;
+
+static const SourceJsonInspector *source_json_inspector(SourceContext *ctx, const char *name) {
+    static const SourceJsonInspector inspectors[] = {
+        {"kindOf", "jsonKindOf", XR_XIR_STRING},
+        {"isNull", "jsonIsNull", XR_XIR_BOOL},
+        {"isBool", "jsonIsBool", XR_XIR_BOOL},
+        {"isInt", "jsonIsInt", XR_XIR_BOOL},
+        {"isFloat", "jsonIsFloat", XR_XIR_BOOL},
+        {"isString", "jsonIsString", XR_XIR_BOOL},
+        {"isArray", "jsonIsArray", XR_XIR_BOOL},
+        {"isObject", "jsonIsObject", XR_XIR_BOOL},
+    };
+    for (size_t i=0; i<sizeof(inspectors)/sizeof(*inspectors); ++i) {
+        if (source_text_same(ctx, NULL, name, inspectors[i].member)) return &inspectors[i];
+    }
+    return NULL;
+}
+
 static bool source_json_member(SourceContext *ctx, AstNode *member, const char *name) {
     if (!member || member->type != AST_MEMBER_ACCESS) return false;
     AstNode *object = member->as.member_access.object;
@@ -88,6 +111,17 @@ static bool source_json_type_ref(SourceContext *ctx,const char *name,bool *match
     if(value){*output=XR_XIR_JSON_VALUE;return true;}
     return object?source_json_object_type(ctx,output):source_json_path_type(ctx,output);
 }
+static bool source_json_test_arm(SourceContext *ctx, SourceValue input,
+    XrXirJsonArm arm, SourceValue *output) {
+    SourceValue tag, ordinal;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_TAG,
+            .type=XR_XIR_I64, .args={input.id}}, &tag) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,
+            .type=XR_XIR_I64, .immediate=arm}, &ordinal) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQ_INT,
+            .type=XR_XIR_BOOL, .args={tag.id, ordinal.id}}, output);
+}
+
 static bool source_json_null(SourceContext *ctx,AstNode *site,SourceValue *output) {
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     XrHirConversionOrigin origin={site->node_id,range.module,range.line,range.column,range.end_line,range.end_column};

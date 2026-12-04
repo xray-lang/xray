@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Check the ordinary JSON namespace from source, borrowed syntax and a cold library.
  */
+#include "../../test_win_compat.h"
 #include "base/xfileio.h"
 #include "base/xmalloc.h"
 #include "base/xsha256.h"
@@ -53,6 +54,51 @@ static void check_encode_identity(const XrXirSourceRequest *request) {
     check_borrowed_reason(request,
         "fn missing() -> EncodeError { return EncodeError.NonFiniteNumber }\n", NULL,
         XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
+}
+
+static void check_generation(XrXirSourceGenerations *history, const char *source, XrXirStatus expected) {
+    XrXirSourceText text = {NULL, source, strlen(source)};
+    XrXirSourceDiagnostic diagnostic = {0};
+    uint64_t serial = 0;
+    XrXirStatus status = xr_xir_compile_source_generation_prepare(history, &text, &serial, &diagnostic);
+    if (status != expected) fprintf(stderr, "history status %d for %s: %s\n", (int)status, source, diagnostic.message);
+    CHECK(status == expected);
+    if (expected != XR_XIR_OK) {
+        CHECK(!serial && strstr(diagnostic.message, "module graph build failed"));
+        return;
+    }
+    CHECK(serial && xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
+}
+
+static void check_history_shadow(const XrXirCompileContext *context) {
+    char directory[] = "json-history-XXXXXX";
+    char root[XR_TEST_PATH_MAX], folder[sizeof(directory) + sizeof("/json")];
+    CHECK(xr_test_mkdtemp(directory) && xr_test_realpath_buf(directory, root, sizeof(root)));
+    snprintf(folder, sizeof(folder), "%s/json", directory);
+    CHECK(xr_test_mkdir(folder) == 0);
+    const char *const files[] = {"syntax.xr", "inspection.xr"};
+    char paths[2][sizeof(folder) + sizeof("/inspection.xr")];
+    for (size_t i = 0; i < sizeof(files) / sizeof(*files); ++i) {
+        int n = snprintf(paths[i], sizeof(paths[i]), "%s/%s", folder, files[i]);
+        CHECK(n > 0 && (size_t)n < sizeof(paths[i]));
+        FILE *file = fopen(paths[i], "wb");
+        CHECK(file && fputs("export fn broken(\n", file) >= 0 && fclose(file) == 0);
+    }
+
+    XrXirSourceGenerationConfig config = {.context=*context, .namespace_id="json-shadow", .stdlib_path=root};
+    XrXirSourceGenerations *history = NULL;
+    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
+    check_generation(history, "fn genuineValid()->bool { return JSON.isValid(\"true\") }\n", XR_XIR_BAD_STRUCTURE);
+    check_generation(history, "fn genuineInt()->bool { return JSON.isInt(7) }\n", XR_XIR_BAD_STRUCTURE);
+    check_generation(history,
+        "class JSON { static isValid(n:i64)->i64 { return n+35 } static isInt(n:i64)->i64 { return n+35 } }\n"
+        "fn same()->i64 { return JSON.isInt(7) }\n", XR_XIR_OK);
+    check_generation(history, "fn historicalValid()->i64 { return JSON.isValid(7) }\n", XR_XIR_OK);
+    check_generation(history, "fn historicalInt()->i64 { return JSON.isInt(7) }\n", XR_XIR_OK);
+    xr_xir_compile_source_generations_free(history);
+
+    for (size_t i = 0; i < sizeof(files) / sizeof(*files); ++i) CHECK(xr_test_unlink(paths[i]) == 0);
+    CHECK(xr_test_rmdir(folder) == 0 && xr_test_rmdir(directory) == 0);
 }
 
 int main(void) {
@@ -130,14 +176,11 @@ int main(void) {
         "fn encodeError() -> JSON.EncodeError { return JSON.EncodeError.NonFiniteNumber }\n",
         "fn sameEncodingError() -> bool { return encodeError() == JSON.EncodeError.NonFiniteNumber }\n"};
     for (size_t i = 0; i < sizeof(snippets) / sizeof(*snippets); ++i) {
-        XrXirSourceText text = {NULL, snippets[i], strlen(snippets[i])};
-        uint64_t serial = 0;
-        status = xr_xir_compile_source_generation_prepare(history, &text, &serial, &diagnostic);
-        if (status != XR_XIR_OK) fprintf(stderr, "history %zu status %d: %s\n", i, (int)status, diagnostic.message);
-        CHECK(status == XR_XIR_OK && serial);
-        CHECK(xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
+        check_generation(history, snippets[i], XR_XIR_OK);
     }
     xr_xir_compile_source_generations_free(history);
+
+    check_history_shadow(&context);
 
     xr_xir_compile_library_catalog_free(catalog);
     xr_compile_session_free(session);

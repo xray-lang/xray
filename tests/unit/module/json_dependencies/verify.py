@@ -19,7 +19,8 @@ def run_case(args, work, mode, root, source, *, diagnostic=None, expected=EXPECT
     shutil.copyfile(source, entry)
     generated = work / "entry.c"
     executable = work / ("entry.exe" if sys.platform == "win32" else "entry")
-    driver = [args.driver, mode, args.source_root / "stdlib", args.source_root / "stdlib/json/syntax.xr",
+    provider = "inspection" if mode == "inspection-catalog" else "syntax"
+    driver = [args.driver, mode, args.source_root / "stdlib", args.source_root / f"stdlib/json/{provider}.xr",
               root, entry, generated]
     result = invoke(work, "register-and-emit", driver)
     if diagnostic is not None:
@@ -52,7 +53,7 @@ def main():
         disk, empty = work / "disk", work / "source-free"
         for root in (disk, empty):
             (root / "json").mkdir(parents=True)
-        for name in ("syntax", "number-decoding", "lexical-string"):
+        for name in ("syntax", "number-decoding", "lexical-string", "inspection"):
             shutil.copyfile(args.source_root / f"stdlib/json/{name}.xr", disk / f"json/{name}.xr")
         (disk / "other").mkdir()
         (disk / "other/syntax.xr").write_text("export fn jsonValid(text:string)->bool {return true}\n", encoding="utf8")
@@ -64,6 +65,19 @@ def main():
             run_case(args, work / (mode + "-foreign"), mode, root, fixtures / "foreign.xr", diagnostic=b"module graph build failed")
         public = args.source_root / "tests/unit/xir/json_isvalid/both_owners.xr"
         run_case(args, work / "public-catalog", "catalog", empty, public, expected=b"true\n")
+        public_inspection = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_inspection.xr"
+        for mode, root in (("disk", disk), ("embedded", empty), ("inspection-catalog", empty)):
+            run_case(args, work / ("public-inspection-" + mode), mode, root, public_inspection,
+                     expected=public_inspection.with_suffix(".out").read_bytes())
+        inspection_entry = work / "inspect-entry.xr"
+        inspection_entry.write_text("print(JSON.isInt(7))\n", encoding="utf-8")
+        for kind, parameter in (("renamed", "other: JSON.Value"), ("reference", "value: ref JSON.Value")):
+            provider = work / ("inspection-" + kind)
+            (provider / "json").mkdir(parents=True)
+            (provider / "json/inspection.xr").write_text(
+                f"export fn jsonIsInt({parameter}) -> bool {{ return true }}\n", encoding="utf-8")
+            run_case(args, work / ("inspection-" + kind + "-check"), "disk", provider, inspection_entry,
+                     diagnostic=b"JSON inspection requires its exported declaration")
         lexical = disk / "json/lexical-string.xr"
         with lexical.open("ab") as stream:
             stream.write((fixtures / "shadowed_members.xr").read_bytes())

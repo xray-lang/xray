@@ -1,0 +1,3 @@
+const root: JSON.Value = 7
+root = true
+print(root)

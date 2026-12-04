@@ -369,7 +369,8 @@ static bool source_condition_facts(SourceContext *ctx,const SourceExpressionPlan
             if (++depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"condition grouping depth exhausted");
             read=read->left;
         }
-        if (!read || read->syntax->type!=AST_VARIABLE) return true;
+        if (!read || read->syntax->type!=AST_VARIABLE ||
+            (read->type_ready && read->ground_type==XR_XIR_JSON_VALUE)) return true;
         XrXirType target=XR_XIR_UNIT;
         if (!source_type(ctx,condition->syntax->as.is_expr.type,&target)) return false;
         return source_member_fact_collect(ctx,set,read,target,direction);

@@ -1,0 +1,21 @@
+var root: JSON.Value = 7
+const adjacent = 99
+const immutable: JSON.Value = -1
+fn update() { root = true }
+fn printRoot() { print(JSON.kindOf(root)); print(root) }
+assert(JSON.isInt(root))
+assert(!JSON.isString(root))
+assert(!JSON.isArray(root))
+assert(!JSON.isObject(root))
+printRoot()
+update()
+assert(JSON.isBool(root))
+printRoot()
+root = -0.0
+assert(JSON.isFloat(root))
+printRoot()
+root = null
+assert(JSON.isNull(root))
+print(JSON.kindOf(root))
+print(adjacent)
+print(JSON.kindOf(immutable))
