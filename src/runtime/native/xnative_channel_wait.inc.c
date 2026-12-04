@@ -29,12 +29,16 @@ static void held_prepare(XrtSingleScheduler *s, ChannelHeld *h) {
     *(void **)h = link;
 }
 
+/* The waiter pool belongs to the execution, so recycling takes the
+ * scheduler lock under MULTI. */
 static XR_AINLINE void held_recycle(XrtChannelWait *w) {
     ChannelHeld *h = (ChannelHeld *)w;
     XrtSingleScheduler *s = h->scheduler;
     ChannelEndpoint *end = w->endpoint;
+    xrt_single_lock(s);
     xrt_single_park_drop(s, h->park);
     xrt_metadata_pool_push(s->billing, &s->channel_waits, h);
+    xrt_single_unlock(s);
     xrt_managed_release(&end->header);
 }
 static void wait_release(XrtChannelWait *w) {
@@ -52,25 +56,11 @@ static void wait_release(XrtChannelWait *w) {
     xrt_managed_drop(&end->header);
 }
 
-/* The queue has committed the payload and the execution lease still protects
- * the parked task. Spending the generation here makes cancellation after
- * publication equivalent to cancellation of a ready task. */
+/* The queue has committed the payload; waking the parked owner only
+ * enqueues it. */
 static XR_AINLINE void channel_i64_deliver_held(ChannelHeld *h) {
-    XrtSingleScheduler *s = h->scheduler;
-    XrtSingleTask *t = h->park.task;
-    uint64_t worker = xrt_task_dispatch_worker(s);
-    if (XR_UNLIKELY(t && worker && t->park_worker && t->park_worker != worker &&
-        !s->disposing && t->park_epoch == h->park.epoch && t->state == TASK_PARKED)) {
-        ++t->park_epoch;
-        xrt_single_clear_park(t);
-        t->state = TASK_QUEUED;
-        t->next = NULL;
-        if (s->peer_last) s->peer_last->next = t;
-        else s->peer_first = t;
-        s->peer_last = t;
-    } else xrt_single_unpark(s,h->park);
+    xrt_single_unpark(h->scheduler,h->park);
 }
-
 static void wait_notify(XrtChannelWait *w) {
     while (w) {
         XrtChannelWait *next = w->next;
@@ -172,6 +162,7 @@ static bool channel_i64_blocked(XrtManagedStatus status, XrtChannelResult result
  * also returns NULL with why OK, so that the retain calls nothing. */
 static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtSingleScheduler *s, ChannelEndpoint *end,
     bool sending, int64_t value, bool local_only, XrtManagedStatus *why) {
+    XR_DCHECK(!s->multi || xrt_multi_lock_held(s->multi), "a queue lock never waits for the scheduler lock");
     ChannelHeld *h = s->channel_waits.head;
     if (XR_UNLIKELY(!h)) return NULL;
     int32_t references = xr_signed_rc_read(&end->header.references);
@@ -343,6 +334,14 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(bool sending, XrtChannelResu
 static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtSingleScheduler *s, ChannelEndpoint *end,
     bool sending, int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
     ChannelQueue *q = end->queue;
+    if (s->multi) {
+        /* Parking needs the scheduler lock, which precedes the queue lock.
+         * The declined attempt changed nothing, so it simply runs again. A
+         * failure below unwinds through this hold; its landing releases it. */
+        channel_unlock(q);
+        xrt_single_lock(s);
+        channel_lock(q);
+    }
     for (;;) {
         XrtChannelWait *notify = NULL, *parked = NULL;
         XrtChannelResult outcome;
@@ -356,9 +355,13 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtSingleScheduler
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_single_cancel_masked(s)};
+            xrt_single_unlock(s);
             return (XrtChannelI64Result){0};
         }
-        if (!channel_i64_blocked(status, outcome)) return xrt_channel_i64_outcome(sending, outcome, value, source);
+        if (!channel_i64_blocked(status, outcome)) {
+            xrt_single_unlock(s);
+            return xrt_channel_i64_outcome(sending, outcome, value, source);
+        }
         status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
         if (status == XRT_MANAGED_OK) status = xrt_metadata_pool_grow(s->billing, &s->channel_waits, sizeof(ChannelHeld));
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -413,7 +416,7 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtSingleScheduler *s
         channel_i64_deliver_held((ChannelHeld *)peer);
         return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN, .value=sending ? 0 : value};
     }
-    if (XR_LIKELY(step == CHANNEL_I64_BLOCKED)) {
+    if (XR_LIKELY(step == CHANNEL_I64_BLOCKED) && !s->multi) {
         XrtManagedStatus why = XRT_MANAGED_OK;
         XrtChannelWait *parked = channel_i64_park_link(s, end, sending, value, true, &why);
         if (XR_LIKELY(parked != NULL)) {
@@ -535,9 +538,9 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     XrtSingleScheduler *s = h->scheduler;
     XrtSingleTask *t = h->park.task;
     ChannelEndpoint *end = w->endpoint;
-    /* Recycling stays inline unless it retires the task, overflows the pool
-     * or releases the endpoint's last reference. */
-    if (XR_UNLIKELY(s->disposing || (t && t->pins == 1 && !t->owners) ||
+    /* Recycling stays inline unless it retires the task, overflows the pool,
+     * releases the endpoint's last reference or needs the scheduler lock. */
+    if (XR_UNLIKELY(s->multi || s->disposing || (t && t->pins == 1 && !t->owners) ||
         s->channel_waits.count >= XRT_METADATA_POOL_LIMIT || xr_signed_rc_read(&end->header.references) <= 1))
         return channel_i64_resume_rest(wait, root, parked, homes, source);
     if (frame) {

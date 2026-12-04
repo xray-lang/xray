@@ -33,11 +33,12 @@ struct XrtSingleTask {
     XrtTaskId id;
     uint32_t owners, pins, argument_count;
     TaskState state;
-    bool observed, started, cancel_requested, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    bool observed, started, cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    /* Written under the scheduler lock; the running task tests it without. */
+    _Atomic(bool) cancel_requested;
     /* A private wakeup that arrived while its own step was still running. */
     bool wake_pending, native_cancel_mask;
     uint32_t cancel_source, park_epoch;
-    uint64_t park_worker;
     XrtTaskFrameDrop park_revoke;
     void *park_context;
     XrtTaskId cancel_scope;
@@ -66,6 +67,8 @@ _Static_assert(_Alignof(XrtSingleTask) >= _Alignof(int64_t),
 /* Frees a task that has neither owners nor pins left. */
 XR_FUNC void xrt_single_retire(XrtSingleScheduler *, XrtSingleTask *);
 
+/* Wakes a MULTI runner for a newly ready task, or the root for its wakeup. */
+XR_FUNC void xrt_multi_ready(XrtSingleScheduler *, const XrtSingleTask *);
 static inline void xrt_single_enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
     XrtSingleTask **first = t->affinity_main ? &s->main_first : &s->first;
     XrtSingleTask **last = t->affinity_main ? &s->main_last : &s->last;
@@ -74,6 +77,7 @@ static inline void xrt_single_enqueue(XrtSingleScheduler *s, XrtSingleTask *t) {
     if (*last) (*last)->next = t;
     else *first = t;
     *last = t;
+    if (s->multi) xrt_multi_ready(s, t);
 }
 static inline void xrt_single_clear_park(XrtSingleTask *t) {
     t->wake_pending = false;
@@ -82,14 +86,17 @@ static inline void xrt_single_clear_park(XrtSingleTask *t) {
 }
 /* True when the running task has an undelivered, unmasked cancellation, which
  * xrt_single_checkpoint then delivers. */
-static inline bool xrt_single_cancel_masked(const XrtSingleScheduler *s) {
-    const XrtSingleTask *t = xrt_task_current(s);
-    return t ? t->native_cancel_mask : s && s->root_cancel_mask;
-}
 static inline bool *xrt_single_cancel_mask_slot(XrtSingleScheduler *s) {
     if (!s) return NULL;
-    XrtSingleTask *t = xrt_task_current(s);
-    return t ? &t->native_cancel_mask : &s->root_cancel_mask;
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    if (dispatch && dispatch->task) return &dispatch->task->native_cancel_mask;
+    return dispatch && dispatch->worker ? &dispatch->idle_cancel_mask : &s->root_cancel_mask;
+}
+static inline bool xrt_single_cancel_masked(const XrtSingleScheduler *s) {
+    if (!s) return false;
+    const XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    if (dispatch && dispatch->task) return dispatch->task->native_cancel_mask;
+    return dispatch && dispatch->worker ? dispatch->idle_cancel_mask : s->root_cancel_mask;
 }
 static inline void xrt_single_set_cancel_mask(XrtSingleScheduler *s, bool masked) {
     bool *slot = xrt_single_cancel_mask_slot(s);
@@ -97,7 +104,8 @@ static inline void xrt_single_set_cancel_mask(XrtSingleScheduler *s, bool masked
 }
 static inline bool xrt_single_cancel_due(const XrtSingleScheduler *s) {
     const XrtSingleTask *t = xrt_task_current(s);
-    return t && !t->native_cancel_mask && t->cancel_requested && !t->cancel_delivered;
+    return t && !t->native_cancel_mask &&
+        atomic_load_explicit(&t->cancel_requested, memory_order_relaxed) && !t->cancel_delivered;
 }
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
@@ -107,10 +115,11 @@ static inline bool xrt_single_cancel_due(const XrtSingleScheduler *s) {
  * enqueues it, or wakes the root, and ignores a stale or repeated wakeup.
  * Cancelling a parked task calls revoke, which must complete the private
  * registration so that it unparks the task; the root is never revoked. The
- * scheduler must already be prepared: its billing owner exists. */
-static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
+ * scheduler must already be prepared: its billing owner exists. Each of the
+ * three takes the scheduler lock; a caller holding a channel queue lock must
+ * already hold it. */
+static XR_AINLINE XrtManagedStatus single_park_locked(XrtSingleScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
     XrtSinglePark *empty) {
-    if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
     XR_DCHECK(s->billing, "a parked wait was charged when its record was grown");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
@@ -123,18 +132,27 @@ static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTas
     if (t->state != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
     if (t->pins == UINT32_MAX) return XRT_MANAGED_REFCOUNT;
     ++t->pins;
-    t->park_worker = dispatch->ordinary_worker;
     t->wake_pending = false;
     t->park_revoke = revoke;
     t->park_context = borrowed;
     *empty = (XrtSinglePark){.task=t, .epoch=++t->park_epoch};
     return XRT_MANAGED_OK;
 }
-static XR_AINLINE void xrt_single_unpark(XrtSingleScheduler *s, XrtSinglePark park) {
-    if (!s || s->disposing) return;
+static XR_AINLINE XrtManagedStatus xrt_single_park(XrtSingleScheduler *s, XrtTaskFrameDrop revoke, void *borrowed,
+    XrtSinglePark *empty) {
+    if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
+    xrt_single_lock(s);
+    XrtManagedStatus status = single_park_locked(s,revoke,borrowed,empty);
+    xrt_single_unlock(s);
+    return status;
+}
+static XR_AINLINE void single_unpark_locked(XrtSingleScheduler *s, XrtSinglePark park) {
     XrtSingleTask *t = park.task;
     if (!t) {
-        if (park.epoch == s->root_epoch) s->root_woken = true;
+        if (park.epoch == s->root_epoch) {
+            s->root_woken = true;
+            if (s->multi) xrt_multi_ready(s, NULL);
+        }
         return;
     }
     if (t->park_epoch != park.epoch) return;
@@ -148,9 +166,17 @@ static XR_AINLINE void xrt_single_unpark(XrtSingleScheduler *s, XrtSinglePark pa
         t->wake_pending = true;
     }
 }
+static XR_AINLINE void xrt_single_unpark(XrtSingleScheduler *s, XrtSinglePark park) {
+    if (!s || s->disposing) return;
+    xrt_single_lock(s);
+    single_unpark_locked(s,park);
+    xrt_single_unlock(s);
+}
 static XR_AINLINE void xrt_single_park_drop(XrtSingleScheduler *s, XrtSinglePark park) {
     XrtSingleTask *t = park.task;
     if (!s || s->disposing || !t) return;
+    xrt_single_lock(s);
     if (--t->pins == 0 && !t->owners) xrt_single_retire(s, t);
+    xrt_single_unlock(s);
 }
 #endif
