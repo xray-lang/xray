@@ -28,7 +28,10 @@ def check_fixtures(fixtures):
     with tempfile.TemporaryDirectory(prefix="xray-json-module-") as temporary:
         work = Path(temporary)
         shutil.copytree(SOURCE_ROOT / "stdlib/json", work / "json")
-        for case in ("valid", "invalid"):
+        cases = ["valid", "invalid"]
+        if fixtures.name == "json_numbers":
+            cases.append("offsets")
+        for case in cases:
             source = Path(shutil.copyfile(fixtures / f"{case}.xr", work / f"{case}.xr"))
             expected = (fixtures / f"{case}.out").read_text(encoding="utf-8").encode("utf-8")
             vm = run([BINARY, "run", source], work)

@@ -2,7 +2,7 @@
 export fn jsonNumberEnd(bytes:Array<u8>,start:i64)->i64 {
     const size=len(bytes)
     var i=start
-    if(i>=size){return -1}
+    if(i<0 || i>=size){return -1}
     if(bytes[i]==45){i=i+1}
     if(i>=size){return -1}
     if(bytes[i]==48){i=i+1}

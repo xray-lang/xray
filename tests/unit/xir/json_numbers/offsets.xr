@@ -1,0 +1,13 @@
+import {jsonNumberEnd} from "./json/number-decoding"
+
+const empty = "".copyBytes()
+const bytes = "-2.5e1,7".copyBytes()
+
+print(jsonNumberEnd(empty, -1))
+print(jsonNumberEnd(bytes, -1))
+print(jsonNumberEnd(empty, 0))
+print(jsonNumberEnd(bytes, 0))
+print(jsonNumberEnd(bytes, 6))
+print(jsonNumberEnd(bytes, 7))
+print(jsonNumberEnd(bytes, len(bytes)))
+print(jsonNumberEnd(bytes, len(bytes) + 1))
