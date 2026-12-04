@@ -204,7 +204,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
             element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
             element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
         if (v->operand_count) {
-            c_text(c, "(const XrtTaskId[]){");
+            c_text(c, "(const XrtTaskHandle[]){");
             for (uint32_t i = 0; i < v->operand_count; ++i) {
                 if (i) c_text(c, ", ");
                 c_value(c, v->operands[i]);
@@ -224,7 +224,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_value(c, v->operands[1]);
         c_format(c, ", %u);\n", source);
     } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {
-        c_format(c, "    { XrtTaskId task = 0; XrtManagedStatus status = xrt_native_task_%s_checked((XrtManagedHeader *)",
+        c_format(c, "    { XrtTaskHandle task = 0; XrtManagedStatus status = xrt_native_task_%s_checked((XrtManagedHeader *)",
             op == XR_LIR_ARRAY_OP_TASK_FIRST ? "first" : "all_i64");
         c_value(c,v->operands[0]);
         c_format(c,", %u, &task); if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); v%u = task; }\n",

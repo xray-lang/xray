@@ -432,7 +432,7 @@ static XrtTaskStep observe_binding(void *context,uint32_t worker,const int64_t *
 }
 typedef struct SuspendedBindingProbe {
     TaskBindingProbe binding;
-    XrtTaskId wait;
+    XrtTaskHandle wait;
     unsigned started, resumed, dropped;
 } SuspendedBindingProbe;
 
@@ -472,7 +472,7 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
     const int32_t key_owners=xr_signed_rc_read(&key->references);
     const int32_t box_owners=xr_signed_rc_read(&box->references);
     const XrtBillingStats before=xrt_billing_owner_stats(billing);
-    XrtTaskId child=0,sentinel=0;
+    XrtTaskHandle child=0,sentinel=0;
     XrtTaskResult result={0};
     OK(xrt_sched_promise(&scheduler,&probe.wait));
     OK(xrt_sched_binding_push(&scheduler,key,box));
@@ -517,7 +517,7 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     CHECK(xrt_sched_binding_lookup(&scheduler,key)==key);
     OK(xrt_sched_binding_push(&scheduler,key,outer));
     TaskBindingProbe probe={&scheduler,key,outer};
-    XrtTaskId child=0;
+    XrtTaskHandle child=0;
     OK(xrt_sched_spawn(&scheduler,observe_binding,&probe,0,NULL,0,&child));
     OK(xrt_sched_binding_pop(&scheduler));
     CHECK(xrt_sched_binding_lookup(&scheduler,key)==key);

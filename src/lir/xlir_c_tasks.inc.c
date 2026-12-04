@@ -417,7 +417,7 @@ static void c_task_frame(LirC *c) {
         (c->seen[c->function.id - 1] & (LIR_C_CHANNEL_WAIT | LIR_C_GUARDED_AWAIT)));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
-    if (timeout) c_text(c, "    XrtTaskId timeout_wait;\n");
+    if (timeout) c_text(c, "    XrtTaskHandle timeout_wait;\n");
     if (parks_sleep_failure) c_text(c, "    XrtSleepFailure sleep_failure;\n");
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
@@ -1100,7 +1100,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c,"    goto xrl_scope_leave%u;\nxrl_scope_abort%u: ;\n",group,group);
     for (uint32_t id = c->task_live[group].next_drop; id; id = c->task_live[id].next_drop)
         c_format(c,"    if (xrl_frame) (void)xrt_managed_slot_drop(xrl_frame, %zu);\n",c->homes->values[id].first_owner);
-    c_format(c,"    { void *storage = frame; XrtTaskId join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
+    c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
         "      if (join) { frame = storage; frame->group = v%u; frame->departing = true;\n",group,site,group);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     for (uint32_t id=1; id<=f->value_count; ++id)
@@ -1117,7 +1117,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_values_leave(c,site);
     c_format(c,"    xrt_native_scope_finish(v%u,dependency,%u); return (XrtTaskStep){.result=dependency};\n"
         "xrl_scope_leave%u: ;\n",group,site,group);
-    c_format(c, "    { void *scope_frame = frame; XrtTaskId wait = xrt_native_scope_poll(v%" PRIu32
+    c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
         ", &scope_frame, &dependency, %" PRIu32 ");\n      if (wait) { frame = scope_frame; frame->group = v%" PRIu32 ";\n",
         group, site, group);
     c_task_save(c, site);
@@ -1201,7 +1201,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         ++c->task_pc;
         if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP)
             c_format(c,"    xrt_native_scope_sleep_failure(v%u, xrl_sleep_failure);\n",group);
-        c_format(c,"    { void *storage = frame; XrtTaskId join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
+        c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
             "      if (join) { frame = storage; frame->group = v%u;\n",group,site,group);
         c_task_save(c, site);
         c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
@@ -1295,7 +1295,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             " .drop_frame=xrl_task_drop%u, .cancel_masked=xrt_native_task_cancel_masked()};\n",
             c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id);
         c_format(c,"xrl_resume%u: ;\n"
-            "    { XrtTaskId timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
+            "    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
         bool scalar = v->op == XR_LIR_TASK_TIMEOUT_I64;
         bool typed = v->op == XR_LIR_TASK_TIMEOUT_ERROR;
         uint32_t arm=0, variants=0;

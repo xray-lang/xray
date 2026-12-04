@@ -240,7 +240,7 @@ static bool c_managed_leaf(XrLirType type) {
 }
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
-    if (xr_lir_task_handle(type)) return "XrtTaskId";
+    if (xr_lir_task_handle(type)) return "XrtTaskHandle";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
@@ -1712,11 +1712,11 @@ static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
     xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[1].target}, &failure);
     const char *item = v->type == XR_LIR_TASK_UNIT ? "XRT_VALUE_ARRAY_TASK_UNIT" :
         v->type == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" : "XRT_VALUE_ARRAY_TASK_I64";
-    c_format(c, "    { XrtTaskId xrl_aggregate_task = 0;\n"
+    c_format(c, "    { XrtTaskHandle xrl_aggregate_task = 0;\n"
         "      XrtManagedStatus xrl_aggregate_status = xrt_native_task_array_aggregate_checked(%s, %s, ",
         item, v->bits == XR_LIR_ARRAY_OP_TASK_FIRST ? "true" : "false");
     if (v->operand_count) {
-        c_text(c, "(const XrtTaskId[]){");
+        c_text(c, "(const XrtTaskHandle[]){");
         for (uint32_t i = 0; i < v->operand_count; ++i) {
             if (i) c_text(c, ", ");
             c_value(c, v->operands[i]);

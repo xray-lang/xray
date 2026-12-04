@@ -12,15 +12,15 @@ static void task_all_allocation_failure(void *unused) {
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     int64_t number=41;
-    XrtTaskId input=xrt_native_task_spawn(scalar,&number,1,1);
-    const XrtTaskId rows[]={input,input};
+    XrtTaskHandle input=xrt_native_task_spawn(scalar,&number,1,1);
+    const XrtTaskHandle rows[]={input,input};
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,rows,2,1);
     XrtManagedHeader *owner=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&owner)==XRT_MANAGED_OK);
     XrtBillingStats before=xrt_billing_owner_stats(s->billing);
     int32_t refs=atomic_load(&owner->references);
     for (size_t allowed=0; allowed<2; ++allowed) {
-        XrtTaskId output=0;
+        XrtTaskHandle output=0;
         xrt_billing_owner_fail_after(s->billing,allowed);
         CHECK(xrt_native_task_all_i64_checked(owner,1,&output)==XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
@@ -28,7 +28,7 @@ static void task_all_allocation_failure(void *unused) {
         CHECK(!output && !s->all_groups && s->live==1 && before.bytes==after.bytes && before.blocks==after.blocks);
         CHECK(atomic_load(&owner->references)==refs);
     }
-    XrtTaskId abandoned=0, output=0;
+    XrtTaskHandle abandoned=0, output=0;
     CHECK(xrt_native_task_all_i64_checked(owner,1,&abandoned)==XRT_MANAGED_OK);
     xrt_native_task_release(abandoned,1);
     CHECK(!s->all_groups && atomic_load(&owner->references)==refs);
@@ -49,21 +49,21 @@ static void task_all_allocation_failure(void *unused) {
 static void task_all_ready_failures(void *unused) {
     (void)unused;
     XrtScheduler *s=xrt_execution_tasks();
-    XrtTaskId gate=0, slow=0;
+    XrtTaskHandle gate=0, slow=0;
     CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
     CHECK(xrt_sched_spawn(s,wait_on_gate,&gate,0,NULL,0,&slow)==XRT_MANAGED_OK);
-    XrtTaskId first=xrt_native_task_spawn(error,NULL,0,1);
-    XrtTaskId second=xrt_native_task_spawn(fail,NULL,0,1);
+    XrtTaskHandle first=xrt_native_task_spawn(error,NULL,0,1);
+    XrtTaskHandle second=xrt_native_task_spawn(fail,NULL,0,1);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,second,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_PANIC);
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
-    XrtTaskId ids[]={second,slow,first,first};
+    XrtTaskHandle ids[]={second,slow,first,first};
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,ids,4,1);
     XrtManagedHeader *array=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array)==XRT_MANAGED_OK);
-    XrtTaskId group=0;
+    XrtTaskHandle group=0;
     CHECK(xrt_native_task_all_i64_checked(array,1,&group)==XRT_MANAGED_OK);
     bool ready=false;
     CHECK(xrt_sched_poll(s,group,&ready,&result)==XRT_MANAGED_OK && ready);
@@ -81,7 +81,7 @@ static void task_all_checked_inputs(void *already_ready) {
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,3,&frame)==XRT_MANAGED_OK);
-    XrtTaskId gate=0, group=0;
+    XrtTaskHandle gate=0, group=0;
     CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&gate,1,1);
     xrt_native_task_array_create(frame,1,XRT_VALUE_ARRAY_TASK_STRING,NULL,0,1);
@@ -90,13 +90,13 @@ static void task_all_checked_inputs(void *already_ready) {
         CHECK(xrt_managed_slot_borrow(frame,i,&invalid)==XRT_MANAGED_OK);
         CHECK(xrt_native_task_all_i64_checked(invalid,1,&group)==XRT_MANAGED_ARGUMENT && !group);
     }
-    XrtTaskId wrong=xrt_native_task_spawn(complete_string,NULL,0,1);
+    XrtTaskHandle wrong=xrt_native_task_spawn(complete_string,NULL,0,1);
     XrtTaskResult result={0};
     if (already_ready)
         CHECK(xrt_sched_await(s,wrong,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_STRING);
     int64_t n=29;
-    XrtTaskId other=xrt_native_task_spawn(scalar,&n,1,1);
-    XrtTaskId rows[]={wrong,other};
+    XrtTaskHandle other=xrt_native_task_spawn(scalar,&n,1,1);
+    XrtTaskHandle rows[]={wrong,other};
     xrt_native_task_array_create(frame,2,XRT_VALUE_ARRAY_TASK_I64,rows,2,1);
     XrtManagedHeader *invalid=NULL;
     CHECK(xrt_managed_slot_borrow(frame,2,&invalid)==XRT_MANAGED_OK);
@@ -120,10 +120,10 @@ static void task_literal_aggregate_failure(void *first) {
     CHECK(xrt_managed_frame_leave(root,warm) == XRT_MANAGED_OK);
 
     int64_t number = 41;
-    XrtTaskId input = xrt_native_task_spawn(scalar,&number,1,1);
-    const XrtTaskId rows[] = {input,input};
+    XrtTaskHandle input = xrt_native_task_spawn(scalar,&number,1,1);
+    const XrtTaskHandle rows[] = {input,input};
     XrtBillingStats before = xrt_billing_owner_stats(s->billing);
-    XrtTaskId output = 0;
+    XrtTaskHandle output = 0;
     size_t allowed = 0;
     for (; allowed < 16; ++allowed) {
         xrt_billing_owner_fail_after(s->billing,allowed);

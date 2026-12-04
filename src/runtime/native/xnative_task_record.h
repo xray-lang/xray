@@ -27,10 +27,12 @@ typedef struct TaskStart {
     uint32_t worker_id, source_id;
 } TaskStart;
 struct XrtTask {
-    XrtTask *hash_next, *waiting_first, *waiting_last, *dependency, *wait_previous;
+    XrtScheduler *scheduler;
+    XrtTask *live_next, *live_previous, *waiting_first, *waiting_last, *dependency, *wait_previous;
     /* Terminal tasks have left every ready and dependency queue. */
     union { XrtTask *next; uint32_t completion_order; };
-    XrtTaskId id;
+    /* Numbers tasks in creation order for diagnostics only. */
+    uint32_t id;
     /* Handles and internal references. A task that has not finished is also
      * kept alive by its own run, which the life word records. */
     uint32_t owners, pins, argument_count;
@@ -49,7 +51,7 @@ struct XrtTask {
     uint32_t cancel_source, park_epoch;
     XrtTaskFrameDrop park_revoke;
     void *park_context;
-    XrtTaskId cancel_scope;
+    XrtTaskHandle cancel_scope;
     XrtTaskScope *scope;
     XrtTaskBinding *bindings;
     /* A private event promise cannot also be a lexical GO member. */

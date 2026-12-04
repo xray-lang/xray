@@ -21,7 +21,7 @@
 
 typedef struct RbcValueActivation RbcValueActivation;
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
-    uint32_t source, XrtTaskId *empty);
+    uint32_t source, XrtTaskHandle *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
 typedef struct RbcValuePayload {
     uint8_t *address;
@@ -252,8 +252,8 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
         XrRbcValueAccess access = code->accesses[n];
         if (access.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) {
             size_t count = access.source;
-            if (count > SIZE_MAX / sizeof(XrtTaskId)) return false;
-            size_t bytes = count * sizeof(XrtTaskId);
+            if (count > SIZE_MAX / sizeof(XrtTaskHandle)) return false;
+            size_t bytes = count * sizeof(XrtTaskHandle);
             if (bytes > *snapshots) *snapshots = bytes;
         }
         if (access.operation == XR_RBC_VALUE_CLASS_NEW) {
@@ -1811,13 +1811,13 @@ static XrtManagedStatus rbc_value_checked_receive(XrRbcStack *stack, const XrRbc
 
 static XrtManagedStatus rbc_value_checked_task_aggregate(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
-    if (access.source > activation->snapshot_capacity / sizeof(XrtTaskId)) return XRT_MANAGED_ARGUMENT;
+    if (access.source > activation->snapshot_capacity / sizeof(XrtTaskHandle)) return XRT_MANAGED_ARGUMENT;
     const XrRbcValueCode *code = activation->code;
-    XrtTaskId *items = (XrtTaskId *)activation->snapshots;
+    XrtTaskHandle *items = (XrtTaskHandle *)activation->snapshots;
     for (uint32_t i = 0; i < access.source; ++i) {
         XrRbcRegister *input = rbc_value_register(stack, activation, code->arguments[access.first + i]);
-        if (!input || input->bits > UINT32_MAX) return XRT_MANAGED_ARGUMENT;
-        items[i] = (XrtTaskId)input->bits;
+        if (!input) return XRT_MANAGED_ARGUMENT;
+        items[i] = xr_rbc_task(input->bits);
     }
     XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
     if (!output) return XRT_MANAGED_ARGUMENT;
@@ -1826,11 +1826,11 @@ static XrtManagedStatus rbc_value_checked_task_aggregate(const XrRbcModule *modu
     XrRbcRegisterKind result = rbc_register_kind(function, code->locations[access.result].index);
     XrtValueKind item = result == XR_RBC_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
         result == XR_RBC_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_TASK_I64;
-    XrtTaskId task = 0;
+    XrtTaskHandle task = 0;
     XrtManagedStatus status = xrt_native_task_array_aggregate_checked(item,
         access.index == XR_LIR_ARRAY_OP_TASK_FIRST, items, access.source, source, &task);
     if (status == XRT_MANAGED_OK) {
-        output->bits = task;
+        output->bits = xr_rbc_task_bits(task);
         stack->scheduler = xrt_execution_tasks();
     }
     stack->slots[frame->base + access.window].bits = (uint64_t)status;
@@ -2419,7 +2419,7 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     uint32_t type=rbc_typed_timeout_shape(activation->image,home->type,access.index,&failed_at,&business);
     if (!type) return XR_RBC_INVALID;
     const XrtValueImageType *error=&activation->image->types[type-1];
-    XrtTaskId observation=stack->timeout_wait;
+    XrtTaskHandle observation=stack->timeout_wait;
     stack->timeout_wait=0;
     uint32_t ordinal=0;
     unsigned outcome=xrt_native_task_timeout_error_finish(observation,result,error->variant_count,&ordinal,source);
@@ -2519,9 +2519,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     if (access.operation == XR_RBC_VALUE_TASK_TIMEOUT_I64 || access.operation == XR_RBC_VALUE_TASK_TIMEOUT_ERROR) {
         XrRbcRegister *input = rbc_value_register(stack,activation,access.source);
         XrRbcRegister *duration = rbc_value_register(stack,activation,access.other);
-        if (!input || !duration || input->bits > UINT32_MAX) return XR_RBC_INVALID;
+        if (!input || !duration) return XR_RBC_INVALID;
         XrtTaskResult result = {0};
-        if (!rbc_timeout_poll(module,stack,(XrtTaskId)input->bits,duration->bits,source,&result)) {
+        if (!rbc_timeout_poll(module,stack,xr_rbc_task(input->bits),duration->bits,source,&result)) {
             stack->frames[stack->depth-1].pc = pc - 1;
             return XR_RBC_OK;
         }
@@ -2529,7 +2529,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             stack->frames[stack->depth-1].pc=pc;
             return rbc_typed_timeout_write(module,stack,activation,access,result,source);
         }
-        XrtTaskId observation = stack->timeout_wait;
+        XrtTaskHandle observation = stack->timeout_wait;
         stack->timeout_wait = 0;
         int64_t value = 0;
         uint8_t expired = xrt_native_task_timeout_i64_finish(observation,result,&value,source);
@@ -2552,10 +2552,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
-        XrtTaskId task=0;
+        XrtTaskHandle task=0;
         XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source, &task);
         rbc_scope_submit_status(stack,&module->functions[stack->frames[stack->depth-1].function],pc,status,source);
-        rbc_value_register(stack,activation,access.result)->bits=task;
+        rbc_value_register(stack,activation,access.result)->bits=xr_rbc_task_bits(task);
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
     }
@@ -2614,8 +2614,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         RbcValuePayload output;
         status = rbc_value_payload(module, stack, (RbcValueOrigin){activation,access.result}, &output);
         if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
-        if (status == XRT_MANAGED_OK && (!handle || handle->bits > UINT32_MAX)) status = XRT_MANAGED_ARGUMENT;
-        if (status == XRT_MANAGED_OK) status = xrt_sched_poll_into(stack->scheduler, (XrtTaskId)handle->bits,
+        if (status == XRT_MANAGED_OK && !handle) status = XRT_MANAGED_ARGUMENT;
+        if (status == XRT_MANAGED_OK) status = xrt_sched_poll_into(stack->scheduler, xr_rbc_task(handle->bits),
             activation->image, home->type, plan, output.address);
         break;
     }

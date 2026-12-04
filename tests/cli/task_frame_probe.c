@@ -12,7 +12,7 @@
 static unsigned probes, allocations, frees, caller_spills, allocations_at_ready;
 static bool first_pending, second_ready;
 
-static bool probe_ready(XrtTaskId id, XrtTaskResult *out, uint32_t source) {
+static bool probe_ready(XrtTaskHandle id, XrtTaskResult *out, uint32_t source) {
     bool ready = xrt_native_task_try_ready(id, out, source);
     if (probes == 0) first_pending = !ready;
     if (probes == 1) { second_ready = ready; allocations_at_ready = allocations; }

@@ -86,7 +86,7 @@ static void direct_calls(void *context) {
     CHECK(resumes == depth && released == depth && s->suspensions == 1 && !s->frames && !s->live);
     for (unsigned pass = 0; pass < 2; ++pass) {
         NestedCalls calls = {.throws=pass != 0};
-        XrtTaskId task = 0;
+        XrtTaskHandle task = 0;
         CHECK(xrt_sched_spawn(s, nested_start, &calls, 0, NULL, 0, &task) == XRT_MANAGED_OK);
         XrtTaskResult result = {0};
         CHECK(xrt_sched_await(s, task, &result) == XRT_MANAGED_OK);

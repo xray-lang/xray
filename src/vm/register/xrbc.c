@@ -69,7 +69,7 @@ typedef struct RbcTaskGroup {
     struct RbcTaskGroup *parent;
     size_t depth;
     uint32_t slot;
-    XrtTaskId join;
+    XrtTaskHandle join;
     bool checked;
 } RbcTaskGroup;
 typedef union {
@@ -99,7 +99,7 @@ typedef struct {
 typedef struct {
     XrRbcExecution *task_owner;
     XrtScheduler *scheduler;
-    XrtTaskId task_wait, timeout_wait;
+    XrtTaskHandle task_wait, timeout_wait;
     uint32_t task_wait_source;
     bool await_result;
     bool worker_failed;
@@ -774,7 +774,7 @@ static void rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint3
     if (!rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled))
         rbc_deliver_cancel(stack, cancelled, source);
 }
-static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskId input,
+static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskHandle input,
     uint64_t duration, uint32_t source, XrtTaskResult *result) {
     rbc_cancel_point(module,stack,source);
     if (!stack->timeout_wait) {
@@ -840,7 +840,7 @@ static void rbc_scope_submit_status(XrRbcStack *, const XrRbcFunction *, size_t 
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
-static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskId *, bool main);
+static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskHandle *, bool main);
 
 static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -901,7 +901,7 @@ static void rbc_scalar_activation_drop(void *context) {
     xrt_native_task_frame_free(activation);
 }
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
-    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskId *output, bool main) {
+    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskHandle *output, bool main) {
     if (main)
         return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
@@ -1417,7 +1417,7 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
 }
 
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivation *activation,
-    XrRbcValueAccess access, uint32_t source, XrtTaskId *empty) {
+    XrRbcValueAccess access, uint32_t source, XrtTaskHandle *empty) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtManagedStatus status=rbc_value_publish_worker_plans(stack->task_owner->module,stack);
     if (status != XRT_MANAGED_OK) return status;

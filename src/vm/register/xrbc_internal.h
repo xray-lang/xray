@@ -19,6 +19,9 @@
 
 /* Only functions with a guarded sleep reserve these trailing scalar spills.
  * A nested cleanup call has its own spill base and cannot overwrite a failure. */
+/* A task handle travels in a register as the address of its record. */
+static inline XrtTaskHandle xr_rbc_task(uint64_t bits) { return (XrtTaskHandle)(uintptr_t)bits; }
+static inline uint64_t xr_rbc_task_bits(XrtTaskHandle task) { return (uint64_t)(uintptr_t)task; }
 enum { XR_RBC_SLEEP_FAILURE_SLOTS = (sizeof(XrtSleepFailure) + sizeof(uint64_t) - 1) / sizeof(uint64_t) };
 
 typedef struct XrRbcNativeShape {
