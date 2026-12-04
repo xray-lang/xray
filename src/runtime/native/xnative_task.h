@@ -17,8 +17,10 @@ typedef struct XrtTaskBinding XrtTaskBinding;
 typedef struct XrtTaskDispatch {
     XrtSingleScheduler *scheduler;
     XrtSingleTask *task;
-    uint64_t ordinary_worker;
     bool driving;
+    /* A MULTI worker between steps masks cancellation in its own slot; the
+     * root's slot belongs to the entry thread. */
+    bool worker, idle_cancel_mask;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtSingleScheduler *s) {
@@ -28,10 +30,6 @@ static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtSingleScheduler *s
 static inline XrtSingleTask *xrt_task_current(const XrtSingleScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     return dispatch ? dispatch->task : NULL;
-}
-static inline uint64_t xrt_task_dispatch_worker(const XrtSingleScheduler *s) {
-    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
-    return dispatch ? dispatch->ordinary_worker : 0;
 }
 static inline bool xrt_task_dispatch_driving(const XrtSingleScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
@@ -46,7 +44,6 @@ typedef struct XrtBlockingLimits {
 struct XrtSingleScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
-    struct XrtScalarPool *scalar_pool;
     struct XrtBlockingPool *blocking_pool;
     XrtBlockingLimits blocking_limits;
     XrtTimerWheel *timers;
@@ -55,32 +52,60 @@ struct XrtSingleScheduler {
     size_t capacity, live;
     XrtSingleTask *first, *last, *unobserved;
     XrtSingleTask *main_first, *main_last;
-    XrtSingleTask *peer_first, *peer_last;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
-    struct XrtTaskArrayDomain *task_arrays[3];
+    /* Published once under the scheduler lock; any runner may read them. */
+    struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     XrtManagedOps *failure_snapshot_ops;
     struct XrtTaskRace *races;
     struct XrtTaskAll *all_groups;
     uint32_t completions;
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
-    XrtManagedStatus fault;
+    /* Set once under the scheduler lock; any runner may test it. */
+    _Atomic(XrtManagedStatus) fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
     uint64_t main_thread;
     bool disposing, root_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
+    /* A register VM execution shares one interpreter owner between its tasks.
+     * Under MULTI its ordinary steps take turns; isolated scalar steps do not. */
+    bool serial_tasks;
     uint8_t requested_workers;
     XrtMetadataSpare event_record, channel_promise;
     /* Held channel waiters, one per blocking i64 operation in flight. */
     XrtMetadataPool channel_waits;
+    /* MULTI only: the worker threads and the lock that serializes every
+     * scheduler record. NULL until the first task of a MULTI execution. */
+    struct XrtMultiRuntime *multi;
 #if XR_SCHEDULER_TRACE
     struct XrtSchedulerTraceRow *trace;
     struct XrtSchedulerTraceCompletion *trace_completions;
 #endif
 };
 
+/* The scheduler lock is recursive on its owner thread and is a no-op in
+ * SINGLE, where the execution lease already excludes every other thread. It
+ * is held only inside runtime operations, never while guest code runs. A
+ * failure that unwinds through a hold drops it back to the depth its landing
+ * had. Lock order: scheduler, then channel queue, then billing; a thread
+ * holding a channel queue never takes this lock. */
+typedef struct XrtMultiRuntime XrtMultiRuntime;
+XR_FUNC void xrt_multi_lock(XrtMultiRuntime *);
+XR_FUNC void xrt_multi_unlock(XrtMultiRuntime *);
+XR_FUNC bool xrt_multi_lock_held(const XrtMultiRuntime *);
+static inline void xrt_single_lock(const XrtSingleScheduler *s) {
+    if (s && s->multi) xrt_multi_lock(s->multi);
+}
+static inline void xrt_single_unlock(const XrtSingleScheduler *s) {
+    if (s && s->multi) xrt_multi_unlock(s->multi);
+}
+XR_FUNC void xrt_single_serialize_tasks(XrtSingleScheduler *);
+XR_FUNC uint32_t xrt_single_lock_depth(const XrtSingleScheduler *);
+XR_FUNC void xrt_single_lock_unwind(XrtSingleScheduler *, uint32_t depth);
+/* Creates the MULTI runtime before guest code runs; a no-op otherwise. */
+XR_FUNC XrtManagedStatus xrt_single_start(XrtSingleScheduler *);
 typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *, size_t size, void **empty);

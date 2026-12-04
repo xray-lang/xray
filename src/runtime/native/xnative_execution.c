@@ -90,6 +90,16 @@ static void bind_execution(const XrtExecutionBinding *binding) {
     xrt_bound_tasks = binding ? binding->tasks : NULL;
 }
 
+/* A landing restores the scheduler hold its activation had; the failure may
+ * have left from inside a scheduler operation. */
+static uint32_t landing_depth(const XrtSingleScheduler *tasks) {
+    return tasks ? xrt_single_lock_depth(tasks) : 0;
+}
+
+static void landing_restore(XrtSingleScheduler *tasks, uint32_t depth) {
+    if (tasks) xrt_single_lock_unwind(tasks, depth);
+}
+
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
@@ -110,12 +120,14 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
     const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,.sources=loan->map.count});
     xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
     bind_execution(&binding);
+    const uint32_t depth = landing_depth(loan->tasks);
     bool completed;
     if (XRT_SETJMP(target) == 0) {
         run(context);
         completed = true;
     } else {
-        loan->tasks->root_cancel_mask = false;
+        landing_restore(loan->tasks,depth);
+        xrt_single_set_cancel_mask(loan->tasks,false);
         completed = caught(context,failure);
     }
     bind_execution(NULL);
@@ -137,12 +149,14 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *bi
     const XrtExecutionBinding binding = {.map=*map,.target=&target,.failure=failure,.strings=values,
         .previous=current_execution};
     XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=map->count});
+    XrtSingleScheduler *tasks = binding.previous ? binding.previous->tasks : NULL;
+    const uint32_t depth = landing_depth(tasks);
     bind_execution(&binding);
     bool complete = false;
     if (XRT_SETJMP(target) == 0) {
         run(context);
         complete = true;
-    }
+    } else landing_restore(tasks,depth);
     XR_CHECK(xrt_value_root_drain(values) == XR_OS_IO_OK,
         "an atomic step cannot leave a host handle in its private value context");
     bind_execution(binding.previous);
@@ -169,9 +183,11 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     }
     bool *mask = xrt_single_cancel_mask_slot(step.tasks);
     bool previous_mask = mask && *mask;
+    const uint32_t depth = landing_depth(step.tasks);
     bind_execution(&step);
     bool completed = false;
     if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
+    else landing_restore(step.tasks,depth);
     bind_execution(step.previous);
     if (mask) *mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
@@ -201,8 +217,10 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
      * the mask of the activation that entered this loop. */
     bool *mask = xrt_single_cancel_mask_slot(tasks);
     bool previous_mask = mask && *mask;
+    const uint32_t depth = landing_depth(tasks);
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
+        landing_restore(tasks,depth);
         if (mask) *mask = previous_mask;
         if (!caught(context, failure)) {
             bind_execution(loop.previous);
@@ -631,6 +649,8 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
+        XrtManagedStatus started = xrt_single_start(tasks);
+        if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
         root(context);
         xrt_single_require_host_uninstalled(tasks);
         if (xrt_single_has_runnable(tasks)) {
@@ -639,7 +659,10 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         }
         if (tasks->live) xrt_single_report_shutdown(tasks);
         result = XRT_EXECUTION_COMPLETED;
-    } else result = XRT_EXECUTION_FAILURE;
+    } else {
+        landing_restore(tasks,0);
+        result = XRT_EXECUTION_FAILURE;
+    }
     xrt_single_dispose(tasks);
     if (hooks.retirement && hooks.retirement->retiring)
         hooks.retirement->retiring(hooks.retirement->context);

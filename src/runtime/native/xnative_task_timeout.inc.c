@@ -71,20 +71,30 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expi
     timeout_drop(wait);
 }
 
+/* Both contenders and the observer share the record, so each step of a
+ * contender runs under the scheduler lock. */
 static XrtTaskStep timeout_forward_resume(void *frame, XrtTaskResult result) {
-    timeout_finish(frame,result,false);
+    XrtTaskTimeout *wait = frame;
+    XrtSingleScheduler *s = wait->scheduler;
+    xrt_single_lock(s);
+    timeout_finish(wait,result,false);
+    xrt_single_unlock(s);
     return (XrtTaskStep){0};
 }
 
 static XrtTaskStep timeout_forward(void *context) {
     XrtTaskTimeout *wait = context;
+    XrtSingleScheduler *s = wait->scheduler;
     XrtTaskResult result = {0};
     bool ready = false;
-    XR_CHECK(xrt_single_poll(wait->scheduler,wait->input,&ready,&result) == XRT_MANAGED_OK,
+    xrt_single_lock(s);
+    XR_CHECK(xrt_single_poll(s,wait->input,&ready,&result) == XRT_MANAGED_OK,
         "the forward contender owns its input");
-    if (ready) return timeout_forward_resume(wait,result);
-    ++wait->owners;
-    return (XrtTaskStep){.wait_for=wait->input,.resume=timeout_forward_resume,.frame=wait,.drop_frame=timeout_drop};
+    XrtTaskStep step = {.wait_for=wait->input,.resume=timeout_forward_resume,.frame=wait,.drop_frame=timeout_drop};
+    if (ready) step = timeout_forward_resume(wait,result);
+    else ++wait->owners;
+    xrt_single_unlock(s);
+    return step;
 }
 
 static void timeout_clock_revoke(void *context) {
@@ -110,6 +120,8 @@ static void timeout_clock_wake(void *context, XrtTimerEvent event) {
 
 static XrtTaskStep timeout_clock_resume(void *frame, XrtTaskResult dependency) {
     XrtTaskTimeout *wait = frame;
+    XrtSingleScheduler *s = wait->scheduler;
+    xrt_single_lock(s);
     if (dependency.kind == XRT_TASK_CANCELLED) timeout_finish(wait,dependency,false);
     else {
         XrtExecutionFailure failure = {.kind=XRT_FAILURE_HOST_CLOCK,
@@ -119,11 +131,21 @@ static XrtTaskStep timeout_clock_resume(void *frame, XrtTaskResult dependency) {
         if (wait->event == XRT_TIMER_SHUTDOWN) result.kind = XRT_TASK_CANCELLED;
         timeout_finish(wait,result,wait->event == XRT_TIMER_DUE);
     }
+    xrt_single_unlock(s);
     return (XrtTaskStep){0};
 }
 
+static XrtTaskStep timeout_clock_locked(XrtTaskTimeout *wait);
 static XrtTaskStep timeout_clock(void *context) {
     XrtTaskTimeout *wait = context;
+    XrtSingleScheduler *s = wait->scheduler;
+    xrt_single_lock(s);
+    XrtTaskStep step = timeout_clock_locked(wait);
+    xrt_single_unlock(s);
+    return step;
+}
+
+static XrtTaskStep timeout_clock_locked(XrtTaskTimeout *wait) {
     if (!wait->milliseconds) return timeout_clock_resume(wait,(XrtTaskResult){0});
     XrtSingleScheduler *s = wait->scheduler;
     XrtManagedStatus status = xrt_single_park(s,timeout_clock_revoke,wait,&wait->park);
@@ -144,7 +166,18 @@ static XrtTaskStep timeout_clock(void *context) {
     return (XrtTaskStep){0};
 }
 
+static XrtManagedStatus task_timeout_locked(XrtSingleScheduler *, XrtTaskId, int64_t, uint32_t, XrtTaskId *);
+/* Both contenders exist and the observer's revocation is registered before
+ * any runner can start a contender. */
 XR_FUNC XrtManagedStatus xrt_single_task_timeout(XrtSingleScheduler *s, XrtTaskId input,
+    int64_t milliseconds, uint32_t source, XrtTaskId *empty) {
+    xrt_single_lock(s);
+    XrtManagedStatus status = task_timeout_locked(s,input,milliseconds,source,empty);
+    xrt_single_unlock(s);
+    return status;
+}
+
+static XrtManagedStatus task_timeout_locked(XrtSingleScheduler *s, XrtTaskId input,
     int64_t milliseconds, uint32_t source, XrtTaskId *empty) {
     XrtSingleTask *task = lookup(s,input);
     if (!empty || *empty || !task || !task->owners || task->private_event) return XRT_MANAGED_ARGUMENT;

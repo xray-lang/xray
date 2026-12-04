@@ -1241,6 +1241,9 @@ static void rbc_root_unwind_groups(void *context) {
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
     execution->stack.task_owner = execution;
+    /* Every ordinary task of this execution shares the root's interpreter
+     * owner, so under MULTI their steps and the root take turns. */
+    xrt_single_serialize_tasks(xrt_execution_tasks());
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
     XrtExecutionFailure failure = {0};

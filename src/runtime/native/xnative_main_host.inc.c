@@ -36,6 +36,8 @@ XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
     XR_CHECK(loop && loop->post && loop->quit && s && thread && !blocking_host_callback &&
         xrt_execution_root_driver(s) && !xrt_task_current(s) && !s->disposing &&
         (!s->main_thread || s->main_thread == thread), "the execution driver installs the host loop");
+    /* The loop borrows the single-worker scheduler lease; MULTI has none. */
+    XR_CHECK(!s->multi, "a foreign host loop runs only in a single-worker execution");
     XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s,true);
     if (!pool) xrt_native_managed_failure(XRT_MANAGED_OOM,0);
     XR_CHECK(!pool->host,"only one host loop may own the driver strand");
