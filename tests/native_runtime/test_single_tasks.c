@@ -423,7 +423,7 @@ static void submit_argument(void *context) {
 static void discard_queue(void *context) {
     XrtScheduler queue={.values=xrt_execution_tasks()->values};
     XrtTaskHandle task=0;
-    CHECK(xrt_sched_spawn_owned(&queue,start_argument,context,drop_argument,0,1,&task)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn_owned(&queue,start_argument,context,drop_argument,0,1,NULL,&task)==XRT_MANAGED_OK);
     xrt_sched_dispose(&queue);
 }
 
@@ -459,7 +459,7 @@ static XrtTaskStep main_probe_background(void *context, uint32_t role, const int
     MainTaskProbe *probe = context;
     CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() != probe->owner && probe->visits == 1);
     XrtTaskHandle rejected = 0;
-    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),unexpected_main_task,NULL,0,NULL,0,1,&rejected) ==
+    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),unexpected_main_task,NULL,0,NULL,0,1,NULL,&rejected) ==
         XRT_MANAGED_ARGUMENT && !rejected);
     ++probe->visits;
     return (XrtTaskStep){.result.value=41};
@@ -718,7 +718,7 @@ static void main_task_routes(void *context) {
     MainTaskProbe probe = {.owner=xr_thread_current_id()};
     XrtTaskHandle main = 0;
     CHECK(xrt_sched_spawn(s,main_probe_background,&probe,0,NULL,0,&probe.ordinary) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_spawn_main_at(s,main_probe_start,&probe,0,NULL,0,1,&main) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn_main_at(s,main_probe_start,&probe,0,NULL,0,1,NULL,&main) == XRT_MANAGED_OK);
     xrt_native_task_name(main,"main",4);
     CHECK(xrt_native_task_await(main,1).value == 42 && probe.visits == 3);
     CHECK(s->suspensions == 1 && xrt_native_task_is_main() && !xrt_sched_has_runnable(s));
@@ -778,7 +778,7 @@ static void main_task_worker_allocation_failure(void *context) {
     for (uint32_t i = 0; i < 2; ++i)
         CHECK(xrt_sched_spawn(s,main_pressure_worker,&probe,i,NULL,0,&workers[i]) == XRT_MANAGED_OK);
     for (uint32_t i = 0; i < 3; ++i)
-        CHECK(xrt_sched_spawn_main_at(s,main_pressure_turn,&probe,i,NULL,0,1,&main[i]) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn_main_at(s,main_pressure_turn,&probe,i,NULL,0,1,NULL,&main[i]) == XRT_MANAGED_OK);
     CHECK(xrt_native_task_await(workers[1],1).value == 2 && probe.turns == 3);
     CHECK(xrt_native_task_await(workers[0],1).value == 1);
     for (uint32_t i = 0; i < 2; ++i) xrt_native_task_release(workers[i],1);

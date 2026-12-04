@@ -836,11 +836,13 @@ static RbcTaskArgument *rbc_task_args(RbcTaskArguments *args) {
 }
 XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
-static void rbc_scope_submit_status(XrRbcStack *, const XrRbcFunction *, size_t pc, XrtManagedStatus, uint32_t source);
+static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
+static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
-static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t, XrtTaskHandle *, bool main);
+static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t,
+    XrtTaskScope *, XrtTaskHandle *, bool main);
 
 static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -901,11 +903,13 @@ static void rbc_scalar_activation_drop(void *context) {
     xrt_native_task_frame_free(activation);
 }
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
-    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskHandle *output, bool main) {
+    const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *output, bool main) {
     if (main)
-        return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
+        return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
+            source,scope,output);
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
-        return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,source,output);
+        return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
+            source,scope,output);
     const XrRbcFunction *function=&module->functions[worker];
     if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
     void *storage=NULL;
@@ -921,7 +925,7 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     XrRbcRegister *registers=(XrRbcRegister *)(activation+1);
     for (uint32_t i=0;i<count;++i) memcpy(&registers[i].bits,&arguments[i],sizeof(arguments[i]));
     return xrt_sched_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
-        rbc_scalar_activation_drop,source,output);
+        rbc_scalar_activation_drop,source,scope,output);
 }
 static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
     XrtModuleLayout *shared_layout, XrtModuleState *shared_state) {
@@ -1417,7 +1421,7 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
 }
 
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivation *activation,
-    XrRbcValueAccess access, uint32_t source, XrtTaskHandle *empty) {
+    XrRbcValueAccess access, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *empty) {
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     XrtManagedStatus status=rbc_value_publish_worker_plans(stack->task_owner->module,stack);
     if (status != XRT_MANAGED_OK) return status;
@@ -1474,9 +1478,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         }
     }
     status = access.window ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
-        args, rbc_task_args_drop, access.index, source, empty) :
+        args, rbc_task_args_drop, access.index, source, scope, empty) :
         xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
-            access.index, source, empty);
+            access.index, source, scope, empty);
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
     if (status == XRT_MANAGED_OK && callee->task_name_length)
         xrt_native_task_name(*empty, callee->task_name, callee->task_name_length);

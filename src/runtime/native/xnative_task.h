@@ -110,9 +110,6 @@ static inline void xrt_sched_unlock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_unlock(s->multi);
 }
 XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
-/* The next ordinary submission on this thread waits outside every run queue
- * until xrt_native_scope_member admits it. */
-XR_FUNC void xrt_sched_hold_submission(bool hold);
 XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *);
 XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
 /* Creates the MULTI runtime before guest code runs; a no-op otherwise. */
@@ -132,20 +129,24 @@ static inline XrtScheduler *xrt_execution_tasks(void) {
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
+/* A non-NULL scope admits the task as its member before any runner can see
+ * it; a closed scope or one of another scheduler fails with ARGUMENT. */
 XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskHandle *empty);
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskScope *,
+    XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_at(XrtScheduler *, XrtTaskEntry, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskHandle *empty);
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskScope *,
+    XrtTaskHandle *empty);
 /* Takes context on success and failure, with the same lifetime as the native entry. */
 XR_FUNC XrtManagedStatus xrt_sched_spawn_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskHandle *empty);
+    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskScope *, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskHandle *empty);
+    void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskScope *, XrtTaskHandle *empty);
 /* Transfer an already-prepared, private scalar activation. The entry cannot
  * suspend, fail, allocate or use shared execution state. The scheduler owner
  * retires the context on every submission or execution outcome. */
 XR_FUNC XrtManagedStatus xrt_sched_spawn_scalar_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
-    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskHandle *empty);
+    void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskScope *, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_spawn_atomic_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskHandle *empty);
 XR_FUNC void xrt_atomic_task_publish_arguments(void *context);

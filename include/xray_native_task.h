@@ -93,7 +93,6 @@ typedef enum XrtScopeExit {
  * Leave after body cleanups and local drops. Its borrowed join handle remains
  * valid until drop, and may itself park the caller. Drop on all exit paths. */
 XRAY_API XrtTaskScope *xrt_native_scope_open(uint32_t source_id);
-XRAY_API void xrt_native_scope_member(XrtTaskScope *, XrtTaskHandle member, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
 XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;

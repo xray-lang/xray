@@ -198,10 +198,10 @@ static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input
     /* The timer starts only when its contender is dispatched. An input that
      * finishes while the forward contender is parked first queues its resume. */
     ++wait->owners;
-    status = xrt_sched_spawn_owned(s,timeout_forward,wait,timeout_drop,0,source,&wait->forward);
+    status = xrt_sched_spawn_owned(s,timeout_forward,wait,timeout_drop,0,source,NULL,&wait->forward);
     if (status == XRT_MANAGED_OK) {
         ++wait->owners;
-        status = xrt_sched_spawn_owned(s,timeout_clock,wait,timeout_drop,0,source,&wait->clock);
+        status = xrt_sched_spawn_owned(s,timeout_clock,wait,timeout_drop,0,source,NULL,&wait->clock);
     }
     if (status != XRT_MANAGED_OK) {
         timeout_detach(wait,false);

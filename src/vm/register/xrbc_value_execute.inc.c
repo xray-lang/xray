@@ -21,7 +21,7 @@
 
 typedef struct RbcValueActivation RbcValueActivation;
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
-    uint32_t source, XrtTaskHandle *empty);
+    uint32_t source, XrtTaskScope *, XrtTaskHandle *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
 typedef struct RbcValuePayload {
     uint8_t *address;
@@ -2552,11 +2552,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
+        RbcTaskGroup *group = NULL;
+        if (!rbc_spawn_group(stack,&module->functions[stack->frames[stack->depth-1].function],pc,&group))
+            return XR_RBC_INVALID;
         XrtTaskHandle task=0;
-        XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source, &task);
-        rbc_scope_submit_status(stack,&module->functions[stack->frames[stack->depth-1].function],pc,status,source);
+        XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source,
+            group ? group->handle : NULL, &task);
+        rbc_scope_submit_status(group,status,source);
         rbc_value_register(stack,activation,access.result)->bits=xr_rbc_task_bits(task);
-        stack->frames[stack->depth-1].pc=pc;
+        stack->frames[stack->depth-1].pc=pc + (group != NULL);
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_FUNCTION_CALL ||

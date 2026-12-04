@@ -391,8 +391,8 @@ static bool task_managed_argument_matches(XrtTaskArgument value) {
     }
 }
 typedef enum ArgumentTaskRoute { ARGUMENT_WORKER, ARGUMENT_MAIN, ARGUMENT_ATOMIC } ArgumentTaskRoute;
-static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *borrowed, uint32_t count, uint32_t source, ArgumentTaskRoute route) {
+static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTaskArgument *borrowed,
+    uint32_t count, uint32_t source, ArgumentTaskRoute route, XrtTaskScope *scope) {
     if (!worker || !count || !borrowed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     size_t overhead = sizeof(ChannelTaskArguments) + (route == ARGUMENT_ATOMIC ? sizeof(AtomicTaskArguments) : 0);
     if (sizeof(XrtTaskArgument) > (SIZE_MAX - overhead) / count)
@@ -451,20 +451,24 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker,
             xrt_native_managed_failure(status, source);
         }
     }
-    return route == ARGUMENT_MAIN ? xrt_native_task_spawn_main_owned(worker,values,drop_task_arguments,source) :
-        xrt_native_task_spawn_owned(worker,values,drop_task_arguments,source);
+    XrtTaskHandle task = 0;
+    status = route == ARGUMENT_MAIN ?
+        xrt_sched_spawn_main_owned(s,worker,values,drop_task_arguments,0,source,scope,&task) :
+        xrt_sched_spawn_owned(s,worker,values,drop_task_arguments,0,source,scope,&task);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    return task;
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return spawn_arguments(worker,arguments,count,source,ARGUMENT_WORKER);
+    return spawn_arguments(worker,arguments,count,source,ARGUMENT_WORKER,NULL);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return spawn_arguments(worker,arguments,count,source,ARGUMENT_ATOMIC);
+    return spawn_arguments(worker,arguments,count,source,ARGUMENT_ATOMIC,NULL);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return spawn_arguments(worker,arguments,count,source,ARGUMENT_MAIN);
+    return spawn_arguments(worker,arguments,count,source,ARGUMENT_MAIN,NULL);
 }
 
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {
@@ -731,6 +735,7 @@ XRAY_API bool xrt_native_scope_close(XrtTaskScope *scope, XrtManagedHeader *endp
 }
 
 typedef struct ScopeArgumentSubmission {
+    XrtTaskScope *scope;
     XrtNativeTaskOwnedStart worker;
     const XrtTaskArgument *arguments;
     uint32_t count, source;
@@ -743,21 +748,20 @@ static void scope_spawn_endpoint(void *context) {
     ScopeArgumentSubmission *call = context;
     XrtManagedHeader *endpoint = call->arguments->as.endpoint;
     if (!xrt_managed_retain(endpoint)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,call->source);
-    call->child = call->affinity_main ?
-        xrt_native_task_spawn_main_owned(call->worker,endpoint,xrt_native_task_drop_managed_argument,call->source) :
-        xrt_native_task_spawn_owned(call->worker,endpoint,xrt_native_task_drop_managed_argument,call->source);
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtManagedStatus status = call->affinity_main ?
+        xrt_sched_spawn_main_owned(s,call->worker,endpoint,xrt_native_task_drop_managed_argument,0,call->source,
+            call->scope,&call->child) :
+        xrt_sched_spawn_owned(s,call->worker,endpoint,xrt_native_task_drop_managed_argument,0,call->source,
+            call->scope,&call->child);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,call->source);
 }
 static XrtTaskHandle scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     XrtManagedHeader *endpoint, uint32_t source, bool affinity_main) {
     XrtTaskArgument arg = {.as.endpoint=endpoint};
-    ScopeArgumentSubmission call = {.worker=worker,.arguments=&arg,.count=1,.source=source,.affinity_main=affinity_main};
-    /* The child waits outside the run queues until it is a member. */
-    xrt_sched_hold_submission(true);
-    bool submitted = xrt_native_scope_guard(scope,scope_spawn_endpoint,&call);
-    xrt_sched_hold_submission(false);
-    if (!submitted) return 0;
-    xrt_native_scope_member(scope,call.child,source);
-    return call.child;
+    ScopeArgumentSubmission call = {.scope=scope,.worker=worker,.arguments=&arg,.count=1,.source=source,
+        .affinity_main=affinity_main};
+    return xrt_native_scope_guard(scope,scope_spawn_endpoint,&call) ? call.child : 0;
 }
 XRAY_API XrtTaskHandle xrt_native_scope_submit_endpoint(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     XrtManagedHeader *endpoint, uint32_t source) {
@@ -771,20 +775,14 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_main_endpoint(XrtTaskScope *scope
 static void scope_spawn_arguments(void *context) {
     ScopeArgumentSubmission *call = context;
     call->child = spawn_arguments(call->worker,call->arguments,call->count,call->source,
-        call->affinity_main ? ARGUMENT_MAIN : ARGUMENT_WORKER);
+        call->affinity_main ? ARGUMENT_MAIN : ARGUMENT_WORKER,call->scope);
 }
 
 static XrtTaskHandle scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source, bool affinity_main) {
-    ScopeArgumentSubmission call = {.worker=worker,.arguments=arguments,.count=count,.source=source,
+    ScopeArgumentSubmission call = {.scope=scope,.worker=worker,.arguments=arguments,.count=count,.source=source,
         .affinity_main=affinity_main};
-    /* The child waits outside the run queues until it is a member. */
-    xrt_sched_hold_submission(true);
-    bool submitted = xrt_native_scope_guard(scope,scope_spawn_arguments,&call);
-    xrt_sched_hold_submission(false);
-    if (!submitted) return 0;
-    xrt_native_scope_member(scope,call.child,source);
-    return call.child;
+    return xrt_native_scope_guard(scope,scope_spawn_arguments,&call) ? call.child : 0;
 }
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
