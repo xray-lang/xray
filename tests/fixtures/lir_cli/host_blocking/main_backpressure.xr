@@ -1,8 +1,8 @@
 import { File } from io
 import path
 
-fn waitReader() -> i64 {
-    const file = File.open(path.from("data.fifo"))!
+fn waitReader(name: string) -> i64 {
+    const file = File.open(path.from(name))!
     file.close()
     return 1
 }
@@ -11,16 +11,18 @@ fn marker(value: i64) { print(value) }
 fn pending() -> i64 { return 1 }
 
 fn releaseReaders() {
-    const file = File.openWrite(path.from("data.fifo"), false)!
-    file.close()
+    const first = File.openWrite(path.from("first.fifo"), false)!
+    first.close()
+    const second = File.openWrite(path.from("second.fifo"), false)!
+    second.close()
 }
 
 fn run() {
-    const first = go waitReader()
-    const second = go waitReader()
+    const first = go waitReader("first.fifo")
+    const second = go waitReader("second.fifo")
     const ordinary = go pending()
     // The ordinary queue stays runnable while the base worker and its sole
-    // replacement are in FIFO open. Only a ready main task opens the writer.
+    // replacement are in FIFO open. Pair each reader with its own main writer.
     go(main) marker(1)
     go(main) marker(2)
     go(main) marker(3)
