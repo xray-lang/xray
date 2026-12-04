@@ -73,6 +73,11 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_archive(const XrLirSourceRe
 XR_FUNC XrLirSourceStatus xr_lir_compile_source_with_report(const XrLirSourceRequest *,
     const XrXirBuiltinStdlibModule *, XrLirSuspendReport *, XrLirLowered *, XrLirSourceFailure *);
 
+/* Borrow the entry project's exact native package through source admission. */
+XR_FUNC XrLirSourceStatus xr_lir_compile_project_source(const XrLirSourceRequest *,
+    const XrXirBuiltinStdlibModule *, const struct XrNativePackagePlan *, XrLirSuspendReport *,
+    XrLirLowered *, XrLirSourceFailure *);
+
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_source(const XrLirSourceRequest *request,
     const char *test_name, XrLirLowered *output, XrLirSourceFailure *failure);
 XR_FUNC void xr_lir_source_failure_free(XrLirSourceFailure *failure);

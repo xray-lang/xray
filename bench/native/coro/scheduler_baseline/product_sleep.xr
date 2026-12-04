@@ -1,0 +1,26 @@
+import time
+
+fn sleeper() -> i64 {
+    const before = time.nanos()
+    time.sleep(100)
+    assert(time.nanos() - before >= 100000000)
+    return 1
+}
+
+fn trial(count: i64) {
+    var tasks: Array<Task<i64, Never>> = []
+    const start = time.nanos()
+    for (i in 0..count) {
+        tasks.push(go sleeper())
+    }
+    const values = Task.all(tasks)
+    const elapsed = time.nanos() - start
+    var completed: i64 = 0
+    for (value in values) {
+        completed += value
+    }
+    print(completed)
+    print(elapsed)
+}
+
+trial(100000)

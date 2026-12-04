@@ -9074,6 +9074,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine deadlock |
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
+| `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
 
 ### 18.5 Syntax Guidance and Internal Errors
 

@@ -149,7 +149,11 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     }
     lir_print_text(p, xr_lir_op_name(v->op));
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
-        lir_print_text(p, (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && v->bits == XR_LIR_GO_MAY_SUSPEND ? " may_suspend " : " ");
+        if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
+            if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
+            if (v->bits & XR_LIR_GO_MAY_SUSPEND) lir_print_text(p, " may_suspend");
+        }
+        lir_print_text(p, " ");
         lir_print_name(p, &m->functions[v->callee - 1]);
         lir_print_text(p, "(");
         lir_print_values(p, v->operands, v->operand_count);

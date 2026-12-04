@@ -109,7 +109,7 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_PTR_NULL: case XR_XIR_PTR_READONLY: case XR_XIR_PTR_OFFSET:
     case XR_XIR_PTR_LOAD: case XR_XIR_PTR_STORE: case XR_XIR_PTR_COPY: case XR_XIR_PTR_EQ:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
-    case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
+    case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
     case XR_XIR_I64_TRY_PARSE: case XR_XIR_F64_TRY_PARSE: case XR_XIR_BOOL_TRY_PARSE: case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_STRING:
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
@@ -169,6 +169,7 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
     case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GENERATOR_NEW:
+    case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_RANGE_CHECK: case XR_XIR_INDEX_CHECK: case XR_XIR_ARRAY_CAPACITY:
     case XR_XIR_ARRAY_WITH_CAPACITY: case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_RESERVE:
         return true;
@@ -188,6 +189,10 @@ static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,X
     const XrXirInstruction *op=request->instruction;
     if (effect_root_seed_local(op->op)) return XR_XIR_OK;
     switch (op->op) {
+    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
+        facts->requires_root = true;
+        effect_root_terminal(required,XR_XIR_ROOT_CAUSE_MAIN_SPAWN,i,UINT32_MAX);
+        return XR_XIR_OK;
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_SLOT_STORE:
         return effect_root_slot(request,facts,required,work,memory);
     case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_GROUP_INIT: {

@@ -167,9 +167,12 @@ static XrOsIoStatus owned_file_sync_open_error(DWORD error) {
     return result.status;
 }
 
-static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpan path,
-    XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened) {
-    if (!owned_file_memory_valid(memory) || !path.text || !owner || owner->state || owner->busy || !opened)
+XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrOsPathSpan path,
+    XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened,
+    const XrOsBlockingObserver *observer) {
+    if (!owned_file_memory_valid(memory) || !path.text || !owner || owner->state || owner->busy || !opened ||
+        (action != XR_OS_FILE_OPEN_READ && action != XR_OS_FILE_OPEN_WRITE) ||
+        (observer && (!observer->begin || !observer->end)))
         return XR_OS_IO_BAD_ARGUMENT;
     owner->busy = true;
     XrOsFileRequest request = {.path=path.text,.path_length=path.length};
@@ -180,7 +183,10 @@ static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpa
     if (status == XR_OS_IO_OK && !refused)
         status = owned_file_allocate(memory, sizeof(*file), _Alignof(OwnedFileState), (void **)&file);
     if (file) {
+        if (observer) observer->begin(observer->context);
         HANDLE handle = owned_file_open(wide, action, append);
+        DWORD error = handle == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+        if (observer) observer->end(observer->context);
         if (handle != INVALID_HANDLE_VALUE) {
             file->anchor = owner;
             file->memory = *memory;
@@ -189,7 +195,7 @@ static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpa
             file->synchronous = true;
             owner->state = file;
         } else {
-            status = owned_file_sync_open_error(GetLastError());
+            status = owned_file_sync_open_error(error);
             memory->free(memory->context, file);
         }
     }
@@ -201,12 +207,12 @@ static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpa
 
 XR_FUNC XrOsIoStatus xr_os_io_file_open_read_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, XrOsFileOwner *owner, bool *opened) {
-    return owned_file_open_sync(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened);
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened, NULL);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_file_open_write_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, bool append, XrOsFileOwner *owner, bool *opened) {
-    return owned_file_open_sync(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened);
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened, NULL);
 }
 
 XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner) {
@@ -214,17 +220,22 @@ XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner) {
     return file && file->action == XR_OS_FILE_OPEN_READ;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
-    size_t capacity, size_t *received) {
+XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *bytes,
+    size_t capacity, size_t *received, const XrOsBlockingObserver *observer) {
     const OwnedFileState *file = owned_file_sync_state(owner);
-    if (!file || !received || (capacity && !bytes)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!file || !received || (capacity && !bytes) ||
+        (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!capacity) { *received = 0; return XR_OS_IO_OK; }
     if (file->action != XR_OS_FILE_OPEN_READ) return XR_OS_IO_IO;
 
-    owner->busy = true;
+    HANDLE handle = file->handle;
+    DWORD requested = owned_file_transfer_length(capacity);
     DWORD count = 0;
-    BOOL okay = ReadFile(file->handle, bytes, owned_file_transfer_length(capacity), &count, NULL);
+    owner->busy = true;
+    if (observer) observer->begin(observer->context);
+    BOOL okay = ReadFile(handle, bytes, requested, &count, NULL);
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
+    if (observer) observer->end(observer->context);
     owner->busy = false;
     XrOsFileProgress result = owned_file_handle_result(okay, count, error, true);
     if (result.status != XR_OS_IO_OK) return result.status;
@@ -233,17 +244,27 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *byte
     return XR_OS_IO_OK;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
-    size_t length, size_t *written) {
+XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
+    size_t capacity, size_t *received) {
+    return xr_os_io_file_read_observed(owner, bytes, capacity, received, NULL);
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const uint8_t *bytes,
+    size_t length, size_t *written, const XrOsBlockingObserver *observer) {
     OwnedFileState *file = owned_file_sync_state(owner);
-    if (!file || !written || (length && !bytes)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!file || !written || (length && !bytes) ||
+        (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!length) { *written = 0; return XR_OS_IO_OK; }
     if (file->action != XR_OS_FILE_OPEN_WRITE) return XR_OS_IO_IO;
 
-    owner->busy = true;
+    HANDLE handle = file->handle;
+    DWORD requested = owned_file_transfer_length(length);
     DWORD count = 0;
-    BOOL okay = WriteFile(file->handle, bytes, owned_file_transfer_length(length), &count, NULL);
+    owner->busy = true;
+    if (observer) observer->begin(observer->context);
+    BOOL okay = WriteFile(handle, bytes, requested, &count, NULL);
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
+    if (observer) observer->end(observer->context);
     owner->busy = false;
     if (!okay) {
         XrOsFileProgress result = {0};
@@ -253,6 +274,11 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     }
     *written = count;
     return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
+    size_t length, size_t *written) {
+    return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed) {

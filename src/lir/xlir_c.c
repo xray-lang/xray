@@ -45,7 +45,9 @@ typedef struct LirCConstructedType {
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
-    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u };
+    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
+    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
+    LIR_C_TIMEOUT_ROOT_STEP = 32768u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -69,14 +71,14 @@ typedef struct LirC {
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates;
-    bool tasks, channels, atomics, explicit_checkpoint;
+    bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables;
+    bool step_callables, compact_steps;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -139,6 +141,7 @@ static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
@@ -500,6 +503,8 @@ static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_
     if (!block->cleanup || !block->cleanup->frontier) return 0;
     const XrLirInstructionView *first = &block->instructions[0].view;
     if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
+    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
     const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
     if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
     const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
@@ -614,6 +619,7 @@ static const char *c_task_owner_kind(XrLirType type) {
     if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY_I64";
     return type == XR_LIR_STRING ? "XRT_TASK_STRING" : NULL;
 }
+#include "../xir/xxir_prelude_identity.h"
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
@@ -631,7 +637,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *f = &m->functions[c->function.id - 1];
         uint32_t role = f->blocks[c->block - 1].cleanup->frontier;
         uint32_t registering = m->functions[role - 1].cleanup_registration;
-        if (f->blocks[registering - 1].cleanup->frontier || f->cleanup_owner) {
+        if ((f->blocks[registering - 1].cleanup->frontier && v->bits != XR_LIR_SCOPE_CHECKED) || f->cleanup_owner) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope with outer cleanup obligations");
             return;
         }
@@ -846,6 +852,13 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_CHECKED_TASK_AGGREGATE:
+            c->runtime = c->tasks = c->task_arrays = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "aggregate source map overflow");
+                else ++c->location_count;
+            }
+            break;
         case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD: case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
             c->runtime = c->channels = true;
@@ -855,13 +868,18 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
-        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE:
-        case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
+        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
+        case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
         case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
+        case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
+        case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
+        case XR_LIR_SCOPE_OPEN_STATUS:
+        case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
+        case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE:
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
             if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
                 c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
@@ -869,7 +887,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
             if (v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SLEEP;
-            if (v->op == XR_LIR_CHANNEL_SEND_GUARD) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SEND;
+            if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) {
+                c->seen[c->function.id - 1] |= LIR_C_GUARDED_AWAIT;
+                c->guarded_await = true;
+            }
+            if (xr_lir_channel_wait_guard(v->op)) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SEND;
             if (c_channel_wait(v->op)) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
@@ -877,9 +899,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime = c->tasks = true;
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 c_visit(c, v->callee);
-                c->seen[v->callee - 1] |= v->bits == XR_LIR_GO_MAY_SUSPEND ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
+                c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN || (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD)) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD ||
+                xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_JOIN ||
+                v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
                 else ++c->location_count;
@@ -1084,7 +1108,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_checked_channel(v.op) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1113,7 +1137,64 @@ static const char *c_callable_step_body(const LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     return c_small_callable_body(f) ? "XRL_STEP_BODY" : "static inline";
 }
+
+static void c_compact_parameters(LirC *c, bool declare) {
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+        c_format(c, declare ? ", int64_t p%" PRIu32 : ", p%" PRIu32, p);
+}
+
+static void c_compact_signature(LirC *c, bool definition) {
+    uint32_t id = c->function.id;
+    c_format(c, "static int64_t xrl_compact%" PRIu32
+        "(void *saved, const XrtTaskResult *resumed, XrlColdStep *out", id);
+    c_compact_parameters(c, true);
+    if (definition) {
+        c_text(c, ") {\n    XrtTaskResult dependency = {0};\n    if (saved) dependency = *resumed;\n");
+        return;
+    }
+    c_text(c, ");\n");
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    if (c_compact_ready_leaf(c, id)) {
+        c_format(c, "static inline int64_t xrl_fresh%" PRIu32 "(XrlColdStep *out", id);
+        c_compact_parameters(c, true);
+        c_text(c, ") {\n");
+        c_compact_leaf_emit(c, f, f->entry, C_COMPACT_LEAF_BLOCKS, 1);
+        c_format(c, "    return xrl_compact%" PRIu32 "(NULL, NULL, out", id);
+        c_compact_parameters(c, false);
+        c_text(c, ");\n}\n");
+    }
+    LirCRecursiveRange range = {0};
+    bool shortcut = c_recursive_range(f, id, &range);
+    if (shortcut) {
+        c_format(c, "static int64_t xrl_recursive_range%" PRIu32 "(int64_t p0", id);
+        for (uint32_t p = 1; p < c->view.parameter_count; ++p)
+            c_format(c, ", int64_t p%" PRIu32, p);
+        c_text(c, ") {\n");
+        c_range_body(c, f, id, range);
+    }
+    c_format(c, "static XrtTaskStep xrl_f%" PRIu32
+        "(void *saved, XrtTaskResult dependency, const int64_t *args) {\n", id);
+    if (shortcut) {
+        c_format(c, "    if (!saved && args && args[%u] >= INT64_C(%" PRIu64 ") &&\n"
+            "        (args[%u] < INT64_C(%" PRIu64 ") || args[%u] >= INT64_C(%" PRIu64 ")))\n"
+            "        return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=xrl_recursive_range%" PRIu32 "(args[0]",
+            range.countdown, range.upper, range.trigger, range.upper - range.max_step, range.trigger, range.upper, id);
+        for (uint32_t p = 1; p < c->view.parameter_count; ++p)
+            c_format(c, ", args[%" PRIu32 "]", p);
+        c_text(c, ")}};\n");
+    }
+    c_format(c, "    XrlColdStep cold; cold.slow = false;\n    int64_t value = xrl_compact%" PRIu32 "(saved, &dependency, &cold", id);
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+        c_format(c, ", args ? args[%" PRIu32 "] : 0", p);
+    c_text(c, ");\n    if (cold.slow) return cold.step;\n"
+        "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=value}};\n}\n");
+}
+
 static void c_signature(LirC *c, bool definition) {
+    if (c_compact_task(c, c->function.id)) {
+        c_compact_signature(c, definition);
+        return;
+    }
     if (c_task_step(c, c->function.id)) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
@@ -1306,7 +1387,7 @@ static void c_declarations(LirC *c) {
     c_format(c, "    (void)&v%" PRIu32 ";\n", c->scratch);
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
-    if (c->view.error) {
+    if (c->view.error && !c_task_step(c,c->function.id)) {
         if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result))
             c_text(c,"    (void)xrl_success;\n");
         c_text(c,"    (void)xrl_error;\n");
@@ -1540,6 +1621,18 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
+    if ((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
+        c_text(c,"    "); c_value(c,failure.parameters[0]);
+        c_format(c," = (%s){0};\n",c_type(c,callee.error));
+        c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
+        if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
+        c_format(c,"), %u).value;\n        if (xrl_status == 0) {\n",source);
+        c_edge(c,&v->edges[0],1,source,0);
+        c_text(c,"        }\n");
+        c_edge(c,&v->edges[1],2,source,1);
+        c_text(c,"    }\n");
+        return;
+    }
     /* The callee writes one output. Initialize the private receivers because
      * C compilers cannot correlate the volatile status with those writes. */
     if (callee.result != XR_LIR_UNIT && !owned)
@@ -1604,6 +1697,34 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
     c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
+static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[1].target}, &failure);
+    const char *item = v->type == XR_LIR_TASK_UNIT ? "XRT_VALUE_ARRAY_TASK_UNIT" :
+        v->type == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" : "XRT_VALUE_ARRAY_TASK_I64";
+    c_format(c, "    { XrtTaskId xrl_aggregate_task = 0;\n"
+        "      XrtManagedStatus xrl_aggregate_status = xrt_native_task_array_aggregate_checked(%s, %s, ",
+        item, v->bits == XR_LIR_ARRAY_OP_TASK_FIRST ? "true" : "false");
+    if (v->operand_count) {
+        c_text(c, "(const XrtTaskId[]){");
+        for (uint32_t i = 0; i < v->operand_count; ++i) {
+            if (i) c_text(c, ", ");
+            c_value(c, v->operands[i]);
+        }
+        c_text(c, "}");
+    } else c_text(c, "NULL");
+    c_format(c, ", %u, %u, &xrl_aggregate_task);\n"
+        "      if (xrl_aggregate_status == XRT_MANAGED_OK) { v%u = xrl_aggregate_task;\n",
+        v->operand_count, source, normal.parameters[0]);
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "      } else { v%u = (uint64_t)xrl_aggregate_status;\n", failure.parameters[0]);
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "      }\n    }\n");
 }
@@ -1746,6 +1867,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {
@@ -1758,10 +1880,22 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const char *owner_kind = forward ? NULL : c_task_owner_kind(v->type);
         if (owner_kind) c_values_ensure(c, site);
         bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-        if (indirect) {
+        bool compact = c_compact_task(c, c->function.id);
+        bool compact_child = !indirect && compact && v->callee == c->function.id;
+        const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
+        if (indirect || compact_child) {
             if (c->task_live) ++c->task_pc;
             c_text(c, "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
-            c_callable_invocation(c, v, site, true); c_text(c, ");\n");
+            if (indirect) c_callable_invocation(c, v, site, true);
+            else {
+                c_format(c, c_compact_ready_leaf(c, v->callee) ? "xrl_fresh%" PRIu32 "(&cold" :
+                    "xrl_compact%" PRIu32 "(NULL, NULL, &cold", v->callee);
+                for (uint32_t p = 0; p < v->operand_count; ++p) {
+                    c_text(c, ", ");
+                    c_value(c, v->operands[p]);
+                }
+            }
+            c_text(c, ");\n");
             if (!c->task_live) {
                 if (forward) c_text(c, "      if (cold.slow) return cold.step;\n"
                     "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n");
@@ -1773,10 +1907,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "    }\n");
                 return;
             }
-            c_text(c, "      if (XRL_STEP_EXPECT(!cold.slow, 1)) { ");
+            c_text(c, indirect ? "      if (XRL_STEP_EXPECT(!cold.slow, 1)) { " :
+                "      if (!cold.slow) { ");
             if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
             else c_text(c, "(void)value; ");
-            c_format(c, "goto xrl_indirect_done%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", c->task_pc);
+            c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
         } else {
             if (c->task_live || cleanup) c_text(c, "    { ");
             if (cleanup) c_text(c, "bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n      ");
@@ -1838,7 +1973,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "        frame = next;\n");
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");
         c_task_save(c, site);
-        c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
+        c_text(c, compact ? "        out->step = child;\n        out->slow = true;\n        return 0;\n" :
+            "        return child;\n");
+        c_text(c, "      }\n      dependency = child.result;\n    }\n");
         /* A completed direct call normally carries only a value. Avoid passing
          * the full result to the runtime unless it may propagate a failure. */
         c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
@@ -1857,7 +1994,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
-        if (indirect) c_format(c, "xrl_indirect_done%" PRIu32 ": ;\n", c->task_pc);
+        if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+        return;
+    }
+    if (v->op == XR_LIR_RETURN_ERROR && (c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP)) {
+        c_values_leave(c,0);
+        c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=1}};\n");
         return;
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
@@ -1870,6 +2012,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
         c_values_leave(c, 0);
+        if (c_compact_task(c, c->function.id)) {
+            c_text(c, "    return ");
+            c_value(c, v->operands[0]);
+            c_text(c, ";\n");
+            return;
+        }
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
         if (v->operand_count) {
             bool wide = c->view.result == XR_LIR_U64;
@@ -2009,7 +2157,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP;
             const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
             const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
-            if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
+            const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
+                callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
+            if (package) c_text(c, "xrt_package_call_i64");
+            else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
             else if (runtime) {
                 const char *name = c_external_name(callee.extern_kind);
                 if (!name) {
@@ -2019,6 +2170,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, name);
             } else c_function_name(c, v->callee);
             c_text(c, "(");
+            if (package) c_format(c, "xrp_call_%" PRIu32 ", ", v->callee);
             for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
                 if (a)
                     c_text(c, ", ");
@@ -2122,6 +2274,37 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     }
     c_text(c, "}\n\n");
 }
+
+static void c_hosted_entry(LirC *c, XrLirType result) {
+    bool has_result = result != XR_LIR_UNIT;
+    bool managed_result = c_managed_leaf(result);
+    const char *type = managed_result ? "XrtManagedHeader *" : c_type(c, result);
+    c_text(c, "\ntypedef struct XrlHostedEntry {\n"
+        "    XrtHostLoop loop;\n"
+        "    XrtSynchronousRoot run_host;\n"
+        "    void *context;\n");
+    if (has_result) c_format(c, "    %s result;\n", type);
+    c_text(c, "} XrlHostedEntry;\n\n");
+    c_text(c, c->state ? "static void xrl_hosted_invoke(void *context, XrtModuleState *state) {\n" :
+        "static void xrl_hosted_invoke(void *context) {\n");
+    c_text(c, "    XrlHostedEntry *host = context;\n");
+    if (managed_result) c_text(c, "    xrt_standalone_guard_result(&host->result);\n");
+    c_format(c, "    xrl_invoke(%s%s);\n", has_result ? "&host->result" : "NULL", c->state ? ", state" : "");
+    c_text(c, "    xrt_main_install(&host->loop);\n"
+        "    host->run_host(host->context);\n"
+        "    xrt_main_uninstall();\n"
+        "}\n\n");
+    c_format(c, "%s xray_lir_entry_hosted(const XrtHostLoop *loop, XrtSynchronousRoot run_host, void *context) {\n", type);
+    c_text(c, "    if (!loop || !loop->post || !loop->quit || !run_host) abort();\n"
+        "    XrlHostedEntry host = {.loop=*loop, .run_host=run_host, .context=context};\n");
+    const char *runner = c->state ?
+        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
+        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "");
+    if (has_result) c_text(c, "    return host.result;\n");
+    c_text(c, "}\n");
+}
 /* Compiler target macros belong to the emitted target, not this host.
  * The selected binary64 closure must fail before unsupported C can execute. */
 static void c_preamble(LirC *c) {
@@ -2193,14 +2376,15 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
     if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
+    else if (c->atomics || c->guarded_await) c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
-    if (c->atomics) c_text(c, "#include \"xray_native_values.h\"\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
         c_text(c,"typedef struct { int64_t *address; const uint8_t *flags; uint8_t required_flags; } XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
-    if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n#include \"xray_native_task_array.h\"\n\n");
+    if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n");
+    if (c->arrays || c->task_arrays) c_text(c, "#include \"xray_native_task_array.h\"\n\n");
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
     if (c->sets) c_text(c,"#include \"xray_native_set.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");
@@ -2216,6 +2400,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
     c_constructed_types(c);
     c_values_landing_types(c);
+    if (c->step_callables || c->compact_steps)
+        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n");
     c_callable_types(c);
     /* Edge and return helpers name value-home types in this image. */
     if (c->state) c_state_layout(c);
@@ -2234,6 +2420,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->view.kind == XR_LIR_FUNCTION_EXTERNAL) {
             if (c->view.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP)
                 c_text(c, "extern double xray_stdlib_math_lerp(double, double, double);\n");
+            if (c->view.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64)
+                c_format(c, "extern int64_t xrp_call_%" PRIu32 "(int64_t);\n", c->function.id);
             continue;
         }
         c_signature(c, false);
@@ -2381,13 +2569,15 @@ static bool c_export_symbol_valid(const char *symbol) {
             return false;
     return true;
 }
+typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED } LirCRootKind;
+
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
-    XrLirCDiagnostic *diagnostic, bool standalone, const XrLirFunction *actions, uint32_t action_count,
+    XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
     const char *export_symbol) {
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .export_symbol = export_symbol};
+        .test_action_count = action_count, .export_symbol = export_symbol, .runtime = root_kind == LIR_C_HOSTED};
     if (export_symbol && !c_export_symbol_valid(export_symbol)) {
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "scalar export requires a valid standard library C symbol");
         return c.status;
@@ -2486,6 +2676,8 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK)
         c_admit(&c);
     if (c.status == XR_LIR_C_OK) c_task_calls(&c);
+    if (c.status == XR_LIR_C_OK && c_task_step(&c, request->entry.id))
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
     if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
     if (c.status == XR_LIR_C_OK)
@@ -2493,9 +2685,13 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (export_symbol && (c.runtime || c.runtime_header || c.state || c.callables ||
             c.value_image || c.value_types))
         c_error(&c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_HOSTED)
+        c_text(&c, "#include <stdlib.h>\n");
     if (c.status == XR_LIR_C_OK)
         c_emit(&c, entry.result);
-    if (c.status == XR_LIR_C_OK && standalone) {
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_HOSTED)
+        c_hosted_entry(&c, entry.result);
+    if (c.status == XR_LIR_C_OK && root_kind == LIR_C_STANDALONE) {
         /* A program built by `xray build` owns no resource profile, so it
          * refuses the product options instead of silently running without
          * them. Exit codes follow the CLI model: 3 unavailable, 2 usage. The
@@ -2573,12 +2769,17 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
 
 XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, false, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, true, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL);
+}
+
+XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
+    XrLirCDiagnostic *diagnostic) {
+    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
@@ -2589,10 +2790,10 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "test session requires an action");
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, false, actions, count, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_scalar_export(const XrLirCRequest *request,
     const char *symbol, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, false, NULL, 0, symbol ? symbol : "");
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "");
 }

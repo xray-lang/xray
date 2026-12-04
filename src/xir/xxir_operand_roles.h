@@ -16,7 +16,15 @@
 #include "xxir_types.h"
 
 /* Classification is not permission or publication evidence. */
-static inline bool xr_xir_op_is_spawn(XrXirOp op) { return op==XR_XIR_GO||op==XR_XIR_SCOPED_GO; }
+static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {
+    return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
+}
+static inline bool xr_xir_op_is_main_spawn(XrXirOp op) {
+    return op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO_MAIN;
+}
+static inline bool xr_xir_op_is_spawn(XrXirOp op) {
+    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || xr_xir_op_is_scoped_spawn(op);
+}
 static inline bool xr_xir_slot_is_unit(const XrXirSlot *slots, uint32_t count,
                                       const XrXirInstruction *op) {
     return slots && op && op->immediate >= 0 && (uint64_t)op->immediate < count &&
@@ -88,12 +96,12 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
 
 static inline bool xr_xir_op_references_function(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_INVOKE || op == XR_XIR_FUNCTION_REF ||
-        op == XR_XIR_CLEANUP_REGISTER || op == XR_XIR_GO || op == XR_XIR_SCOPED_GO || op == XR_XIR_GENERATOR_NEW;
+        op == XR_XIR_CLEANUP_REGISTER || xr_xir_op_is_spawn(op) || op == XR_XIR_GENERATOR_NEW;
 }
 /* A scoped spawn's first value belongs to its lexical owner, not the worker.
  * Callers still validate the complete operand table and actual group proof. */
 static inline bool xr_xir_direct_argument_range(const XrXirInstruction *op,uint32_t *first,uint32_t *count) {
-    uint32_t prefix=op->op==XR_XIR_SCOPED_GO?1u:0u;
+    uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
     if(op->args[1]<prefix || op->args[0]>UINT32_MAX-prefix) return false;
     *first=op->args[0]+prefix;*count=op->args[1]-prefix;return true;
 }

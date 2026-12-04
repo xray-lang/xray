@@ -56,6 +56,7 @@ typedef struct XtcHostToolchainRequest {
     uint32_t timeout_ms;
     size_t output_limit;
     XtcHostCrt crt;
+    bool system_sdk;
     bool installed_msvc;
 } XtcHostToolchainRequest;
 typedef struct XtcHostMsvc {
@@ -84,6 +85,7 @@ typedef struct XtcHostToolchainView {
  * and leases selected executables, SDK directories and runtime libraries. It
  * requires an x64 MSVC developer environment and is unsupported on other hosts.
  * POSIX resolves one compiler and the active Darwin SDK.
+ * On macOS system_sdk chooses the system SDK without environment overrides.
  * Output must be NULL and is preserved on failure. */
 XR_FUNC XtcHostStatus xtc_host_toolchain_open(XrCompileResources *resources,
     const XtcHostToolchainRequest *request, XtcHostToolchain **output,

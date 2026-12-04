@@ -1,0 +1,33 @@
+import time
+
+fn waitForReply(started: Atomic<i64>, reply: Atomic<i64>, limit: i64) -> i64 {
+    started.store(1)
+    var n: i64 = 0
+    while (n < limit) {
+        if (reply.load() == 1) {
+            return 42
+        }
+        n += 1
+    }
+    return -1
+}
+
+fn signalAfterTimer(sender: Sender<i64>) {
+    time.sleep(20)
+    sender.send(1)
+}
+
+fn run() {
+    const started = Atomic(0)
+    const reply = Atomic(0)
+    const (sender, receiver) = Channel<i64>(0)
+    const timer = go signalAfterTimer(sender)
+    const waiter = go waitForReply(started, reply, 20000000)
+    receiver.recv()
+    print(started.load())
+    reply.store(1)
+    print(await waiter)
+    await timer
+}
+
+run()

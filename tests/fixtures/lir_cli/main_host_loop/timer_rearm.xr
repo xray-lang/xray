@@ -1,0 +1,29 @@
+import { File } from io
+import path
+import time
+
+fn longDelay(started: Sender<i64>) -> i64 {
+    assert(Task.isMain())
+    started.send(1)
+    defer { print("late timer cancelled") }
+    time.sleep(86400000)
+    print("late timer fired")
+    return 99
+}
+
+fn update() {
+    const (started, ready) = Channel<i64>(0)
+    var late = go(main) longDelay(started)
+    assert(ready.recvOr(0) == 1)
+    time.sleep(10)
+    assert(Task.isMain())
+    late.cancel()
+    match (late.awaitResult()) {
+        TaskResult.Cancelled => print("early timer fired"),
+        _ => print("late timer was not cancelled"),
+    }
+    const marker = File.openWrite(path.from("host.done"), false)!
+    assert(marker.close())
+}
+
+go(main) update()

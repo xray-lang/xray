@@ -1,0 +1,4 @@
+fn values() -> Iterator<i64> {
+    defer { Coro.yield() }
+    yield 1
+}

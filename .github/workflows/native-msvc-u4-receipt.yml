@@ -1,0 +1,32 @@
+name: Windows scalar PE artifact receipt
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/native-msvc-u4-receipt.yml
+      - tests/vm/probe_native_package_msvc.py
+
+permissions:
+  contents: read
+
+jobs:
+  msvc-pe-receipt:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and inspect the scalar artifact fixtures
+        run: python tests/vm/probe_native_package_msvc.py --output-dir "${{ runner.temp }}/msvc-pe-receipt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-pe-receipt-${{ github.sha }}
+          path: ${{ runner.temp }}/msvc-pe-receipt/
+          if-no-files-found: error

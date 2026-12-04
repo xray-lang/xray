@@ -534,6 +534,18 @@ option(XR_XIR_PARANOID "Revalidate immutable compiler artifacts in sanitizer bui
 if(XR_XIR_PARANOID)
     add_compile_definitions(XR_XIR_PARANOID=1)
 endif()
+
+option(XR_SCHEDULER_TRACE "Build diagnostic scheduler timing for native benchmarks" OFF)
+if(XR_SCHEDULER_TRACE)
+    add_compile_definitions(XR_SCHEDULER_TRACE=1)
+endif()
+option(XR_APPKIT_BENCHMARK "Build the hosted AppKit latency fixture" OFF)
+if(XR_APPKIT_BENCHMARK)
+    if(NOT APPLE OR NOT XR_SCHEDULER_TRACE)
+        message(FATAL_ERROR "XR_APPKIT_BENCHMARK requires macOS and XR_SCHEDULER_TRACE=ON")
+    endif()
+    enable_language(OBJC)
+endif()
 include(cmake/XrayWindowsAsanRuntime.cmake)
 xray_discover_windows_asan_runtime(XRAY_WINDOWS_ASAN_RUNTIME_DIR)
 set(_xray_windows_asan_output_dirs "${CMAKE_BINARY_DIR}")
@@ -1102,6 +1114,7 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcli_fs.c
     ${XRAY_CLI_ROOT}/xcmd_repl.c
     ${XRAY_CLI_ROOT}/xcmd_run.c
+    ${XRAY_CLI_ROOT}/xcli_vm_package.c
     ${XRAY_CLI_ROOT}/xcmd_build.c
     ${XRAY_CLI_ROOT}/xcmd_deps.c
     ${XRAY_CLI_ROOT}/xcmd_toolchain.c
@@ -1469,6 +1482,9 @@ endif()
 add_library(xray_cli_lir STATIC src/app/cli/xcli_lir.c src/app/cli/xcli_lir_native.c)
 target_link_libraries(xray_cli_lir PUBLIC xray_source_compile xray_lir_lower xray_lir_c
     xray_host_toolchain xray_xir_workspace xray_xir_publication xray_cli_toolchain_config)
+if(APPLE)
+    target_link_libraries(xray_cli_lir PRIVATE xray_toolchain_dependencies)
+endif()
 target_include_directories(xray_cli_lir PUBLIC "${PROJECT_SOURCE_DIR}/src"
     PRIVATE "${PROJECT_BINARY_DIR}/generated")
 target_compile_features(xray_cli_lir PUBLIC c_std_11)

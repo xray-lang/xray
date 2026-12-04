@@ -1,0 +1,5 @@
+import time
+fn waiting() { time.sleep(10000) }
+var task = go waiting()
+try Task.timeout(task, 0)
+print("unexpected")

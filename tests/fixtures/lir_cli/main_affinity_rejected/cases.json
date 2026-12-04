@@ -1,0 +1,5 @@
+{
+  "worker_starts_main": {
+    "source_error": ":8:5: error: GO target requires the current instance root execution"
+  }
+}

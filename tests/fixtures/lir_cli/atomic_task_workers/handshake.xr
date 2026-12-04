@@ -1,0 +1,41 @@
+fn waitForReply(phase: Atomic<i64>, limit: i64) -> i64 {
+    phase.store(1)
+    var n: i64 = 0
+    while (n < limit) {
+        if (phase.load() == 2) {
+            return 40
+        }
+        n += 1
+    }
+    return -1
+}
+
+fn publishReply(phase: Atomic<i64>, limit: i64) -> i64 {
+    var n: i64 = 0
+    while (n < limit) {
+        if (phase.load() == 1) {
+            phase.store(2)
+            return 2
+        }
+        n += 1
+    }
+    return -2
+}
+
+fn reportPhase(phase: Atomic<i64>) -> i64 {
+    print(phase.load())
+    return 0
+}
+
+fn run() {
+    const phase = Atomic(0)
+    const waiter = go waitForReply(phase, 8000000)
+    const publisher = go publishReply(phase, 8000000)
+    const waiting = await waiter
+    const published = await publisher
+    print(waiting + published)
+    const report = go reportPhase(phase)
+    await report
+}
+
+run()

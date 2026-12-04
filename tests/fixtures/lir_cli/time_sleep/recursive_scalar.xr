@@ -1,0 +1,13 @@
+import time
+
+fn sum(n: i64, pauseAt: i64, seed: i64) -> i64 {
+    if (n < 2) {
+        if (n == pauseAt) { time.sleep(1) }
+        return n + seed
+    }
+    return sum(n - 1, pauseAt, seed) + sum(n - 2, pauseAt, seed)
+}
+
+print(sum(6, 2, 1))
+print(sum(8, 0, 1))
+print(sum(2, 2, 9223372036854775807))

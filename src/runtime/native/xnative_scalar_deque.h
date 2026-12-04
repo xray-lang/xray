@@ -20,7 +20,11 @@ typedef struct XrtScalarJob {
     void *context;
     const int64_t *arguments;
     uint32_t count;
+    bool atomic;
     XrtTaskResult result;
+#if XR_SCHEDULER_TRACE
+    struct XrtSchedulerTraceRow *trace;
+#endif
 } XrtScalarJob;
 typedef struct XrtScalarDeque {
     XrtScalarJob *oldest, *newest;

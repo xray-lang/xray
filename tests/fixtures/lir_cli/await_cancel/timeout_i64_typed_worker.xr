@@ -1,0 +1,10 @@
+fn value() -> i64 { return 42 }
+fn typed() throws(Timeout) {
+    const input = go value()
+    print(try Task.timeout(input, 100))
+}
+fn run() {
+    var task = go typed()
+    task.cancel()
+}
+run()

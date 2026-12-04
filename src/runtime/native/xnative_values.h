@@ -20,6 +20,8 @@
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* Open a private value context billed to the submitting execution. */
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */
@@ -39,7 +41,8 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser
 /* The native execution root has already bound this image to its State.
  * This synchronous association is shared by every helper in that root. */
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);
-XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, const XrtModuleState *, const XrtValueImage *);
+XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
+XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
 /* xrt_native_literal_borrow and xrt_native_literal_keep for an explicit
  * execution, reporting failure. key is any stable address naming the literal
  * set and count its size. */
@@ -55,4 +58,6 @@ XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
+/* The scheduler calls this before publishing a retained scalar cell. */
+XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);
 #endif // XNATIVE_VALUES_H

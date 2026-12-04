@@ -193,6 +193,7 @@ order: 019
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine 死锁 |
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel 已关闭 |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
+| `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
 
 ### 18.5 语法引导与内部错误
 
@@ -404,6 +405,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine deadlock |
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
+| `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
 
 ### 18.5 Syntax Guidance and Internal Errors
 

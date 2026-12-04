@@ -136,6 +136,7 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
         /* The terminator and handler PHI are the only uses of the released error edge. */
         if (jump->op==XR_XIR_CLEANUP_ERROR && uses[f->blocks[input[0]].first]!=2)
             return XR_XIR_UNIT;
+        if (call->op == XR_XIR_TASK_TIMEOUT) return call->type;
         if (call->immediate<0 || (uint64_t)call->immediate>=c->source->function_count) return XR_XIR_UNIT;
         return c->source->functions[call->immediate].error_type;
     }
@@ -313,7 +314,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirInstruction *term = lower_term(c, f, b);
         if (!term) return false;
-        if (term->op == XR_XIR_INVOKE) {
+        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_TIMEOUT) {
             uint32_t failed = term->targets[1];
             const XrXirInstruction *exit = lower_term(c, f, failed);
             if (!exit) return false;

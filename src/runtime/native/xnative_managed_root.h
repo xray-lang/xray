@@ -13,6 +13,30 @@
 #define XNATIVE_MANAGED_ROOT_H
 #include "xnative_managed.h"
 #include "xray_native_managed_root.h"
+
+/* The scheduler moves an entire stopped C stack's frame chain at a raw
+ * host-call boundary. The zero-initialized token stays at its registered
+ * address until reattachment or discard. Its frames, including pending
+ * allocations, remain owned and all cached addresses remain stable. Only
+ * the active stack may use its frame locations. The owner holds the execution
+ * lease during every operation and keeps the Root alive until all tokens retire. */
+typedef struct XrtManagedStrand {
+    XrtManagedRoot *root;
+    XrtManagedFrame *top;
+    struct XrtManagedStrand *next;
+} XrtManagedStrand;
+XR_FUNC XrtManagedStatus xrt_managed_strand_detach(XrtManagedRoot *, XrtManagedStrand *);
+/* Consume a registered token only when no other chain occupies the Root. */
+XR_FUNC XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *);
+/* Retire an abandoned chain after its host call has returned. The active
+ * chain remains intact, and outstanding allocations abort before owners drop. */
+XR_FUNC XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *);
+
+/* Borrow a frame-chain boundary while the current stack owns the Root.
+ * A callback can retire the frames above it after a caught failure. */
+XR_FUNC XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *);
+XR_FUNC XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *, XrtManagedFrame *boundary);
+
 /* A short native transaction, not a language borrowing permission. The actual
  * Root registers this handle's address and both stable fields. Copying the
  * handle does not copy that registration. Every callback returns normally. */

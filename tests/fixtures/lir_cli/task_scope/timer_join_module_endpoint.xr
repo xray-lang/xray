@@ -1,0 +1,9 @@
+import time
+const (tx, rx) = Channel<i64>(3)
+fn child(input: Receiver<i64>) { print(input.capacity) }
+fn parent() {
+    defer { print("parent-cleanup") }
+    scope { go child(rx); time.sleep(0) }
+    print("parent-body")
+}
+parent()

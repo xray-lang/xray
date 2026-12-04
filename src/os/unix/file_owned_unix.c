@@ -45,9 +45,12 @@ static XrOsIoStatus owned_file_open_error(int error) {
     }
 }
 
-static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpan path,
-    XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened) {
-    if (!io_policy_valid(memory) || !path.text || !owner || owner->state || owner->busy || !opened)
+XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrOsPathSpan path,
+    XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened,
+    const XrOsBlockingObserver *observer) {
+    if (!io_policy_valid(memory) || !path.text || !owner || owner->state || owner->busy || !opened ||
+        (action != XR_OS_FILE_OPEN_READ && action != XR_OS_FILE_OPEN_WRITE) ||
+        (observer && (!observer->begin || !observer->end)))
         return XR_OS_IO_BAD_ARGUMENT;
     owner->busy = true;
     XrIoContext io = {memory, XR_OS_IO_OK};
@@ -57,13 +60,18 @@ static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpa
     if (file) {
         int flags = O_CLOEXEC | O_NOCTTY;
         flags |= action == XR_OS_FILE_OPEN_READ ? O_RDONLY : O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
-        int descriptor;
-        do { descriptor = open(name, flags, 0644); } while (descriptor < 0 && errno == EINTR);
+        int descriptor, error;
+        if (observer) observer->begin(observer->context);
+        do {
+            descriptor = open(name, flags, 0644);
+            error = descriptor < 0 ? errno : 0;
+        } while (error == EINTR);
+        if (observer) observer->end(observer->context);
         if (descriptor >= 0) {
             *file = (OwnedFileState){.anchor=owner,.memory=*memory,.descriptor=descriptor,.action=action};
             owner->state = file;
         } else {
-            io_status(&io, owned_file_open_error(errno));
+            io_status(&io, owned_file_open_error(error));
             io_free(&io, file);
         }
     }
@@ -75,12 +83,12 @@ static XrOsIoStatus owned_file_open_sync(const XrOsIoPolicy *memory, XrOsPathSpa
 
 XR_FUNC XrOsIoStatus xr_os_io_file_open_read_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, XrOsFileOwner *owner, bool *opened) {
-    return owned_file_open_sync(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened);
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_READ, false, owner, opened, NULL);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_file_open_write_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, bool append, XrOsFileOwner *owner, bool *opened) {
-    return owned_file_open_sync(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened);
+    return xr_os_io_file_open_observed(memory, path, XR_OS_FILE_OPEN_WRITE, append, owner, opened, NULL);
 }
 
 XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner) {
@@ -106,23 +114,35 @@ static size_t owned_file_transfer_limit(void) {
 #endif
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
-    size_t capacity, size_t *received) {
+XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *bytes,
+    size_t capacity, size_t *received, const XrOsBlockingObserver *observer) {
     const OwnedFileState *file = owned_file_sync_state(owner);
-    if (!file || !received || (capacity && !bytes)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!file || !received || (capacity && !bytes) ||
+        (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!capacity) { *received = 0; return XR_OS_IO_OK; }
     if (file->action != XR_OS_FILE_OPEN_READ) return XR_OS_IO_IO;
 
     size_t limit = owned_file_transfer_limit();
+    size_t requested = capacity < limit ? capacity : limit;
+    int descriptor = file->descriptor;
     owner->busy = true;
+    if (observer) observer->begin(observer->context);
     ssize_t count;
-    do { count = read(file->descriptor, bytes, capacity < limit ? capacity : limit); }
-    while (count < 0 && errno == EINTR);
-    int error = count < 0 ? errno : 0;
+    int error;
+    do {
+        count = read(descriptor, bytes, requested);
+        error = count < 0 ? errno : 0;
+    } while (error == EINTR);
+    if (observer) observer->end(observer->context);
     owner->busy = false;
     if (count < 0) return owned_file_transfer_error(error);
     *received = (size_t)count;
     return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_file_read_sync(XrOsFileOwner *owner, uint8_t *bytes,
+    size_t capacity, size_t *received) {
+    return xr_os_io_file_read_observed(owner, bytes, capacity, received, NULL);
 }
 
 #if defined(XR_OS_MACOS)
@@ -137,14 +157,16 @@ static int owned_file_suppress_sigpipe(OwnedFileState *file) {
 }
 #endif
 
-XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
-    size_t length, size_t *written) {
+XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const uint8_t *bytes,
+    size_t length, size_t *written, const XrOsBlockingObserver *observer) {
     OwnedFileState *file = owned_file_sync_state(owner);
-    if (!file || !written || (length && !bytes)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!file || !written || (length && !bytes) ||
+        (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!length) { *written = 0; return XR_OS_IO_OK; }
     if (file->action != XR_OS_FILE_OPEN_WRITE) return XR_OS_IO_IO;
 
-    size_t limit = owned_file_transfer_limit();
+    size_t limit = owned_file_transfer_limit(), requested = length < limit ? length : limit;
+    int descriptor = file->descriptor;
     owner->busy = true;
 #if defined(XR_OS_MACOS)
     int error = owned_file_suppress_sigpipe(file);
@@ -156,10 +178,13 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
         owner->busy = false;
         return owned_file_transfer_error(error);
     }
+    if (observer) observer->begin(observer->context);
     ssize_t count;
-    do { count = write(file->descriptor, bytes, length < limit ? length : limit); }
-    while (count < 0 && errno == EINTR);
-    error = count < 0 ? errno : 0;
+    do {
+        count = write(descriptor, bytes, requested);
+        error = count < 0 ? errno : 0;
+    } while (error == EINTR);
+    if (observer) observer->end(observer->context);
 #if !defined(XR_OS_MACOS)
     int guard_error = xr_os_pipe_guard_end(&guard, error == EPIPE);
     /* Preserve transferred bytes: the caller must never replay this prefix. */
@@ -169,6 +194,11 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     if (error) return owned_file_transfer_error(error);
     *written = (size_t)count;
     return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_t *bytes,
+    size_t length, size_t *written) {
+    return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed) {

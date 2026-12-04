@@ -165,6 +165,27 @@ XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *entry, uint64_t generation) 
 XR_FUNC bool xrt_single_timer_pending(const XrtSingleScheduler *s) {
     return s && s->timers && s->timers->count;
 }
+
+XR_FUNC uint64_t xrt_single_timer_next_system_wake(const XrtSingleScheduler *s, uint64_t now) {
+    if (!xrt_single_timer_pending(s) || s->timer_clock.read_ns || !good_time(now,s->timers->last_ns))
+        return 0;
+    uint64_t tick = next_tick(s->timers);
+    return tick <= UINT64_MAX / TICK_NS ? tick * TICK_NS : 0;
+}
+
+XR_FUNC bool xrt_single_timer_due(XrtSingleScheduler *s) {
+    if (!xrt_single_timer_pending(s)) return false;
+    const XrtTimerWheel *wheel = s->timers;
+    uint64_t now = clock_read(s);
+    if (!good_time(now,wheel->last_ns)) return true;
+    uint64_t tick = now/TICK_NS;
+    if (wheel->draining < 0 && next_tick(wheel) > tick) return false;
+    /* A coarse wheel transition can precede every deadline in its bucket. */
+    for (unsigned bucket = 0; bucket < WIDTH * LEVELS; ++bucket)
+        for (const XrtTimerEntry *entry = wheel->slots[bucket]; entry; entry = entry->next)
+            if (entry->deadline_ms <= tick) return true;
+    return false;
+}
 static void finish_all(XrtTimerWheel *wheel, XrtTimerEvent event) {
     for (unsigned bucket = 0; bucket < WIDTH * LEVELS; ++bucket)
         while (wheel->slots[bucket]) deliver(wheel, wheel->slots[bucket], event);

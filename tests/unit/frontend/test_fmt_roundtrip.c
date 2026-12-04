@@ -903,6 +903,29 @@ TEST(extern_block_roundtrip) {
     teardown();
 }
 
+TEST(unsafe_extern_contract_roundtrip) {
+    setup();
+    const char *source = "unsafe extern \"C\" {\n"
+                         "    export main safe fn compute(value: i64) -> i64 reenters blocks\n"
+                         "    fn step(value: i64) -> i64\n"
+                         "}\n"
+                         "unsafe { print(1) }\n";
+    char *formatted = parse_and_format(source, "foreign-contract.xr");
+    ASSERT_NOT_NULL(formatted);
+    ASSERT_TRUE(contains(formatted, "unsafe extern \"C\""));
+    ASSERT_TRUE(contains(formatted, "export main safe fn compute(value: i64) -> i64 reenters blocks"));
+    ASSERT_TRUE(contains(formatted, "fn step(value: i64) -> i64"));
+    ASSERT_TRUE(contains(formatted, "unsafe {\n    print(1)"));
+    char *reformatted = parse_and_format(formatted, "foreign-contract-formatted.xr");
+    ASSERT_NOT_NULL(reformatted);
+    ASSERT_STR_EQ(formatted, reformatted);
+    xr_compile_resources_free(formatted);
+    xr_compile_resources_free(reformatted);
+    ASSERT_NULL(parse_and_format("unsafe extern \"C\" { safe safe fn step() }\n", "duplicate-safe.xr"));
+    ASSERT_NULL(parse_and_format("unsafe extern \"C\" { fn step() blocks blocks }\n", "duplicate-blocks.xr"));
+    teardown();
+}
+
 /* An optional chain continued with a plain `.` / `[` (spec §3.6) is stored as
  * a chain link, but the formatter must print it back exactly as written — a
  * rewrite to `?.` would silently churn every such line. */
@@ -1444,6 +1467,7 @@ RUN_TEST(parameter_modes_roundtrip);
 RUN_TEST(borrow_origin_sets_roundtrip);
 RUN_TEST(unknown_effect_attribute_rejected);
 RUN_TEST(extern_block_roundtrip);
+RUN_TEST(unsafe_extern_contract_roundtrip);
 RUN_TEST(optional_chain_implicit_link_roundtrip);
 RUN_TEST(parameter_modes_comments_roundtrip);
 RUN_TEST(nosuspend_declarations_roundtrip);
