@@ -7389,9 +7389,11 @@ L0 determines potential cycles after specialization, and L1 permits explicit cyc
 
 At task completion, task roots are released first, then owned outgoing edges of registered live objects are cleared, allowing ordinary reference counting to destroy them. Registered objects published to another task leave the source task's reclamation domain before publication. This mechanism clears edges and leaves memory release to reference counting. It provides no tracing GC. Shared cycles and cycles in a long-running main task receive no reclamation guarantee from this rule. Current implementation qualification is specified in §17.
 
-#### 16.3.1 The Two Reference-Count Bands
+#### 16.3.1 Reference-Count Bands and Execution-Lifetime Immortal Values
 
 A signed object count distinguishes local and shared bands. Positive counts encode local references, and the magnitude of a negative count encodes shared references. The shared band uses atomic retain/release, and the local band uses a fast path accessed by one task.
+
+The count also reserves an immortal value band for publication of module constants and literals under §16.9.4. Retain and release return immediately for immortal objects. An immortal object always follows the nonexclusive value rules. A write first creates a copy, which uses ordinary counting.
 
 Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1.
 
@@ -7513,9 +7515,11 @@ The publisher promotes reachable local objects before another task can observe t
 | Channel sends, including `select` send arms | Before the receiver can observe the value |
 | Task / scope results | Before publication of the terminal result |
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
-| Module `const` | Before publication after initialization |
+| Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided by TaskLocal | Before provision to the task |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
+
+Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
 
 These rules grant no additional raw-pointer permission. The safety boundary in §16.9.5 continues to apply. Current qualification of each publication entry point is specified in §17.
 
