@@ -1,0 +1,135 @@
+name: macOS full JSON product receipts
+
+on:
+  push:
+    branches: [probe/product-json-full-macos-deb6cd9]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  PRODUCT_SHA: deb6cd9be3d7e7ba689a6b4154d140e3acf758f4
+
+jobs:
+  measure:
+    name: Measure product suites (${{ matrix.host }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: macos
+            runner: macos-latest
+    steps:
+      - name: Check out receipt tools
+        uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Verify the exact combined-import fixture bytes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: harness
+        run: |
+          $fixture = '.github/product-receipts/all29.xr'
+          $expected = git rev-parse "HEAD:$fixture"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the tracked fixture identity' }
+          $actual = git hash-object --no-filters $fixture
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw 'Combined-import fixture bytes differ from the Git blob' }
+      - name: Check out the product revision
+        uses: actions/checkout@v4
+        with:
+          path: product
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Verify the exact Windows product checkout
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: product
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:PRODUCT_SHA) { throw 'Unexpected product revision' }
+          $dirty = git status --porcelain
+          if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Product checkout must be clean' }
+      - name: Configure and build every Windows product target
+        id: build-windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: product
+        run: |
+          chcp 65001 >nul
+          cmake --preset default || exit /b 1
+          cmake --build build --parallel 4 --target all -- -k 0
+      - name: Configure and build every macOS product target
+        id: build-macos
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "$PRODUCT_SHA"
+          test -z "$(git status --porcelain)"
+          cmake --preset default
+          cmake --build build --parallel 4 --target all -- -k 0
+      # The full product collector creates the receipt root before the supplemental collectors.
+      - name: Measure fixed cases, real module suites and combined imports on Windows
+        if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          set "tools=%GITHUB_WORKSPACE%\harness\.github\product-receipts"
+          python -B "%tools%\measure-product.py" "%GITHUB_WORKSPACE%\product" "%GITHUB_WORKSPACE%\receipts" "%PRODUCT_SHA%" "%tools%\all29.xr"
+      - name: Measure fixed cases, real module suites and combined imports on macOS
+        if: ${{ !cancelled() && steps.build-macos.outcome == 'success' }}
+        shell: bash
+        run: |
+          tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
+          python -B "$tools/measure-product.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts" "$PRODUCT_SHA" "$tools/all29.xr"
+      - name: Run every original JSON test role
+        if: ${{ !cancelled() && (steps.build-windows.outcome == 'success' || steps.build-macos.outcome == 'success') }}
+        shell: bash
+        run: |
+          python -B -X utf8 harness/.github/product-receipts/measure-json-roles.py product receipts/roles "$PRODUCT_SHA"
+      - name: Record targeted JSON tests and frozen inputs on Windows
+        if: ${{ !cancelled() && steps.build-windows.outcome == 'success' }}
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          set "tools=%GITHUB_WORKSPACE%\harness\.github\product-receipts"
+          python -B "%tools%\measure-json.py" "%GITHUB_WORKSPACE%\product" "%GITHUB_WORKSPACE%\receipts\json" "%PRODUCT_SHA%"
+      - name: Record targeted JSON tests and frozen inputs on macOS
+        if: ${{ !cancelled() && steps.build-macos.outcome == 'success' }}
+        shell: bash
+        run: |
+          tools="$GITHUB_WORKSPACE/harness/.github/product-receipts"
+          python -B "$tools/measure-json.py" "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/receipts/json" "$PRODUCT_SHA"
+      - name: Measure all public JSON methods
+        if: ${{ !cancelled() && (steps.build-windows.outcome == 'success' || steps.build-macos.outcome == 'success') }}
+        shell: bash
+        run: |
+          python -B -X utf8 harness/.github/product-receipts/measure-json-methods.py product receipts/methods "$PRODUCT_SHA"
+      - name: Measure exact objects against independent output bytes
+        if: ${{ !cancelled() && (steps.build-windows.outcome == 'success' || steps.build-macos.outcome == 'success') }}
+        shell: bash
+        run: |
+          python -B -X utf8 harness/.github/product-receipts/measure-exact-objects.py --product product --sha "$PRODUCT_SHA" --out receipts/objects
+      - name: Archive product receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.host }}-product-receipts-${{ env.PRODUCT_SHA }}
+          path: receipts/
+          if-no-files-found: error
