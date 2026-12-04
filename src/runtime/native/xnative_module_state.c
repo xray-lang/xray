@@ -54,6 +54,7 @@ struct XrtModuleState {
     XrtModuleState *owner;
     XrtModuleLayout *layout;
     XrtBillingOwner *billing;
+    XrtLiteralRegistry literals;
     size_t bytes;
     uint8_t *payload, *scratch, *dynamic, *flags, *modules;
     uint32_t *construction, *publication, *remaining;
@@ -397,6 +398,10 @@ XRAY_API XrtModuleState *xrt_module_worker_view(const XrtModuleState *state) {
     return state ? state->owner + 1 : NULL;
 }
 XR_FUNCDEF bool xrt_module_state_read_only(const XrtModuleState *state) { return state && state->owner != state; }
+XR_FUNCDEF XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *state,
+    const XrtBillingOwner *billing) {
+    return state && state->owner->billing == billing ? &state->owner->literals : NULL;
+}
 static bool module_worker_slot(const XrtModuleState *state, uint32_t slot) {
     return slot < state->layout->view.slot_count && !(state->layout->view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE);
 }
@@ -431,6 +436,7 @@ XRAY_API void xrt_module_state_drop(XrtModuleState **owner) {
     size_t bytes = state->bytes;
     size_t alignment = state->layout->view.payload_alignment;
     xrt_managed_root_destroy(&state->temporary_root);
+    xrt_literal_registry_dispose(&state->literals, billing);
     xrt_module_layout_drop(&state->layout);
     xrt_managed_metadata_free_aligned(billing, state, bytes, alignment);
     xrt_billing_owner_drop(billing);
