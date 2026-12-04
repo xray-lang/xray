@@ -15,9 +15,9 @@
 #include "os/os_file_metadata.h"
 #include "xray_native_state.h"
 
+typedef struct NativeLiteralTable NativeLiteralTable;
 typedef struct XrtLiteralRegistry {
-    struct NativeLiteralTable *tables;
-    size_t bytes, blocks;
+    _Atomic(NativeLiteralTable *) tables;
 } XrtLiteralRegistry;
 XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *, XrtBillingOwner *);
 
@@ -59,9 +59,9 @@ XR_FUNC XrtManagedStatus xrt_native_literal_find(XrtValueRoot *, const void *key
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed);
 XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFrame *, size_t slot,
     const void *key, uint32_t count, uint32_t ordinal, const char *bytes, size_t length);
-/* The billed bytes and blocks the execution's literal tables hold until it
- * drains: an observer that expects billing to return to an earlier point
- * between calls discounts what the calls added here. */
+/* The billed bytes and blocks observed in the execution's literal tables.
+ * The registry holds these owners until the execution drains. Quiescent
+ * callers can use the totals to account for allocations kept between calls. */
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 /* Generated C borrows the executing image until the String is published. */
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,

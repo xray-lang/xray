@@ -388,6 +388,7 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillin
     *state = (XrtModuleState){.owner=state, .layout=layout, .billing=billing, .bytes=bytes};
     state[1] = (XrtModuleState){.layout=layout,.owner=state};
     atomic_init(&state->committed_publications, 0);
+    atomic_init(&state->literals.tables, NULL);
     bool valid = module_state_storage(state, layout, &bytes);
     XR_CHECK(valid && bytes == state->bytes, "state vectors match their reserved extent");
     memcpy(state->remaining, layout->slot_counts, (size_t)layout->view.module_count * sizeof(uint32_t));

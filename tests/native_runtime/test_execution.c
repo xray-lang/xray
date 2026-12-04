@@ -23,6 +23,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "base/xmalloc.h"
+#include "os/os_thread.h"
 #include "xray_native_values.h"
 #include "xray_native_array.h"
 #include "xray_native_place.h"
@@ -1204,10 +1205,10 @@ static void literal_root(void *context) {
         const XrtStringBacking *text = (const XrtStringBacking *)first;
         CHECK(first == second && first != empty && text->length == 5 && text->runes == 4 &&
             !memcmp(text->bytes,"key\xc3\xa9",5) && !((const XrtStringBacking *)empty)->length);
-        CHECK(atomic_load(&first->references) == 3 && atomic_load(&empty->references) == 2);
+        CHECK(atomic_load(&first->references) == -3 && atomic_load(&empty->references) == -2);
         /* Borrowing names the same String and takes no reference. */
         CHECK(xrt_native_literal_borrow(&literal_set,1,"key\xc3\xa9",5,1) == first &&
-            atomic_load(&first->references) == 3);
+            atomic_load(&first->references) == -3);
         if (!round) {
             call->first = first;
             held = xrt_native_values_literal_stats(call->owner);
@@ -1217,7 +1218,7 @@ static void literal_root(void *context) {
             CHECK(first == call->first && again.bytes == held.bytes && again.blocks == held.blocks);
         }
         managed_require(xrt_managed_frame_leave(root,frame));
-        CHECK(atomic_load(&first->references) == 1);
+        CHECK(atomic_load(&first->references) == -1);
     }
     ++call->after;
 }
@@ -1446,6 +1447,11 @@ static void standalone_state_string(void) {
     CHECK(completed == 1 && !xrt_value_root_active());
 }
 
+typedef struct LiteralAllocationRace {
+    size_t table_slots_bytes, string_bytes;
+    _Atomic(unsigned) table_ready, string_ready;
+} LiteralAllocationRace;
+
 typedef struct ReentrantLiteralAllocator {
     XrtValueRoot *peer;
     const void *key;
@@ -1453,6 +1459,7 @@ typedef struct ReentrantLiteralAllocator {
     const char *text;
     uint32_t ordinal;
     XrtManagedHeader *published;
+    LiteralAllocationRace *race;
 } ReentrantLiteralAllocator;
 
 static void *allocate_with_literal_lookup(void *context, size_t bytes) {
@@ -1462,6 +1469,15 @@ static void *allocate_with_literal_lookup(void *context, size_t bytes) {
         call->peer = NULL;
         CHECK(xrt_native_literal_find(peer,call->key,2,call->ordinal,call->text,call->length,
             &call->published) == XRT_MANAGED_OK);
+    }
+    if (call->race) {
+        LiteralAllocationRace *race = call->race;
+        _Atomic(unsigned) *ready = bytes == race->table_slots_bytes ? &race->table_ready :
+            bytes == race->string_bytes ? &race->string_ready : NULL;
+        if (ready) {
+            CHECK(atomic_fetch_add_explicit(ready, 1, memory_order_release) < 2);
+            while (atomic_load_explicit(ready, memory_order_acquire) != 2) xr_thread_yield();
+        }
     }
     return xr_malloc(bytes);
 }
@@ -1500,6 +1516,59 @@ static void reentrant_state_literals(XrtBillingOwner *billing, XrtModuleState *s
     XrtBillingStats final = xrt_native_values_literal_stats(&outer);
     CHECK(final.blocks == after.blocks + 1 && final.bytes - after.bytes == allocator->allocation_size);
     CHECK(xrt_value_root_drain(&peer) == XR_OS_IO_OK && xrt_value_root_drain(&outer) == XR_OS_IO_OK);
+}
+
+enum { RACING_LITERAL_SLOTS = 37 };
+static const char racing_literal[] = "concurrent literal kept by the shared execution";
+static const uint8_t racing_literal_key = 0;
+
+typedef struct LiteralPublisher {
+    XrtValueRoot root;
+    XrtManagedHeader *received;
+} LiteralPublisher;
+
+static void *publish_literal(void *context) {
+    LiteralPublisher *publisher = context;
+    managed_require(xrt_native_literal_find(&publisher->root,&racing_literal_key,RACING_LITERAL_SLOTS,1,
+        racing_literal,sizeof(racing_literal)-1,&publisher->received));
+    XrtManagedRoot *root = xrt_native_values_existing_root(&publisher->root);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root,1,&frame));
+    for (unsigned i = 0; i < 64; ++i)
+        managed_require(xrt_native_literal_place(&publisher->root,frame,0,&racing_literal_key,RACING_LITERAL_SLOTS,1,
+            racing_literal,sizeof(racing_literal)-1));
+    managed_require(xrt_managed_frame_leave(root,frame));
+    return NULL;
+}
+
+static void parallel_state_literals(XrtBillingOwner *billing, XrtModuleState *state,
+    const XrtValueImage *image, ReentrantLiteralAllocator *allocator) {
+    static const uint8_t warm_keys[2] = {0};
+    LiteralPublisher publishers[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) {
+        XrtValueRoot *root = &publishers[i].root;
+        managed_require(xrt_native_values_prepare_shared_billing(root,billing));
+        xrt_native_values_use_state(root,state,image);
+        XrtManagedHeader *warm = NULL;
+        managed_require(xrt_native_literal_find(root,&warm_keys[i],1,1,"warm",4,&warm));
+    }
+    const XrtBillingStats before = xrt_native_values_literal_stats(&publishers[0].root);
+    LiteralAllocationRace race = {.table_slots_bytes=RACING_LITERAL_SLOTS * sizeof(_Atomic(XrtManagedHeader *)),
+        .string_bytes=sizeof(XrtStringBacking) + sizeof(racing_literal)};
+    atomic_init(&race.table_ready,0);
+    atomic_init(&race.string_ready,0);
+    *allocator = (ReentrantLiteralAllocator){.race=&race};
+    xr_thread_t threads[2];
+    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_create(threads+i,publish_literal,publishers+i));
+    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(threads[i],NULL) == 0);
+    allocator->race = NULL;
+    XrtManagedHeader *received = publishers[0].received;
+    CHECK(received == publishers[1].received && xr_signed_rc_read(&received->references) == -1);
+    const XrtStringBacking *text = (const XrtStringBacking *)received;
+    CHECK(text->length == sizeof(racing_literal)-1 && !memcmp(text->bytes,racing_literal,sizeof(racing_literal)-1));
+    const XrtBillingStats after = xrt_native_values_literal_stats(&publishers[0].root);
+    CHECK(after.blocks == before.blocks + 3);
+    for (unsigned i = 0; i < 2; ++i) CHECK(xrt_value_root_drain(&publishers[i].root) == XR_OS_IO_OK);
 }
 
 static void state_literals_across_native_roots(void) {
@@ -1550,9 +1619,10 @@ static void state_literals_across_native_roots(void) {
         const void *binding = NULL;
         managed_require(xrt_module_reference(state,0,&reference));
         managed_require(xrt_module_borrow(reference,&binding));
-        CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_read(&first->references) == 2);
+        CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_read(&first->references) == -2);
     }
     reentrant_state_literals(billing,state,&image,&provider);
+    parallel_state_literals(billing,state,&image,&provider);
     xrt_module_state_drop(&state);
     xrt_module_layout_drop(&layout);
     const XrtBillingStats retired = xrt_billing_owner_stats(billing);
