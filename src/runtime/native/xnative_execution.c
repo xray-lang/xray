@@ -118,8 +118,9 @@ XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
         .stdout_guard=xrt_stdout_get_guard()};
 }
 
-XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronousRoot run,
-    XrtExecutionCaught caught, void *context, XrtExecutionFailure *failure) {
+XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtManagedRoot **frames,
+    struct XrOsFileMetadataOwner *metadata, XrtSynchronousRoot run, XrtExecutionCaught caught, void *context,
+    XrtExecutionFailure *failure) {
     XR_CHECK(loan && loan->tasks && run && caught && failure && !current_execution,
         "a substitute binds the execution only while it has the lease");
     jmp_buf target;
@@ -127,7 +128,8 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
         .map=loan->map,.target=&target,.failure=failure,.strings=loan->values,
         .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
     const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
-    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,.sources=loan->map.count});
+    const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,
+        .sources=loan->map.count,.frames=frames,.metadata=metadata});
     xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
     bind_execution(&binding);
     const uint32_t depth = landing_depth(loan->tasks);
@@ -585,10 +587,16 @@ XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *emp
     received->owner = NULL;
     return true;
 }
+/* The receiver belongs to the root's thread: with a scheduler, other
+ * runners only test whether a rollback failure has claimed it. */
+static bool temp_receiver_taken(const XrtExecutionBinding *binding) {
+    return binding->tasks ? atomic_load_explicit(&binding->tasks->temp_claimed, memory_order_acquire) :
+        binding->temp->owner != NULL;
+}
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->temp) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
-    if (source_id > binding->map.count || binding->temp->owner)
+    if (source_id > binding->map.count || temp_receiver_taken(binding))
         return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
     return (XrtHostTempResult){0};
 }
@@ -607,10 +615,21 @@ XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtHostNullableSlots *
 
 XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned) {
     const XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(binding && binding->temp && !binding->temp->owner &&
+    XR_CHECK(binding && binding->temp &&
         owned && owned->owner && !owned->result.present && owned->result.rollback != XR_OS_IO_OK &&
         owned->source_id <= binding->map.count,
         "the synchronous temporary-path leaf transfers to its admitted receiving binding");
+    XrtScheduler *tasks = binding->tasks;
+    if (tasks && atomic_exchange_explicit(&tasks->temp_claimed, true, memory_order_acq_rel)) {
+        /* Another task's rollback failure already ends the execution; this
+         * one's retry follows it to the receiver, and this task fails. */
+        xrt_sched_lock(tasks);
+        xrt_host_temp_chain(&tasks->temp_orphans, owned->owner);
+        xrt_sched_unlock(tasks);
+        owned->owner = NULL;
+        xrt_value_failure(xrt_host_io_failure(owned->result.rollback), owned->source_id);
+    }
+    XR_CHECK(!binding->temp->owner, "the receiver takes one rollback failure");
     *binding->temp = *owned;
     owned->owner = NULL;
     *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id};
@@ -681,6 +700,12 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         result = XRT_EXECUTION_FAILURE;
     }
     xrt_sched_dispose(tasks);
+    /* Every runner has left: later rollback failures follow the first. */
+    if (tasks->temp_orphans) {
+        XR_CHECK(hooks.temp && hooks.temp->owner, "later rollback failures follow the first");
+        xrt_host_temp_chain(&hooks.temp->owner, tasks->temp_orphans);
+        tasks->temp_orphans = NULL;
+    }
     /* The guarded result and a panic message outlive this execution, which
      * releases its immortal objects when its root and state retire. Every
      * other task has finished, so ordinary copies replace them in place. A

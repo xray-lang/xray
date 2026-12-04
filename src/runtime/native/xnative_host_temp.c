@@ -12,10 +12,14 @@
 #include "xnative_place.h"
 #include "xnative_string_backing.h"
 #include "xnative_values.h"
+#include "base/xchecks.h"
 
+/* Retries form a chain when tasks of one execution fail their rollbacks at
+ * once: the execution's receiver takes the first, the others follow it. */
 struct XrtHostTempRetry {
     XrtBillingOwner *billing;
     XrOsFileTempOwner owner;
+    XrtHostTempRetry *next;
 };
 typedef struct TempPreparation {
     XrtPlace scratch;
@@ -52,15 +56,26 @@ static void temp_retry_free(XrtHostTempRetry *retry) {
 
 XR_FUNC XrOsIoStatus xrt_host_temp_retry(XrtHostTempRetry **retained) {
     if (!retained) return XR_OS_IO_BAD_ARGUMENT;
-    XrtHostTempRetry *retry = *retained;
-    if (!retry) return XR_OS_IO_OK;
-    const XrOsIoPolicy policy = xrt_host_io_policy(retry->billing);
-    XrOsIoStatus status = xr_os_io_temp_finish(&policy, &retry->owner, false);
-    if (status == XR_OS_IO_OK) {
-        *retained = NULL;
-        temp_retry_free(retry);
+    XrOsIoStatus first = XR_OS_IO_OK;
+    XrtHostTempRetry **link = retained;
+    while (*link) {
+        XrtHostTempRetry *retry = *link;
+        const XrOsIoPolicy policy = xrt_host_io_policy(retry->billing);
+        XrOsIoStatus status = xr_os_io_temp_finish(&policy, &retry->owner, false);
+        if (status == XR_OS_IO_OK) {
+            *link = retry->next;
+            temp_retry_free(retry);
+        } else {
+            if (first == XR_OS_IO_OK) first = status;
+            link = &retry->next;
+        }
     }
-    return status;
+    return first;
+}
+XR_FUNC void xrt_host_temp_chain(XrtHostTempRetry **head, XrtHostTempRetry *more) {
+    XR_CHECK(head, "a retry chain has a head slot");
+    while (*head) head = &(*head)->next;
+    *head = more;
 }
 
 static void temp_publish(const XrtHostNullablePlaces *places, XrtHostTempRetry *retry,
