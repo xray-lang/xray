@@ -13,7 +13,7 @@
 #include "xnative_execution.h"
 #include "xnative_string_backing.h"
 #include "xir/xxir_panic.h"
-#include "xnative_task.h"
+#include "xnative_task_record.h"
 #include "xnative_host_io.h"
 #include "xnative_module_state.h"
 #include "xnative_status.h"
@@ -115,7 +115,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, XrtSynchronous
         run(context);
         completed = true;
     } else {
-        loan->tasks->native_cancel_mask = false;
+        loan->tasks->root_cancel_mask = false;
         completed = caught(context,failure);
     }
     bind_execution(NULL);
@@ -167,12 +167,12 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         step.strings = values;
         previous_values = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=step.map.count});
     }
-    bool previous_mask = step.tasks && step.tasks->native_cancel_mask;
+    bool previous_mask = xrt_single_cancel_masked(step.tasks);
     bind_execution(&step);
     bool completed = false;
     if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
     bind_execution(step.previous);
-    if (step.tasks) step.tasks->native_cancel_mask = previous_mask;
+    xrt_single_set_cancel_mask(step.tasks, previous_mask);
     if (values) (void)xrt_value_root_bind(previous_values);
     return completed;
 }
@@ -196,10 +196,10 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     loop.failure = failure;
     loop.target = &target;
     XrtSingleScheduler *tasks = loop.tasks;
-    bool previous_mask = tasks && tasks->native_cancel_mask;
+    bool previous_mask = xrt_single_cancel_masked(tasks);
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
-        if (tasks) tasks->native_cancel_mask = previous_mask;
+        xrt_single_set_cancel_mask(tasks, previous_mask);
         if (!caught(context, failure)) {
             bind_execution(loop.previous);
             xrt_execution_rethrow_take(failure);
@@ -207,7 +207,7 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     }
     body(context);
     bind_execution(loop.previous);
-    if (tasks) tasks->native_cancel_mask = previous_mask;
+    xrt_single_set_cancel_mask(tasks, previous_mask);
 }
 
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {

@@ -82,19 +82,19 @@ XRAY_API XrtSingleScheduler *xrt_native_task_scheduler(void) {
 
 XRAY_API bool xrt_native_task_cancel_masked(void) {
     XrtSingleScheduler *s = xrt_execution_tasks();
-    return s && s->native_cancel_mask;
+    return xrt_single_cancel_masked(s);
 }
 
 XRAY_API bool xrt_native_task_mask_cleanup(void) {
     XrtSingleScheduler *s = xrt_execution_tasks();
-    bool previous = s && s->native_cancel_mask;
-    if (s) s->native_cancel_mask = true;
+    bool previous = xrt_single_cancel_masked(s);
+    xrt_single_set_cancel_mask(s, true);
     return previous;
 }
 
 XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous) {
     XrtSingleScheduler *s = xrt_execution_tasks();
-    if (s) s->native_cancel_mask = previous;
+    xrt_single_set_cancel_mask(s, previous);
 }
 XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool previous) {
     xrt_native_task_restore_cleanup_mask(previous);
@@ -104,7 +104,7 @@ XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep step, bool pre
 XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     XrtTaskResult reason = {0};
-    if (!s || s->native_cancel_mask || !xrt_native_task_take_cancel(source, &reason)) return false;
+    if (!s || xrt_single_cancel_masked(s) || !xrt_native_task_take_cancel(source, &reason)) return false;
     s->current->unwinding_cancel = true;
     s->current->cancel_source = reason.source_id;
     return true;
@@ -122,7 +122,7 @@ XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
 }
 XR_FUNC void xrt_single_checkpoint(XrtSingleScheduler *s, uint32_t source) {
     XrtSingleTask *task = s ? s->current : NULL;
-    if (!task || s->native_cancel_mask || !task->cancel_requested || task->cancel_delivered) return;
+    if (!task || task->native_cancel_mask || !task->cancel_requested || task->cancel_delivered) return;
     XrtTaskResult result;
     if (xrt_native_task_take_cancel(source,&result)) xrt_native_task_check_result(result,source);
 }
@@ -397,7 +397,7 @@ XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *scope, XrtSleepFailur
 }
 
 XRAY_API XrtTaskId xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_t source) {
-    scope->enclosing_mask = scope->scheduler->native_cancel_mask;
+    scope->enclosing_mask = xrt_single_cancel_masked(scope->scheduler);
     if (!scope->closed) {
         /* leave takes its own copy. Move the pending failure out of the
          * destination first, preserving ownership even for a String panic. */
@@ -425,7 +425,7 @@ static void scope_finish_result(XrtTaskScope *scope, XrtTaskResult result, uint3
     XrtExecutionFailure failure = {0};
     bool captured = result.failure != NULL;
     bool copied = !captured || xrt_execution_failure_copy(result.failure,&failure);
-    scope->scheduler->native_cancel_mask = scope->enclosing_mask;
+    xrt_single_set_cancel_mask(scope->scheduler, scope->enclosing_mask);
     result.failure = NULL;
     if (unwinding) scope_destroy(scope,true);
     else xrt_native_scope_drop(scope);

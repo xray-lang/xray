@@ -298,8 +298,8 @@ XR_FUNC XrtManagedStatus xrt_single_poll(XrtSingleScheduler *s, XrtTaskId id, bo
     return XRT_MANAGED_OK;
 }
 
-static XrtTaskStep invoke(XrtSingleScheduler *s,XrtSingleTask *t) {
-    s->native_cancel_mask=t->step.cancel_masked;
+static XrtTaskStep invoke(XrtSingleTask *t) {
+    t->native_cancel_mask=t->step.cancel_masked;
     const int64_t *arguments=(const int64_t *)(t+1);
     if (t->cancel_requested && !t->cancel_delivered && (!t->step.resume || t->cancel_resume)) {
         t->cancel_delivered = true;
@@ -617,7 +617,7 @@ static void run_one(XrtSingleScheduler *s, XrtSingleTask *t) {
     if (s->ordinary_worker && !t->step.resume && !t->isolated_scalar) t->own_frame_root = true;
     if (t->own_frame_root) XR_CHECK(!xrt_value_frame_root_bind(&t->frame_root),
         "ordinary task steps do not nest the scheduler drive");
-    XrtTaskStep next=invoke(s,t);
+    XrtTaskStep next=invoke(t);
     if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(NULL) == &t->frame_root,
         "a task step restores its native frame binding");
     s->current=NULL;
@@ -1023,7 +1023,7 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskId id,XrtTaskResult *out,uint32_t
 XRAY_API bool xrt_native_task_await_probe(XrtTaskId id, XrtTaskResult *out, uint32_t source) {
     XrtSingleScheduler *scheduler = xrt_execution_tasks();
     bool ready = false;
-    if (scheduler && !scheduler->native_cancel_mask && xrt_native_task_take_cancel(source, out)) return true;
+    if (scheduler && !xrt_single_cancel_masked(scheduler) && xrt_native_task_take_cancel(source, out)) return true;
     check_status(xrt_single_poll(scheduler, id, &ready, out), source);
     return ready;
 }
@@ -1168,7 +1168,7 @@ static void root_body(void *context) {
             if (!step.completion_only) ready=dependency->step.result;
         }
         s->driving=true;
-        s->native_cancel_mask=step.cancel_masked;
+        s->root_cancel_mask=step.cancel_masked;
         XrtTaskStep next=step.resume(step.frame,ready);
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;

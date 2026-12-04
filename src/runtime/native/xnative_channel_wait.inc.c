@@ -352,7 +352,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtSingleScheduler
         wait_notify(notify);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
         if (parked) {
-            *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=s->native_cancel_mask};
+            *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_single_cancel_masked(s)};
             return (XrtChannelI64Result){0};
         }
         if (!channel_i64_blocked(status, outcome)) return xrt_channel_i64_outcome(sending, outcome, value, source);
@@ -415,7 +415,7 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtSingleScheduler *s
         XrtChannelWait *parked = channel_i64_park_link(s, end, sending, value, true, &why);
         if (XR_LIKELY(parked != NULL)) {
             channel_unlock(q);
-            *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=s->native_cancel_mask};
+            *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_single_cancel_masked(s)};
             return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN};
         }
     }
