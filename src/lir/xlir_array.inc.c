@@ -9,6 +9,17 @@
 static const XrLirType lir_array_elements[XR_LIR_ARRAY_FAMILY_COUNT] = {
     XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64, XR_LIR_TASK_I64, XR_LIR_TASK_UNIT, XR_LIR_TASK_STRING
 };
+XR_FUNC uint32_t xr_lir_internal_module_array_slot(const XrLirModule *module, uint32_t function,
+    const XrLirInstructionView *read) {
+    if (!read || read->op != XR_LIR_STATE_READ || read->type != XR_LIR_ARRAY) return 0;
+    uint32_t source = read->operands[0];
+    XrLirStateReference shape;
+    if (xr_lir_state_reference_view(module, (XrLirValue){module, function, source}, &shape) != XR_LIR_OK ||
+        shape.mutable || !xr_lir_array_holdable(shape.array_element)) return 0;
+    const XrLirInstructionView *reference = xr_lir_internal_value_definition(&module->functions[function - 1], source);
+    return reference && reference->op == XR_LIR_STATE_REFERENCE && reference->bits < UINT32_MAX ?
+        (uint32_t)reference->bits + 1 : 0;
+}
 XR_FUNC XrLirType xr_lir_internal_array_element_at(uint32_t family) {
     return family < XR_LIR_ARRAY_FAMILY_COUNT ? lir_array_elements[family] : XR_LIR_TYPE_INVALID;
 }

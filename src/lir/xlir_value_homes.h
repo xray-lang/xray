@@ -42,6 +42,9 @@ typedef struct XrLirValueHome {
      * nothing. Any other literal has an ordinary home that its definition
      * fills with one more reference to the same String. */
     bool literal_borrow;
+    /* A scalar Array read from this one-based immutable module slot. The
+     * result only feeds synchronous reads and never acquires an owner home. */
+    uint32_t module_array_slot;
     /* Verified single-owner MOVE chain. Every member uses the physical
      * owner of this one-based producer. The selected edges do not move it. */
     uint32_t stationary_owner;

@@ -451,6 +451,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     /* The landing formal is already where its chain lives. */
     if (v->op==XR_LIR_PARAMETER_ADOPT && c_landing(c,v->result)) return;
+    if (v->op == XR_LIR_ARRAY_DROP && c->homes->values[v->operands[0]].module_array_slot) return;
     bool forwarded_drop=(v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) && c_binding_forward_drop(c,v);
     if (!forwarded_drop && v->op!=XR_LIR_ARRAY_BORROW) c_values_ensure(c,source);
     if (v->op==XR_LIR_ARRAY_BORROW) {

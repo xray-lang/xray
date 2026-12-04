@@ -454,10 +454,19 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         }
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
-    XrtPlace place; const XrtManagedHeader *header=NULL;
-    XrtManagedStatus status=rbc_value_place(rbc_value_origin(activation,args[0]),false,0,&place);
-    if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&header);
-    if (status!=XRT_MANAGED_OK) return status;
+    const XrtManagedHeader *header = NULL;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    const XrLirValueHome *input = rbc_value_home(activation->code, args[0]);
+    if (input->module_array_slot) {
+        const XrRbcRegister *borrow = rbc_value_register(stack, activation, args[0]);
+        header = borrow ? borrow->array : NULL;
+        if (!header) return XRT_MANAGED_ARGUMENT;
+    } else {
+        XrtPlace place;
+        status = rbc_value_place(rbc_value_origin(activation,args[0]),false,0,&place);
+        if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&header);
+        if (status!=XRT_MANAGED_OK) return status;
+    }
     const XrtArrayBacking *array=(const XrtArrayBacking *)header;
     if (access.index==XR_LIR_ARRAY_OP_DISPLAY) {
         status=xrt_array_backing_display_create(activation->frame,result->temporary_first_owner,types,array,kind);

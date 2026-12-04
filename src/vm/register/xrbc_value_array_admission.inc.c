@@ -326,6 +326,12 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
+    if (rbc_value_module_array(module, code, function, array)) {
+        if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
+            return false;
+        if (a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY) return a.count == 1;
+        return a.index == XR_LIR_ARRAY_OP_GET && a.count == 2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS);
+    }
     if (xrt_value_kind_is_task_array(kind)) {
         if (!xr_rbc_module_code_owner(module)) return false;
         XrRbcRegisterKind task = kind == XRT_VALUE_ARRAY_TASK_STRING ? XR_RBC_TASK_STRING :

@@ -19,6 +19,7 @@
  */
 #include "xlir_array_hold.h"
 #include "xlir_array.h"
+#include "xlir_internal.h"
 #include "xlir_string.h"
 #include "xlir_rebuild_internal.h"
 #include "base/xchecks.h"
@@ -45,7 +46,7 @@ typedef struct {
     uint8_t *role;        /* flat instruction roles */
     uint32_t *source;     /* flat: the chain owner a round-trip instruction stands for */
     uint32_t *parent;     /* union-find over values; zero marks a non-chain value */
-    uint8_t *borrowed;    /* values that are incoming parameters */
+    uint8_t *borrowed;    /* incoming parameters and immutable module reads */
     uint8_t *uses;        /* per root: held operations or round trips exist */
     uint8_t *mutated;     /* per root: a round trip mutates the chain */
     uint8_t *implicit;    /* block parameters an edge fills itself, like an invoke result */
@@ -128,8 +129,12 @@ static XrLirStatus hold_allocate(Hold *c) {
         if (xr_lir_value_type(c->input, value, &type) != XR_LIR_OK) continue;
         if (type == XR_LIR_STRING) c->parent[v] = v, c->text[v] = 1;
         else if (type == XR_LIR_ARRAY && xr_lir_array_shape_view(c->input, value, &shape) == XR_LIR_OK &&
-            xr_lir_array_holdable(shape.element))
+            xr_lir_array_holdable(shape.element)) {
             c->parent[v] = v;
+            const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
+            c->borrowed[v] = xr_lir_internal_module_array_slot(c->input, c->function.id,
+                xr_lir_internal_value_definition(function, v)) != 0;
+        }
     }
     for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->borrowed[c->view.parameters[p]] = 1;
     return XR_LIR_OK;

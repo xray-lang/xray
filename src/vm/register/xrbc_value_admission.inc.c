@@ -103,6 +103,23 @@ static bool rbc_value_array(const XrRbcModule *module,const XrRbcValueCode *code
         (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
             home->temporary_first_owner<code->homes->frame.slot_count));
 }
+static bool rbc_value_module_array(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t value) {
+    const XrLirValueHome *home = rbc_value_home(code, value);
+    const XrtModuleLayoutSpec *state = module->state_spec;
+    if (!xr_rbc_module_code_owner(module) || !home || !home->module_array_slot || !state || !state->slots ||
+        home->module_array_slot > state->slot_count || home->owner_count || home->parameter ||
+        home->size != sizeof(XrtManagedHeader *)) return false;
+    XrRbcValueLocation location = code->locations[value];
+    if (!rbc_value_location_valid(function, location) || location.kind == XR_RBC_VALUE_AGGREGATE ||
+        (location.kind == XR_RBC_VALUE_REGISTER && rbc_register_kind(function, location.index) != XR_RBC_BITS))
+        return false;
+    XrtModuleSlotSpec slot = state->slots[home->module_array_slot - 1];
+    XrtValueKind kind = rbc_value_kind(module, code, value);
+    return !(slot.flags & XRT_MODULE_SLOT_MUTABLE) && slot.type == home->type &&
+        (kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
+         kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_U64);
+}
 static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind = rbc_value_kind(module,code,value);
@@ -1338,7 +1355,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_value_try_parse_valid(module,code,function,a,XRT_VALUE_F64,XR_POD_F64);
     case XR_RBC_VALUE_STATE_READ:
         return !a.other && rbc_value_scalar(code,function,a.source,XR_RBC_STATE_REF) &&
-            rbc_value_owner(module,code,a.result,true);
+            (rbc_value_module_array(module,code,function,a.result) || rbc_value_owner(module,code,a.result,true));
     case XR_RBC_VALUE_STATE_WRITE:
         return !a.result && rbc_value_scalar(code,function,a.source,XR_RBC_STATE_REF) &&
             rbc_value_owner(module,code,a.other,false);

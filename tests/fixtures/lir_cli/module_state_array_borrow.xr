@@ -1,0 +1,36 @@
+print(sum(0))
+const TABLE: Array<i64> = [3, 1, 4, 1]
+var changing: Array<i64> = [2]
+
+fn sum(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        total = total + TABLE[i & 3]
+    }
+    return total
+}
+
+fn shape() -> i64 {
+    return len(TABLE)
+}
+
+fn update() -> i64 {
+    var total = 0
+    for (i in 0..4) {
+        total = total + changing[0]
+        changing = [i + 10]
+    }
+    return total
+}
+
+fn exported_copy() -> Array<i64> {
+    return TABLE
+}
+
+print(sum(40))
+print(shape())
+print(update())
+var copy = exported_copy()
+copy[0] = 99
+print(copy[0])
+print(TABLE[0])
