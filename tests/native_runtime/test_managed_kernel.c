@@ -843,6 +843,15 @@ static void signed_count_publication(void) {
     CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == 0);
     atomic_store(&count, INT32_MIN);
     CHECK(!xr_signed_rc_promote(&count) && xr_signed_rc_read(&count) == INT32_MIN);
+    CHECK(!xr_signed_rc_retain_published_leaf(&count));
+    atomic_store(&count, INT32_MAX);
+    CHECK(!xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == INT32_MAX);
+    atomic_store(&count, 1);
+    CHECK(xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == -2);
+    CHECK(xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == -3);
+    atomic_store(&count, 1 - INT32_MAX);
+    CHECK(xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == -INT32_MAX);
+    CHECK(!xr_signed_rc_retain_published_leaf(&count) && xr_signed_rc_read(&count) == -INT32_MAX);
 }
 
 static void managed_graph_publication(void) {
