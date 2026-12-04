@@ -10,7 +10,7 @@
 #include "xnative_managed_root.h"
 
 struct XrtBlockingPool;
-struct XrtSingleTask;
+struct XrtTaskDispatch;
 
 typedef enum XrtBlockingPolicy {
     XRT_BLOCKING_HOST,
@@ -22,14 +22,13 @@ typedef enum XrtBlockingPolicy {
  * suspended activation or returns it through a different C stack. */
 typedef struct XrtBlockingCall {
     struct XrtBlockingPool *pool;
-    struct XrtSingleTask *task;
+    struct XrtTaskDispatch *dispatch;
     struct XrtBlockingCall *next;
     struct XrtBlockingCall **link;
     const char *operation;
     XrtBlockingPolicy policy;
     uint32_t source_id;
     XrtManagedStrand strand;
-    uint64_t ordinary_worker;
     bool root_cancel_mask, driving;
 } XrtBlockingCall;
 

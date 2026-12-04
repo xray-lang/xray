@@ -27,7 +27,8 @@ static void timeout_drop(void *context) {
 static void timeout_cancel_worker(XrtTaskTimeout *wait, XrtTaskId worker) {
     if (!worker) return;
     XrtSingleScheduler *s = wait->scheduler;
-    if (!s->current || s->current->id != worker)
+    const XrtSingleTask *t = xrt_task_current(s);
+    if (!t || t->id != worker)
         XR_CHECK(xrt_single_cancel(s,worker,wait->source) == XRT_MANAGED_OK, "the timeout owns its contender");
     XR_CHECK(release_owner(s,worker) == XRT_MANAGED_OK, "the timeout releases its contender once");
 }

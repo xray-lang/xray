@@ -34,7 +34,7 @@ XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
     XrtSingleScheduler *s = xrt_execution_tasks();
     uint64_t thread = xr_thread_current_id();
     XR_CHECK(loop && loop->post && loop->quit && s && thread && !blocking_host_callback &&
-        xrt_execution_root_driver(s) && !s->current && !s->disposing &&
+        xrt_execution_root_driver(s) && !xrt_task_current(s) && !s->disposing &&
         (!s->main_thread || s->main_thread == thread), "the execution driver installs the host loop");
     XrtBlockingPool *pool = s->blocking_pool ? s->blocking_pool : blocking_prepare(s,true);
     if (!pool) xrt_native_managed_failure(XRT_MANAGED_OOM,0);
@@ -123,8 +123,13 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
 
     XrtMainDrain drain = {s,host,xr_time_monotonic_ns(),budget_ns};
     XrtExecutionFailure failure = {0};
+    XrtTaskDispatch dispatch = {.scheduler=s};
+    XrtTaskDispatch *previous_dispatch = xrt_task_dispatch;
+    xrt_task_dispatch = &dispatch;
     if (!host->failure.pending && !xrt_execution_task_guard(main_host_drive,&drain,&failure))
         main_park_failure(&host->failure,&failure);
+    XR_CHECK(!dispatch.task,"the host drain retires its last task activation");
+    xrt_task_dispatch = previous_dispatch;
     s->driving = false;
     blocking_clear_turn_frames(s);
 
@@ -133,7 +138,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
     bool remains = completed && s->main_first;
     /* The drain already retired its frame chain. There is no stopped turn
      * to register when handing the lease back to the foreign loop. */
-    XR_CHECK(pool->owner == s->main_thread && !s->current,"the completed host turn owns the lease");
+    XR_CHECK(pool->owner == s->main_thread && !xrt_task_current(s),"the completed host turn owns the lease");
     pool->owner = 0;
     s->root_cancel_mask = false;
     host->draining = false;

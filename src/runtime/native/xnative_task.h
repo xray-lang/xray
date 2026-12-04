@@ -12,6 +12,26 @@
 
 typedef struct XrtSingleTask XrtSingleTask;
 typedef struct XrtTaskBinding XrtTaskBinding;
+/* A driving thread supplies this activation across task entries and recovery.
+ * The execution's queues may outlive a dispatch or move to a different worker. */
+typedef struct XrtTaskDispatch {
+    XrtSingleScheduler *scheduler;
+    XrtSingleTask *task;
+    uint64_t ordinary_worker;
+} XrtTaskDispatch;
+XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
+static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtSingleScheduler *s) {
+    XrtTaskDispatch *dispatch = xrt_task_dispatch;
+    return dispatch && dispatch->scheduler == s ? dispatch : NULL;
+}
+static inline XrtSingleTask *xrt_task_current(const XrtSingleScheduler *s) {
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    return dispatch ? dispatch->task : NULL;
+}
+static inline uint64_t xrt_task_dispatch_worker(const XrtSingleScheduler *s) {
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    return dispatch ? dispatch->ordinary_worker : 0;
+}
 typedef struct XrtBlockingLimits {
     unsigned initial, increment, maximum;
     uint64_t stalled_ns, exhausted_ns;
@@ -28,7 +48,7 @@ struct XrtSingleScheduler {
     XrtTimerClock timer_clock;
     XrtSingleTask **buckets;
     size_t capacity, live;
-    XrtSingleTask *first, *last, *unobserved, *current;
+    XrtSingleTask *first, *last, *unobserved;
     XrtSingleTask *main_first, *main_last;
     XrtSingleTask *peer_first, *peer_last;
     XrtTaskScope *scopes;
@@ -43,7 +63,7 @@ struct XrtSingleScheduler {
     XrtManagedStatus fault;
     uint32_t last_id, root_epoch;
     uint64_t suspensions;
-    uint64_t main_thread, ordinary_worker;
+    uint64_t main_thread;
     bool driving, disposing, root_cancel_mask, root_woken;
     bool exit_on_blocking_exhaustion;
     uint8_t requested_workers;
