@@ -50,6 +50,7 @@ _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
 
 static XrtManagedStatus multi_prepare(XrtScheduler *);
 static void multi_ready(XrtScheduler *, XrtTask *);
+static void multi_submit(XrtScheduler *, XrtTask *);
 static void multi_count_suspension(XrtScheduler *);
 /* A scheduler gets its billing owner and its runtime on first use; an
  * execution creates the runtime before its root runs. */
@@ -120,7 +121,9 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
     return t ? t->affinity_main || t->root_continuation : xrt_execution_root_driver(s);
 }
 
-static XrtManagedStatus submit_locked(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
+/* Creates and queues the record; the caller holds the scheduler lock for a
+ * promise, a scoped or a main child. */
+static XrtManagedStatus submit_record(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
     XrtTaskHandle *, TaskRoute, uint64_t, XrtTaskScope *);
 /* A scoped child is its scope's member from birth: no runner can claim it,
  * or finish it unwatched, before the scope watches it. */
@@ -143,13 +146,20 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     }
     XrtManagedStatus status=prepare(s);
     if (status!=XRT_MANAGED_OK) return status;
+    /* An ordinary child needs no scheduler lock: its record, number, live
+     * shard, bindings and run queue each have their own. A scoped or main
+     * child, a promise, and every submission while tracing take the lock. */
+#if !XR_SCHEDULER_TRACE
+    bool event = !start.worker && !start.leaf && !start.native && !start.owned;
+    if (!scope && !main_thread && !event) return submit_record(s,start,arguments,count,empty,route,0,NULL);
+#endif
     xrt_sched_lock(s);
     status = scope && !scope_admits(s,scope) ? XRT_MANAGED_ARGUMENT :
-        submit_locked(s,start,arguments,count,empty,route,main_thread,scope);
+        submit_record(s,start,arguments,count,empty,route,main_thread,scope);
     xrt_sched_unlock(s);
     return status;
 }
-static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const int64_t *arguments,
+static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const int64_t *arguments,
     uint32_t count, XrtTaskHandle *empty, TaskRoute route, uint64_t main_thread, XrtTaskScope *scope) {
     XrtManagedStatus status;
     size_t bytes=sizeof(XrtTask)+(size_t)count*sizeof(int64_t);
@@ -159,7 +169,8 @@ static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const in
         xrt_managed_metadata_allocate(s->billing, bytes, &block);
     if (status!=XRT_MANAGED_OK) return status;
     XrtTask *t=block;
-    *t=(XrtTask){.scheduler=s,.id=++s->last_id,.owners=1,.refs=2,.start=start,.argument_count=count,
+    *t=(XrtTask){.scheduler=s,.id=atomic_fetch_add_explicit(&s->last_id,1u,memory_order_relaxed)+1u,
+        .owners=1,.refs=2,.start=start,.argument_count=count,
         .private_event=event,.isolated_scalar=route==TASK_ROUTE_SCALAR,.affinity_main=route==TASK_ROUTE_MAIN,
         .parallel_atomic=route==TASK_ROUTE_ATOMIC};
     if (main_thread) s->main_thread = main_thread;
@@ -170,12 +181,12 @@ static XrtManagedStatus submit_locked(XrtScheduler *s, TaskStart start, const in
     if (t->id == 1) scheduler_trace_prepare(s);
     if (!event) scheduler_trace_submit(s, t);
 #endif
+    *empty=t;
     if (event) t->state=TASK_PROMISE;
     else {
         if (scope) scope_admit(s,scope,t);
-        xrt_sched_enqueue(s,t);
+        multi_submit(s,t);
     }
-    *empty=t;
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *s, XrtTaskEntry worker, void *context,
