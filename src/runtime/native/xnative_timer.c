@@ -19,7 +19,7 @@ struct XrtTimerWheel {
     XrtTimerEntry *slots[LEVELS * WIDTH];
     uint64_t occupied[LEVELS][WORDS], groups[LEVELS];
     uint64_t cursor, last_ns;
-    /* Changed under the scheduler lock; xrt_single_timer_armed reads it
+    /* Changed under the scheduler lock; xrt_sched_timer_armed reads it
      * without. */
     _Atomic(unsigned) count;
     int draining;
@@ -100,20 +100,20 @@ static void deliver(XrtTimerWheel *wheel, XrtTimerEntry *entry, XrtTimerEvent ev
     notify(context, event);
 }
 
-static uint64_t clock_read(XrtSingleScheduler *s) {
+static uint64_t clock_read(XrtScheduler *s) {
     return s->timer_clock.read_ns ? s->timer_clock.read_ns(s->timer_clock.context) : xr_time_monotonic_ns();
 }
 static bool good_time(uint64_t now, uint64_t previous) {
     return now && now <= INT64_MAX && now >= previous;
 }
 
-XR_FUNC XrtManagedStatus xrt_single_timer_clock(XrtSingleScheduler *s, XrtTimerClock clock) {
+XR_FUNC XrtManagedStatus xrt_sched_timer_clock(XrtScheduler *s, XrtTimerClock clock) {
     if (!s || s->timers || s->disposing || !clock.read_ns || !clock.sleep_ns) return XRT_MANAGED_ARGUMENT;
     s->timer_clock = clock;
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_single_timer_arm(XrtSingleScheduler *s, XrtTimerEntry *entry,
+XR_FUNC XrtManagedStatus xrt_sched_timer_arm(XrtScheduler *s, XrtTimerEntry *entry,
     int64_t ms, XrtTimerNotify notify, void *context, uint64_t *generation) {
     if (!s || s->disposing || !s->values || !entry || entry->wheel || !notify || !generation)
         return XRT_MANAGED_ARGUMENT;
@@ -145,7 +145,7 @@ XR_FUNC XrtManagedStatus xrt_single_timer_arm(XrtSingleScheduler *s, XrtTimerEnt
     insert(wheel, entry); ++wheel->count;
     return XRT_MANAGED_OK;
 }
-XR_FUNC void xrt_single_timer_refresh(XrtSingleScheduler *s, XrtTimerEntry *entry) {
+XR_FUNC void xrt_sched_timer_refresh(XrtScheduler *s, XrtTimerEntry *entry) {
     if (!s || !entry || !entry->wheel || entry->wheel != s->timers) return;
     XrtTimerWheel *wheel = entry->wheel;
     uint64_t now = clock_read(s);
@@ -157,31 +157,31 @@ XR_FUNC void xrt_single_timer_refresh(XrtSingleScheduler *s, XrtTimerEntry *entr
     }
 }
 
-XR_FUNC bool xrt_single_timer_cancel(XrtTimerEntry *entry, uint64_t generation) {
+XR_FUNC bool xrt_sched_timer_cancel(XrtTimerEntry *entry, uint64_t generation) {
     if (!entry || !entry->wheel || entry->generation != generation) return false;
     XrtTimerWheel *wheel = entry->wheel;
     unlink_entry(wheel, entry); --wheel->count;
     entry->wheel = NULL; entry->notify = NULL; entry->context = NULL;
     return true;
 }
-XR_FUNC bool xrt_single_timer_pending(const XrtSingleScheduler *s) {
+XR_FUNC bool xrt_sched_timer_pending(const XrtScheduler *s) {
     return s && s->timers && s->timers->count;
 }
 
-XR_FUNC bool xrt_single_timer_armed(const XrtSingleScheduler *s) {
+XR_FUNC bool xrt_sched_timer_armed(const XrtScheduler *s) {
     const XrtTimerWheel *wheel = atomic_load_explicit(&s->timers, memory_order_acquire);
     return wheel && atomic_load_explicit(&wheel->count, memory_order_relaxed);
 }
 
-XR_FUNC uint64_t xrt_single_timer_next_system_wake(const XrtSingleScheduler *s, uint64_t now) {
-    if (!xrt_single_timer_pending(s) || s->timer_clock.read_ns || !good_time(now,s->timers->last_ns))
+XR_FUNC uint64_t xrt_sched_timer_next_system_wake(const XrtScheduler *s, uint64_t now) {
+    if (!xrt_sched_timer_pending(s) || s->timer_clock.read_ns || !good_time(now,s->timers->last_ns))
         return 0;
     uint64_t tick = next_tick(s->timers);
     return tick <= UINT64_MAX / TICK_NS ? tick * TICK_NS : 0;
 }
 
-XR_FUNC bool xrt_single_timer_due(XrtSingleScheduler *s) {
-    if (!xrt_single_timer_pending(s)) return false;
+XR_FUNC bool xrt_sched_timer_due(XrtScheduler *s) {
+    if (!xrt_sched_timer_pending(s)) return false;
     const XrtTimerWheel *wheel = s->timers;
     uint64_t now = clock_read(s);
     if (!good_time(now,wheel->last_ns)) return true;
@@ -199,8 +199,8 @@ static void finish_all(XrtTimerWheel *wheel, XrtTimerEvent event) {
     wheel->draining = -1;
 }
 
-XR_FUNC void xrt_single_timer_step(XrtSingleScheduler *s, bool idle) {
-    if (!xrt_single_timer_pending(s)) return;
+XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
+    if (!xrt_sched_timer_pending(s)) return;
     XrtTimerWheel *wheel = s->timers;
     uint64_t now = clock_read(s);
     if (!good_time(now, wheel->last_ns)) { finish_all(wheel, XRT_TIMER_CLOCK_FAILED); return; }
@@ -235,7 +235,7 @@ XR_FUNC void xrt_single_timer_step(XrtSingleScheduler *s, bool idle) {
         --wheel->draining;
     }
 }
-XR_FUNC void xrt_single_timer_dispose(XrtSingleScheduler *s) {
+XR_FUNC void xrt_sched_timer_dispose(XrtScheduler *s) {
     if (!s || !s->timers) return;
     finish_all(s->timers, XRT_TIMER_SHUTDOWN);
     xrt_managed_metadata_free(s->billing, s->timers, sizeof(*s->timers));

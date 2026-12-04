@@ -53,9 +53,9 @@ typedef struct XrtMultiQueue {
     /* Holder only: slot tasks taken in a row, and the head as last read.
      * Thieves only advance the head, so a stale copy understates room. */
     uint32_t slot_runs, head_seen;
-    XrtSingleTask *_Atomic slot;
+    XrtTask *_Atomic slot;
     uint8_t tail_line[108];
-    XrtSingleTask *_Atomic ring[MULTI_QUEUE_SLOTS];
+    XrtTask *_Atomic ring[MULTI_QUEUE_SLOTS];
 } XrtMultiQueue;
 
 typedef struct XrtMultiProc {
@@ -66,7 +66,7 @@ typedef struct XrtMultiProc {
 typedef struct XrtMultiWorker {
     xr_thread_t thread;
     struct XrtMultiWorker *next;
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     /* Changed only by this worker's thread, except that the monitor gives
      * away the processor of a call it retakes; the worker then drops it. */
     XrtMultiProc *proc;
@@ -123,7 +123,7 @@ struct XrtMultiRuntime {
     xr_mutex_t serial;
     XrtExecutionLoan loan;
     XrtMultiWorker *workers;
-    const XrtSingleTask *main_until;
+    const XrtTask *main_until;
     XrtExecutionFailure failure;
     unsigned started, spares, spare_wakes, thread_cap;
     bool failed, monitor_started;
@@ -182,13 +182,13 @@ XR_FUNC bool xrt_multi_lock_held(const XrtMultiRuntime *m) {
     return m && atomic_load_explicit(&m->owner, memory_order_relaxed) == xr_thread_current_id();
 }
 
-XR_FUNC uint32_t xrt_single_lock_depth(const XrtSingleScheduler *s) {
+XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
     const XrtMultiRuntime *m = s ? s->multi : NULL;
     return xrt_multi_lock_held(m) ? m->depth : 0;
 }
 
 /* Called only at a failure landing on the thread that unwound. */
-XR_FUNC void xrt_single_lock_unwind(XrtSingleScheduler *s, uint32_t depth) {
+XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *s, uint32_t depth) {
     XrtMultiRuntime *m = s ? s->multi : NULL;
     if (!xrt_multi_lock_held(m)) {
         XR_CHECK(!depth, "a landing never loses the scheduler hold it entered with");
@@ -264,7 +264,7 @@ static bool queue_empty(XrtMultiQueue *q) {
 }
 
 /* Holder only. Fails when the ring is full. */
-static bool queue_push(XrtMultiQueue *q, XrtSingleTask *t) {
+static bool queue_push(XrtMultiQueue *q, XrtTask *t) {
     uint32_t tail = atomic_load_explicit(&q->tail, memory_order_relaxed);
     if (tail - q->head_seen >= MULTI_QUEUE_SLOTS) {
         q->head_seen = atomic_load_explicit(&q->head, memory_order_acquire);
@@ -275,16 +275,16 @@ static bool queue_push(XrtMultiQueue *q, XrtSingleTask *t) {
     return true;
 }
 
-static void multi_share(XrtSingleScheduler *, XrtSingleTask *);
+static void multi_share(XrtScheduler *, XrtTask *);
 
 /* Holder only: moves the older half of a full ring and t to the shared
  * queue. Fails when thieves made room meanwhile. */
-static bool queue_overflow(XrtSingleScheduler *s, XrtMultiQueue *q, XrtSingleTask *t) {
+static bool queue_overflow(XrtScheduler *s, XrtMultiQueue *q, XrtTask *t) {
     uint32_t head = atomic_load_explicit(&q->head, memory_order_acquire);
     uint32_t tail = atomic_load_explicit(&q->tail, memory_order_relaxed);
     uint32_t n = (tail - head) / 2u;
     if (n != MULTI_QUEUE_SLOTS / 2) return false;
-    XrtSingleTask *batch[MULTI_QUEUE_SLOTS / 2];
+    XrtTask *batch[MULTI_QUEUE_SLOTS / 2];
     for (uint32_t i = 0; i < n; ++i)
         batch[i] = atomic_load_explicit(&q->ring[(head + i) % MULTI_QUEUE_SLOTS], memory_order_relaxed);
     if (!atomic_compare_exchange_strong_explicit(&q->head, &head, head + n, memory_order_acq_rel,
@@ -298,7 +298,7 @@ static bool queue_overflow(XrtSingleScheduler *s, XrtMultiQueue *q, XrtSingleTas
 
 /* Holder only. A task put in the slot runs next; the one it displaces goes
  * to the back of the ring. */
-static void queue_put(XrtSingleScheduler *s, XrtMultiQueue *q, XrtSingleTask *t, bool slot) {
+static void queue_put(XrtScheduler *s, XrtMultiQueue *q, XrtTask *t, bool slot) {
     if (slot) {
         t = atomic_exchange_explicit(&q->slot, t, memory_order_acq_rel);
         if (!t) return;
@@ -306,8 +306,8 @@ static void queue_put(XrtSingleScheduler *s, XrtMultiQueue *q, XrtSingleTask *t,
     while (!queue_push(q, t) && !queue_overflow(s, q, t)) {}
 }
 
-static XrtSingleTask *queue_take_slot(XrtMultiQueue *q) {
-    XrtSingleTask *t = atomic_load_explicit(&q->slot, memory_order_relaxed);
+static XrtTask *queue_take_slot(XrtMultiQueue *q) {
+    XrtTask *t = atomic_load_explicit(&q->slot, memory_order_relaxed);
     if (t && atomic_compare_exchange_strong_explicit(&q->slot, &t, NULL, memory_order_acquire,
             memory_order_relaxed)) return t;
     return NULL;
@@ -315,8 +315,8 @@ static XrtSingleTask *queue_take_slot(XrtMultiQueue *q) {
 
 /* Holder only. The slot comes first unless it has run often enough in a
  * row while the ring waits. */
-static XrtSingleTask *queue_get(XrtMultiQueue *q) {
-    XrtSingleTask *t = NULL;
+static XrtTask *queue_get(XrtMultiQueue *q) {
+    XrtTask *t = NULL;
     if (q->slot_runs < MULTI_SLOT_RUNS && (t = queue_take_slot(q))) {
         ++q->slot_runs;
         return t;
@@ -338,7 +338,7 @@ static XrtSingleTask *queue_get(XrtMultiQueue *q) {
 
 /* Takes half of another runner's ring, or its slot when the ring is empty
  * and slot is set. */
-static uint32_t queue_grab(XrtMultiQueue *q, XrtSingleTask **batch, bool slot) {
+static uint32_t queue_grab(XrtMultiQueue *q, XrtTask **batch, bool slot) {
     for (;;) {
         uint32_t head = atomic_load_explicit(&q->head, memory_order_acquire);
         uint32_t tail = atomic_load_explicit(&q->tail, memory_order_acquire);
@@ -346,7 +346,7 @@ static uint32_t queue_grab(XrtMultiQueue *q, XrtSingleTask **batch, bool slot) {
         n -= n / 2u;
         if (!n) {
             if (!slot) return 0;
-            XrtSingleTask *t = atomic_load_explicit(&q->slot, memory_order_acquire);
+            XrtTask *t = atomic_load_explicit(&q->slot, memory_order_acquire);
             if (!t) return 0;
             /* The holder gets a grace period to run its slot; the wait ends
              * early once the task moves or the ring fills. */
@@ -372,10 +372,10 @@ static uint32_t queue_grab(XrtMultiQueue *q, XrtSingleTask **batch, bool slot) {
 /* ---- the runtime --------------------------------------------------- */
 
 /* A pending timer bounds every idle wait. A fake clock has no system wake. */
-static uint64_t multi_timer_wait_ns(XrtSingleScheduler *s) {
-    if (!xrt_single_timer_pending(s)) return 0;
+static uint64_t multi_timer_wait_ns(XrtScheduler *s) {
+    if (!xrt_sched_timer_pending(s)) return 0;
     uint64_t now = xr_time_monotonic_ns();
-    uint64_t wake = xrt_single_timer_next_system_wake(s, now);
+    uint64_t wake = xrt_sched_timer_next_system_wake(s, now);
     if (!wake) return MULTI_TIMER_POLL_NS;
     return wake > now ? wake - now : 1;
 }
@@ -385,7 +385,7 @@ static void multi_wake_main(XrtMultiRuntime *m) {
     else if (m->main_waiting) multi_signal(m, &m->main, false);
 }
 
-static void multi_finished(XrtSingleScheduler *s, const XrtSingleTask *t) {
+static void multi_finished(XrtScheduler *s, const XrtTask *t) {
     XrtMultiRuntime *m = s->multi;
     if (m->main_until == t) multi_wake_main(m);
 }
@@ -397,7 +397,7 @@ static XrtMultiQueue *multi_queue_at(XrtMultiRuntime *m, unsigned at) {
 /* The queue of the runner on this thread: its processor's, or the root's
  * on the entry thread. Elsewhere, and on a worker without a processor,
  * there is none. */
-static XrtMultiQueue *multi_own_queue(XrtSingleScheduler *s) {
+static XrtMultiQueue *multi_own_queue(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiWorker *self = multi_self;
     if (self) return self->scheduler == s && self->proc ? &self->proc->queue : NULL;
@@ -406,7 +406,7 @@ static XrtMultiQueue *multi_own_queue(XrtSingleScheduler *s) {
 
 /* Work that another runner should come for: rings and the shared queue. A
  * slot belongs to its holder, who runs it next. */
-static bool multi_work_visible(XrtSingleScheduler *s) {
+static bool multi_work_visible(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return true;
     for (unsigned at = 0; at <= m->proc_count; ++at)
@@ -414,7 +414,7 @@ static bool multi_work_visible(XrtSingleScheduler *s) {
     return false;
 }
 
-static bool multi_queues_empty(XrtSingleScheduler *s) {
+static bool multi_queues_empty(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return false;
     for (unsigned at = 0; at <= m->proc_count; ++at)
@@ -422,7 +422,7 @@ static bool multi_queues_empty(XrtSingleScheduler *s) {
     return true;
 }
 
-static void multi_share(XrtSingleScheduler *s, XrtSingleTask *t) {
+static void multi_share(XrtScheduler *s, XrtTask *t) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "the shared queue changes under the scheduler lock");
     t->next = NULL;
@@ -433,9 +433,9 @@ static void multi_share(XrtSingleScheduler *s, XrtSingleTask *t) {
         memory_order_release);
 }
 
-static XrtSingleTask *multi_unshare(XrtSingleScheduler *s) {
+static XrtTask *multi_unshare(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
-    XrtSingleTask *t = s->first;
+    XrtTask *t = s->first;
     s->first = t->next;
     if (!s->first) s->last = NULL;
     t->next = NULL;
@@ -446,7 +446,7 @@ static XrtSingleTask *multi_unshare(XrtSingleScheduler *s) {
 
 /* Under the lock: one shared task to run now and a fair share more for the
  * caller's own ring. */
-static XrtSingleTask *multi_take_shared(XrtSingleScheduler *s, XrtMultiQueue *q) {
+static XrtTask *multi_take_shared(XrtScheduler *s, XrtMultiQueue *q) {
     XrtMultiRuntime *m = s->multi;
     unsigned n = atomic_load_explicit(&m->shared, memory_order_relaxed);
     if (!n) return NULL;
@@ -457,7 +457,7 @@ static XrtSingleTask *multi_take_shared(XrtSingleScheduler *s, XrtMultiQueue *q)
     uint32_t used = atomic_load_explicit(&q->tail, memory_order_relaxed) -
         atomic_load_explicit(&q->head, memory_order_acquire);
     if (take > MULTI_QUEUE_SLOTS - used + 1u) take = MULTI_QUEUE_SLOTS - used + 1u;
-    XrtSingleTask *t = multi_unshare(s);
+    XrtTask *t = multi_unshare(s);
     /* A task leaves the shared list before a thief can see it in the ring:
      * its link shares storage with its completion order. */
     for (unsigned i = 1; i < take; ++i)
@@ -487,7 +487,7 @@ static XrtMultiProc *multi_acquire_proc(XrtMultiRuntime *m) {
 /* Under the lock: a thread for a processor nobody holds, a parked spare's
  * or a new one. The new thread cannot claim anything before the caller
  * releases the lock. */
-static bool multi_start_proc(XrtSingleScheduler *s) {
+static bool multi_start_proc(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     if (!m->free_procs || atomic_load_explicit(&m->closing, memory_order_relaxed) || m->failed) return false;
     if (m->spares > m->spare_wakes) {
@@ -537,7 +537,7 @@ static bool multi_wake_idle(XrtMultiRuntime *m) {
 
 /* After new work becomes visible: wake one runner unless one is already
  * looking. A worker woken here comes up spinning. */
-static void multi_wakep(XrtSingleScheduler *s) {
+static void multi_wakep(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     atomic_thread_fence(memory_order_seq_cst);
     if (atomic_load_explicit(&m->spinning, memory_order_relaxed)) return;
@@ -554,26 +554,26 @@ static void multi_wakep(XrtSingleScheduler *s) {
     xrt_multi_unlock(m);
 }
 
-static void multi_halt_update(XrtSingleScheduler *s) {
+static void multi_halt_update(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     bool halt = m->failed || s->unobserved;
     atomic_store_explicit(&m->halt, halt, memory_order_release);
     if (!halt && multi_work_visible(s)) multi_wakep(s);
 }
 
-static bool multi_halted(const XrtSingleScheduler *s) {
+static bool multi_halted(const XrtScheduler *s) {
     return atomic_load_explicit(&s->multi->halt, memory_order_acquire);
 }
 
 /* Wakes the root for its own wakeup or an unobserved panic. */
-XR_FUNC void xrt_multi_wake_root(XrtSingleScheduler *s) {
+XR_FUNC void xrt_multi_wake_root(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "the root is woken under the scheduler lock");
     multi_halt_update(s);
     multi_wake_main(m);
 }
 
-XR_FUNC void xrt_multi_enqueue(XrtSingleScheduler *s, XrtSingleTask *t, bool next) {
+XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
     XrtMultiRuntime *m = s->multi;
     XR_DCHECK(xrt_multi_lock_held(m), "a ready task is published under the scheduler lock");
     t->state = TASK_QUEUED;
@@ -607,7 +607,7 @@ XR_FUNC void xrt_multi_enqueue(XrtSingleScheduler *s, XrtSingleTask *t, bool nex
         multi_signal(m, &m->monitor, false);
 }
 
-static XrtManagedStatus multi_prepare(XrtSingleScheduler *s) {
+static XrtManagedStatus multi_prepare(XrtScheduler *s) {
     if (s->multi) return XRT_MANAGED_OK;
     XR_CHECK(s->requested_workers >= 2 && xrt_execution_tasks() == s,
         "a MULTI runtime starts on a thread bound to its execution");
@@ -669,7 +669,7 @@ static void multi_acquire_serial(XrtMultiRuntime *m) {
 
 /* The root of a serialized execution runs guest code under the serial turn
  * and gives it up only while it waits. */
-XR_FUNC void xrt_single_serialize_tasks(XrtSingleScheduler *s) {
+XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *s) {
     if (!s) return;
     s->serial_tasks = true;
     if (s->multi && !multi_serial_held) multi_acquire_serial(s->multi);
@@ -677,13 +677,13 @@ XR_FUNC void xrt_single_serialize_tasks(XrtSingleScheduler *s) {
 
 /* The execution's worker count is fixed here, before its root runs: every
  * later operation follows the MULTI path exactly when the runtime exists. */
-XR_FUNC XrtManagedStatus xrt_single_start(XrtSingleScheduler *s) {
+XR_FUNC XrtManagedStatus xrt_sched_start(XrtScheduler *s) {
     return s && s->requested_workers >= 2 ? multi_prepare(s) : XRT_MANAGED_OK;
 }
 
 /* Settle a failed step. The failure left guest code, so neither lock is held
  * unless a runtime operation unwound through one, which is a defect. */
-static bool multi_task_caught(XrtSingleScheduler *s, XrtExecutionFailure *failure) {
+static bool multi_task_caught(XrtScheduler *s, XrtExecutionFailure *failure) {
     XrtMultiRuntime *m = s->multi;
     XR_CHECK(!xrt_multi_lock_held(m), "a failure never unwinds through the scheduler lock");
     multi_release_serial(m);
@@ -693,15 +693,15 @@ static bool multi_task_caught(XrtSingleScheduler *s, XrtExecutionFailure *failur
     return caught;
 }
 
-static bool scheduler_task_caught(XrtSingleScheduler *s, XrtExecutionFailure *failure) {
+static bool scheduler_task_caught(XrtScheduler *s, XrtExecutionFailure *failure) {
     return s->multi ? multi_task_caught(s, failure) : task_caught(s, failure);
 }
 
-static bool multi_claimable(const XrtSingleScheduler *s) {
+static bool multi_claimable(const XrtScheduler *s) {
     return s->fault == XRT_MANAGED_OK && !atomic_load_explicit(&s->multi->halt, memory_order_acquire);
 }
 
-static void multi_run(XrtSingleScheduler *s, XrtSingleTask *t) {
+static void multi_run(XrtScheduler *s, XrtTask *t) {
     t->state = TASK_RUNNING;
     atomic_store_explicit(&t->started, true, memory_order_relaxed);
     run_one(s, t);
@@ -718,7 +718,7 @@ static uint32_t multi_random(XrtMultiWorker *self) {
 
 /* Steals into the worker's empty ring from the other runners, the root
  * included, in random order. Slots are fair game only in the last round. */
-static XrtSingleTask *multi_steal(XrtSingleScheduler *s, XrtMultiWorker *self) {
+static XrtTask *multi_steal(XrtScheduler *s, XrtMultiWorker *self) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiQueue *own = &self->proc->queue;
     unsigned count = m->proc_count + 1u;
@@ -728,7 +728,7 @@ static XrtSingleTask *multi_steal(XrtSingleScheduler *s, XrtMultiWorker *self) {
         for (unsigned i = 0; i < count; ++i) {
             XrtMultiQueue *victim = multi_queue_at(m, (start + i) % count);
             if (victim == own) continue;
-            XrtSingleTask *batch[MULTI_QUEUE_SLOTS / 2];
+            XrtTask *batch[MULTI_QUEUE_SLOTS / 2];
             uint32_t n = queue_grab(victim, batch, slots);
             if (!n) continue;
             for (uint32_t k = 1; k < n; ++k)
@@ -741,7 +741,7 @@ static XrtSingleTask *multi_steal(XrtSingleScheduler *s, XrtMultiWorker *self) {
 
 /* A spinner that finds work stops spinning; the last one hands the search
  * on, in case more work waits. */
-static XrtSingleTask *multi_found(XrtSingleScheduler *s, XrtMultiWorker *self, XrtSingleTask *t) {
+static XrtTask *multi_found(XrtScheduler *s, XrtMultiWorker *self, XrtTask *t) {
     if (self->spinning) {
         self->spinning = false;
         if (atomic_fetch_sub_explicit(&s->multi->spinning, 1u, memory_order_seq_cst) == 1u) multi_wakep(s);
@@ -751,24 +751,24 @@ static XrtSingleTask *multi_found(XrtSingleScheduler *s, XrtMultiWorker *self, X
 
 /* Due timers, then shared work, under the lock. A timer that fires here
  * wakes its task into this runner's own queue, so look there too. */
-static XrtSingleTask *multi_shared_turn(XrtSingleScheduler *s, XrtMultiQueue *own) {
+static XrtTask *multi_shared_turn(XrtScheduler *s, XrtMultiQueue *own) {
     XrtMultiRuntime *m = s->multi;
-    if (!atomic_load_explicit(&m->shared, memory_order_acquire) && !xrt_single_timer_armed(s)) return NULL;
+    if (!atomic_load_explicit(&m->shared, memory_order_acquire) && !xrt_sched_timer_armed(s)) return NULL;
     xrt_multi_lock(m);
-    if (multi_claimable(s) && xrt_single_timer_due(s)) xrt_single_timer_step(s, false);
-    XrtSingleTask *t = multi_claimable(s) ? multi_take_shared(s, own) : NULL;
+    if (multi_claimable(s) && xrt_sched_timer_due(s)) xrt_sched_timer_step(s, false);
+    XrtTask *t = multi_claimable(s) ? multi_take_shared(s, own) : NULL;
     xrt_multi_unlock(m);
     return t ? t : queue_get(own);
 }
 
-static XrtSingleTask *multi_find(XrtSingleScheduler *s, XrtMultiWorker *self) {
+static XrtTask *multi_find(XrtScheduler *s, XrtMultiWorker *self) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiQueue *own = &self->proc->queue;
     if (!(++self->turn % MULTI_SHARED_TURNS)) {
-        XrtSingleTask *t = multi_shared_turn(s, own);
+        XrtTask *t = multi_shared_turn(s, own);
         if (t) return multi_found(s, self, t);
     }
-    XrtSingleTask *t = queue_get(own);
+    XrtTask *t = queue_get(own);
     if (t) return multi_found(s, self, t);
     if ((t = multi_shared_turn(s, own))) return multi_found(s, self, t);
     /* At most half the busy workers look for work at once. */
@@ -793,17 +793,17 @@ static XrtSingleTask *multi_find(XrtSingleScheduler *s, XrtMultiWorker *self) {
     }
 }
 
-static bool multi_quiescent(XrtSingleScheduler *);
+static bool multi_quiescent(XrtScheduler *);
 
 /* Sleeps holding the processor until a producer wakes this worker, a timer
  * falls due or the execution closes. */
-static void multi_sleep(XrtSingleScheduler *s, XrtMultiWorker *self) {
+static void multi_sleep(XrtScheduler *s, XrtMultiWorker *self) {
     XrtMultiRuntime *m = s->multi;
     uint64_t timeout = 0;
-    if (xrt_single_timer_armed(s)) {
+    if (xrt_sched_timer_armed(s)) {
         xrt_multi_lock(m);
-        if (multi_claimable(s) && xrt_single_timer_due(s)) {
-            xrt_single_timer_step(s, false);
+        if (multi_claimable(s) && xrt_sched_timer_due(s)) {
+            xrt_sched_timer_step(s, false);
             xrt_multi_unlock(m);
             return;
         }
@@ -861,7 +861,7 @@ static void multi_sleep(XrtSingleScheduler *s, XrtMultiWorker *self) {
 }
 
 /* A worker without a processor parks as a spare until one is free. */
-static bool multi_take_proc(XrtSingleScheduler *s, XrtMultiWorker *self) {
+static bool multi_take_proc(XrtScheduler *s, XrtMultiWorker *self) {
     XrtMultiRuntime *m = s->multi;
     xrt_multi_lock(m);
     while (!m->free_procs && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
@@ -877,12 +877,12 @@ static bool multi_take_proc(XrtSingleScheduler *s, XrtMultiWorker *self) {
 }
 
 static void multi_worker_steps(void *context) {
-    XrtSingleScheduler *s = context;
+    XrtScheduler *s = context;
     XrtMultiRuntime *m = s->multi;
     XrtMultiWorker *self = multi_self;
     while (!atomic_load_explicit(&m->closing, memory_order_acquire)) {
         if (!self->proc && !multi_take_proc(s, self)) continue;
-        XrtSingleTask *t = multi_claimable(s) ? multi_find(s, self) : NULL;
+        XrtTask *t = multi_claimable(s) ? multi_find(s, self) : NULL;
         if (t) multi_run(s, t);
         else multi_sleep(s, self);
     }
@@ -911,7 +911,7 @@ static bool multi_worker_escaped(void *context, XrtExecutionFailure *failure) {
  * through its root, the only thread that may leave the execution. */
 static void *multi_worker(void *context) {
     XrtMultiWorker *self = context;
-    XrtSingleScheduler *s = self->scheduler;
+    XrtScheduler *s = self->scheduler;
     XrtMultiRuntime *m = s->multi;
     XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true};
     XR_CHECK(!xrt_task_dispatch, "a worker begins with no active dispatch");
@@ -935,7 +935,7 @@ static void *multi_worker(void *context) {
     return NULL;
 }
 
-static XR_NORET void multi_rethrow(XrtSingleScheduler *s) {
+static XR_NORET void multi_rethrow(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     xrt_multi_lock(m);
     XrtExecutionFailure failure = m->failure;
@@ -945,16 +945,16 @@ static XR_NORET void multi_rethrow(XrtSingleScheduler *s) {
     xrt_execution_rethrow_take(&failure);
 }
 
-static bool drive_done(const XrtSingleScheduler *s, const XrtSingleTask *until, bool root);
-static bool bound_here(const XrtSingleScheduler *s);
+static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
+static bool bound_here(const XrtScheduler *s);
 
 /* Under the lock: every worker sleeps or waits for a processor, and no
  * task is queued, shared or timed. */
-static bool multi_quiescent(XrtSingleScheduler *s) {
+static bool multi_quiescent(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     return !atomic_load_explicit(&m->spinning, memory_order_seq_cst) &&
         atomic_load_explicit(&m->idle, memory_order_seq_cst) + m->spares == m->started &&
-        !s->first && !s->main_first && multi_queues_empty(s) && !xrt_single_timer_pending(s);
+        !s->first && !s->main_first && multi_queues_empty(s) && !xrt_sched_timer_pending(s);
 }
 
 /* The root, or the attached main thread, drives until its wait completes.
@@ -963,7 +963,7 @@ static bool multi_quiescent(XrtSingleScheduler *s) {
  * can be started. Without a target it drains: it returns once nothing is
  * queued, running or timed. A wait that nothing can complete any more
  * returns the same way, and the caller reports it as SINGLE does. */
-static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until, bool root) {
+static XrtManagedStatus multi_drive(XrtScheduler *s, XrtTask *until, bool root) {
     XrtMultiRuntime *m = s->multi;
     bool serial = multi_serial_held;
     multi_release_serial(m);
@@ -972,7 +972,7 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
     if (until) task_watch(until);
     while (s->fault == XRT_MANAGED_OK && !m->failed && !drive_done(s, until, root)) {
         if (s->unobserved && bound_here(s)) break;
-        XrtSingleTask *t = NULL;
+        XrtTask *t = NULL;
         if (s->main_first) t = claim_ready(&s->main_first, &s->main_last);
         else if (!s->unobserved && multi_root == m && (t = queue_take_slot(&m->root_queue))) {
             /* Isolated compute gains nothing from sharing the root's cache
@@ -997,8 +997,8 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
             xrt_multi_lock(m);
             continue;
         }
-        if (xrt_single_timer_due(s)) {
-            xrt_single_timer_step(s, false);
+        if (xrt_sched_timer_due(s)) {
+            xrt_sched_timer_step(s, false);
             continue;
         }
         m->main_until = until;
@@ -1029,13 +1029,13 @@ static XrtManagedStatus multi_drive(XrtSingleScheduler *s, XrtSingleTask *until,
 
 /* A task that waits only for its timer keeps a finished root's execution
  * alive: every started task runs to its terminal state. */
-static bool multi_has_runnable(XrtSingleScheduler *s) {
+static bool multi_has_runnable(XrtScheduler *s) {
     return !multi_quiescent(s);
 }
 
 /* Retire every worker before the scheduler records they reference. A worker
  * finishes the step it is running; sleeping and spare workers wake to leave. */
-static void multi_dispose(XrtSingleScheduler *s) {
+static void multi_dispose(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     if (!m) return;
     multi_release_serial(m);
@@ -1077,7 +1077,7 @@ static void multi_dispose(XrtSingleScheduler *s) {
  * only once the call has lasted. A call declared to block gives it up at
  * once. Either way the worker finishes its step without a processor. The
  * root holds none, so its calls are not compensated. */
-static void multi_blocking_enter(XrtSingleScheduler *s, XrtBlockingCall *call) {
+static void multi_blocking_enter(XrtScheduler *s, XrtBlockingCall *call) {
     XrtMultiRuntime *m = s->multi;
     XrtMultiWorker *self = multi_self;
     call->multi = m;
@@ -1123,7 +1123,7 @@ static void multi_blocking_leave(XrtBlockingCall *call) {
 
 /* Gives the processor of each worker stuck in one foreign call since the
  * last sample to another thread, while queued tasks find nobody idle. */
-static bool multi_monitor_tick(XrtSingleScheduler *s) {
+static bool multi_monitor_tick(XrtScheduler *s) {
     XrtMultiRuntime *m = s->multi;
     bool demand = !m->failed && !atomic_load_explicit(&m->idle, memory_order_relaxed) &&
         !atomic_load_explicit(&m->spinning, memory_order_relaxed) && multi_work_visible(s);
@@ -1148,7 +1148,7 @@ static bool multi_monitor_tick(XrtSingleScheduler *s) {
 }
 
 static void *multi_monitor(void *context) {
-    XrtSingleScheduler *s = context;
+    XrtScheduler *s = context;
     XrtMultiRuntime *m = s->multi;
     xrt_multi_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {

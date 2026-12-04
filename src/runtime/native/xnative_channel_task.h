@@ -16,31 +16,31 @@ typedef struct XrtChannelTaskWait {
     XrtTaskId ready;
 } XrtChannelTaskWait;
 
-XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtSingleScheduler *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, const void *message, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtSingleScheduler *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_send_timeout(XrtSingleScheduler *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_channel_task_send_timeout(XrtScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, const void *message, int64_t milliseconds, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtSingleScheduler *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtScheduler *, XrtManagedHeader *,
     const XrtValuePlan *, int64_t milliseconds, XrtChannelTaskWait *empty);
 XR_FUNC void xrt_channel_task_wait_drop(XrtChannelTaskWait *);
 typedef struct XrtChannelTaskWatch {
     XrtChannelSelectWatch *registration;
     XrtTaskId ready;
 } XrtChannelTaskWatch;
-XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtSingleScheduler *, XrtChannelSelection *,
+XR_FUNC XrtManagedStatus xrt_channel_task_watch(XrtScheduler *, XrtChannelSelection *,
     XrtChannelTaskWatch *empty);
 /* Create once before the first timed select poll. Keep the same deadline
  * across readiness notifications, rejection sampling, and re-registration.
  * Drop the watch and deadline in the task frame's cleanup. */
 typedef struct XrtChannelDeadline XrtChannelDeadline;
-XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtSingleScheduler *, int64_t milliseconds,
+XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *, int64_t milliseconds,
     XrtChannelDeadline **empty);
 XR_FUNC void xrt_channel_deadline_drop(XrtChannelDeadline *);
 XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *, XrtChannelDeadline *,
     uint64_t entropy, XrtChannelWinner *);
-XR_FUNC XrtManagedStatus xrt_channel_task_watch_until(XrtSingleScheduler *, XrtChannelSelection *,
+XR_FUNC XrtManagedStatus xrt_channel_task_watch_until(XrtScheduler *, XrtChannelSelection *,
     XrtChannelDeadline *, XrtChannelTaskWatch *empty);
 XR_FUNC void xrt_channel_task_watch_drop(XrtChannelTaskWatch *);
 #endif

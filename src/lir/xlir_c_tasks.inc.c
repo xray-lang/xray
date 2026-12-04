@@ -421,7 +421,7 @@ static void c_task_frame(LirC *c) {
     if (parks_sleep_failure) c_text(c, "    XrtSleepFailure sleep_failure;\n");
     if (select) c_text(c, "    XrtChannelI64Select selection;\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
-        c_text(c, "    XrtChannelI64Wait wait;\n    XrtSingleScheduler *tasks;\n");
+        c_text(c, "    XrtChannelI64Wait wait;\n    XrtScheduler *tasks;\n");
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         if (!c->task_spills) c->task_live[id].spilled = c->task_live[id].birth < c->task_live[id].last;
         XrLirType type = f->values[id - 1].type;
@@ -524,7 +524,7 @@ static void c_task_dispatch(LirC *c) {
     }
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
-        c_text(c, "    XrtSingleScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
+        c_text(c, "    XrtScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
     c_text(c, "    if (frame) {\n");
     for (uint32_t id=0; id<f->value_count; ++id) {
         if (f->values[id].type != XR_LIR_TASK_GROUP) continue;

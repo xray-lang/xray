@@ -16,7 +16,7 @@
 typedef struct Fixture {
     const XrtChannelTypes *types;
     XrtValuePlan *element;
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtChannelPair pair;
     bool park_send;
     unsigned stage;
@@ -53,7 +53,7 @@ static XrtTaskStep exchange_worker(void *context, uint32_t id, const int64_t *ar
     (void)args;
     Fixture *f = context;
     CHECK(!count);
-    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
+    XrtScheduler *tasks = xrt_native_task_scheduler();
     XrtChannelI64Wait wait = {0};
     if (id == 1) {
         CHECK(!f->stage);
@@ -79,13 +79,13 @@ static void rendezvous(Fixture *f, bool park_send) {
     f->park_send = park_send; f->stage = 0;
     uint64_t before = f->scheduler->suspensions;
     XrtTaskId first = 0, second = 0;
-    OK(xrt_single_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
-    OK(xrt_single_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
+    OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 1, NULL, 0, &first));
+    OK(xrt_sched_spawn(f->scheduler, exchange_worker, f, 2, NULL, 0, &second));
     XrtTaskResult value = {0};
-    OK(xrt_single_await(f->scheduler, first, &value));
+    OK(xrt_sched_await(f->scheduler, first, &value));
     CHECK(value.kind == XRT_TASK_VALUE && value.value == 77 && f->stage == 3);
     CHECK(f->scheduler->suspensions == before + 1);
-    OK(xrt_single_release(f->scheduler, first)); OK(xrt_single_release(f->scheduler, second));
+    OK(xrt_sched_release(f->scheduler, first)); OK(xrt_sched_release(f->scheduler, second));
     drop_pair(f);
 }
 typedef struct Attempt {
@@ -119,7 +119,7 @@ static void expect_failure(XrtSynchronousRoot run, Attempt *a, bool panic, XrXir
 }
 static void terminal_cases(Fixture *f) {
     Attempt a = {.fixture=f};
-    XrtSingleScheduler *tasks = xrt_native_task_scheduler();
+    XrtScheduler *tasks = xrt_native_task_scheduler();
     new_pair(f, 1);
     /* Both the scheduler and endpoint allocator refuse. Ready operations
      * must still transfer the full scalar without drawing a waiter. */
@@ -182,7 +182,7 @@ static void check_usage(XrtBillingOwner *owner, XrtBillingStats before) {
 static void dropped_and_rollback(Fixture *f) {
     Attempt a = {.fixture=f};
     new_pair(f, 0);
-    XrtSingleScheduler *s = f->scheduler;
+    XrtScheduler *s = f->scheduler;
     XrtBillingOwner *owner = s->billing, *endpoints = f->types->billing;
     XrtMetadataPool kept = s->channel_waits;
     s->channel_waits = (XrtMetadataPool){0};
@@ -252,7 +252,7 @@ static void facade_select_cases(Fixture *f) {
     CHECK(r.arm == 1 && !r.received && !a.token.selection);
     a.fallback = XRT_SELECT_I64_AFTER;
     r = xrt_native_channel_i64_select_begin(a.arms, 1, a.fallback, 0, &a.token, 1);
-    CHECK(r.arm == 1 && !r.received && !a.token.ready && !xrt_single_timer_pending(f->scheduler));
+    CHECK(r.arm == 1 && !r.received && !a.token.ready && !xrt_sched_timer_pending(f->scheduler));
     a.delay = 60000;
     start_select(&a);
     CHECK(a.token.ready && a.token.deadline);
@@ -262,7 +262,7 @@ static void facade_select_cases(Fixture *f) {
     CHECK(!r.arm && !r.received && !other.ready);
     r = xrt_native_channel_i64_select_resume(&a.token, 1);
     CHECK(!r.arm && r.received && r.value == INT64_MIN && !a.token.ready);
-    CHECK(!xrt_single_timer_pending(f->scheduler));
+    CHECK(!xrt_sched_timer_pending(f->scheduler));
 
     /* Nine identical arms force dynamic scratch; fail every allocation of a
      * timed, pending selection and ensure that no registration survives. */
@@ -284,7 +284,7 @@ static void facade_select_cases(Fixture *f) {
         }
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
         xrt_execution_failure_drop(&failure);
-        CHECK(!a.token.selection && !a.token.ready && !xrt_single_timer_pending(f->scheduler));
+        CHECK(!a.token.selection && !a.token.ready && !xrt_sched_timer_pending(f->scheduler));
         CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == 1);
         check_usage(owner, before);
     }
@@ -335,9 +335,9 @@ static void worker_argument_cases(Fixture *f) {
     xrt_managed_drop(f->pair.sender);
     f->pair.sender = NULL;
     XrtTaskResult outcome = {0};
-    OK(xrt_single_await(f->scheduler, attempt.child, &outcome));
+    OK(xrt_sched_await(f->scheduler, attempt.child, &outcome));
     CHECK(outcome.kind == XRT_TASK_VALUE && outcome.value == INT64_MIN);
-    OK(xrt_single_release(f->scheduler, attempt.child));
+    OK(xrt_sched_release(f->scheduler, attempt.child));
     int64_t result = 0;
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &result, 1) == 0 && result == INT64_MIN);
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &result, 1) == 3);
@@ -400,9 +400,9 @@ static void mixed_worker_arguments(Fixture *f) {
     for (unsigned i = 0; i < 5; ++i) attempt.arguments[i] = (XrtTaskArgument){0};
     drop_pair(f);
     XrtTaskResult result = {0};
-    OK(xrt_single_await(f->scheduler,attempt.child,&result));
+    OK(xrt_sched_await(f->scheduler,attempt.child,&result));
     CHECK(result.kind == XRT_TASK_VALUE && result.value == INT64_MAX);
-    OK(xrt_single_release(f->scheduler,attempt.child));
+    OK(xrt_sched_release(f->scheduler,attempt.child));
     check_usage(billing,before);
 }
 

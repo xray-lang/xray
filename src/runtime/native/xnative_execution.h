@@ -219,11 +219,11 @@ typedef struct XrtStdoutBinding { XrtStdoutGuard guard; void *context; } XrtStdo
 XR_FUNC void xrt_stdout_set_guard(XrtStdoutGuard, void *context);
 XR_FUNC XrtStdoutBinding xrt_stdout_get_guard(void);
 
-struct XrtSingleScheduler;
+struct XrtScheduler;
 /* Only the immutable execution view and execution-lifetime owners cross the
  * lease. The receiver installs its own C landing pad and value binding. */
 typedef struct XrtExecutionLoan {
-    struct XrtSingleScheduler *tasks;
+    struct XrtScheduler *tasks;
     XrtValueRoot *values;
     XrtSourceMap map;
     const XrtHostExecutionControl *host_control;
@@ -231,7 +231,7 @@ typedef struct XrtExecutionLoan {
     XrtStdoutBinding stdout_guard;
 } XrtExecutionLoan;
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
-XR_FUNC bool xrt_execution_root_driver(const struct XrtSingleScheduler *);
+XR_FUNC bool xrt_execution_root_driver(const struct XrtScheduler *);
 XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, XrtSynchronousRoot,
     XrtExecutionCaught, void *context, XrtExecutionFailure *failure);
 /* A verified atomic step has private value and recovery state. It borrows

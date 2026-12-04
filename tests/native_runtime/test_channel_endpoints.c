@@ -171,7 +171,7 @@ static void select_send(Fixture *f) {
 static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
     XrtChannelPair pair = make_pair(f, plan, 1);
     XrtValueRoot values = {0};
-    XrtSingleScheduler scheduler = {.values=&values};
+    XrtScheduler scheduler = {.values=&values};
     XrtChannelI64Wait wait = {0};
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
 

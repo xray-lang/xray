@@ -61,7 +61,7 @@ static void main_host_probe_destroy(MainHostProbe *probe) {
 }
 
 static XrtTaskStep main_host_install_resume(void *context, XrtTaskResult ready) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     CHECK(xrt_task_dispatch_for(s) && !xrt_task_current(s));
     main_host_probe_install(context);
     return (XrtTaskStep){.result=ready};
@@ -71,9 +71,9 @@ static void main_host_install_from_root_step(void *context) {
     (void)context;
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);
-    XrtSingleScheduler *s = xrt_execution_tasks();
-    CHECK(xrt_single_promise(s,&probe.promise) == XRT_MANAGED_OK);
-    CHECK(xrt_single_resolve(s,probe.promise,(XrtTaskResult){.value=11}) == XRT_MANAGED_OK);
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_promise(s,&probe.promise) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,probe.promise,(XrtTaskResult){.value=11}) == XRT_MANAGED_OK);
     XrtTaskStep root = {.wait_for=probe.promise,.resume=main_host_install_resume,
         .frame=&probe,.drop_frame=keep_main_probe};
     CHECK(xrt_native_task_drive_step(root,1).value == 11);
@@ -106,7 +106,7 @@ static XrtTaskStep main_host_probe_worker(void *context, uint32_t role, const in
         while (!probe->release_worker) host_probe_wait(probe,start);
         xr_mutex_unlock(&probe->lock);
     }
-    CHECK(xrt_single_resolve(xrt_execution_tasks(),probe->promise,(XrtTaskResult){.value=41}) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(xrt_execution_tasks(),probe->promise,(XrtTaskResult){.value=41}) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result.value=1};
 }
 
@@ -123,17 +123,17 @@ static XrtTaskStep main_host_probe_start(void *context, uint32_t role, const int
     MainHostProbe *probe = context;
     CHECK(!count && xr_thread_current_id() == probe->owner && xrt_native_task_is_main());
     if (++probe->started == probe->tasks)
-        CHECK(xrt_single_spawn(xrt_execution_tasks(),main_host_probe_worker,probe,0,NULL,0,&probe->ordinary) ==
+        CHECK(xrt_sched_spawn(xrt_execution_tasks(),main_host_probe_worker,probe,0,NULL,0,&probe->ordinary) ==
             XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->promise,.resume=main_host_probe_resume,
         .frame=probe,.drop_frame=keep_main_probe};
 }
 
 static void main_host_probe_begin(MainHostProbe *probe, XrtTaskId *tasks) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
-    CHECK(xrt_single_promise(s,&probe->promise) == XRT_MANAGED_OK);
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_promise(s,&probe->promise) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < probe->tasks; ++i)
-        CHECK(xrt_single_spawn_main_at(s,main_host_probe_start,probe,0,NULL,0,1,tasks+i) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn_main_at(s,main_host_probe_start,probe,0,NULL,0,1,tasks+i) == XRT_MANAGED_OK);
     main_host_probe_install(probe);
     main_host_probe_posts(probe,1);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->started == probe->tasks);
@@ -253,7 +253,7 @@ static void main_host_timer(void *unused) {
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);
     XrtTaskId task = 0;
-    CHECK(xrt_single_spawn_main_at(xrt_execution_tasks(),main_host_timer_start,&probe,0,NULL,0,1,&task) ==
+    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_host_timer_start,&probe,0,NULL,0,1,&task) ==
         XRT_MANAGED_OK);
     main_host_probe_install(&probe);
     CHECK(!xrt_main_drain(UINT64_MAX));

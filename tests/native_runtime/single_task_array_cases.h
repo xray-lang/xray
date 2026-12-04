@@ -24,7 +24,7 @@ static void check_task_array_read_rejected(const XrtManagedHeader *array, int64_
 static void task_array_owners(void *context) {
     XrtManagedHeader **survivor=context;
     XrtManagedRoot *root=xrt_native_managed_root(1);
-    XrtSingleScheduler *s=xrt_execution_tasks();
+    XrtScheduler *s=xrt_execution_tasks();
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,4,&frame)==XRT_MANAGED_OK);
     XrtPlace binding={.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL};

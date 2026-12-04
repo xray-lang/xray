@@ -13,7 +13,7 @@
  */
 
 typedef struct XrtMainForeignCall {
-    XrtSingleScheduler *scheduler;
+    XrtScheduler *scheduler;
     XrtMainFailure *failure;
 } XrtMainForeignCall;
 
@@ -28,7 +28,7 @@ static XR_NORET void main_callback_abort(const char *name, const char *message) 
 }
 
 XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     XR_CHECK(foreign_call && s && !blocking_host_callback && xrt_execution_root_driver(s),
         "a reentrant native call starts in the main execution domain");
     XrtBlockingPool *pool = s->blocking_pool;
@@ -73,7 +73,7 @@ static void main_callback_release(XrtBlockingPool *pool, XrtMainHost *host) {
     xr_mutex_unlock(&pool->lock);
 }
 
-static bool main_callback_body(XrtSingleScheduler *s, XrtMainFailure *pending,
+static bool main_callback_body(XrtScheduler *s, XrtMainFailure *pending,
     XrtSynchronousRoot body, void *context) {
     XrtManagedRoot *root = xrt_native_values_existing_root(s->values);
     XrtManagedFrame *boundary = xrt_managed_frame_boundary(root);
@@ -90,7 +90,7 @@ static bool main_callback_body(XrtSingleScheduler *s, XrtMainFailure *pending,
 }
 
 XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, void *context) {
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     uint64_t thread = xr_thread_current_id();
     if (!s || !thread || !xrt_execution_root_driver(s) || (s->main_thread && s->main_thread != thread))
         main_callback_abort(name," called outside its main thread\n");

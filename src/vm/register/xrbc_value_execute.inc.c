@@ -2615,7 +2615,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_payload(module, stack, (RbcValueOrigin){activation,access.result}, &output);
         if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
         if (status == XRT_MANAGED_OK && (!handle || handle->bits > UINT32_MAX)) status = XRT_MANAGED_ARGUMENT;
-        if (status == XRT_MANAGED_OK) status = xrt_single_poll_into(stack->scheduler, (XrtTaskId)handle->bits,
+        if (status == XRT_MANAGED_OK) status = xrt_sched_poll_into(stack->scheduler, (XrtTaskId)handle->bits,
             activation->image, home->type, plan, output.address);
         break;
     }

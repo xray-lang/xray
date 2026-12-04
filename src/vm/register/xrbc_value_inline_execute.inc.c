@@ -354,19 +354,19 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
 /* A lookup returns a borrowed box. Its activation takes an independent owner before a later pop. */
 static XrtManagedStatus rbc_value_task_binding(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access) {
-    XrtSingleScheduler *scheduler = xrt_execution_tasks();
-    if (access.operation == XR_RBC_VALUE_TASK_LOCAL_POP) return xrt_single_binding_pop(scheduler);
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (access.operation == XR_RBC_VALUE_TASK_LOCAL_POP) return xrt_sched_binding_pop(scheduler);
     const XrtManagedHeader *key = NULL, *box = NULL;
     XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access.source),
         rbc_value_home(activation->code, access.source), &key);
     if (status != XRT_MANAGED_OK) return status;
     if (!key) return XRT_MANAGED_ARGUMENT;
     if (access.operation == XR_RBC_VALUE_TASK_LOCAL_LOOKUP) {
-        box = xrt_single_binding_lookup(scheduler, (XrtManagedHeader *)key);
+        box = xrt_sched_binding_lookup(scheduler, (XrtManagedHeader *)key);
         return rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access.result}, &box);
     }
     status = rbc_value_borrow_header(rbc_value_origin(activation, access.other),
         rbc_value_home(activation->code, access.other), &box);
     if (status != XRT_MANAGED_OK) return status;
-    return xrt_single_binding_push(scheduler, (XrtManagedHeader *)key, (XrtManagedHeader *)box);
+    return xrt_sched_binding_push(scheduler, (XrtManagedHeader *)key, (XrtManagedHeader *)box);
 }

@@ -70,7 +70,7 @@ static bool rbc_scope_poll(XrRbcStack *stack, XrtTaskResult body, uint32_t sourc
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     bool ready = false;
     XrtTaskResult result = {0};
-    rbc_task_status(xrt_single_poll(stack->scheduler, group->join, &ready, &result), source);
+    rbc_task_status(xrt_sched_poll(stack->scheduler, group->join, &ready, &result), source);
     if (!ready) {
         stack->task_wait = group->join;
         stack->task_wait_source = source;

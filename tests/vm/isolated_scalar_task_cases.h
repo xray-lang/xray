@@ -17,7 +17,7 @@ static XrtTaskResult scalar_outer_sentinel(const int64_t *args,uint32_t count) {
 }
 static void scalar_reenter_vm(void *context) {
     ScalarSourceRun *run=context;
-    XrtSingleScheduler *outer=xrt_execution_tasks();
+    XrtScheduler *outer=xrt_execution_tasks();
     int64_t argument=73;
     XrtTaskId sentinel=xrt_native_task_spawn(scalar_outer_sentinel,&argument,1,0);
     XrRbcOutcome *outcome=xr_rbc_execution_run(run->execution);

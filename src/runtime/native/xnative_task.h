@@ -10,28 +10,28 @@
 #include "xnative_timer.h"
 #include "xnative_managed.h"
 
-typedef struct XrtSingleTask XrtSingleTask;
+typedef struct XrtTask XrtTask;
 typedef struct XrtTaskBinding XrtTaskBinding;
 /* A driving thread supplies this activation across task entries and recovery.
  * The execution's queues may outlive a dispatch or move to a different worker. */
 typedef struct XrtTaskDispatch {
-    XrtSingleScheduler *scheduler;
-    XrtSingleTask *task;
+    XrtScheduler *scheduler;
+    XrtTask *task;
     bool driving;
     /* A MULTI worker between steps masks cancellation in its own slot; the
      * root's slot belongs to the entry thread. */
     bool worker, idle_cancel_mask;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
-static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtSingleScheduler *s) {
+static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch;
     return dispatch && dispatch->scheduler == s ? dispatch : NULL;
 }
-static inline XrtSingleTask *xrt_task_current(const XrtSingleScheduler *s) {
+static inline XrtTask *xrt_task_current(const XrtScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     return dispatch ? dispatch->task : NULL;
 }
-static inline bool xrt_task_dispatch_driving(const XrtSingleScheduler *s) {
+static inline bool xrt_task_dispatch_driving(const XrtScheduler *s) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     return dispatch && dispatch->driving;
 }
@@ -41,19 +41,19 @@ typedef struct XrtBlockingLimits {
 } XrtBlockingLimits;
 /* One owner per execution. Zero-init with .values pointing at its live root,
  * dispose before the root drains. No allocation is needed in scheduler NONE. */
-struct XrtSingleScheduler {
+struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
     struct XrtBlockingPool *blocking_pool;
     XrtBlockingLimits blocking_limits;
-    /* Created once under the scheduler lock; xrt_single_timer_armed reads it
+    /* Created once under the scheduler lock; xrt_sched_timer_armed reads it
      * without. */
     XrtTimerWheel *_Atomic timers;
     XrtTimerClock timer_clock;
-    XrtSingleTask **buckets;
+    XrtTask **buckets;
     size_t capacity, live;
-    XrtSingleTask *first, *last, *unobserved;
-    XrtSingleTask *main_first, *main_last;
+    XrtTask *first, *last, *unobserved;
+    XrtTask *main_first, *main_last;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
@@ -101,90 +101,90 @@ typedef struct XrtMultiRuntime XrtMultiRuntime;
 XR_FUNC void xrt_multi_lock(XrtMultiRuntime *);
 XR_FUNC void xrt_multi_unlock(XrtMultiRuntime *);
 XR_FUNC bool xrt_multi_lock_held(const XrtMultiRuntime *);
-static inline void xrt_single_lock(const XrtSingleScheduler *s) {
+static inline void xrt_sched_lock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_lock(s->multi);
 }
-static inline void xrt_single_unlock(const XrtSingleScheduler *s) {
+static inline void xrt_sched_unlock(const XrtScheduler *s) {
     if (s && s->multi) xrt_multi_unlock(s->multi);
 }
-XR_FUNC void xrt_single_serialize_tasks(XrtSingleScheduler *);
+XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
 /* The next ordinary submission on this thread waits outside every run queue
  * until xrt_native_scope_member admits it. */
-XR_FUNC void xrt_single_hold_submission(bool hold);
-XR_FUNC uint32_t xrt_single_lock_depth(const XrtSingleScheduler *);
-XR_FUNC void xrt_single_lock_unwind(XrtSingleScheduler *, uint32_t depth);
+XR_FUNC void xrt_sched_hold_submission(bool hold);
+XR_FUNC uint32_t xrt_sched_lock_depth(const XrtScheduler *);
+XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
 /* Creates the MULTI runtime before guest code runs; a no-op otherwise. */
-XR_FUNC XrtManagedStatus xrt_single_start(XrtSingleScheduler *);
-typedef XrtTaskStep (*XrtSingleWorker)(void *context, uint32_t worker_id,
+XR_FUNC XrtManagedStatus xrt_sched_start(XrtScheduler *);
+typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
-XR_FUNC XrtManagedStatus xrt_single_frame_allocate(XrtSingleScheduler *, size_t size, void **empty);
+XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *, size_t size, void **empty);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
-XR_FUNC XrtManagedHeader *xrt_single_binding_lookup(XrtSingleScheduler *,XrtManagedHeader *key);
-XR_FUNC XrtManagedStatus xrt_single_binding_push(XrtSingleScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
-XR_FUNC XrtManagedStatus xrt_single_binding_pop(XrtSingleScheduler *);
+XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
+XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
+XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *);
 /* The scheduler of the execution bound on this thread, or NULL. */
-XR_DATA XR_THREAD_LOCAL XrtSingleScheduler *xrt_bound_tasks;
-static inline XrtSingleScheduler *xrt_execution_tasks(void) {
+XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
-XR_FUNC XrtManagedStatus xrt_single_spawn(XrtSingleScheduler *, XrtSingleWorker, void *context,
+XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_single_spawn_at(XrtSingleScheduler *, XrtSingleWorker, void *context,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_single_spawn_main_at(XrtSingleScheduler *, XrtSingleWorker, void *context,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_main_at(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source_id, XrtTaskId *empty);
 /* Takes context on success and failure, with the same lifetime as the native entry. */
-XR_FUNC XrtManagedStatus xrt_single_spawn_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_single_spawn_main_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t worker_id, uint32_t source_id, XrtTaskId *empty);
 /* Transfer an already-prepared, private scalar activation. The entry cannot
  * suspend, fail, allocate or use shared execution state. The scheduler owner
  * retires the context on every submission or execution outcome. */
-XR_FUNC XrtManagedStatus xrt_single_spawn_scalar_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_scalar_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_single_spawn_atomic_owned(XrtSingleScheduler *, XrtNativeTaskOwnedStart,
+XR_FUNC XrtManagedStatus xrt_sched_spawn_atomic_owned(XrtScheduler *, XrtNativeTaskOwnedStart,
     void *context, XrtTaskFrameDrop, uint32_t source_id, XrtTaskId *empty);
 XR_FUNC void xrt_atomic_task_publish_arguments(void *context);
 /* Owner-thread event sources resolve a promise exactly once. Resolving
  * enqueues waiting continuations; it never executes them inline. Dropping
  * the last promise owner cancels any remaining waiters. */
-XR_FUNC XrtManagedStatus xrt_single_promise(XrtSingleScheduler *, XrtTaskId *empty);
+XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskId *empty);
 /* A private operation promise may synchronously revoke its pending external
  * registration when its only consumer loses the wait to cancellation. */
-XR_FUNC void xrt_single_on_wait_cancel(XrtSingleScheduler *, XrtTaskId promise, XrtTaskFrameDrop revoke, void *borrowed);
-XR_FUNC void xrt_single_close_wait(XrtSingleScheduler *, XrtTaskId private_promise);
-XR_FUNC XrtManagedStatus xrt_single_resolve(XrtSingleScheduler *, XrtTaskId, XrtTaskResult);
-/* The wait_for of a step parked on a private wakeup by xrt_single_park. */
+XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskId promise, XrtTaskFrameDrop revoke, void *borrowed);
+XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskId private_promise);
+XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskId, XrtTaskResult);
+/* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
 #define XRT_TASK_PARKED UINT32_MAX
-typedef struct XrtSinglePark {
-    XrtSingleTask *task;
+typedef struct XrtTaskPark {
+    XrtTask *task;
     uint32_t epoch;
-} XrtSinglePark;
+} XrtTaskPark;
 /* Cancellation is idempotent. A parked continuation is enqueued, never
  * executed by the requester. A terminal result is immutable. */
-XR_FUNC XrtManagedStatus xrt_single_cancel(XrtSingleScheduler *, XrtTaskId, uint32_t source_id);
-XR_FUNC XrtManagedStatus xrt_single_poll(XrtSingleScheduler *, XrtTaskId, bool *ready, XrtTaskResult *output);
+XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskId, uint32_t source_id);
+XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskId, bool *ready, XrtTaskResult *output);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
-XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtSingleScheduler *, XrtTaskResult, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
-XR_FUNC XrtManagedStatus xrt_single_poll_into(XrtSingleScheduler *, XrtTaskId, const XrtValueImage *,
+XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskId, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
-XR_FUNC XrtManagedStatus xrt_single_await(XrtSingleScheduler *, XrtTaskId, XrtTaskResult *output);
+XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskId, XrtTaskResult *output);
 /* An observation owns the queued contenders until it settles or is abandoned. */
-XR_FUNC XrtManagedStatus xrt_single_task_timeout(XrtSingleScheduler *, XrtTaskId input,
+XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskId input,
     int64_t milliseconds, uint32_t source, XrtTaskId *empty);
-XR_FUNC XrtManagedStatus xrt_single_retain(XrtSingleScheduler *, XrtTaskId);
-XR_FUNC XrtManagedStatus xrt_single_release(XrtSingleScheduler *, XrtTaskId);
-XR_FUNC XrtManagedStatus xrt_single_unwind_release(XrtSingleScheduler *, XrtTaskId);
-XR_FUNC bool xrt_single_has_runnable(const XrtSingleScheduler *);
-XR_FUNC void xrt_single_require_host_uninstalled(const XrtSingleScheduler *);
-XR_FUNC XrtManagedStatus xrt_single_drain(XrtSingleScheduler *);
+XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskId);
+XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskId);
+XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskId);
+XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
+XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
+XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
-XR_FUNC void xrt_single_checkpoint(XrtSingleScheduler *, uint32_t source_id);
-XR_FUNC void xrt_single_report_shutdown(XrtSingleScheduler *);
-XR_FUNC void xrt_single_dispose(XrtSingleScheduler *);
+XR_FUNC void xrt_sched_checkpoint(XrtScheduler *, uint32_t source_id);
+XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *);
+XR_FUNC void xrt_sched_dispose(XrtScheduler *);
 #endif

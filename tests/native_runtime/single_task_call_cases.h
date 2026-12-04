@@ -80,16 +80,16 @@ static void direct_calls(void *context) {
     XrtTaskStep step = wait_leaf(leaf_value);
     for (unsigned i = 0; i < depth; ++i)
         step = save_call(step, return_through_caller, i, &resumes, &released);
-    XrtSingleScheduler *s = xrt_execution_tasks();
+    XrtScheduler *s = xrt_execution_tasks();
     CHECK(s->live == 1 && !resumes && !released);
     CHECK(xrt_native_task_drive_step(step, 1).value == 18 + (int64_t)depth);
     CHECK(resumes == depth && released == depth && s->suspensions == 1 && !s->frames && !s->live);
     for (unsigned pass = 0; pass < 2; ++pass) {
         NestedCalls calls = {.throws=pass != 0};
         XrtTaskId task = 0;
-        CHECK(xrt_single_spawn(s, nested_start, &calls, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn(s, nested_start, &calls, 0, NULL, 0, &task) == XRT_MANAGED_OK);
         XrtTaskResult result = {0};
-        CHECK(xrt_single_await(s, task, &result) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_await(s, task, &result) == XRT_MANAGED_OK);
         if (calls.throws) {
             CHECK(result.kind == XRT_TASK_PANIC && result.value == 420 && result.source_id == 1);
             CHECK(result.failure && result.failure->kind == XRT_FAILURE_TYPED_PANIC);
