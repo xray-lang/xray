@@ -122,9 +122,23 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     }
 }
 
+/* Buffered values outlive the execution when an endpoint does. Elements are
+ * Integers or Strings, so thawing never reaches another channel. */
+static XrtManagedStatus channel_end_thaw(XrtManagedHeader *header, void *unused) {
+    (void)unused;
+    ChannelQueue *q = ((ChannelEndpoint *)header)->queue;
+    if (!q || !q->rows) return XRT_MANAGED_OK;
+    XrChannelBufferState buffered = q->ring;
+    uint32_t slot;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    while (status == XRT_MANAGED_OK && xr_channel_buffer_pop(&buffered, &slot))
+        status = xrt_value_thaw(q->element, channel_slot(q->rows, q->stride, slot));
+    return status;
+}
+
 static const XrtRuntimeTypeSpec channel_end_spec = {
     .fixed_size = sizeof(ChannelEndpoint), .alignment = alignof(ChannelEndpoint),
-    .capacity_offset = SIZE_MAX, .drop_payload = channel_end_drop
+    .capacity_offset = SIZE_MAX, .drop_payload = channel_end_drop, .thaw_payload = channel_end_thaw
 };
 
 static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {

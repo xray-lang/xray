@@ -1,0 +1,6 @@
+{
+  "child_const_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0445: child const message\n    at {raw_source}:3:5\n"},
+  "const_panic_message": {"exit": 1, "stdout": "beta\n", "stderr": "[Uncaught Panic] E0445: const message\n    at {raw_source}:5:1\n"},
+  "literal_panic_message": {"exit": 1, "stdout": "hello\n", "stderr": "[Uncaught Panic] E0445: literal message\n    at {raw_source}:4:1\n"},
+  "shared_const_reads": {"exit": 0, "stdout": "260000\n9\n8\n", "stderr": ""}
+}

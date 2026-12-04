@@ -27,9 +27,12 @@ typedef enum XrtPlaceNull {
 } XrtPlaceNull;
 /* This descriptor, its owner field, busy domain and guard context remain stable
  * through the synchronous call. Exactly one busy domain protects each field;
- * related fields may share it. Exactly one of busy and cell_domain is present.
+ * related fields may share it. At most one of busy and cell_domain is present.
  * A Cell uses its actual Header guard across all instances; other control
  * objects use their one executor's bool. Neither grants mutation authority.
+ * With neither, the field is frozen: it is never replaced while the descriptor
+ * can exist, so any thread may borrow or copy it and nothing may move or
+ * replace it.
  * Preflight is mandatory and consumes the receiver's readiness/mutability facts.
  * Its domain is already busy; that fact is not a reason to reject this call.
  * It must not allocate, longjmp, mutate any place/descriptor/domain, or retire

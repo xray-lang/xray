@@ -614,7 +614,7 @@ static void inline_frame_replacement(void) {
     Record next = {owned_string(&f, "next-left"), owned_string(&f, "next-right"), 42};
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
     int32_t references = xr_signed_rc_read(&next.right->references);
-    atomic_store(&next.right->references, INT32_MIN);
+    atomic_store(&next.right->references, INT32_MAX);
     STATUS(xrt_inline_value_replace(&home, &spec, &next), XRT_MANAGED_REFCOUNT);
     atomic_store(&next.right->references, references);
     CHECK(!memcmp(home.value, &initial, sizeof(initial)) && !((Record *)home.temporary)->left &&

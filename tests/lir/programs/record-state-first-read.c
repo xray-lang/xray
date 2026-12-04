@@ -68,6 +68,7 @@ int main(void) {
     CHECK(xrt_native_values_prepare(&values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
     CHECK(xrt_module_layout_new(billing, &xrl_state_spec, (XrtManagedLease){0}, &layout) == XRT_MANAGED_OK);
     CHECK(xrt_module_state_new(layout, billing, &probe.state) == XRT_MANAGED_OK);
+    xrt_native_values_use_state(&values, probe.state, xrl_state_spec.values);
     CHECK(xrt_locations_create(xrt_standalone_source_map.locations, xrt_standalone_source_map.count, &locations) == XRT_LOCATION_OK);
     XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, execute, &probe, &values);
     CHECK(xrt_value_root_empty(&values) && probe.cleared == 1 && !probe.armed && probe.root_requests == 2);

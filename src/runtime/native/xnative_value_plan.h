@@ -188,6 +188,10 @@ XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payl
 XR_FUNC XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *, const void *,
     XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, XrtBillingOwner *);
+/* Marks the payload's value graph immortal for the marking's owner. */
+XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
+/* A value about to outlive its execution: see xrt_managed_thaw. */
+XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
 
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned

@@ -1,0 +1,28 @@
+const WORDS: Array<string> = ["alpha", "beta", "gamma"]
+const TABLE: Array<i64> = [3, 1, 4, 1, 5, 9, 2, 6]
+const GREETING = "hello"
+
+fn reads(seed: i64, n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        total = total + TABLE[(i + seed) & 7] + len(WORDS[i % 3]) + len(GREETING)
+    }
+    return total
+}
+
+var a = go reads(0, 2400)
+var b = go reads(1, 2400)
+var c = go reads(2, 2400)
+var d = go reads(3, 2400)
+var e = go reads(4, 2400)
+var f = go reads(5, 2400)
+var g = go reads(6, 2400)
+var h = go reads(7, 2400)
+print(await a + await b + await c + await d + await e + await f + await g + await h)
+fn grow() -> i64 {
+    var copy = TABLE
+    copy.push(7)
+    return len(copy)
+}
+print(grow())
+print(len(TABLE))

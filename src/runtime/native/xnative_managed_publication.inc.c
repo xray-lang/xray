@@ -34,13 +34,8 @@ static XrtManagedStatus publication_grow(XrtManagedPublication *publication, siz
     return XRT_MANAGED_OK;
 }
 
-static XrtManagedStatus publication_enqueue(XrtManagedPublication *publication, XrtManagedHeader *owner) {
-    if (!owner) return XRT_MANAGED_OK;
-    int32_t count = xr_signed_rc_read(&owner->references);
-    if (!count || count == INT32_MIN) return XRT_MANAGED_REFCOUNT;
-    /* Shared owners already published their reachable graph. */
-    if (count < 0) return XRT_MANAGED_OK;
-    if (!owner->ops) return XRT_MANAGED_ARGUMENT;
+/* Adds an owner once; the node list doubles as the caller's work queue. */
+static XrtManagedStatus publication_insert(XrtManagedPublication *publication, XrtManagedHeader *owner) {
     size_t capacity = publication->capacity;
     if (publication->storage) {
         if (*publication_slot(publication->storage + capacity, 2 * capacity, owner)) return XRT_MANAGED_OK;
@@ -58,6 +53,16 @@ static XrtManagedStatus publication_enqueue(XrtManagedPublication *publication, 
     if (publication->storage)
         *publication_slot(publication->storage + capacity, 2 * capacity, owner) = owner;
     return XRT_MANAGED_OK;
+}
+static XrtManagedStatus publication_enqueue(XrtManagedPublication *publication, XrtManagedHeader *owner) {
+    if (!owner) return XRT_MANAGED_OK;
+    int32_t count = xr_signed_rc_read(&owner->references);
+    if (!count) return XRT_MANAGED_REFCOUNT;
+    /* Shared owners already published their reachable graph, and immortal
+     * owners never count. */
+    if (count < 0) return XRT_MANAGED_OK;
+    if (!owner->ops) return XRT_MANAGED_ARGUMENT;
+    return publication_insert(publication, owner);
 }
 
 static XrtManagedStatus publication_expand(XrtManagedPublication *publication, XrtManagedHeader *owner) {
@@ -116,7 +121,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publication_commit(XrtManagedPublication
 XR_FUNCDEF XrtManagedStatus xrt_managed_publish(XrtBillingOwner *billing, XrtManagedHeader *owner) {
     if (!owner) return XRT_MANAGED_OK;
     int32_t count = xr_signed_rc_read(&owner->references);
-    if (count <= 0) return count < 0 && count != INT32_MIN ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
+    if (count <= 0) return count < 0 ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
     if (!owner->ops) return XRT_MANAGED_ARGUMENT;
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
     if (plan->synchronized || (!plan->spec.drop_payload && !plan->spec.child_count && !plan->spec.tail_child_count)) {

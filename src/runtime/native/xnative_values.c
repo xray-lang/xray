@@ -61,7 +61,8 @@ struct XrtNativeValues {
     XrtBillingOwner *billing;
     XrtManagedRoot *root;
     XrtLiteralRegistry literals;
-    XrtLiteralRegistry *state_literals;
+    XrtLiteralRegistry *borrowed_literals;
+    bool literals_pinned;
     XrtBackingTypes backings;
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
@@ -112,7 +113,7 @@ static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBilling
     }
     struct XrtNativeValues *values = memory;
     *values = (struct XrtNativeValues){.billing=billing};
-    atomic_init(&values->literals.tables, NULL);
+    xrt_literal_registry_init(&values->literals, billing);
     atomic_init(&values->images, NULL);
     atomic_init(&values->environments, NULL);
     owner->managed = values;
@@ -233,9 +234,9 @@ XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *ro
 XR_FUNCDEF XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *root) {
     return root && root->managed ? root->managed->state : NULL;
 }
-XR_FUNCDEF void xrt_native_values_share_literals_with_state(XrtValueRoot *root, const XrtModuleState *state) {
+XR_FUNCDEF void xrt_native_values_borrow_literals(XrtValueRoot *root, XrtLiteralRegistry *registry) {
     if (root && root->managed && !atomic_load_explicit(&root->managed->literals.tables, memory_order_acquire))
-        root->managed->state_literals = xrt_module_literal_registry(state, root->managed->billing);
+        root->managed->borrowed_literals = registry;
 }
 XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *state,
     const XrtValueImage *image) {
@@ -243,7 +244,7 @@ XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *
         "a prepared native root borrows its one live State and image");
     root->managed->state = state;
     root->managed->state_image = image;
-    xrt_native_values_share_literals_with_state(root, state);
+    xrt_native_values_borrow_literals(root, xrt_module_literal_registry(state));
 }
 static NativeEnvironmentImage *find_environment_image(NativeEnvironmentImage *image,
     const XrtValueImage *source, XrtManagedLease code) {
@@ -963,15 +964,22 @@ XRAY_API void xrt_native_string_create(XrtManagedFrame *frame, size_t slot,
  * whose size_t holds that many pointers' worth of bytes. */
 _Static_assert(SIZE_MAX / sizeof(_Atomic(XrtManagedHeader *)) >= UINT32_MAX, "literal table sizes fit size_t");
 static XrtLiteralRegistry *native_literal_registry(struct XrtNativeValues *values) {
-    return values->state_literals ? values->state_literals : &values->literals;
+    return values->borrowed_literals ? values->borrowed_literals : &values->literals;
+}
+XR_FUNCDEF void xrt_native_values_pin_literals(XrtValueRoot *owner) {
+    if (owner && owner->managed) owner->managed->literals_pinned = true;
+}
+XR_FUNCDEF XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *owner) {
+    return owner && owner->managed ? native_literal_registry(owner->managed) : NULL;
 }
 static NativeLiteralTable *find_literal_table(NativeLiteralTable *first, const void *key) {
     for (NativeLiteralTable *table = first; table; table = table->next)
         if (table->key == key) return table;
     return NULL;
 }
-static XrtManagedStatus native_literal_table(XrtBillingOwner *billing, XrtLiteralRegistry *registry, const void *key,
+static XrtManagedStatus native_literal_table(XrtLiteralRegistry *registry, const void *key,
     uint32_t count, NativeLiteralTable **output) {
+    XrtBillingOwner *billing = registry->billing;
     NativeLiteralTable *head = atomic_load_explicit(&registry->tables, memory_order_acquire);
     NativeLiteralTable *existing = find_literal_table(head, key);
     if (existing) {
@@ -1038,7 +1046,7 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
     if (status != XRT_MANAGED_OK) return status;
     XrtLiteralRegistry *registry = native_literal_registry(values);
-    status = native_literal_table(values->billing, registry, key, count, &table);
+    status = native_literal_table(registry, key, count, &table);
     if (status != XRT_MANAGED_OK) return status;
     _Atomic(XrtManagedHeader *) *slot = &table->strings[ordinal - 1];
     XrtManagedHeader *string = atomic_load_explicit(slot, memory_order_acquire);
@@ -1055,15 +1063,24 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
             }
         }
         if (status != XRT_MANAGED_OK) return status;
-        status = xrt_managed_publish(values->billing, string);
+        /* Every thread of the execution reads the table, so the String is
+         * immortal before it is stored: the table releases it at the end. */
+        XrtManagedImmortal marking = {.marked={.billing=values->billing}, .shared={.billing=values->billing}};
+        XrtManagedHeader *marked = NULL;
+        status = xrt_managed_immortal_add(&marking, string);
+        if (status == XRT_MANAGED_OK && marking.marked.count != 1) status = XRT_MANAGED_ARGUMENT;
         if (status != XRT_MANAGED_OK) {
+            xrt_managed_immortal_discard(&marking);
             xrt_managed_drop(string);
             return status;
         }
+        XR_CHECK(xrt_managed_immortal_commit(&marking, &marked) == XRT_MANAGED_OK && marked == string,
+            "a prepared String literal marks itself alone");
         XrtManagedHeader *existing = NULL;
         if (!atomic_compare_exchange_strong_explicit(slot, &existing, string,
                 memory_order_acq_rel, memory_order_acquire)) {
-            xrt_managed_drop(string);
+            /* No one else ever saw the losing copy. */
+            xrt_managed_immortal_release(&string, 1);
             string = existing;
         }
     }
@@ -1494,12 +1511,19 @@ XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *owner) {
     return status;
 }
 
-XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry, XrtBillingOwner *billing) {
+XR_FUNCDEF void xrt_literal_registry_init(XrtLiteralRegistry *registry, XrtBillingOwner *billing) {
+    atomic_init(&registry->tables, NULL);
+    registry->billing = billing;
+}
+XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry) {
+    XrtBillingOwner *billing = registry->billing;
     NativeLiteralTable *table = atomic_exchange_explicit(&registry->tables, NULL, memory_order_acquire);
     while (table) {
         NativeLiteralTable *next = table->next;
-        for (uint32_t n = 0; n < table->count; ++n)
-            xrt_managed_drop(atomic_load_explicit(&table->strings[n], memory_order_relaxed));
+        for (uint32_t n = 0; n < table->count; ++n) {
+            XrtManagedHeader *string = atomic_load_explicit(&table->strings[n], memory_order_relaxed);
+            if (string) xrt_managed_immortal_release(&string, 1);
+        }
         xrt_managed_metadata_free(billing, (void *)table->strings, (size_t)table->count * sizeof(*table->strings));
         xrt_managed_metadata_free(billing, table, sizeof(*table));
         table = next;
@@ -1507,9 +1531,11 @@ XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry, XrtBi
 }
 
 static void native_values_retire_managed(struct XrtNativeValues *values) {
-    xrt_literal_registry_dispose(&values->literals, values->billing);
     XrtManagedStatus status = xrt_managed_root_destroy(&values->root);
     XR_CHECK(status == XRT_MANAGED_OK, "execution retirement runs outside every managed mutation");
+    /* Frames may still hold literal Strings, which are immortal. Pinned
+     * tables and Strings are left allocated on purpose. */
+    if (!values->literals_pinned) xrt_literal_registry_dispose(&values->literals);
     for (NativeEnvironmentType *type = atomic_exchange_explicit(&values->environments, NULL, memory_order_acquire);
         type;) {
         NativeEnvironmentType *next = type->next;
@@ -1533,7 +1559,7 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_backing_types_drop(&values->backings);
     values->state = NULL;
     values->state_image = NULL;
-    values->state_literals = NULL;
+    values->borrowed_literals = NULL;
 }
 
 XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataCloser close_metadata) {

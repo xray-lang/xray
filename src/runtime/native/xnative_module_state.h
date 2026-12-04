@@ -14,8 +14,8 @@
 #include "xray_native_state.h"
 #include "xnative_value_image.h"
 struct XrtLiteralRegistry;
-/* A state can own literals constructed on the same execution bill. */
-XR_FUNC struct XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *, const XrtBillingOwner *);
+/* The literals of every root that executes against this state. */
+XR_FUNC struct XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *);
 XR_FUNC XrtManagedStatus xrt_module_layout_plan(const XrtModuleLayout *, uint32_t type,
     const XrtValuePlan **empty);
 XR_FUNC bool xrt_module_state_read_only(const XrtModuleState *);

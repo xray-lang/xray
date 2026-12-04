@@ -545,9 +545,16 @@ static void task_failure_snapshot_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     xrt_execution_failure_drop(&((XrtTaskFailureSnapshot *)owner)->failure);
 }
+/* A panic message may be an immortal literal of the execution. */
+static XrtManagedStatus task_failure_snapshot_thaw(XrtManagedHeader *owner, void *context) {
+    (void)context;
+    XrtExecutionFailure *failure = &((XrtTaskFailureSnapshot *)owner)->failure;
+    return failure->kind == XRT_FAILURE_MESSAGE_PANIC ? xrt_managed_thaw(&failure->detail.message.message) :
+        XRT_MANAGED_OK;
+}
 static const XrtRuntimeTypeSpec task_failure_snapshot_type = {
     .fixed_size=sizeof(XrtTaskFailureSnapshot), .alignment=_Alignof(XrtTaskFailureSnapshot),
-    .capacity_offset=SIZE_MAX, .drop_payload=task_failure_snapshot_drop
+    .capacity_offset=SIZE_MAX, .drop_payload=task_failure_snapshot_drop, .thaw_payload=task_failure_snapshot_thaw
 };
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *owner) {
     return xrt_managed_layout_matches_static(owner, &task_failure_snapshot_type) ?

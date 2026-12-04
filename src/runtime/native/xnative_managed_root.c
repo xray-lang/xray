@@ -32,20 +32,26 @@ static XrtManagedHeader **frame_owner(XrtManagedFrame *frame, XrtManagedSlot *sl
         (XrtManagedHeader **)((unsigned char *)frame + frame->payload_offset + slot->owner_offset);
 }
 static const uint32_t cell_guard = UINT32_C(1);
+/* A frozen domain has neither a busy flag nor a cell guard: its field is never
+ * replaced, so it is entered by readers on any thread without exclusion. */
+XR_FUNCDEF bool xrt_managed_domain_frozen(XrtManagedSlotLocation domain) {
+    return !domain.busy && !domain.cell_domain;
+}
 XR_FUNCDEF bool xrt_managed_domain_valid(XrtManagedSlotLocation domain) {
-    return !!domain.busy != !!domain.cell_domain;
+    return !domain.busy || !domain.cell_domain;
 }
 XR_FUNCDEF bool xrt_managed_domain_same(XrtManagedSlotLocation left, XrtManagedSlotLocation right) {
     return xrt_managed_domain_valid(left) && xrt_managed_domain_valid(right) &&
         left.busy == right.busy && left.cell_domain == right.cell_domain;
 }
 XR_FUNCDEF bool xrt_managed_domain_held(XrtManagedSlotLocation domain) {
-    if (!xrt_managed_domain_valid(domain)) return false;
+    if (!xrt_managed_domain_valid(domain) || xrt_managed_domain_frozen(domain)) return false;
     return domain.busy ? *domain.busy :
         (atomic_load_explicit(&domain.cell_domain->flags, memory_order_acquire) & cell_guard) != 0;
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation domain) {
     if (!xrt_managed_domain_valid(domain)) return XRT_MANAGED_ARGUMENT;
+    if (xrt_managed_domain_frozen(domain)) return XRT_MANAGED_OK;
     if (domain.busy) {
         if (*domain.busy) return XRT_MANAGED_ARGUMENT;
         *domain.busy = true; return XRT_MANAGED_OK;
@@ -61,6 +67,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation doma
     return XRT_MANAGED_ARGUMENT;
 }
 XR_FUNCDEF void xrt_managed_domain_leave(XrtManagedSlotLocation domain) {
+    if (xrt_managed_domain_frozen(domain)) return;
     XR_CHECK(xrt_managed_domain_held(domain), "only an acquired actual domain can leave");
     if (domain.busy) *domain.busy = false;
     else {
