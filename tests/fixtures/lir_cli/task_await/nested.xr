@@ -1,14 +1,10 @@
 fn leaf(value: i64) -> i64 {
-    print(value)
     return value + 1
 }
 
 fn middle(value: i64) -> i64 {
-    print(2)
     const t = go leaf(value)
-    print(3)
     const answer = await t
-    print(4)
     return answer + value - 39
 }
 

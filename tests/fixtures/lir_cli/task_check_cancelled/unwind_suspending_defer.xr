@@ -11,20 +11,32 @@ fn stop(n: i64) {
     Task.checkCancelled()
     print(-1)
 }
-fn runner(rx: Receiver<i64>) {
+const (tx, rx) = Channel<i64>(0)
+const (ready, started) = Channel<i64>(1)
+fn signal() { ready.send(1) }
+fn take() -> i64 { return rx.recvOr(-3) }
+fn receive() {
+    // Cleanup runs with cancellation masked: the request the root makes
+    // while this cleanup waits is delivered at the next checkpoint.
+    defer {
+        const s = go signal()
+        await s
+        const r = go take()
+        print(await r)
+    }
+}
+fn runner() {
     print(1)
-    print(rx.recvOr(-3))
+    receive()
     stop(7)
     print(-2)
 }
-fn marker() -> i64 { return 2 }
 fn example() {
-    const (tx, rx) = Channel<i64>(0)
-    var task = go runner(rx)
-    const started = go marker()
-    print(await started)
-    tx.send(3)
+    var task = go runner()
+    started.recv()
+    print(2)
     task.cancel()
+    tx.send(3)
     await task
 }
 example()

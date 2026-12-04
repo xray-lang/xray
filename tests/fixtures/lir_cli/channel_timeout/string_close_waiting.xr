@@ -1,14 +1,15 @@
-fn writer(tx: Sender<string>) -> i64 {
+fn writer(tx: Sender<string>, ready: Sender<i64>) -> i64 {
     const n = 51
     print(1)
+    ready.send(1)
     return tx.sendTimeout("waiting ${n}", 60000).ordinal
 }
-fn marker() -> i64 { return 2 }
 fn example() {
     const (tx, rx) = Channel<string>(0)
-    const child = go writer(tx)
-    const started = go marker()
-    print(await started)
+    const (ready, started) = Channel<i64>(1)
+    const child = go writer(tx, ready)
+    started.recv()
+    print(2)
     rx.close()
     print(await child)
 }

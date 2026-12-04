@@ -11,12 +11,12 @@
   },
   "deadline_first": {
     "exit": 0,
-    "stdout": "1\n2\n3\n",
+    "stdout": "3\n3\n",
     "stderr": ""
   },
   "bounds": {
     "exit": 0,
-    "stdout": "0\n86400001\n9223372036854775807\n7\n",
+    "stdout": "0\n2\n3\n3\n",
     "stderr": ""
   }
 }

@@ -1,10 +1,14 @@
 const trace = TaskLocal<i64>(7)
-fn worker() { print(trace.get()) }
+fn worker(out: Sender<i64>) { out.send(trace.get()) }
 fn launch() {
+    const (outerTx, outerRx) = Channel<i64>(1)
+    const (innerTx, innerRx) = Channel<i64>(1)
     provide trace = 10 {
-        go worker()
-        provide trace = 20 { go worker() }
+        go worker(outerTx)
+        provide trace = 20 { go worker(innerTx) }
     }
     print(trace.get())
+    print(match (outerRx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+    print(match (innerRx.recv()) { Recv.Value { value: n } => n, _ => -1 })
 }
 launch()

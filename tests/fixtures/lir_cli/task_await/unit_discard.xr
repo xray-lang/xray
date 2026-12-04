@@ -1,6 +1,12 @@
-fn speak(n: i64) { print(n) }
+fn speak(n: i64, gate: Receiver<i64>) {
+    gate.recv()
+    print(n)
+}
 fn example() {
-    go speak(5)
+    const (release, gate) = Channel<i64>(1)
+    go speak(5, gate)
     print(3)
+    // The discarded task finishes after the root returns.
+    release.send(1)
 }
 example()

@@ -1,21 +1,21 @@
-import time
-
-fn slow(n: i64) -> i64 {
-    time.sleep(10)
-    return n
+fn slow(rx: Receiver<i64>) -> i64 {
+    return match (rx.recv()) { Recv.Value { value: n } => n, _ => 0 }
 }
-fn observe(n: i64) -> i64 {
-    var t = go slow(n)
+fn observe(ready: Sender<i64>) -> i64 {
+    const (tx, rx) = Channel<i64>(0)
+    var t = go slow(rx)
     print(1)
+    ready.send(1)
     const observed = t.awaitResult()
     print(99)
-    return n
+    tx.close()
+    return 8
 }
-fn marker() -> i64 { return 2 }
 fn main() {
-    var waiter = go observe(8)
-    const mark = go marker()
-    print(await mark)
+    const (ready, started) = Channel<i64>(1)
+    var waiter = go observe(ready)
+    started.recv()
+    print(2)
     waiter.cancel()
     match (waiter.awaitResult()) {
         TaskResult.Cancelled => print(3),

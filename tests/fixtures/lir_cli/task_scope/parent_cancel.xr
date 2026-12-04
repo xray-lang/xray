@@ -1,16 +1,17 @@
 import time
 fn child() { time.sleep(30); print(5) }
-fn owner() {
+fn owner(ready: Sender<i64>) {
+    ready.send(1)
+    // The implicit scope wait starts no cancellation unwinding.
     scope { go child(); go child() }
     print(3)
     time.sleep(9000)
     print(-2)
 }
-fn marker() -> i64 { return 2 }
 fn example() {
-    var job = go owner()
-    const started = go marker()
-    assert(await started == 2)
+    const (ready, started) = Channel<i64>(1)
+    var job = go owner(ready)
+    started.recv()
     job.cancel()
     await job
 }

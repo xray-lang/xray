@@ -1,19 +1,22 @@
-fn worker(tx: Sender<i64>) {
+fn worker(tx: Sender<i64>, ready: Sender<i64>) -> i64 {
     print(1)
+    ready.send(1)
     tx.send(41)
     print(99)
+    return 99
 }
-fn marker() -> i64 { return 2 }
 fn observe(rx: Receiver<i64>) -> i64 {
     return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 3 }
 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
-    var task = go worker(tx)
-    const started = go marker()
-    print(await started)
+    const (ready, started) = Channel<i64>(1)
+    var task = go worker(tx, ready)
+    started.recv()
     task.cancel()
     task.cancel()
+    print(task.awaitResult().ordinal)
+    // The cancelled send left nothing behind for a receiver.
     print(observe(rx))
     await task
 }

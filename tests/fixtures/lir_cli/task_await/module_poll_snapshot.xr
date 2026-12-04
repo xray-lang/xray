@@ -1,4 +1,6 @@
-fn word(n: i64) -> string { return "worker-${n}" }
+fn word(gate: Receiver<i64>) -> string {
+    return match (gate.recv()) { Recv.Value { value: n } => "worker-${n}", _ => "closed" }
+}
 fn show(value: TaskResult<string,Never>?) {
     if (value == null) { print("pending"); return }
     match (value!) {
@@ -8,9 +10,11 @@ fn show(value: TaskResult<string,Never>?) {
         TaskResult.Cancelled => print("cancelled"),
     }
 }
-var task = go word(27)
+const (release, gate) = Channel<i64>(1)
+var task = go word(gate)
 var current = task.poll()
 show(current)
+release.send(27)
 print(await task)
 current = task.poll()
 const preserved = current

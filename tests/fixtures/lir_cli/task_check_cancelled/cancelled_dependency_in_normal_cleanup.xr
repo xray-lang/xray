@@ -1,4 +1,5 @@
-fn child(n: i64) -> i64 { return n + 2 }
+import time
+fn child(n: i64) -> i64 { time.sleep(86400000); return n + 2 }
 fn cancelChild(n: i64) -> i64 {
     var t = go child(n)
     t.cancel()

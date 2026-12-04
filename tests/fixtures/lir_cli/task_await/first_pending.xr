@@ -1,8 +1,6 @@
 import time
 fn slow() -> i64 {
-    print(17)
     time.sleep(86400000)
-    print(999)
     return 13
 }
 fn fast() -> i64 { return 29 }

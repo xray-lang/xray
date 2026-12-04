@@ -1,4 +1,11 @@
-fn worker(n:i64) -> i64 { return n + 1 }
+import time
+fn worker(gate: Receiver<i64>) -> i64 {
+    return match (gate.recv()) { Recv.Value { value: n } => n + 1, _ => -1 }
+}
+fn stuck() -> i64 {
+    time.sleep(86400000)
+    return 0
+}
 fn show(item: TaskResult<i64,Never>?) {
     if (item == null) { print("pending"); return }
     match (item!) {
@@ -11,15 +18,19 @@ fn show(item: TaskResult<i64,Never>?) {
 fn fail(n:i64) -> i64 { return 1 / n }
 fn main() {
     var bad = go fail(0)
-    var cancelled = go worker(9)
+    var cancelled = go stuck()
     cancelled.cancel()
-    var task = go worker(76)
+    const (release, gate) = Channel<i64>(1)
+    var task = go worker(gate)
     show(task.poll())
+    release.send(76)
     print(await task)
     show(task.poll())
+    show(bad.awaitResult())
     const outcome = bad.poll()
     show(outcome)
     show(bad.poll())
+    show(cancelled.awaitResult())
     show(cancelled.poll())
 }
 main()

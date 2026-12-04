@@ -1,22 +1,17 @@
 import time
 
-fn worker(tx: Sender<i64>) {
-    print(1)
+fn worker(tx: Sender<i64>, progress: Sender<i64>) {
     tx.send(41)
-    print(4)
+    progress.send(4)
     time.sleep(86400000)
     print(99)
 }
-fn marker() -> i64 { return 2 }
-fn observe(rx: Receiver<i64>) -> i64 {
-    return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 3 }
-}
 fn example() {
     const (tx, rx) = Channel<i64>(0)
-    var task = go worker(tx)
-    const started = go marker()
-    print(await started)
-    print(observe(rx))
+    const (progress, reached) = Channel<i64>(1)
+    var task = go worker(tx, progress)
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => 3 })
+    print(match (reached.recv()) { Recv.Value { value: n } => n, _ => 3 })
     task.cancel()
     task.cancel()
     await task

@@ -1,15 +1,15 @@
 import time
 
-fn sleeper() {
+fn sleeper(ready: Sender<i64>) {
     print(1)
+    ready.send(1)
     time.sleep(86400000)
 }
-fn marker() -> i64 { return 2 }
 fn delayed(bias: i64) -> fn(i64) -> i64 {
     return fn(x: i64) -> i64 {
-        var task = go sleeper()
-        const started = go marker()
-        print(await started)
+        const (ready, started) = Channel<i64>(1)
+        var task = go sleeper(ready)
+        started.recv()
         task.cancel()
         print(x + bias)
         await task

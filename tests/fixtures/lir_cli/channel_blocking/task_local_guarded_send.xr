@@ -1,28 +1,36 @@
 const trace = TaskLocal<i64>(7)
-fn writer(tx: Sender<string>) {
+fn writer(tx: Sender<string>, ready: Sender<i64>) {
     provide trace = 19 {
         defer { print(trace.get()) }
         print("sending")
+        ready.send(1)
         tx.send("payload")
         print("sent")
     }
     print(trace.get())
 }
-fn close(tx: Sender<string>) { print("closing"); tx.close() }
-fn receive(rx: Receiver<string>) {
-    print(match (rx.recv()) { Recv.Value { value: text } => text, _ => "closed" })
+fn close(tx: Sender<string>, started: Receiver<i64>) {
+    started.recv()
+    print("closing")
+    tx.close()
+}
+fn receive(rx: Receiver<string>) -> string {
+    return match (rx.recv()) { Recv.Value { value: text } => text, _ => "closed" }
 }
 fn deliver() {
     const (tx, rx) = Channel<string>(0)
-    const w = go writer(tx)
+    const (ready, started) = Channel<i64>(1)
+    const w = go writer(tx, ready)
+    started.recv()
     const peer = go receive(rx)
-    await peer
     await w
+    print(await peer)
 }
 fn fail() {
     const (tx, rx) = Channel<string>(0)
-    const w = go writer(tx)
-    const peer = go close(tx)
+    const (ready, started) = Channel<i64>(1)
+    const w = go writer(tx, ready)
+    const peer = go close(tx, started)
     await peer
     await w
     print(rx.isClosed())
