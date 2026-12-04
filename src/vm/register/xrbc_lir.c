@@ -1841,6 +1841,12 @@ static uint32_t rbc_lir_stage_slot(RbcLirCompiler *c, uint32_t value, RbcLirTemp
     return c->slot_count + offset + (*used)++;
 }
 
+/* A cleanup body runs with cancellation masked, as native code runs it: the
+ * call raises the execution's mask, which the runtime's waits and scopes
+ * read, and sets it back once the body returns. */
+static bool rbc_lir_cleanup_call(const RbcLirCompiler *c, const XrLirInstructionView *i) {
+    return i->op == XR_LIR_CALL && c->input->functions[i->callee - 1].cleanup_owner != 0;
+}
 static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstructionView *i) {
     bool handled = false;
     if (!rbc_lir_value_instruction(c,i,&handled)) return false;
@@ -2191,8 +2197,11 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             c->diagnostic->block = block.id;
             c->diagnostic->instruction = n + 1;
             rbc_lir_error(c->diagnostic, XR_RBC_COMPILE_OK, "", i.source);
-            bool close = false;
-            if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) || !rbc_lir_spilled_instruction(c, &i) ||
+            bool close = false, cleanup = rbc_lir_cleanup_call(c, &i);
+            if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) ||
+                (cleanup && !rbc_lir_emit(c, XR_RBC_TASK_MASK_CLEANUP, 0, 0, 0, 0)) ||
+                !rbc_lir_spilled_instruction(c, &i) ||
+                (cleanup && !rbc_lir_emit(c, XR_RBC_TASK_RESTORE_CLEANUP, 0, 0, 0, 0)) ||
                 (close && !rbc_lir_memo_close(c))) return false;
         }
     }
