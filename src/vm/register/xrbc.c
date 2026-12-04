@@ -1424,6 +1424,16 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         }
         ++args->count;
     }
+    if (stack->scheduler->requested_workers > 1) {
+        XrtManagedPublication publication = {.billing=billing};
+        for (uint32_t p = 0; p < args->count; ++p)
+            (void)xrt_managed_publication_add(&publication, rbc_task_args(args)[p].owner);
+        status = xrt_managed_publication_commit(&publication);
+        if (status != XRT_MANAGED_OK) {
+            rbc_task_args_drop(args);
+            return status;
+        }
+    }
     status = access.window ? xrt_single_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
         args, rbc_task_args_drop, access.index, source, empty) :
         xrt_single_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,

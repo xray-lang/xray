@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_channel.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_value.h"
@@ -228,10 +229,63 @@ static void owned_payload(Fixture *f) {
     text = NULL;
     OK(xrt_channel_select_take(s, plan, &text));
     xrt_channel_select_drop(s);
+    CHECK(xr_signed_rc_read(&text->references) == -1);
     size_t bytes = 0, runes = 0;
     OK(xrt_string_backing_counts((XrtStringBacking *)text, &bytes, &runes));
     CHECK(bytes == 5 && runes == 5);
     xrt_managed_drop(text);
+    xrt_backing_types_drop(&types);
+    xrt_value_plan_drop(plan);
+}
+
+static void full_channel_skips_publication(Fixture *f) {
+    enum { ITEMS = 24 };
+    XrtBackingTypes types = {0};
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtValuePlan *plan = NULL;
+    const size_t field = 0;
+    const XrtValuePlanSpec spec = {.kind=XRT_VALUE_ARRAY_STRING,.size=sizeof(void *),
+        .alignment=_Alignof(void *),.owned_offsets=&field,.owned_count=1};
+    OK(xrt_value_plan_new(f->billing,&spec,&plan));
+    OK(xrt_backing_types_init(f->billing,&types));
+    OK(xrt_managed_root_new(f->billing,&root));
+    OK(xrt_managed_frame_enter(root,ITEMS+2,&frame));
+    XrtStringBacking *strings[ITEMS];
+    for (size_t i = 0; i < ITEMS; ++i) {
+        XrtManagedHeader *string = NULL;
+        OK(xrt_string_backing_create(frame,i,&types,"row",3,0));
+        OK(xrt_managed_slot_borrow(frame,i,&string));
+        strings[i] = (XrtStringBacking *)string;
+    }
+    OK(xrt_array_backing_string_create(frame,ITEMS,&types,strings,ITEMS,ITEMS));
+    OK(xrt_array_backing_string_create(frame,ITEMS+1,&types,NULL,0,0));
+    XrtManagedHeader *graph = NULL, *first = NULL, *received = NULL;
+    OK(xrt_managed_slot_borrow(frame,ITEMS,&graph));
+    OK(xrt_managed_slot_borrow(frame,ITEMS+1,&first));
+    XrtChannelPair pair = make_pair(f,plan,1);
+    XrtChannelResult result = XRT_CHANNEL_EMPTY;
+    OK(xrt_channel_try_send(pair.sender,plan,&first,&result));
+    CHECK(result == XRT_CHANNEL_SENT);
+
+    xrt_billing_owner_fail_after(f->billing,0);
+    OK(xrt_channel_try_send(pair.sender,plan,&graph,&result));
+    CHECK(result == XRT_CHANNEL_FULL);
+    OK(xrt_channel_try_recv(pair.receiver,plan,&received,&result));
+    CHECK(result == XRT_CHANNEL_VALUE && received == first);
+    xrt_managed_drop(received);
+    received = NULL;
+    CHECK(xrt_channel_try_send(pair.sender,plan,&graph,&result) == XRT_MANAGED_OOM);
+    CHECK(xr_signed_rc_read(&graph->references) == 1 &&
+        xr_signed_rc_read(&strings[0]->managed.references) == 2);
+    OK(xrt_channel_try_recv(pair.receiver,plan,&received,&result));
+    CHECK(result == XRT_CHANNEL_EMPTY && !received);
+    OK(xrt_channel_close(pair.sender));
+    OK(xrt_channel_try_send(pair.sender,plan,&graph,&result));
+    CHECK(result == XRT_CHANNEL_CLOSED && xr_signed_rc_read(&graph->references) == 1);
+    xrt_billing_owner_fail_after(f->billing,SIZE_MAX);
+    drop_pair(pair);
+    OK(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&types);
     xrt_value_plan_drop(plan);
 }
@@ -355,6 +409,7 @@ int main(void) {
     select_closed(&f); check_usage(&f, before);
     select_send(&f); check_usage(&f, before);
     owned_payload(&f); check_usage(&f, before);
+    full_channel_skips_publication(&f); check_usage(&f, before);
     typed_pair_transfer(&f); check_usage(&f, before);
     unit_and_failures(&f); check_usage(&f, before);
     xrt_value_plan_drop(f.unit); xrt_value_plan_drop(f.i64);
