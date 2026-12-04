@@ -346,6 +346,8 @@ static inline bool xr_lir_internal_array_type(XrLirType type) {
 XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *, const XrLirIntrinsic *,
     const XrLirArrayIntrinsic *);
 XR_FUNC const XrLirArrayIntrinsic *xr_lir_internal_array_intrinsic(const XrLirModule *, uint32_t);
+XR_FUNC uint32_t xr_lir_internal_module_array_slot(const XrLirModule *, uint32_t function,
+    const XrLirInstructionView *);
 XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *,
     const XrLirFunctionData *, const XrLirInstructionView *);
 XR_FUNC bool xr_lir_internal_array_instruction(const XrLirModule *,

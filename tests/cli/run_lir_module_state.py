@@ -40,11 +40,11 @@ def main() -> None:
         assert result.returncode == expected_exit, (name, result.returncode, result.stdout, result.stderr)
         return result
 
-    for name in ("module_state_mixed", "module_state_branch", "module_state_initializers",
+    for name in ("module_state_mixed", "module_state_branch", "module_state_initializers", "module_state_array_borrow",
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
                  "module_state_class_nested_owners", "module_state_unit_enum", "module_state_channel_pair",
                  "module_state_unpublished", "module_state_unpublished_cycle",
-                 "module_state_unpublished_const"):
+                 "module_state_unpublished_const", "module_state_unpublished_array"):
         source = fixtures / (name + ".xr")
         negative = name.startswith("module_state_unpublished")
         expected_exit = 1 if negative else 0

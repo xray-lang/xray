@@ -403,10 +403,10 @@ static bool lir_home_borrows_literal_key(const XrLirModule *module, const XrLirI
  * synchronous uses can borrow the execution's literal. A Map write retains
  * a new key itself before publication, just as when the caller owns a
  * separate reference, and a failing assertion retains its message. */
-static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values, size_t count) {
-    enum { BORROW = 1, RELEASE = 2, OTHER = 4, LITERAL = 8 };
+static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, size_t count) {
+    enum { BORROW = 1, RELEASE = 2, OTHER = 4, LITERAL = 8, MODULE_ARRAY = 16 };
     uint8_t *uses = xr_calloc(count, sizeof(*uses));
-    if (!uses) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify String literal borrows");
+    if (!uses) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot classify static borrows");
     for (uint32_t block = 0; block < c->view.block_count; ++block) {
         XrLirBlock id; XrLirBlockView view;
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
@@ -414,9 +414,14 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
             XrLirInstructionView v;
             if (xr_lir_instruction_view(c->input, id, n, &v) != XR_LIR_OK) {
                 xr_free(uses);
-                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "String literal producer disappeared");
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "static borrow producer disappeared");
             }
             if (v.op == XR_LIR_STRING_LITERAL && v.result && v.result < count) uses[v.result] = LITERAL;
+            uint32_t slot = xr_lir_internal_module_array_slot(c->input, c->function.id, &v);
+            if (slot && v.result && v.result < count) {
+                values[v.result].module_array_slot = slot;
+                uses[v.result] = MODULE_ARRAY;
+            }
         }
     }
     for (uint32_t block = 0; block < c->view.block_count; ++block) {
@@ -426,10 +431,20 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
             XrLirInstructionView v;
             if (xr_lir_instruction_view(c->input, id, n, &v) != XR_LIR_OK) {
                 xr_free(uses);
-                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "String literal use disappeared");
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "static borrow use disappeared");
             }
             for (uint32_t a = 0; a < v.operand_count; ++a) {
                 uint32_t operand = v.operands[a];
+                if (uses[operand] & MODULE_ARRAY) {
+                    const XrLirArrayIntrinsic *array = v.op == XR_LIR_CALL_INTRINSIC ?
+                        xr_lir_internal_array_intrinsic(c->input, v.intrinsic) : NULL;
+                    if (v.op == XR_LIR_ARRAY_DROP) uses[operand] |= RELEASE;
+                    else if (!a && array && (array->operation == XR_LIR_ARRAY_OP_GET ||
+                        array->operation == XR_LIR_ARRAY_OP_LEN || array->operation == XR_LIR_ARRAY_OP_CAPACITY))
+                        uses[operand] |= BORROW;
+                    else uses[operand] |= OTHER;
+                    continue;
+                }
                 if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
@@ -443,8 +458,10 @@ static bool lir_home_literal_borrows(LirHomeCompiler *c, XrLirValueHome *values,
                     uses[v.edges[e].arguments[a]] |= OTHER;
         }
     }
-    for (size_t v = 1; v < count; ++v)
+    for (size_t v = 1; v < count; ++v) {
         values[v].literal_borrow = uses[v] == (LITERAL | BORROW | RELEASE);
+        if (uses[v] != (MODULE_ARRAY | BORROW | RELEASE)) values[v].module_array_slot = 0;
+    }
     xr_free(uses);
     return true;
 }
@@ -992,7 +1009,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         .offset=SIZE_MAX, .first_owner=SIZE_MAX, .temporary_offset=SIZE_MAX, .temporary_first_owner=SIZE_MAX,
         .view_parameter=UINT32_MAX};
     if (!lir_home_callable_rows(b,ownership,values) || !lir_home_stationary_owners(b, ownership, values, count)) return false;
-    if (!lir_home_landing(b, values, count) || !lir_home_literal_borrows(c, values, count)) return false;
+    if (!lir_home_landing(b, values, count) || !lir_home_static_borrows(c, values, count)) return false;
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
         XrLirType type; XrLirValueLayoutKey key;
@@ -1006,6 +1023,10 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             spec.kind != XRT_VALUE_SLICE_I64 && spec.kind != XRT_VALUE_SLICE_U8) continue;
         XrLirValueHome *home = &values[v];
         home->type = ordinal + 1; home->size = spec.size; home->owner_count = spec.owned_count;
+        if (home->module_array_slot) {
+            home->owner_count = 0;
+            continue;
+        }
         /* A SUM_GET of an owner field borrows it from the sum for one block:
          * no slot, row or span of its own, like a borrowed formal. */
         const XrLirInstructionView *definition =
