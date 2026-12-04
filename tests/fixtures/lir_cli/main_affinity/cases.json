@@ -1,6 +1,7 @@
 {
   "ordinary_domain_single": {
     "source": "ordinary_domain.xr",
+    "c_count": {"xrt_native_task_root_unpin();": 1},
     "set_env": {"XRAY_WORKERS": "1"},
     "exit": 0,
     "stdout_utf8": "true\nfalse\ntrue\n",
@@ -15,12 +16,14 @@
   },
   "main_only_timer": {
     "source": "main_only_timer.xr",
+    "c_count": {"xrt_native_task_root_unpin();": 0},
     "exit": 0,
     "stdout_utf8": "true\ntrue\ntimer-19\n",
     "stderr_utf8": ""
   },
   "worker_wakeup_single": {
     "source": "worker_wakeup.xr",
+    "c_count": {"xrt_native_task_root_unpin();": 0},
     "set_env": {"XRAY_WORKERS": "1"},
     "exit": 0,
     "stdout_utf8": "42\nfalse\n",
@@ -35,8 +38,38 @@
   },
   "scoped_root_state": {
     "source": "scoped_root_state.xr",
+    "c_count": {"xrt_native_task_root_unpin();": 0},
     "exit": 0,
     "stdout_utf8": "42\n",
     "stderr_utf8": ""
+  },
+  "roaming_root_single": {
+    "source": "roaming_root.xr",
+    "c_count": {"xrt_native_task_root_unpin();": 1},
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 0,
+    "stdout_utf8": "10\n11\n11\n7\ntrue\n7\n41\nlabel-5\n2\ntrue\n",
+    "stderr_utf8": ""
+  },
+  "roaming_root_multiple": {
+    "source": "roaming_root.xr",
+    "set_env": {"XRAY_WORKERS": "4"},
+    "exit": 0,
+    "stdout_utf8": "10\n11\n11\n7\ntrue\n7\n41\nlabel-5\n2\ntrue\n",
+    "stderr_utf8": ""
+  },
+  "roaming_root_panic_single": {
+    "source": "roaming_root_panic.xr",
+    "set_env": {"XRAY_WORKERS": "1"},
+    "exit": 1,
+    "stdout_utf8": "resumed\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: after-wait\n    at {raw_source}:9:5\n"
+  },
+  "roaming_root_panic_multiple": {
+    "source": "roaming_root_panic.xr",
+    "set_env": {"XRAY_WORKERS": "4"},
+    "exit": 1,
+    "stdout_utf8": "resumed\n",
+    "stderr_utf8": "[Uncaught Panic] E0445: after-wait\n    at {raw_source}:9:5\n"
   }
 }
