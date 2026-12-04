@@ -1,0 +1,16 @@
+fn read<T: JSON.Decodable>(value: T, failed: bool) throws(JSON.ParseError) -> T {
+    if (failed) { throw JSON.ParseError.OutOfRange }
+    return value
+}
+
+fn forward<T: JSON.Decodable>(value: T, failed: bool) throws(JSON.ParseError) -> T {
+    defer { print("cleanup") }
+    return try read<T>(value, failed)
+}
+
+print(try! forward(7, false))
+try {
+    print(forward(11, true))
+} catch (error: JSON.ParseError) {
+    print(error == JSON.ParseError.OutOfRange)
+}

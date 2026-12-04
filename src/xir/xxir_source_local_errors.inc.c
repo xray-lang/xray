@@ -304,7 +304,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         if (!source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
     }
     if (!source_local_error(ctx,node,error,true)) return false;
-    if (op->op!=XR_XIR_CALL || op->type_arguments[1] || !node || node->type!=AST_TRY_EXPR ||
+    if (op->op!=XR_XIR_CALL || !node || node->type!=AST_TRY_EXPR ||
         node->as.try_expr.mode!=XR_TRY_PROPAGATE || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || ctx->active_expression->syntax->type!=AST_CALL_EXPR)
         return true;
@@ -313,7 +313,9 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         caller->infer_initializer || (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
         ((ctx->identities[ctx->function].promises | ctx->identities[target].promises) & XR_XIR_FUNCTION_GENERATOR))
         return true;
-    if (!callee->node || callee->node->type!=AST_FUNCTION_DECL || !callee->node->as.function_decl.body) {
+    bool has_body = (callee->node && callee->node->type==AST_FUNCTION_DECL && callee->node->as.function_decl.body) ||
+        (callee->checked_library && ctx->functions[target].block_count);
+    if (!has_body) {
         XrXirDeclarations declarations;
         XrXirModule module = source_module_view(ctx, &declarations);
         if (!xir_strict_utf8_callable(&module, target)) return true;

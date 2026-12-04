@@ -22,5 +22,23 @@
   },
   "other_nominal_owner": {
     "source_error": ":5:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+  },
+  "result": {
+    "exit": 0,
+    "stdout": "42\n-0.0\n1.25\ntrue\n12\n",
+    "stderr": ""
+  },
+  "encode": {
+    "exit": 0,
+    "stdout": "1\n2\n3\n3\nbody\n3\n0\nbody\n1\n8\ntrue\ntrue\n3\n2\nbody\n",
+    "stderr": ""
+  },
+  "cleanup": {
+    "exit": 0,
+    "stdout": "cleanup\n7\ncleanup\ntrue\n",
+    "stderr": ""
+  },
+  "wrong_bound": {
+    "source_error": ":9:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
   }
 }

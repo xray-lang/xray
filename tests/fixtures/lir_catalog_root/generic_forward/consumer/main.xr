@@ -1,0 +1,17 @@
+import "std/time/catalog_count" as provider
+
+fn forward<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(provider.Fault) -> string {
+    return try provider.sink<T>(value, indent: indent)
+}
+
+fn forwardMono(value: i64) throws(provider.Fault) -> string {
+    return try provider.mono(value)
+}
+
+print(try! forward(42))
+try { print(forward(2.5, indent: -1)) }
+catch (error: provider.Fault) { print(error == provider.Fault.Bad) }
+print(try! forward(-0.0, indent: 1))
+print(try! forwardMono(17))
+try { print(forwardMono(-6)) }
+catch (error: provider.Fault) { print(error == provider.Fault.Bad) }

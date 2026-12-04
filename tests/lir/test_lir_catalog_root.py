@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
@@ -71,6 +72,14 @@ def run_transitive(args, work):
     run_case(args, work / "transitive-slash", fixtures, "slash", root.as_posix(), b"42\n17\n", transitive=True)
 
 
+def run_generic_forward(args, work, fixtures):
+    root = work / "generic-fixtures"
+    shutil.copytree(fixtures / "generic_forward", root)
+    provider = root / "provider"
+    (provider / "time").mkdir(parents=True)
+    run_case(args, work / "generic-forward", root, "native", provider, b"ok\ntrue\nok\nmono\ntrue\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -97,6 +106,7 @@ def main():
     for name, binding, root, output in cases:
         run_case(args, work / name, fixtures, binding, root, output)
     run_transitive(args, work)
+    run_generic_forward(args, work, fixtures)
     print(f"Catalog root execution controls passed in {work}")
 
 

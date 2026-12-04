@@ -1,0 +1,19 @@
+fn valueArg() -> f64 { print(1); return 1.25 }
+fn indentArg() -> i64 { print(2); return 3 }
+fn badIndent() throws(JSON.EncodeError) -> i64 { print(8); throw JSON.EncodeError.NonFiniteNumber }
+fn observed<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(JSON.EncodeError) -> string {
+    if (indent < 0) { throw JSON.EncodeError.NonFiniteNumber }
+    print(3)
+    print(indent)
+    return "body"
+}
+fn forward<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(JSON.EncodeError) -> string {
+    return try observed<T>(value, indent: indent)
+}
+print(try! forward(valueArg(), indent: indentArg()))
+print(try! forward(7))
+try { print(forward(valueArg(), indent: badIndent())) }
+catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+try { print(forward(7, indent: -1)) }
+catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+print(try! forward(7.0, indent: 2))

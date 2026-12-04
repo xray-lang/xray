@@ -1,0 +1,11 @@
+export enum Fault { Bad }
+
+export fn sink<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(Fault) -> string {
+    if (indent < 0) { throw Fault.Bad }
+    return "ok"
+}
+
+export fn mono(value: i64) throws(Fault) -> string {
+    if (value < 0) { throw Fault.Bad }
+    return "mono"
+}

@@ -1,0 +1,22 @@
+fn decode<T: JSON.Decodable>(fallback: T, fail: bool = false) throws(JSON.ParseError) -> T {
+    if (fail) { throw JSON.ParseError.OutOfRange }
+    return fallback
+}
+
+fn relay<T: JSON.Decodable>(value: T, fail: bool = false) throws(JSON.ParseError) -> T {
+    return try decode<T>(value, fail: fail)
+}
+
+fn relayFloat(value: f64) throws(JSON.ParseError) -> f64 {
+    return try decode<f64>(value)
+}
+
+print(try! relay(42))
+print(try! relay(-0.0))
+print(try! relayFloat(1.25))
+try {
+    print(relay(23, fail: true))
+} catch (error: JSON.ParseError) {
+    print(error == JSON.ParseError.OutOfRange)
+}
+print(try! relay(12))

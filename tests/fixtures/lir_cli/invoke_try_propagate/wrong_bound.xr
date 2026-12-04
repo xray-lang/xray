@@ -1,0 +1,12 @@
+enum Other { Failed }
+
+fn decode<T: JSON.Decodable>(fallback: T) throws(JSON.ParseError) -> T {
+    if (true) { throw JSON.ParseError.OutOfRange }
+    return fallback
+}
+
+fn relay<T: JSON.Decodable>(value: T) throws(Other) -> T {
+    return try decode<T>(value)
+}
+
+print(try! relay(42))
