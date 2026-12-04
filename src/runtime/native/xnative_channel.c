@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_channel.h"
+#include "xnative_backing_types.h"
 #include "xnative_task_record.h"
 #include "xnative_managed_frame.h"
 #include "xnative_execution.h"
@@ -157,7 +158,7 @@ XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChann
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
     XrtRuntimeTypePlan *plan = NULL;
     XrtManagedOps *ops = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(owner, &channel_end_spec, &plan);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(owner, &channel_end_spec, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(owner, plan, &ops);
     if (plan) xrt_runtime_type_plan_drop(plan);
     if (status != XRT_MANAGED_OK) {
@@ -275,7 +276,7 @@ static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *em
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, XrtChannelResult *result,
-    XrtChannelWait **notify, XrtChannelSelection *exclude) {
+    XrtChannelWait **notify, XrtChannelSelection *exclude, XrtManagedPublication *publication) {
     XrtChannelWait *peer;
     if (q->sender_closed) *result = XRT_CHANNEL_CLOSED;
     else if (q->receiver_closed) *result = XRT_CHANNEL_NO_RECEIVERS;
@@ -286,6 +287,8 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
                 if (peer->offer) wait_finish_locked(&q->receivers, peer, XRT_CHANNEL_EMPTY, notify);
                 return status;
             }
+            if (publication) XR_CHECK(xrt_managed_publication_apply(publication) == XRT_MANAGED_OK,
+                "a copied send has an admitted publication");
         }
         peer->owns_value = true;
         if (peer->offer) offer_delivery(peer, XRT_CHANNEL_VALUE);
@@ -299,6 +302,8 @@ static XrtManagedStatus channel_send_locked(ChannelQueue *q, const void *value, 
         if (q->stride) {
             XrtManagedStatus status = queue_copy(q, value, channel_slot(q->rows, q->stride, slot));
             if (status != XRT_MANAGED_OK) return status;
+            if (publication) XR_CHECK(xrt_managed_publication_apply(publication) == XRT_MANAGED_OK,
+                "a copied send has an admitted publication");
         }
         q->ring = next;
         *result = XRT_CHANNEL_SENT;
@@ -395,9 +400,48 @@ static XrtManagedStatus channel_i64_locked(ChannelQueue *q, bool sending, int64_
         *result = sending ? XRT_CHANNEL_FULL : XRT_CHANNEL_EMPTY;
         return XRT_MANAGED_OK;
     default:
-        return sending ? channel_send_locked(q, value, result, notify, NULL) :
+        return sending ? channel_send_locked(q, value, result, notify, NULL, NULL) :
             channel_recv_locked(q, value, result, notify, NULL);
     }
+}
+
+static XrtManagedStatus try_send_admitted(ChannelQueue *q, const void *value, XrtChannelResult *result,
+    XrtManagedPublication *publication) {
+    XrtChannelWait *notify = NULL;
+    channel_lock(q);
+    XrtManagedStatus status = channel_send_locked(q, value, result, &notify, NULL, publication);
+    channel_unlock(q);
+    if (publication) xrt_managed_publication_discard(publication);
+    wait_notify(notify);
+    return status;
+}
+
+static bool channel_string_leaf(const ChannelQueue *q, const void *value) {
+    if (q->element_kind != XRT_VALUE_STRING) return false;
+    XrtManagedHeader *string;
+    memcpy(&string, value, sizeof(string));
+    return !string || xrt_backing_string_matches(string);
+}
+
+static XrtManagedStatus try_send_graph(ChannelQueue *q, const void *value, XrtChannelResult *result) {
+    if (!channel_string_leaf(q, value)) {
+        /* A graph can need scratch from a reentrant allocator. Check
+         * readiness without claiming an offer, then prepare outside the
+         * lock. A genuine String has no owned children or opaque payload. */
+        channel_lock(q);
+        XrtChannelResult ready = XRT_CHANNEL_SENT;
+        if (q->sender_closed) ready = XRT_CHANNEL_CLOSED;
+        else if (q->receiver_closed) ready = XRT_CHANNEL_NO_RECEIVERS;
+        else if (q->ring.count == q->ring.capacity && !channel_peer(&q->receivers, NULL, false))
+            ready = XRT_CHANNEL_FULL;
+        channel_unlock(q);
+        if (ready != XRT_CHANNEL_SENT) { *result = ready; return XRT_MANAGED_OK; }
+    }
+    XrtManagedPublication publication = {.billing=q->billing};
+    XrtManagedStatus status = xrt_value_prepare_publication(q->element, value, &publication);
+    if (status == XRT_MANAGED_OK) return try_send_admitted(q, value, result, &publication);
+    xrt_managed_publication_discard(&publication);
+    return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const XrtValuePlan *element,
@@ -405,12 +449,9 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const Xr
     ChannelEndpoint *end = channel_endpoint(sender);
     if (!end || !end->sender || end->queue->element != element || (!value && end->queue->stride) || !result)
         return XRT_MANAGED_ARGUMENT;
-    XrtChannelWait *notify = NULL;
-    channel_lock(end->queue);
-    XrtManagedStatus status = channel_send_locked(end->queue, value, result, &notify, NULL);
-    channel_unlock(end->queue);
-    wait_notify(notify);
-    return status;
+    ChannelQueue *q = end->queue;
+    return q->element_kind == XRT_VALUE_I64 || !q->stride ?
+        try_send_admitted(q, value, result, NULL) : try_send_graph(q, value, result);
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver, const XrtValuePlan *element,

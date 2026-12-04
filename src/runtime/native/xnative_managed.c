@@ -13,6 +13,7 @@
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
+#include "shared/xr_hash_core.h"
 #include <stdalign.h>
 #include <string.h>
 
@@ -30,6 +31,7 @@ struct XrtRuntimeTypePlan {
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
     size_t owned_tail_length_offset;
+    bool synchronized;
 };
 
 static void billing_lock(XrtBillingOwner *owner) {
@@ -247,7 +249,7 @@ static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t off
     return true;
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
-    size_t owned_tail_length_offset, XrtRuntimeTypePlan **output) {
+    size_t owned_tail_length_offset, bool synchronized, XrtRuntimeTypePlan **output) {
     if (!owner || !output || *output || !type_spec_valid(spec)) return XRT_MANAGED_ARGUMENT;
     if (!prefix_count_offset_valid(spec, owned_tail_length_offset)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
@@ -260,6 +262,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
     plan->owned_tail_length_offset = owned_tail_length_offset;
+    plan->synchronized = synchronized;
     size_t *fields = (size_t *)(plan + 1);
     if (spec->child_count) memcpy(fields, spec->child_offsets, spec->child_count * sizeof(size_t));
     plan->spec.child_offsets = fields;
@@ -271,12 +274,17 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 }
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     if (length_offset == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
+    if (!spec || spec->child_count || spec->tail_child_count) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);
@@ -483,6 +491,8 @@ static void *child_field(XrtManagedHeader *value, size_t index) {
     }
     return (unsigned char *)value + offset;
 }
+#include "xnative_managed_publication.inc.c"
+
 static void child_store(XrtManagedHeader *value, size_t index, XrtManagedHeader *child) {
     memcpy(child_field(value, index), &child, sizeof(child));
 }

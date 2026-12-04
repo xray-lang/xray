@@ -1059,6 +1059,32 @@ XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, voi
     owner_walk(plan, payload, visit, context);
     return XRT_MANAGED_OK;
 }
+static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
+    return xrt_managed_publication_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;
+}
+static bool publication_payload_valid(const XrtValuePlan *plan, const void *payload) {
+    return payload_valid(plan, payload) && owner_tags_valid(plan, payload) &&
+        (!plan->checked_leaf_owners || aggregate_owners_match(plan, payload, false));
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *plan, const void *payload,
+    XrtManagedPublication *publication) {
+    if (!publication || !publication->billing || !publication_payload_valid(plan, payload))
+        return XRT_MANAGED_ARGUMENT;
+    /* The owner walk only reads the selected payload on this path. */
+    owner_walk(plan, (unsigned char *)(uintptr_t)payload, add_publication_owner, publication);
+    return publication->status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_publish(const XrtValuePlan *plan, const void *payload,
+    XrtBillingOwner *billing) {
+    if (!publication_payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    if (!plan->view.dynamic_owners && plan->view.owned_count <= 1) {
+        XrtManagedHeader *owner = plan->view.owned_count ? payload_child(payload, plan->view.owned_offsets[0]) : NULL;
+        return xrt_managed_publish(billing, owner);
+    }
+    XrtManagedPublication publication = {.billing=billing};
+    owner_walk(plan, (unsigned char *)(uintptr_t)payload, add_publication_owner, &publication);
+    return xrt_managed_publication_commit(&publication);
+}
 static bool owner_found(void *context, XrtManagedHeader **owner) {
     (void)context; (void)owner;
     return false;
