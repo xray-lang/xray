@@ -167,12 +167,13 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         step.strings = values;
         previous_values = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=step.map.count});
     }
-    bool previous_mask = xrt_single_cancel_masked(step.tasks);
+    bool *mask = xrt_single_cancel_mask_slot(step.tasks);
+    bool previous_mask = mask && *mask;
     bind_execution(&step);
     bool completed = false;
     if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
     bind_execution(step.previous);
-    xrt_single_set_cancel_mask(step.tasks, previous_mask);
+    if (mask) *mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
     return completed;
 }
@@ -196,10 +197,13 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     loop.failure = failure;
     loop.target = &target;
     XrtSingleScheduler *tasks = loop.tasks;
-    bool previous_mask = xrt_single_cancel_masked(tasks);
+    /* The failure handler can still be unwinding a different task. Restore
+     * the mask of the activation that entered this loop. */
+    bool *mask = xrt_single_cancel_mask_slot(tasks);
+    bool previous_mask = mask && *mask;
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
-        xrt_single_set_cancel_mask(tasks, previous_mask);
+        if (mask) *mask = previous_mask;
         if (!caught(context, failure)) {
             bind_execution(loop.previous);
             xrt_execution_rethrow_take(failure);
@@ -207,7 +211,7 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     }
     body(context);
     bind_execution(loop.previous);
-    xrt_single_set_cancel_mask(tasks, previous_mask);
+    if (mask) *mask = previous_mask;
 }
 
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
