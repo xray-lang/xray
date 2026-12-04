@@ -41,14 +41,7 @@ static inline bool xr_signed_rc_promote(_Atomic(int32_t) *references) {
     return count != 0 && count != INT32_MIN;
 }
 
-static inline bool xr_signed_rc_retain(_Atomic(int32_t) *references) {
-    int32_t count = xr_signed_rc_read(references);
-    if (count > 0) {
-        if (count == INT32_MAX)
-            return false;
-        atomic_store_explicit(references, count + 1, memory_order_relaxed);
-        return true;
-    }
+static inline bool xr_signed_rc_retain_shared(_Atomic(int32_t) *references, int32_t count) {
     for (;;) {
         if (count >= 0 || count <= -INT32_MAX)
             return false;
@@ -56,6 +49,23 @@ static inline bool xr_signed_rc_retain(_Atomic(int32_t) *references) {
                 memory_order_relaxed, memory_order_relaxed))
             return true;
     }
+}
+static inline bool xr_signed_rc_retain(_Atomic(int32_t) *references) {
+    int32_t count = xr_signed_rc_read(references);
+    if (count <= 0) return xr_signed_rc_retain_shared(references, count);
+    if (count == INT32_MAX) return false;
+    atomic_store_explicit(references, count + 1, memory_order_relaxed);
+    return true;
+}
+
+/* The publisher's real owner pins a leaf through publication. No other
+ * thread may touch a positive count. */
+static inline bool xr_signed_rc_retain_published_leaf(_Atomic(int32_t) *references) {
+    int32_t count = xr_signed_rc_read(references);
+    if (count <= 0) return xr_signed_rc_retain_shared(references, count);
+    if (count == INT32_MAX) return false;
+    atomic_store_explicit(references, -count - 1, memory_order_release);
+    return true;
 }
 
 /* Invalid counters are left untouched so each caller keeps its own diagnostic. */
