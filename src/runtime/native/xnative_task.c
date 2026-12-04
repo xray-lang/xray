@@ -301,10 +301,33 @@ XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *s, XrtTaskHandle id) {
     return status;
 }
 static void finish(XrtScheduler *, XrtTask *);
-static void all_finished(XrtScheduler *, XrtTask *);
 static void all_cancel_observation(void *);
-static void race_finished(XrtScheduler *, XrtTask *);
 static void race_cancel_observation(void *);
+/* Under the lock: w starts observing t. */
+static void watch_link(XrtTask *t, XrtTaskWatch *w) {
+    w->task = t;
+    w->previous = NULL;
+    w->next = t->watches;
+    if (t->watches) t->watches->previous = w;
+    t->watches = w;
+}
+/* Under the lock: w stops observing, if it still does. */
+static void watch_unlink(XrtTaskWatch *w) {
+    XrtTask *t = w->task;
+    if (!t) return;
+    if (w->previous) w->previous->next = w->next;
+    else t->watches = w->next;
+    if (w->next) w->next->previous = w->previous;
+    *w = (XrtTaskWatch){.notify=w->notify, .context=w->context};
+}
+/* One node at a time: a notification may unlink other nodes of t. */
+static void watch_notify_all(XrtScheduler *s, XrtTask *t, bool finished) {
+    while (t->watches) {
+        XrtTaskWatch *w = t->watches;
+        watch_unlink(w);
+        w->notify(s, finished ? t : NULL, w);
+    }
+}
 static void scope_member_finished(XrtScheduler *, XrtTask *);
 static void scope_dispose_all(XrtScheduler *);
 static void cancel_wait(XrtScheduler *, XrtTask *);
@@ -441,10 +464,7 @@ static void finish_watchers(XrtScheduler *s,XrtTask *t) {
     scheduler_trace_complete(s,t);
 #endif
     binding_clear(s,&t->bindings);
-    if (!t->private_event) {
-        if (s->races) race_finished(s,t);
-        if (s->all_groups) all_finished(s,t);
-    }
+    watch_notify_all(s,t,true);
     if (t->scope) scope_member_finished(s,t);
     XrtTask *waiter=t->waiting_first;
     while (waiter) {
@@ -969,10 +989,9 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     multi_dispose(s);
     s->disposing=true;
     task_array_detach(s);
-    while (s->races) race_drop(s,&s->races);
+    for (XrtTask *t=s->live_first; t; t=t->live_next) watch_notify_all(s,t,false);
     xrt_managed_ops_drop(s->failure_snapshot_ops);
     s->failure_snapshot_ops = NULL;
-    while (s->all_groups) all_drop(s,&s->all_groups);
     xrt_sched_timer_dispose(s);
     for (XrtTask *t=s->live_first; t;) {
         XrtTask *next=t->live_next;

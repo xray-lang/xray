@@ -3,50 +3,33 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include <stdlib.h>
-
-typedef struct XrtAllInput {
-    XrtTaskHandle id;
-    bool finished;
-} XrtAllInput;
-
+/* A group watches each row that was pending when it registered, one node
+ * per row; a task listed twice reports to both. The scheduler bills the
+ * header and its nodes as one allocation. */
 typedef struct XrtTaskAll {
-    struct XrtTaskAll *next;
     XrtScheduler *scheduler;
     XrtManagedHeader *owner;
     XrtTaskHandle promise;
     uint32_t source;
-    size_t bytes, distinct, remaining;
+    size_t bytes, rows, remaining;
 } XrtTaskAll;
-
-/* The scheduler bills the header and all pending rows as one allocation. */
-_Static_assert(_Alignof(XrtTaskAll) >= _Alignof(XrtAllInput), "pending rows follow an aligned header");
-static XrtAllInput *all_inputs(XrtTaskAll *group) {
-    return (XrtAllInput *)(group + 1);
+_Static_assert(_Alignof(XrtTaskAll) >= _Alignof(XrtTaskWatch), "watch nodes follow an aligned header");
+static XrtTaskWatch *all_watches(XrtTaskAll *group) {
+    return (XrtTaskWatch *)(group + 1);
 }
 
-static int all_compare_inputs(const void *left, const void *right) {
-    uintptr_t a=(uintptr_t)((const XrtAllInput *)left)->id, b=(uintptr_t)((const XrtAllInput *)right)->id;
-    return (a>b)-(a<b);
-}
-
-static void all_free(XrtScheduler *s, XrtTaskAll *group) {
+/* Stops every watch and frees the group. */
+static void all_drop(XrtScheduler *s, XrtTaskAll *group) {
+    for (size_t i=0; i<group->rows; ++i) watch_unlink(&all_watches(group)[i]);
     xrt_managed_drop(group->owner);
     xrt_managed_metadata_free(s->billing,group,group->bytes);
-}
-static void all_drop(XrtScheduler *s, XrtTaskAll **link) {
-    XrtTaskAll *group=*link;
-    *link=group->next;
-    all_free(s,group);
 }
 
 static void all_cancel_observation(void *context) {
     XrtTaskAll *group=context;
     XrtScheduler *s=group->scheduler;
     if (!aggregate_abandoned(s,group->promise,all_cancel_observation,group)) return;
-    XrtTaskAll **link=&s->all_groups;
-    while (*link!=group) link=&(*link)->next;
-    all_drop(s,link);
+    all_drop(s,group);
 }
 
 /* Build one ordinary Array<i64> at the point all values are available. The
@@ -109,29 +92,17 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     finish(s,promise);
 }
 
-static void all_finished(XrtScheduler *s, XrtTask *task) {
-    XrtTaskAll **link=&s->all_groups;
-    while (*link) {
-        XrtTaskAll *group=*link;
-        XrtAllInput key={.id=task};
-        XrtAllInput *input=bsearch(&key,all_inputs(group),group->distinct,sizeof(key),all_compare_inputs);
-        if (!input || input->finished) {
-            link=&group->next;
-            continue;
-        }
-        input->finished=true;
-        --group->remaining;
-        if (task->step.result.kind==XRT_TASK_VALUE && group->remaining) {
-            link=&group->next;
-            continue;
-        }
-        *link=group->next;
+/* A failed row, or the last pending one, settles the group. It stops
+ * watching before it publishes: cancelling the other rows can revoke other
+ * observations. */
+static void all_notify(XrtScheduler *s, XrtTask *task, XrtTaskWatch *w) {
+    XrtTaskAll *group=w->context;
+    if (task && --group->remaining && task->step.result.kind==XRT_TASK_VALUE) return;
+    for (size_t i=0; i<group->rows; ++i) watch_unlink(&all_watches(group)[i]);
+    if (task)
         all_publish(s,task_of(s,group->promise),task->step.result.kind==XRT_TASK_VALUE?NULL:task,
             (const XrtArrayBacking *)group->owner,group->source);
-        all_free(s,group);
-        /* Cancelling a losing task can revoke another aggregate synchronously. */
-        link=&s->all_groups;
-    }
+    all_drop(s,group);
 }
 
 static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
@@ -156,8 +127,8 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
         if (status==XRT_MANAGED_OK) all_publish(s,task_of(s,*empty),failure,array,source);
         return status;
     }
-    if (pending>(SIZE_MAX-sizeof(XrtTaskAll))/sizeof(XrtAllInput)) return XRT_MANAGED_OVERFLOW;
-    size_t bytes=sizeof(XrtTaskAll)+pending*sizeof(XrtAllInput);
+    if (pending>(SIZE_MAX-sizeof(XrtTaskAll))/sizeof(XrtTaskWatch)) return XRT_MANAGED_OVERFLOW;
+    size_t bytes=sizeof(XrtTaskAll)+pending*sizeof(XrtTaskWatch);
     void *block=NULL;
     XrtManagedStatus status=xrt_managed_metadata_allocate(s->billing,bytes,&block);
     if (status!=XRT_MANAGED_OK) return status;
@@ -166,12 +137,11 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
      * alone decides: an input it finds unfinished reports to the group later,
      * and one it finds finished is settled here. States only advance, so the
      * first pass's count bounds the rows. */
-    XrtAllInput *inputs=(XrtAllInput *)((XrtTaskAll *)block+1);
+    XrtTaskAll *group=block;
     size_t n=0;
     for (size_t i=0; i<array->length; ++i) {
-        XrtTaskHandle id=task_array_row(array,i);
-        XrtTask *task=task_of(s,id);
-        if (task->state!=TASK_DONE) inputs[n++]=(XrtAllInput){.id=id};
+        XrtTask *task=task_of(s,task_array_row(array,i));
+        if (task->state!=TASK_DONE) all_watches(group)[n++]=(XrtTaskWatch){.notify=all_notify,.context=group,.task=task};
         else if (task->step.result.kind!=XRT_TASK_VALUE && (!failure || task->completion_order<failure->completion_order))
             failure=task;
     }
@@ -191,15 +161,8 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
         xrt_managed_metadata_free(s->billing,block,bytes);
         return status;
     }
-    XrtTaskAll *group=block;
-    *group=(XrtTaskAll){.next=s->all_groups,.scheduler=s,.owner=owner,.promise=*empty,.source=source,.bytes=bytes};
-    qsort(inputs,n,sizeof(XrtAllInput),all_compare_inputs);
-    for (size_t i=0; i<n; ++i) {
-        if (!i || inputs[i-1].id!=inputs[i].id)
-            inputs[group->distinct++]=inputs[i];
-    }
-    group->remaining=group->distinct;
-    s->all_groups=group;
+    *group=(XrtTaskAll){.scheduler=s,.owner=owner,.promise=*empty,.source=source,.bytes=bytes,.rows=n,.remaining=n};
+    for (size_t i=0; i<n; ++i) watch_link(all_watches(group)[i].task,&all_watches(group)[i]);
     xrt_sched_on_wait_cancel(s,*empty,all_cancel_observation,group);
     return XRT_MANAGED_OK;
 }

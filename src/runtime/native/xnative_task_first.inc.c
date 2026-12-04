@@ -5,19 +5,26 @@
  *
  * xnative_task_first.inc.c - Select the earliest terminal input on one executor
  */
+/* A race watches every row of its input snapshot, one node per row, until
+ * the first of them finishes. The scheduler bills the record and its nodes
+ * as one allocation. */
 typedef struct XrtTaskRace {
-    struct XrtTaskRace *next;
     XrtScheduler *scheduler;
     XrtManagedHeader *array;
     XrtTaskHandle promise;
     uint32_t source;
+    size_t rows, bytes;
 } XrtTaskRace;
+_Static_assert(_Alignof(XrtTaskRace) >= _Alignof(XrtTaskWatch), "watch nodes follow an aligned race");
+static XrtTaskWatch *race_watches(XrtTaskRace *race) {
+    return (XrtTaskWatch *)(race + 1);
+}
 
-static void race_drop(XrtScheduler *s, XrtTaskRace **link) {
-    XrtTaskRace *race = *link;
-    *link = race->next;
+/* Stops every watch and frees the race. */
+static void race_drop(XrtScheduler *s, XrtTaskRace *race) {
+    for (size_t i = 0; i < race->rows; ++i) watch_unlink(&race_watches(race)[i]);
     xrt_managed_drop(race->array);
-    xrt_managed_metadata_free(s->billing,race,sizeof(*race));
+    xrt_managed_metadata_free(s->billing,race,race->bytes);
 }
 
 /* A registration owns its input snapshot. Revoking a waiter retires the
@@ -38,9 +45,7 @@ static void race_cancel_observation(void *context) {
     XrtTaskRace *race = context;
     XrtScheduler *s = race->scheduler;
     if (!aggregate_abandoned(s,race->promise,race_cancel_observation,race)) return;
-    XrtTaskRace **link = &s->races;
-    while (*link != race) link = &(*link)->next;
-    race_drop(s,link);
+    race_drop(s,race);
 }
 
 static void race_cancel_rest(XrtScheduler *s, const XrtArrayBacking *array,
@@ -71,24 +76,14 @@ static void aggregate_publish_selected(XrtScheduler *s, XrtTask *promise, XrtTas
     finish(s,promise);
 }
 
-static void race_finished(XrtScheduler *s, XrtTask *winner) {
-    XrtTaskRace **link = &s->races;
-    while (*link) {
-        XrtTaskRace *race = *link;
-        const XrtArrayBacking *array = (const XrtArrayBacking *)race->array;
-        size_t i = 0;
-        while (i < array->length && task_array_row(array,i) != winner) ++i;
-        if (i == array->length) {
-            link = &race->next;
-            continue;
-        }
-        /* Cancelling a worker can synchronously revoke its own nested race. */
-        *link = race->next;
-        aggregate_publish_selected(s,task_of(s,race->promise),winner,array,race->source);
-        xrt_managed_drop(race->array);
-        xrt_managed_metadata_free(s->billing,race,sizeof(*race));
-        link = &s->races;
-    }
+/* The first row to finish wins. The race stops watching before it
+ * publishes: cancelling the losers can revoke other observations. */
+static void race_notify(XrtScheduler *s, XrtTask *winner, XrtTaskWatch *w) {
+    XrtTaskRace *race = w->context;
+    for (size_t i = 0; i < race->rows; ++i) watch_unlink(&race_watches(race)[i]);
+    if (winner)
+        aggregate_publish_selected(s,task_of(s,race->promise),winner,(const XrtArrayBacking *)race->array,race->source);
+    race_drop(s,race);
 }
 
 static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
@@ -109,8 +104,10 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
         if (status == XRT_MANAGED_OK) aggregate_publish_selected(s,task_of(s,*empty),winner,array,source);
         return status;
     }
+    if (array->length > (SIZE_MAX - sizeof(XrtTaskRace)) / sizeof(XrtTaskWatch)) return XRT_MANAGED_OVERFLOW;
+    size_t bytes = sizeof(XrtTaskRace) + array->length * sizeof(XrtTaskWatch);
     void *storage = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskRace),&storage);
+    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,bytes,&storage);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskHandle promise = 0;
     if (!xrt_managed_retain(owner)) status = XRT_MANAGED_REFCOUNT;
@@ -119,12 +116,16 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
         if (status != XRT_MANAGED_OK) xrt_managed_drop(owner);
     }
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_metadata_free(s->billing,storage,sizeof(XrtTaskRace));
+        xrt_managed_metadata_free(s->billing,storage,bytes);
         return status;
     }
     XrtTaskRace *race = storage;
-    *race = (XrtTaskRace){s->races,s,owner,promise,source};
-    s->races = race;
+    *race = (XrtTaskRace){.scheduler=s,.array=owner,.promise=promise,.source=source,.rows=array->length,.bytes=bytes};
+    for (size_t i = 0; i < race->rows; ++i) {
+        XrtTaskWatch *w = &race_watches(race)[i];
+        *w = (XrtTaskWatch){.notify=race_notify,.context=race};
+        watch_link(task_of(s,task_array_row(array,i)),w);
+    }
     xrt_sched_on_wait_cancel(s,promise,race_cancel_observation,race);
     *empty = promise;
     return XRT_MANAGED_OK;

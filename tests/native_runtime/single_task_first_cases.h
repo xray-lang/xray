@@ -21,9 +21,9 @@ static void task_array_first(void *context) {
     CHECK(xrt_native_task_first_checked(array,1,&race)==XRT_MANAGED_OOM && !race);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskHandle abandoned=0;
-    CHECK(xrt_native_task_first_checked(array,1,&abandoned)==XRT_MANAGED_OK && s->races);
+    CHECK(xrt_native_task_first_checked(array,1,&abandoned)==XRT_MANAGED_OK && watched(s));
     xrt_native_task_release(abandoned,1);
-    CHECK(!s->races);
+    CHECK(!watched(s));
     CHECK(xrt_native_task_first_checked(array,1,&race)==XRT_MANAGED_OK);
     CHECK(xrt_native_task_first_checked(array,1,&second)==XRT_MANAGED_OK);
     XrtTaskResult result={0};
@@ -42,7 +42,7 @@ static void task_array_first(void *context) {
     xrt_native_task_release(later,1);
     xrt_native_task_release(race,1);
     xrt_native_task_release(second,1);
-    CHECK(!s->live && !s->races);
+    CHECK(!s->live && !watched(s));
 }
 
 /* Give the task its single real owner, but prevent the aggregate from taking
@@ -72,7 +72,7 @@ static void first_copy_failure(void *unused) {
     CHECK(xrt_sched_await(s,race,&result) == XRT_MANAGED_OK);
     CHECK(result.kind == XRT_TASK_PANIC && result.failure && result.failure->kind == XRT_FAILURE_VALUE);
     CHECK(result.failure->detail.value.status == XR_XIR_VALUE_REFCOUNT_LIMIT && result.failure->detail.value.source_id == 1);
-    CHECK(s->fault == XRT_MANAGED_OK && !s->races);
+    CHECK(s->fault == XRT_MANAGED_OK && !watched(s));
     XrtTaskHandle ready_race=0;
     CHECK(xrt_native_task_first_checked(rows,1,&ready_race) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(s,ready_race,&result) == XRT_MANAGED_OK);
@@ -122,7 +122,7 @@ static void first_cancel_waiter(void *second_waiter) {
     CHECK(xrt_sched_await(s,marker,&result) == XRT_MANAGED_OK && result.value==77);
     CHECK(xrt_sched_cancel(s,waiter,1) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
-    CHECK((s->races!=NULL) == (survivor!=0));
+    CHECK(watched(s) == (survivor!=0));
     CHECK(xrt_sched_resolve(s,gates[0],(XrtTaskResult){.value=11}) == XRT_MANAGED_OK);
     CHECK(xrt_sched_await(s,inputs[0],&result) == XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==11);
     if (survivor) {
@@ -142,5 +142,5 @@ static void first_cancel_waiter(void *second_waiter) {
     xrt_native_task_release(marker,1);
     xrt_native_task_release(waiter,1);
     xrt_native_task_release(race,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live && !s->races);
+    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !s->live && !watched(s));
 }

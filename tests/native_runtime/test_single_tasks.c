@@ -439,6 +439,13 @@ static void deny_alloc(void *context) {
     (void)xrt_native_task_spawn(scalar,&arg,1,1);
     CHECK(0);
 }
+/* A group (first or all) observes its pending inputs through watch nodes on
+ * the inputs themselves; none remain once every group has settled. */
+static bool watched(XrtScheduler *s) {
+    for (XrtTask *t=s->live_first; t; t=t->live_next)
+        if (t->watches) return true;
+    return false;
+}
 #include "single_task_first_cases.h"
 #include "single_task_all_cases.h"
 
