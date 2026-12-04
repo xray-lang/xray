@@ -1,8 +1,9 @@
 # Blocker: 73 ctest timeouts are literals the sanitizer scale never reaches
 
 - **Lane**: 8 (test discipline wiring), round 3
-- **Status**: `PARTIAL` — five entries fixed in this branch, the family not
-  swept.
+- **Status**: `FIXED` for reach — one pass at the end of configuration scales
+  every registered test. The ratio gate under "Still open" is a separate
+  improvement.
 - **Severity**: it manufactures red. A threshold nobody measured turns a
   passing test into `***Timeout`, which reads as a failure, and the cheapest
   response to a lane that fails at random is to exclude it.
@@ -71,13 +72,32 @@ the measurement written next to each: `query_surface_residue`,
 `query_surface_residue` and `string_surface_residue` were also deleted from
 `tests/ci_exclusions.txt`, restoring their blocking coverage.
 
-## Not fixed: the other 73
+## Fixed: every test, by one pass
 
-Two ways to close it, and the second is the one worth doing:
+Sweeping the literals would go stale the moment somebody adds a test, so the
+scale moved out of the call sites. `cmake/XrayTestTimeouts.cmake` runs once,
+deferred to the end of the top-level configuration, walks every directory and
+multiplies each registered `TIMEOUT` by `XR_TEST_TIMEOUT_SCALE`. Tests register
+the ordinary-build limit only; the 21 explicit `math(EXPR ...)` sites became
+literals so nothing is scaled twice, and a new test is scaled without anyone
+remembering to. The pass needs CMake 3.28 (`set_property(TEST ... DIRECTORY
+...)`), so a sanitizer build on older CMake fails at configure time instead of
+running unscaled; ordinary builds keep the 3.21 floor.
 
-1. Sweep the remaining literals. Mechanical, and it goes stale the moment
-   somebody adds a test.
-2. **Gate the ratio.** A meta-check that fails when any test's measured time
+The policy condition also missed the flags CI uses. The combined sanitizer job
+configures `-DENABLE_ASAN=ON -DENABLE_UBSAN=ON`, while the condition tested only
+`ENABLE_SANITIZERS`, `ENABLE_TSAN` and `ENABLE_MSAN` — so under ASan the scale
+was 1 and even the five entries above were never scaled. The condition now
+includes `ENABLE_ASAN` and `ENABLE_UBSAN`.
+
+Verified by configuring Release, TSan and ASan+UBSan trees before and after and
+comparing every `TIMEOUT` in the generated CTest files: Release 738/738
+unchanged; TSan 733/733 exactly 8x Release (21 before); ASan 733/733 exactly 8x
+Release (none before).
+
+## Still open: gate the ratio
+
+**Gate the ratio.** A meta-check that fails when any test's measured time
    exceeds some fraction of its own ceiling would make this class impossible to
    reintroduce. The data already exists — ctest reports per-test durations, and
    `scripts/t.py:6-21` already keeps a hand-maintained cost table that has gone

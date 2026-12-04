@@ -834,10 +834,12 @@ if(ENABLE_SANITIZERS)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-# Sanitizer builds (ASan/UBSan/TSan/MSan) run compile-heavy stdlib/AOT tests
-# 5-9x slower, so scale their CTest timeouts to avoid spurious sanitizer-only
-# timeouts. Non-sanitizer builds keep the tight timeouts as a real perf guard.
-if(ENABLE_SANITIZERS OR ENABLE_TSAN OR ENABLE_MSAN)
+# Sanitizer builds (ASan/UBSan/TSan/MSan) run tests 5-9x slower, so every CTest
+# timeout is scaled there to avoid spurious sanitizer-only timeouts; tests
+# register the ordinary limit and xray_scale_test_timeouts applies the scale at
+# the end of configuration. Non-sanitizer builds keep the tight timeouts as a
+# real perf guard.
+if(ENABLE_SANITIZERS OR ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN)
     set(XR_TEST_TIMEOUT_SCALE 8)
 else()
     set(XR_TEST_TIMEOUT_SCALE 1)
@@ -1720,11 +1722,10 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR BYTECODE_BUILD_SCHEDULER_TIMEOUT "300 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(bytecode_build_scheduler PROPERTIES
         LABELS "vm;bytecode;build;scheduler;regression"
         PROCESSORS 1
-        TIMEOUT ${BYTECODE_BUILD_SCHEDULER_TIMEOUT}
+        TIMEOUT 300
     )
 
     add_test(
@@ -1827,11 +1828,10 @@ if(BUILD_TESTS)
                 ${XRAY_PYTHON}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR STDLIB_EMBED_TIMEOUT "300 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(stdlib_embedded_layout PROPERTIES
         LABELS "vm;aot;stdlib;embed;regression"
         PROCESSORS 1
-        TIMEOUT ${STDLIB_EMBED_TIMEOUT}
+        TIMEOUT 300
     )
 
     add_test(
@@ -1841,11 +1841,10 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR BIGINT_BUILD_FORM_TIMEOUT "300 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(bigint_literal_build_form_parity PROPERTIES
         LABELS "vm;aot;bytecode;embed;regression"
         PROCESSORS 1
-        TIMEOUT ${BIGINT_BUILD_FORM_TIMEOUT}
+        TIMEOUT 300
     )
 
     add_test(
@@ -1855,11 +1854,10 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR PARALLEL_PLAN_TIMEOUT "60 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(parallel_plan_vm_scaling_gate PROPERTIES
         LABELS "vm;parallel;plan;scaling;task-193"
         PROCESSORS 1
-        TIMEOUT ${PARALLEL_PLAN_TIMEOUT}
+        TIMEOUT 60
     )
 
     add_test(
@@ -1872,11 +1870,10 @@ if(BUILD_TESTS)
     # A cold native-provider probe plus AOT compilation can exceed 90 seconds
     # on Windows even when the same generated artifact is healthy.  Keep the
     # timeout aligned with the broader stdlib VM/AOT layout gate.
-    math(EXPR HTTP_STATIC_ROUTE_TIMEOUT "300 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(http_static_route_full_parse PROPERTIES
         LABELS "vm;aot;http;stdlib;regression"
         PROCESSORS 1
-        TIMEOUT ${HTTP_STATIC_ROUTE_TIMEOUT}
+        TIMEOUT 300
     )
 
     add_test(
@@ -1942,11 +1939,10 @@ if(BUILD_TESTS)
         COMMAND ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/stdlib/test_stdlib_boundary_manifest.py
     )
-    math(EXPR STDLIB_BOUNDARY_MANIFEST_TIMEOUT "60 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(test_stdlib_boundary_manifest PROPERTIES
         LABELS "stdlib;boundary;unit"
         PROCESSORS 1
-        TIMEOUT ${STDLIB_BOUNDARY_MANIFEST_TIMEOUT}
+        TIMEOUT 60
     )
 
     add_test(
@@ -2201,11 +2197,10 @@ if(BUILD_TESTS)
                 --root ${CMAKE_CURRENT_SOURCE_DIR}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR BINARY_STDLIB_SURFACE_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(binary_stdlib_surface_inventory PROPERTIES
         LABELS "stdlib;binary;metadata"
         PROCESSORS 1
-        TIMEOUT ${BINARY_STDLIB_SURFACE_TIMEOUT}
+        TIMEOUT 120
     )
 
     add_test(
@@ -2265,18 +2260,15 @@ if(BUILD_TESTS)
                 --fail-on-active-removed
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    # TIMEOUT 30 was the family default and it does not survive a sanitizer
-    # build: XR_TEST_TIMEOUT_SCALE is 8 there and these literals never consumed
-    # it, while the build itself runs 5-9x slower. Measured 2.5s serially
-    # on an idle Release tree, so the old ceiling was already a coin flip and
-    # under ASan it was a certainty. This is how query_surface_residue and
+    # TIMEOUT 30 was the family default. Measured 2.5s serially on an
+    # idle Release tree, so that ceiling was already a coin flip, and a
+    # sanitizer build runs 5-9x slower. This is how query_surface_residue and
     # string_surface_residue reached the CI exclusion list -- not because they
     # were red, but because a threshold nobody measured made them look red.
-    math(EXPR C_INTEROP_SURFACE_RESIDUE_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(c_interop_surface_residue PROPERTIES
         LABELS "frontend;ffi;task-190"
         PROCESSORS 1
-        TIMEOUT ${C_INTEROP_SURFACE_RESIDUE_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Narrowing rules (LANGUAGE_SPEC §2.13) must stay reconciled across the
@@ -2317,11 +2309,10 @@ if(BUILD_TESTS)
     # one -- so a loaded runner turned it into a ***Timeout, which reads as a
     # failure rather than as a scheduling accident. It spent time on the CI
     # exclusion list partly for that. Scaled like the other slow lanes.
-    math(EXPR QUERY_SURFACE_RESIDUE_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(query_surface_residue PROPERTIES
         LABELS "frontend;syntax;metadata"
         PROCESSORS 1
-        TIMEOUT ${QUERY_SURFACE_RESIDUE_TIMEOUT}
+        TIMEOUT 120
     )
 
     add_test(
@@ -2351,18 +2342,15 @@ if(BUILD_TESTS)
                 --fail-on-backend-legacy
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    # TIMEOUT 30 was the family default and it does not survive a sanitizer
-    # build: XR_TEST_TIMEOUT_SCALE is 8 there and these literals never consumed
-    # it, while the build itself runs 5-9x slower. Measured 9.1s serially
-    # on an idle Release tree, so the old ceiling was already a coin flip and
-    # under ASan it was a certainty. This is how query_surface_residue and
+    # TIMEOUT 30 was the family default. Measured 9.1s serially on an
+    # idle Release tree, so that ceiling was already a coin flip, and a
+    # sanitizer build runs 5-9x slower. This is how query_surface_residue and
     # string_surface_residue reached the CI exclusion list -- not because they
     # were red, but because a threshold nobody measured made them look red.
-    math(EXPR STRING_SURFACE_RESIDUE_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(string_surface_residue PROPERTIES
         LABELS "frontend;syntax;metadata"
         PROCESSORS 1
-        TIMEOUT ${STRING_SURFACE_RESIDUE_TIMEOUT}
+        TIMEOUT 120
     )
 
     add_test(
@@ -2461,18 +2449,15 @@ if(BUILD_TESTS)
                 --max-category THROW_BIT_RECOMPUTE=0
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    # TIMEOUT 30 was the family default and it does not survive a sanitizer
-    # build: XR_TEST_TIMEOUT_SCALE is 8 there and these literals never consumed
-    # it, while the build itself runs 5-9x slower. Measured 2.2s serially
-    # on an idle Release tree, so the old ceiling was already a coin flip and
-    # under ASan it was a certainty. This is how query_surface_residue and
+    # TIMEOUT 30 was the family default. Measured 2.2s serially on an
+    # idle Release tree, so that ceiling was already a coin flip, and a
+    # sanitizer build runs 5-9x slower. This is how query_surface_residue and
     # string_surface_residue reached the CI exclusion list -- not because they
     # were red, but because a threshold nobody measured made them look red.
-    math(EXPR ERROR_EFFECT_CONVERGENCE_INVENTORY_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(error_effect_convergence_inventory PROPERTIES
         LABELS "frontend;metadata;errors"
         PROCESSORS 1
-        TIMEOUT ${ERROR_EFFECT_CONVERGENCE_INVENTORY_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Task 218 defense line 1: cross-lifetime borrow inventory. P1 drove every
@@ -2694,11 +2679,10 @@ if(BUILD_TESTS)
                 --xray $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR AOT_FILETESTS_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(aot_filetests PROPERTIES
         LABELS "aot;filetests"
         PROCESSORS ${XRAY_CTEST_AOT_FILETEST_JOBS}
-        TIMEOUT ${AOT_FILETESTS_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Sanitizer instrumentation deliberately inserts calls and conditional
@@ -2893,11 +2877,10 @@ if(BUILD_TESTS)
                 ${BYTE_ARRAY_C90_ARGS}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR BYTE_ARRAY_C90_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(byte_array_aot_c90_hotpath PROPERTIES
         LABELS "aot;benchmark;types"
         PROCESSORS 2
-        TIMEOUT ${BYTE_ARRAY_C90_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Zero-cost feature inventory: every tracked family must either have a
@@ -2958,11 +2941,10 @@ if(BUILD_TESTS)
                     $<TARGET_FILE:xray>
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
-        math(EXPR AOT_LINK_MANIFEST_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
         set_tests_properties(aot_link_command_manifest PROPERTIES
             LABELS "aot;link;stdlib;smoke"
             PROCESSORS 2
-            TIMEOUT ${AOT_LINK_MANIFEST_TIMEOUT}
+            TIMEOUT 120
         )
     endif()
 
@@ -3071,11 +3053,10 @@ if(BUILD_TESTS)
                 --xray $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR AOT_MANIFEST_SWEEP_TIMEOUT "180 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(aot_manifest_sweep PROPERTIES
         LABELS "aot;link;manifest;smoke"
         PROCESSORS ${XRAY_CTEST_AOT_MANIFEST_JOBS}
-        TIMEOUT ${AOT_MANIFEST_SWEEP_TIMEOUT}
+        TIMEOUT 180
     )
 
     # Isolate/runtime split guard (132/M0 + 133/I0/I4): AOT binaries must stay
@@ -3096,11 +3077,10 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR AOT_ISOLATE_TIMEOUT "180 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(aot_isolate_symbol_gate PROPERTIES
         LABELS "aot;link;isolate;smoke"
         PROCESSORS ${XRAY_CTEST_AOT_ISOLATE_JOBS}
-        TIMEOUT ${AOT_ISOLATE_TIMEOUT}
+        TIMEOUT 180
     )
 
     # Public install surface: xray_core is an internal development aggregate,
@@ -3211,11 +3191,10 @@ if(BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/compile_errors/run_compile_error_tests.py
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR COMPILE_ERROR_TESTS_TIMEOUT "60 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(compile_error_tests PROPERTIES
         LABELS "frontend;negative;regression"
         PROCESSORS 2
-        TIMEOUT ${COMPILE_ERROR_TESTS_TIMEOUT}
+        TIMEOUT 60
     )
 
     # Deleted compiler-owned source surfaces need analyzer-only checks.  The
@@ -3311,11 +3290,10 @@ if(BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/compile_errors/check_diagnostic_positions.py
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR DIAGNOSTIC_POSITION_TIMEOUT "60 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(diagnostic_position_census PROPERTIES
         LABELS "frontend;negative;regression"
         PROCESSORS 2
-        TIMEOUT ${DIAGNOSTIC_POSITION_TIMEOUT}
+        TIMEOUT 60
     )
 
     add_test(
@@ -3462,10 +3440,9 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR UNCAUGHT_ERROR_TESTS_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(uncaught_error_diagnostics PROPERTIES
         LABELS "cli;vm;aot;regression"
-        TIMEOUT ${UNCAUGHT_ERROR_TESTS_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Panic channel counterpart: pins the shared "[Uncaught Panic] E<code>: ..."
@@ -3479,10 +3456,9 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    math(EXPR PANIC_REPORT_TESTS_TIMEOUT "120 * ${XR_TEST_TIMEOUT_SCALE}")
     set_tests_properties(panic_report_diagnostics PROPERTIES
         LABELS "cli;vm;aot;regression"
-        TIMEOUT ${PANIC_REPORT_TESTS_TIMEOUT}
+        TIMEOUT 120
     )
 
     # Borrow/ownership instrumentation: keep a machine-parseable Xi
@@ -4271,7 +4247,6 @@ if(BUILD_TESTS)
     # is its own entry above with its own baseline, and folding it in here
     # would spend another four minutes reaching a verdict this suite already
     # has.
-    math(EXPR XRAY_REGRESSION_CORPUS_TIMEOUT "600 * ${XR_TEST_TIMEOUT_SCALE}")
     add_test(
         NAME regression_corpus
         COMMAND ${XRAY_PYTHON}
@@ -4284,7 +4259,7 @@ if(BUILD_TESTS)
         LABELS "regression;vm;corpus;discipline"
         PROCESSORS ${XRAY_CTEST_REGRESSION_JOBS}
         COST 70
-        TIMEOUT ${XRAY_REGRESSION_CORPUS_TIMEOUT}
+        TIMEOUT 600
     )
 
     # known_failures.txt's freshness rule ran only as a workflow step, so
@@ -4734,5 +4709,10 @@ xray_optimize_identity_kernel("${CMAKE_CURRENT_SOURCE_DIR}")
 
 # Bind only configured targets that compile the actual identity sources.
 xray_bind_identity_consumers("${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Scale every test timeout in sanitizer builds once all directories, and their
+# own deferred calls, have registered their tests.
+include(cmake/XrayTestTimeouts.cmake)
+cmake_language(DEFER CALL xray_scale_test_timeouts)
 get_property(_XRAY_IDENTITY_CONSUMERS GLOBAL PROPERTY XRAY_BUILD_IDENTITY_CONSUMERS)
 message(STATUS "Build identity consumers: ${_XRAY_IDENTITY_CONSUMERS}")
