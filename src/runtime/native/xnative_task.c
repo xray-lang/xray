@@ -576,7 +576,7 @@ static void park_wake(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
         unsigned next;
         switch (xrt_park_phase(word)) {
         case XRT_PARK_ARMED: case XRT_PARK_ARMED_CANCEL: next=XRT_PARK_WOKEN; break;
-        case XRT_PARK_PARKED: next=XRT_PARK_IDLE; break;
+        case XRT_PARK_PARKED: case XRT_PARK_PARKED_MASKED: next=XRT_PARK_IDLE; break;
         case XRT_PARK_REVOKING: next=XRT_PARK_REVOKED; break;
         default: return;
         }
@@ -639,8 +639,7 @@ static void park_cancel(XrtScheduler *s,XrtTask *t) {
         uint64_t epoch=xrt_park_epoch(word);
         unsigned phase=xrt_park_phase(word), next;
         if (phase==XRT_PARK_ARMED) next=XRT_PARK_ARMED_CANCEL;
-        /* The step a task parked with is published by the word. */
-        else if (phase==XRT_PARK_PARKED && !t->step.cancel_masked) next=XRT_PARK_REVOKING;
+        else if (phase==XRT_PARK_PARKED) next=XRT_PARK_REVOKING;
         else return;
         if (atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
                 memory_order_seq_cst,memory_order_seq_cst)) {
@@ -674,7 +673,7 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
         if (phase!=XRT_PARK_ARMED && phase!=XRT_PARK_ARMED_CANCEL) return XRT_MANAGED_ARGUMENT;
         bool cancel=!t->step.cancel_masked && (phase==XRT_PARK_ARMED_CANCEL ||
             (atomic_load_explicit(&t->cancel_requested,memory_order_seq_cst) && !t->cancel_delivered));
-        unsigned next=cancel ? XRT_PARK_REVOKING : XRT_PARK_PARKED;
+        unsigned next=cancel ? XRT_PARK_REVOKING : t->step.cancel_masked ? XRT_PARK_PARKED_MASKED : XRT_PARK_PARKED;
         if (!atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
                 memory_order_seq_cst,memory_order_seq_cst)) continue;
         if (cancel) {
@@ -1663,7 +1662,8 @@ static void root_adopt(RootLoop *r) {
             t->park_revoke=s->root_revoke;
             t->park_context=s->root_revoke_context;
             t->state=TASK_PARKED;
-            atomic_store_explicit(&t->park,xrt_park_word(1u,XRT_PARK_PARKED),memory_order_release);
+            atomic_store_explicit(&t->park,xrt_park_word(1u,t->step.cancel_masked ? XRT_PARK_PARKED_MASKED :
+                XRT_PARK_PARKED),memory_order_release);
             sched_count_suspension(s);
             s->root_adopted=t;
         }
