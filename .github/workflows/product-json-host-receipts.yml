@@ -1,8 +1,8 @@
-name: macOS full JSON product receipts
+name: Windows full JSON product receipts
 
 on:
   push:
-    branches: [probe/product-json-full-macos-e86d3d16]
+    branches: [probe/product-json-full-windows-e86d3d16]
 
 permissions:
   contents: read
@@ -21,8 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - host: macos
-            runner: macos-latest
+          - host: windows
+            runner: windows-2022
     steps:
       - name: Check out receipt tools
         uses: actions/checkout@v4
