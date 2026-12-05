@@ -37,6 +37,8 @@ struct OwnedFileState {
     HANDLE handle;
     XrOsFileAction action;
     bool opening, synchronous;
+    /* The handle's file type, for the blocking hint of a synchronous read. */
+    DWORD type;
     OwnedFileOp *operations;
 };
 typedef struct OwnedFileConversion {
@@ -167,6 +169,16 @@ static XrOsIoStatus owned_file_sync_open_error(DWORD error) {
     return result.status;
 }
 
+/* A console read waits for input. A pipe read waits for a peer unless bytes
+ * are already there. Opening a pipe never waits: a busy pipe refuses. */
+static XrOsBlockingWait owned_file_read_wait(const OwnedFileState *file) {
+    if (file->type == FILE_TYPE_CHAR) return XR_OS_WAIT_PEER;
+    if (file->type != FILE_TYPE_PIPE) return XR_OS_WAIT_STORAGE;
+    DWORD available = 0;
+    return PeekNamedPipe(file->handle, NULL, 0, NULL, &available, NULL) && available ?
+        XR_OS_WAIT_STORAGE : XR_OS_WAIT_PEER;
+}
+
 XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrOsPathSpan path,
     XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened,
     const XrOsBlockingObserver *observer) {
@@ -183,7 +195,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
     if (status == XR_OS_IO_OK && !refused)
         status = owned_file_allocate(memory, sizeof(*file), _Alignof(OwnedFileState), (void **)&file);
     if (file) {
-        if (observer) observer->begin(observer->context);
+        if (observer) observer->begin(observer->context, XR_OS_WAIT_STORAGE);
         HANDLE handle = owned_file_open(wide, action, append);
         DWORD error = handle == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
         if (observer) observer->end(observer->context);
@@ -193,6 +205,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
             file->handle = handle;
             file->action = action;
             file->synchronous = true;
+            file->type = GetFileType(handle);
             owner->state = file;
         } else {
             status = owned_file_sync_open_error(error);
@@ -232,7 +245,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     DWORD requested = owned_file_transfer_length(capacity);
     DWORD count = 0;
     owner->busy = true;
-    if (observer) observer->begin(observer->context);
+    if (observer) observer->begin(observer->context, owned_file_read_wait(file));
     BOOL okay = ReadFile(handle, bytes, requested, &count, NULL);
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
     if (observer) observer->end(observer->context);
@@ -261,7 +274,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
     DWORD requested = owned_file_transfer_length(length);
     DWORD count = 0;
     owner->busy = true;
-    if (observer) observer->begin(observer->context);
+    if (observer) observer->begin(observer->context, XR_OS_WAIT_STORAGE);
     BOOL okay = WriteFile(handle, bytes, requested, &count, NULL);
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
     if (observer) observer->end(observer->context);

@@ -30,12 +30,20 @@ typedef enum XrOsFileAction {
     XR_OS_FILE_WRITE,
     XR_OS_FILE_FLUSH
 } XrOsFileAction;
+/* What a potentially blocking native call waits for. A peer wait is on a
+ * stream that is not ready, or a FIFO with no other end yet: it lasts until
+ * another program acts, possibly forever. A storage wait lasts only as long
+ * as the device takes. The kind is a hint read just before the call. */
+typedef enum XrOsBlockingWait {
+    XR_OS_WAIT_STORAGE,
+    XR_OS_WAIT_PEER
+} XrOsBlockingWait;
 /* A synchronous observer brackets a potentially blocking native call on the
  * calling thread. It must return normally from both callbacks. Its context is
  * borrowed for the call and is never stored in the resulting owner. */
 typedef struct XrOsBlockingObserver {
     void *context;
-    void (*begin)(void *);
+    void (*begin)(void *, XrOsBlockingWait);
     void (*end)(void *);
 } XrOsBlockingObserver;
 typedef struct XrOsFileRequest {
