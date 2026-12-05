@@ -1352,7 +1352,8 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     if (ok && status == XR_RBC_OK && child->stack.task_wait)
         return (XrtTaskStep){.wait_for=child->stack.task_wait, .frame=child,
             .resume=rbc_worker_resume, .drop_frame=rbc_task_drop, .completion_only=child->stack.await_result,
-            .cancel_masked=child->stack.group_wait || rbc_task_cancel_masked(child->module, &child->stack)};
+            .cancel_masked=child->stack.group_wait || rbc_task_cancel_masked(child->module, &child->stack),
+            .wait_source=child->stack.task_wait_source};
     XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
 
     /* After a suspension the scheduler already owns this frame and drops
@@ -1584,6 +1585,8 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
         outcome->status = XR_RBC_UNCAUGHT_ERROR;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TEMP)
         outcome->status = XR_RBC_TEMP_FAILURE;
+    else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_DEADLOCK)
+        outcome->status = XR_RBC_DEADLOCK;
     else {
         if (status != XRT_EXECUTION_COMPLETED) outcome->status = XR_RBC_INVALID;
         xrt_locations_release(outcome->locations);
@@ -1837,6 +1840,10 @@ XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome 
 
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *outcome) {
     return outcome && outcome->status==XR_RBC_UNCAUGHT_ERROR ? outcome->failure.detail.error : NULL;
+}
+
+XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *outcome) {
+    return outcome && outcome->status==XR_RBC_DEADLOCK ? outcome->failure.detail.deadlock : NULL;
 }
 
 XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *outcome) {

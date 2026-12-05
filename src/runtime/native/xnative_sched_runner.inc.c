@@ -1094,7 +1094,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
     m->entry_until = until;
-    bool lend = false;
+    bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
         if (s->fault != XRT_MANAGED_OK || m->failed || drive_done(s, until, root)) break;
@@ -1149,7 +1149,12 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             if (self->proc && sched_entry_run(s, self)) continue;
         }
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
-        if (sched_entry_sleep(s, self)) break;
+        if (sched_entry_sleep(s, self)) {
+            /* Still: a wait of the entry's own that is not done never will be. */
+            stuck = (until || root) && !drive_done(s, until, root);
+            if (stuck) deadlock_take(s, until, root, false);
+            break;
+        }
     }
     m->entry_until = NULL;
     if (self->spinning) {
@@ -1158,7 +1163,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     }
     /* Root code runs guest code, so it holds a processor. */
     if (!self->proc) (void)sched_reclaim_proc(s, self);
-    XrtManagedStatus status = s->fault;
+    XrtManagedStatus status = s->fault == XRT_MANAGED_OK && stuck ? XRT_MANAGED_DEADLOCK : s->fault;
     bool failed = m->failed && m->failure.kind;
     xrt_core_unlock(m);
     sched_step_mark(self);

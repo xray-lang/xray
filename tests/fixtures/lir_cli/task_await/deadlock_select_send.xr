@@ -1,0 +1,15 @@
+fn push(out: Sender<i64>) -> i64 {
+    out.send(7)
+    return 7
+}
+fn run() -> i64 {
+    const (ta, ra) = Channel<i64>(0)
+    const (tb, rb) = Channel<i64>(0)
+    const (tc, rc) = Channel<i64>(0)
+    const pusher = go push(tc)
+    select { v from ra => { return v } w from rb => { return w } }
+    ta.close()
+    tb.close()
+    return 0
+}
+print(run())

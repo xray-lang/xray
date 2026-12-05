@@ -217,8 +217,11 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     XrXirValueStatus value;
     XrtHostClockFailure clock;
     XrValueFormatSink sink = {file->diagnostics, test_panic_write};
+    const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (error) {
         if (xrt_uncaught_error_format(error, &sink)) return;
+    } else if (deadlock) {
+        if (xrt_deadlock_format(deadlock, &sink)) return;
     } else if (assertion) {
         if (xrt_try_assert_format(assertion, &sink)) return;
     } else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations)) {
@@ -258,7 +261,9 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     XrValueFormatSink sink = {out, test_report_write};
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
     const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
+    const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (error) return xrt_uncaught_error_format(error, &sink);
+    if (deadlock) return xrt_deadlock_format(deadlock, &sink);
     if (assertion) return xrt_try_assert_format(assertion, &sink);
     if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
         return xr_value_format_panic(sink, code, 0, 0, 0, 1, (const uint8_t *)message, length, 0);
@@ -320,7 +325,7 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
         file->initialization_failed = stage == XR_RBC_TEST_ACTION_INITIALIZATION;
         if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE &&
             (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-             status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR))
+             status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK))
             *case_status = TEST_REPORT_FAILED;
         test_report_action_failure(file, role, status, outcome, cause);
         if (!options->quiet) {

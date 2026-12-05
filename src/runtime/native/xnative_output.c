@@ -14,6 +14,7 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 #include "shared/xr_value_format_core.h"
+#include "shared/xerror_codes.h"
 #include "os/os_thread.h"
 #include <stdlib.h>
 #include <string.h>
@@ -184,4 +185,59 @@ XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailur
     (void)diagnostic_location(stderr_sink, map, failure.source_id);
     diagnostic_text("\n");
     _Exit(1);
+}
+
+static bool deadlock_wait_format(XrValueFormatSink sink, const XrtDeadlockTask *row) {
+    switch (row->wait) {
+    case XRT_DEADLOCK_AWAIT: return xr_value_format_text(sink, "awaits task ") && diagnostic_number(sink, row->awaiting);
+    case XRT_DEADLOCK_EVENT: return xr_value_format_text(sink, "awaits an event that cannot happen");
+    case XRT_DEADLOCK_SEND: return xr_value_format_text(sink, "waits to send on a channel");
+    case XRT_DEADLOCK_RECEIVE: return xr_value_format_text(sink, "waits to receive from a channel");
+    case XRT_DEADLOCK_SELECT: return xr_value_format_text(sink, "waits in a select");
+    default: return xr_value_format_text(sink, "waits");
+    }
+}
+
+XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *report, const XrValueFormatSink *output) {
+    if (!report || !output || report->listed > XRT_DEADLOCK_LISTED || report->listed > report->waiting) return false;
+    XrValueFormatSink sink = *output;
+    _Static_assert(XR_ERR_CORO_DEADLOCK == 701, "the deadlock report names its registered code");
+    bool ok = xr_value_format_text(sink, "[Fatal] E0701: deadlock: ");
+    if (report->ended) {
+        ok = ok && diagnostic_number(sink, report->waiting) &&
+            xr_value_format_text(sink, report->waiting == 1 ? " task is still waiting after the top-level code ended, "
+                "and nothing can wake it" : " tasks are still waiting after the top-level code ended, "
+                "and nothing can wake them");
+    } else {
+        ok = ok && xr_value_format_text(sink, "every task is waiting and nothing can wake any of them");
+    }
+    ok = ok && xr_value_format_text(sink, "\n");
+    for (uint32_t i = 0; ok && i < report->listed; ++i) {
+        const XrtDeadlockTask *row = &report->tasks[i];
+        if (row->top_level) ok = xr_value_format_text(sink, "  top-level code");
+        else {
+            ok = xr_value_format_text(sink, "  task ") && diagnostic_number(sink, row->id);
+            if (ok && row->name_length && row->name_length <= XRT_DEADLOCK_NAME)
+                ok = xr_value_format_text(sink, " (") && diagnostic_path(sink, row->name, row->name_length) &&
+                    xr_value_format_text(sink, ")");
+            if (ok && row->start) {
+                XrtSourceMap map = {row->start, 1};
+                ok = xr_value_format_text(sink, " started at ") && diagnostic_location(sink, &map, 1);
+            }
+        }
+        ok = ok && xr_value_format_text(sink, ": ") && deadlock_wait_format(sink, row);
+        if (ok && row->at) {
+            XrtSourceMap map = {row->at, 1};
+            ok = xr_value_format_text(sink, " at ") && diagnostic_location(sink, &map, 1);
+        }
+        ok = ok && xr_value_format_text(sink, "\n");
+    }
+    if (ok && report->waiting > report->listed)
+        ok = xr_value_format_text(sink, "  and ") && diagnostic_number(sink, report->waiting - report->listed) &&
+            xr_value_format_text(sink, " more\n");
+    return ok;
+}
+
+XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *report) {
+    return xrt_deadlock_format(report, &stderr_sink);
 }
