@@ -2,7 +2,7 @@ name: Windows full JSON product receipts
 
 on:
   push:
-    branches: [probe/product-json-full-windows-ef97f282]
+    branches: [probe/product-json-full-windows-6cdd1efd]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 env:
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
-  PRODUCT_SHA: ef97f2828b26a806fc1dadfccc6085de40fec339
+  PRODUCT_SHA: 6cdd1efdc12f015cf8b32823979b2d79fe9a5a3a
 
 jobs:
   measure:
