@@ -11,6 +11,10 @@
 #include "xnative_managed.h"
 
 typedef struct XrtTask XrtTask;
+/* Padding that keeps a field written by one set of threads off the cache
+ * lines another set reads or writes, whatever the base alignment: Apple's
+ * lines are 128 bytes, and x86 prefetches lines in pairs. */
+#define XRT_LINE_BYTES 128u
 /* Ends a parked registration on behalf of a cancellation. Returns true when
  * it ended the registration itself, whose wakeup then resumes the task to its
  * cancellation, and false when the event completed it first: that wakeup
@@ -74,13 +78,18 @@ struct XrtScheduler {
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     XrtManagedOps *failure_snapshot_ops;
-    /* Counts finished tasks; any runner may advance it. */
-    _Atomic(uint32_t) completions;
     const XrtSourceMap *sources;
     union XrtTaskFrame *frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
+    /* Every finishing runner advances completions and every spawner
+     * advances last_id, while the fields around them are read on each
+     * spawn and each step: each counter keeps cache lines of its own. */
+    uint8_t completions_line[XRT_LINE_BYTES];
+    _Atomic(uint32_t) completions;
+    uint8_t last_id_line[XRT_LINE_BYTES];
     _Atomic(uint32_t) last_id;
+    uint8_t counters_end[XRT_LINE_BYTES];
     uint64_t root_epoch;
     /* Suspensions counted where no processor is held; each processor counts
      * its own. xrt_sched_suspensions adds them up. */
