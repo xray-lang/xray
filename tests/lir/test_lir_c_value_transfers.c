@@ -156,12 +156,18 @@ static void run(bool pod, const char *path) {
     failures(&request);
     XrLirCOutput output = {0}; XrLirCDiagnostic diagnostic;
     CHECK(xr_lir_emit_c_value_transfers(&request, &output, &diagnostic) == XR_LIR_C_OK);
+    if (path) write_fixture(path, &f, &output);
     CHECK(strstr(output.bytes, "xrl_edge_1_2_1") && !strstr(output.bytes, "Xir") && !strstr(output.bytes, "../src"));
     CHECK(strstr(output.bytes, "#include \"xray_native_function.h\"") && strstr(output.bytes, "typedef XrtFunction"));
     if (pod) CHECK(!strstr(output.bytes, "XrtManagedRoot") && !strstr(output.bytes, "xrt_place_") && !strstr(output.bytes, "XrlLanding_"));
-    else CHECK(strstr(output.bytes, "xrt_place_edge_transfer") && strstr(output.bytes, "XRT_PLACE_TRANSFER_MOVE") &&
-        strstr(output.bytes, "xrl_return_1_3_3"));
-    if (path) write_fixture(path, &f, &output);
+    /* A verified plan selects every edge row and return, so the helpers are
+     * plain moves and retains: no runtime transaction, publication hook or
+     * busy or pending read. */
+    else {
+        CHECK(strstr(output.bytes, "xrl_move_") && !strstr(output.bytes, "xrl_copy_"));
+        CHECK(strstr(output.bytes, "xrl_return_1_3_3") && !strstr(output.bytes, "xrt_place_edge_transfer"));
+        CHECK(!strstr(output.bytes, "xrl_publish_") && !strstr(output.bytes, "busy") && !strstr(output.bytes, "pending"));
+    }
     xr_lir_value_homes_destroy(f.homes); xr_lir_value_layouts_destroy(f.layouts);
     xr_compile_resources_release(resources);
     CHECK(output.bytes[output.length] == '\0'); xr_lir_c_output_free(&output);

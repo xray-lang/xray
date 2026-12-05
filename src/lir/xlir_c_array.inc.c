@@ -356,7 +356,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
 }
 
 static void c_checked_managed_frame(LirC *c) {
-    bool locations = c->header_edges || c->binding_forwarding;
+    bool locations = c->binding_forwarding;
     c_text(c, "    { XrtManagedStatus xrl_checked_status = XRT_MANAGED_OK;\n"
         "      if (!xrl_frame) {\n"
         "        xrl_checked_status = xrt_native_managed_root_checked(&xrl_root);\n"

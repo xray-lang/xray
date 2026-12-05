@@ -33,7 +33,7 @@ static XrRbcProgram *header_edge_program(unsigned kind) {
     XrLirType types[]={reverse ? type : XR_LIR_STRING,reverse ? XR_LIR_STRING : type};
     XrLirBlock entry=test_block(c.module,root,NULL,0),join=test_block(c.module,root,mixed ? types : &type,mixed ? 2u : 1u);
     OK(xr_lir_set_entry(c.module,root,entry));
-    // A call result keeps a real transfer; a local String producer would stay in one home.
+    // An unwrapped call result keeps a real transfer; a local String producer would stay in one home.
     XrLirValue text=test_text_call(c.module,entry,test_text_function(c.module,"header_edge_text",1234));
     XrLirValue source=text,incoming={0};
     if (tagged) {

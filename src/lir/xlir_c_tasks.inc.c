@@ -811,7 +811,7 @@ static void c_task_resume_homes(LirC *c, uint32_t site) {
     c_format(c, "        XrtManagedStatus status = xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n"
         "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 ");\n"
         "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n", site);
-    if (c->header_edges || c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
+    if (c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
     c_text(c, "    }\n");
     c_task_restore_frame_values(c);
 }
@@ -829,7 +829,7 @@ static void c_channel_restore_frame(LirC *c, uint32_t site) {
         "      answer = xrt_native_channel_i64_resume(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
         c->task_pc, site);
     c_text(c, "      if (homes.frame) { xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;");
-    if (c->header_edges || c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
+    if (c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
     c_text(c, " }\n    }\n");
     c_task_restore_frame_values(c);
 }
@@ -1158,7 +1158,7 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         c_format(c,"        XrtManagedStatus status = xrt_managed_frame_resume(xrl_root,&frame->owned,&homes);\n"
             "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,%u);\n"
             "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n",site);
-        if (c->header_edges || c->binding_forwarding) c_text(c,"        xrl_frame_locations = homes;\n");
+        if (c->binding_forwarding) c_text(c,"        xrl_frame_locations = homes;\n");
         c_text(c,"      }\n");
     }
     for (uint32_t id=1; id<=f->value_count; ++id)

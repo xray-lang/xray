@@ -12,6 +12,7 @@
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_sccp.h"
+#include "lir/xlir_owner_elide.h"
 #include "base/xmalloc.h"
 #include "lir_slice_callable_fixture.h"
 #include "lir_slice_callback_loan_fixture.h"
@@ -167,6 +168,133 @@ static void sum_payload_ownership(void) {
         xr_lir_module_destroy(m);
     }
     puts("sum payload moves and block-local field borrows passed");
+}
+static uint32_t op_count(const XrLirModule *m, uint32_t ordinal, XrLirOp op) {
+    XrLirFunction f;
+    XrLirFunctionView view;
+    OK(xr_lir_function_at(m, ordinal, &f));
+    OK(xr_lir_function_view(m, f, &view));
+    uint32_t total = 0;
+    for (uint32_t b = 0; b < view.block_count; ++b) {
+        XrLirBlock block;
+        XrLirBlockView blocks;
+        OK(xr_lir_block_at(m, f, b, &block));
+        OK(xr_lir_block_view(m, block, &blocks));
+        for (uint32_t n = 0; n < blocks.instruction_count; ++n) {
+            XrLirInstructionView instruction;
+            OK(xr_lir_instruction_view(m, block, n, &instruction));
+            total += instruction.op == op;
+        }
+    }
+    return total;
+}
+/* SUM_TAKE moves a String field out of a sum its block owns. The sum may
+ * then only be released: no read, borrow, second take or edge. A String copy
+ * of a borrowed field becomes a take only when the sum is just dropped. */
+static void sum_field_take(void) {
+    enum { VALID, READ_AFTER, BORROW_AFTER, TAKE_TWICE, EDGE_AFTER, NOT_STRING, ELIDED, KEPT, MODES };
+    static const char *const expected[MODES] = {NULL, "a sum is used after a field take before its release",
+        "borrowed sum field is read after a field take", "a sum is used after a field take before its release",
+        "a sum cannot cross an edge after a field take", NULL, NULL, NULL};
+    for (unsigned mode = 0; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordField fields[] = {{"text", 4, XR_LIR_STRING, 0, 0}, {"count", 5, XR_LIR_I64, 0, 0}};
+        XrLirSumVariant variants[] = {{.name="Text", .name_length=4, .field_begin=0, .field_count=1},
+            {.name="Count", .name_length=5, .field_begin=1, .field_count=1}};
+        XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Message", .name_length=7};
+        XrLirType sum = 0;
+        OK(xr_lir_error_sum_type(m, &identity, fields, 2, variants, 2, &sum));
+        XrLirFunction run = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="run", .name_length=3, .result=XR_LIR_UNIT}, &run));
+        OK(xr_lir_define_function(m, run));
+        XrLirBlock entry = test_block(m, run, NULL, 0);
+        OK(xr_lir_set_entry(m, run, entry));
+        XrLirLiteral literal = {0};
+        OK(xr_lir_add_literal(m, "text", 4, &literal));
+        XrLirValue text = {0}, value = {0}, field = {0}, early = {0}, copy = {0}, tag = {0};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
+            .bits=literal.id}, &text));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=sum, .bits=0,
+            .operands=&text, .operand_count=1}, &value));
+        XrLirInstruction drop_sum = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&value, .operand_count=1};
+        if (mode == ELIDED || mode == KEPT) {
+            /* The lowered shape: borrow the field, copy it, drop the sum. */
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_GET, .type=XR_LIR_STRING, .bits=0,
+                .operands=&value, .operand_count=1}, &field));
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN, .type=XR_LIR_STRING,
+                .operands=&field, .operand_count=1}, &copy));
+            if (mode == KEPT)
+                OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
+                    .operands=&value, .operand_count=1}, &tag));
+            OK(xr_lir_emit_effect(m, entry, &drop_sum));
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&copy, .operand_count=1}));
+            test_return(m, entry, (XrLirValue){0});
+            OK(xr_lir_module_finish(m, NULL));
+            XrLirModule *elided = NULL;
+            OK(xr_lir_owner_elide(m, &elided));
+            CHECK(op_count(elided, 0, XR_LIR_SUM_TAKE) == (mode == ELIDED ? 1u : 0u));
+            CHECK(op_count(elided, 0, XR_LIR_STRING_RETAIN) == (mode == ELIDED ? 0u : 1u));
+            CHECK(op_count(elided, 0, XR_LIR_VALUE_DROP) == 1u);
+            xr_lir_module_destroy(elided);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        if (mode == BORROW_AFTER)
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_GET, .type=XR_LIR_STRING, .bits=0,
+                .operands=&value, .operand_count=1}, &early));
+        XrLirStatus emitted = xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_TAKE,
+            .type=mode == NOT_STRING ? XR_LIR_I64 : XR_LIR_STRING, .bits=mode == NOT_STRING ? 1u : 0u,
+            .operands=&value, .operand_count=1}, &field);
+        if (mode == NOT_STRING) {
+            /* Only a String field can be taken; the check may fire on emission. */
+            if (emitted == XR_LIR_OK) {
+                OK(xr_lir_emit_effect(m, entry, &drop_sum));
+                test_return(m, entry, (XrLirValue){0});
+                CHECK(xr_lir_module_finish(m, NULL) != XR_LIR_OK);
+            }
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        OK(emitted);
+        if (mode == READ_AFTER)
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
+                .operands=&value, .operand_count=1}, &tag));
+        if (mode == BORROW_AFTER)
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN, .type=XR_LIR_STRING,
+                .operands=&early, .operand_count=1}, &copy));
+        if (mode == TAKE_TWICE)
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SUM_TAKE, .type=XR_LIR_STRING, .bits=0,
+                .operands=&value, .operand_count=1}, &copy));
+        OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&field, .operand_count=1}));
+        if (mode == BORROW_AFTER || mode == TAKE_TWICE)
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                .operands=&copy, .operand_count=1}));
+        if (mode == EDGE_AFTER) {
+            XrLirBlock next = test_block(m, run, &sum, 1);
+            test_branch(m, entry, next, &value, 1);
+            XrLirValue landed = {0};
+            OK(xr_lir_block_parameter(m, next, 0, &landed));
+            OK(xr_lir_emit_effect(m, next, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
+                .operands=&landed, .operand_count=1}));
+            test_return(m, next, (XrLirValue){0});
+        } else {
+            OK(xr_lir_emit_effect(m, entry, &drop_sum));
+            test_return(m, entry, (XrLirValue){0});
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (!expected[mode]) CHECK(status == XR_LIR_OK);
+        else {
+            if (status != XR_LIR_VERIFY_ERROR || !strstr(diagnostic.message, expected[mode]))
+                fprintf(stderr, "sum take mode %u: status %d, %s\n", mode, (int)status, diagnostic.message);
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[mode]));
+        }
+        xr_lir_module_destroy(m);
+    }
+    puts("sum field takes leave their sum only releasable");
 }
 static void invoke_forwards_local_owner_operands(void) {
     for (unsigned mode = 0; mode < 4; ++mode) {
@@ -2509,6 +2637,7 @@ int main(void) {
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
     sum_payload_ownership();
+    sum_field_take();
     discarded_managed_error_is_released_once();
     error_union_widening();
     cleanup_requires_a_registered_exit();

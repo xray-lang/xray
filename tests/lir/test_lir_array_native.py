@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import archive_link_arguments
 from xraytest.artifacts import complete_native_artifacts
 from lir_slice_native_observer import slice_boundary_observer_source
-from lir_header_edge_native_observer import header_edge_observer_source
+from lir_header_edge_native_observer import header_edge_observer_source, header_edge_paranoid
 from lir_array_forward_native_observer import array_forward_observer_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cli"))
@@ -194,7 +194,7 @@ def slice_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              slice_boundary_observer_source(generated), '-ownership-observer')
     cases = record['cases']
-    assert [row['mode'] for row in cases] == list(range(10)), cases
+    assert [row['mode'] for row in cases] == list(range(8)), cases
     assert all(row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks']
                for row in cases), cases
     return record
@@ -204,8 +204,8 @@ def header_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              header_edge_observer_source(generated), '-header-edge-observer')
     cases = record['cases']
-    assert [row['mode'] for row in cases] == list(range(9)), cases
-    assert all(row['fallback'] == (row['mode'] != 0) and row['allocationDelta'] == 0 and
+    assert [row['mode'] for row in cases] == list(range(4 if header_edge_paranoid(generated) else 3)), cases
+    assert all(row['allocationDelta'] == 0 and row['publication'] == (row['mode'] == 1) and
                row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks']
                for row in cases), cases
     return record

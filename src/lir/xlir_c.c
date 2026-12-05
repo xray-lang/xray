@@ -96,10 +96,14 @@ typedef struct LirC {
      * its own local; comparisons written as their branch's test. */
     uint32_t *aliases;
     uint8_t *fused;
+    /* Owned String -> held in its own C local instead of a Frame slot,
+     * because nothing between its definition and release can fail or
+     * suspend. */
+    uint8_t *owner_local;
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
-    bool string_values, inline_values, callables, cells, header_edges, binding_forwarding;
+    bool string_values, inline_values, callables, cells, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -129,8 +133,17 @@ typedef struct LirC {
     /* One-based operand of the call being emitted that its callee runs in
      * this call's result landing, zero otherwise. */
     uint32_t landing_argument;
+    /* Text offset where the generated value home helpers are spliced in. */
+    size_t value_helper_at;
+    /* Text span of a standalone value image, removed when no code names it. */
+    size_t value_image_begin, value_image_end;
 } LirC;
 static void c_values_emit_types(LirC *);
+static void c_value_drop_home(LirC *, uint32_t type, const char *payload, size_t offset);
+static void c_value_copy_open(LirC *, uint32_t type);
+static void c_value_copy_close(LirC *, uint32_t source);
+static void c_value_helpers_splice(LirC *);
+static void c_value_image_prune(LirC *);
 static void c_values_function(LirC *);
 static void c_values_declarations(LirC *);
 static bool c_values_declare(LirC *, uint32_t);
@@ -286,6 +299,10 @@ static bool c_landing_formal(const LirC *c, uint32_t parameter) {
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
     if (c->aliases && c->aliases[id]) id = c->aliases[id];
+    if (c->owner_local && c->owner_local[id]) {
+        c_format(c, "v%" PRIu32, id);
+        return;
+    }
     if (c_landing(c, id)) {
         c_format(c, "(*(XrlValue_%" PRIu32 " *)(void *)xrl_result.destination)", c->homes->values[id].type);
         return;
@@ -527,6 +544,7 @@ static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
 static void c_sum_instruction(LirC *, const XrLirInstructionView *);
+static bool c_owner_locals(LirC *);
 static bool c_strict_utf8_function(const LirC *c, uint32_t id) {
     return c->request->module->functions[id - 1].strict_utf8;
 }
@@ -1370,6 +1388,10 @@ static void c_declarations(LirC *c) {
         for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
             parameter |= c->view.parameters[p] == id;
         if (!parameter) {
+            if (c->owner_local && c->owner_local[id]) {
+                c_format(c, "    XrtManagedHeader *v%" PRIu32 " = NULL;\n    (void)&v%" PRIu32 ";\n", id, id);
+                continue;
+            }
             if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
             c_format(c, "    %s v%" PRIu32 ";\n",
                 c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id);
@@ -2405,7 +2427,12 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_callable_types(c);
     /* Edge and return helpers name value-home types in this image. */
     if (c->state) c_state_layout(c);
-    else if (c->value_image) c_value_image(c,xr_lir_value_image_view(c->value_image));
+    else if (c->value_image) {
+        c->value_image_begin = c->length;
+        c_value_image(c,xr_lir_value_image_view(c->value_image));
+        c->value_image_end = c->length;
+    }
+    c->value_helper_at = c->length;
     c_values_helpers(c);
     c_callable_publication(c);
     c_locations(c);
@@ -2456,7 +2483,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             return;
         }
         c_task_frame(c);
-        if (c->status != XR_LIR_C_OK || !c_deferred_literals(c) || (!c->task_live && !c_scalar_forms(c))) return;
+        if (c->status != XR_LIR_C_OK || !c_deferred_literals(c) || (!c->task_live && !c_scalar_forms(c)) ||
+            !c_owner_locals(c)) return;
         c_signature(c, true);
         for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
             XrLirType type = c->view.parameter_types[p];
@@ -2515,11 +2543,14 @@ static void c_emit(LirC *c, XrLirType root_result) {
         xr_compile_resources_free(c->held_slots); c->held_slots = NULL;
         xr_compile_resources_free(c->aliases); c->aliases = NULL;
         xr_compile_resources_free(c->fused); c->fused = NULL;
+        xr_compile_resources_free(c->owner_local); c->owner_local = NULL;
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
         else if (c->runtime) c_standalone_root(c, root_result);
     }
+    c_value_helpers_splice(c);
+    c_value_image_prune(c);
     XR_DCHECK(c->status != XR_LIR_C_OK || c->location_cursor == c->location_count,
               "ordinary output calls consume their own static location IDs");
 }
@@ -2548,6 +2579,7 @@ static void c_verify_text(LirC *c) {
     c_error(c, mapped, "C output verifier could not complete");
 }
 #include "xlir_c_value_types.inc.c"
+#include "xlir_c_value_drop.inc.c"
 #include "xlir_c_cell.inc.c"
 #include "xlir_c_value_transfers.inc.c"
 #include "xlir_c_binding_forwarding.inc.c"
@@ -2763,6 +2795,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     xr_compile_resources_free(c.cold);
     xr_compile_resources_free(c.aliases);
     xr_compile_resources_free(c.fused);
+    xr_compile_resources_free(c.owner_local);
     c_values_destroy(&c);
     return c.status;
 }

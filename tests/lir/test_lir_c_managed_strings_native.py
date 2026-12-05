@@ -225,12 +225,11 @@ def main():
         assert 'xrt_native_literal_keep(' in emitted and 'XrtString *' not in emitted
         assert 'xrt_string_retain(' not in emitted and 'xrt_string_root_take(' not in emitted
         if not panic:
-            publications = re.findall(
-                r'XrtPlacePublication publication = \{(xrl_publish_\d+_\d+_\d+), &context\};', emitted)
-            assert publications and all('static void ' + callback + '(void *context)' in emitted
-                                        for callback in publications)
-            assert 'xrt_place_edge_transfer(owners, ' in emitted
-            assert 'xrl_edge_' in emitted and 'xrl_return_' in emitted
+            # Verified edges and returns move owners in plain C: no runtime
+            # transaction, publication hook or busy and pending reads.
+            assert 'xrl_publish_' not in emitted and 'xrt_place_edge_transfer(' not in emitted
+            assert 'locations->busy' not in emitted and 'pending.value' not in emitted
+            assert 'xrl_edge_' in emitted and 'xrl_return_' in emitted and 'xrl_move_' in emitted
             normal = compile_run('normal', '#include ' + json.dumps(generated.as_posix()) +
                                  '\nint main(void) { return xray_lir_entry() != 0; }\n')
             assert (normal.stdout, normal.stderr) == (expected, b'')

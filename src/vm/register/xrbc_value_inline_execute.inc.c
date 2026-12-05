@@ -193,7 +193,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             output->bits=tag;
             return XRT_MANAGED_OK;
         }
-        if (access.operation==XR_RBC_VALUE_SUM_GET) {
+        if (access.operation==XR_RBC_VALUE_SUM_GET || access.operation==XR_RBC_VALUE_SUM_TAKE) {
             RbcValuePayload input;
             XrtManagedStatus status=rbc_value_payload(module,stack,
                 rbc_value_origin(activation,access.source),&input);
@@ -216,8 +216,17 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 output->bits=(uint64_t)(uintptr_t)(input.address+slot.offset);
                 return XRT_MANAGED_OK;
             }
-            return rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
+            XrtManagedStatus extracted=rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
                 input.address+slot.offset);
+            if (extracted!=XRT_MANAGED_OK || access.operation!=XR_RBC_VALUE_SUM_TAKE) return extracted;
+            /* The result now holds its own reference; the field's moves out
+             * with it, leaving the field empty for the sum's release. */
+            XrtManagedHeader *taken=NULL;
+            if (field_size!=sizeof(taken)) return XRT_MANAGED_ARGUMENT;
+            memcpy(&taken,input.address+slot.offset,sizeof(taken));
+            memset(input.address+slot.offset,0,sizeof(taken));
+            xrt_managed_drop(taken);
+            return XRT_MANAGED_OK;
         }
         if (access.index>=type->variant_count) return XRT_MANAGED_ARGUMENT;
         XrtValueImageVariant variant=activation->image->variants[type->first_variant+access.index];

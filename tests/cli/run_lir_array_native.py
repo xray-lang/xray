@@ -287,7 +287,8 @@ def main() -> None:
         if name in ("map_local_forwarding", "panic_map_stationary_cleanup", "map_edit_lifetime"):
             assert "xrt_managed_frame_try_forward(" not in generated_text
             assert "xrt_place_copy_replace(" in generated_text
-            assert "xrt_place_edge_transfer(owners," not in generated_text
+            # The stationary Map keeps one home: no edge moves or copies an owner.
+            assert not re.search(r"xrl_(?:move|copy)_\d+ = ", generated_text)
             updates = re.findall(r"xrt_native_map_update_place\(\(XrtPlace\)\{\.frame=xrl_frame, \.slot=(\d+),",
                                  generated_text)
             assert len(updates) == (2 if name == "map_edit_lifetime" else 1) and len(set(updates)) == 1
@@ -298,7 +299,7 @@ def main() -> None:
             moving = {function for function, body in re.findall(
                 r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",
                 generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrt_place_edge_transfer(owners," in body}
+            ) if "xrl_move_" in body or "xrl_copy_" in body}
             # A merge of owners that never overlap keeps one home; only the
             # selection between two Maps that both stay live still moves.
             assert len(readers) == 4 and len(readers & moving) == 1

@@ -478,10 +478,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->operand_count == 1 && v->type == XR_LIR_I64 &&
                 xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count);
         }
-        case XR_LIR_SUM_GET: {
+        case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
             const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
-            return v->operand_count == 1 &&
+            return v->operand_count == 1 && (v->op == XR_LIR_SUM_GET || v->type == XR_LIR_STRING) &&
                 xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count) &&
                 v->bits < field_count && fields[v->bits].type == v->type;
         }
@@ -954,7 +954,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
         v->op != XR_LIR_ARITHMETIC_PANIC &&
-        v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_HOST_PATH_BOOL &&
+        v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
+        v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_ENV_GET &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_DIRECTORY &&
@@ -2172,6 +2173,9 @@ static XrLirStatus lir_consumed_formals(const XrLirFunctionData *f, uint32_t fun
  * handles retain their activation's lifetime. */
 /* A borrowed sum field stays valid while its root sum is still owned in this
  * block; a sum held by a function formal is borrowed for the whole call. */
+/* owned[] marks a block owner; a sum whose String field a SUM_TAKE moved out
+ * stays owned for its release but may not be read, moved or borrowed again. */
+enum { LIR_OWNED = 1, LIR_OWNED_TAKEN = 2 };
 static bool lir_borrow_live(const XrLirFunctionData *f, const uint8_t *owned, uint32_t root) {
     const XrLirValueData *source = &f->values[root - 1];
     return owned[root - 1] || (source->parameter && !source->block);
@@ -2232,6 +2236,11 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                 if (borrowed[id - 1]) {
                     if (!lir_borrow_live(f, owned, borrowed[id - 1]))
                         return xr_lir_internal_error(d, "borrowed sum field outlives its sum", function, b + 1, i + 1, &v->source);
+                    if (owned[borrowed[id - 1] - 1] == LIR_OWNED_TAKEN)
+                        return xr_lir_internal_error(d, "borrowed sum field is read after a field take", function, b + 1, i + 1, &v->source);
+                } else if (owned[id - 1] == LIR_OWNED_TAKEN &&
+                    (a || lir_plan_transfer(m, f, v) != XR_LIR_OWNERSHIP_RELEASE)) {
+                    return xr_lir_internal_error(d, "a sum is used after a field take before its release", function, b + 1, i + 1, &v->source);
                 } else if (xr_lir_block_owner_type(m, value->type) &&
                     (!value->parameter || value->block) && !owned[id - 1])
                     return xr_lir_internal_error(d, "Managed use follows release or precedes ownership", function, b + 1, i + 1, &v->source);
@@ -2267,6 +2276,13 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                     return xr_lir_internal_error(d, "consumed call operand requires an owned reference", function, b + 1, i + 1, &v->source);
                 owned[id - 1] = 0;
             }
+            /* A field take leaves its sum owned but only releasable. */
+            if (v->op == XR_LIR_SUM_TAKE) {
+                uint32_t sum = v->operands[0];
+                if (borrowed[sum - 1] || owned[sum - 1] != LIR_OWNED)
+                    return xr_lir_internal_error(d, "a field take requires a sum its block owns", function, b + 1, i + 1, &v->source);
+                owned[sum - 1] = LIR_OWNED_TAKEN;
+            }
             if (lir_plan_result_borrow(m, v)) {
                 uint32_t source = v->operands[0];
                 borrowed[v->result - 1] = borrowed[source - 1] ? borrowed[source - 1] : source;
@@ -2282,6 +2298,8 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                 if (!xr_lir_block_owner_type(m, f->values[id - 1].type)) continue;
                 if (borrowed[id - 1])
                     return xr_lir_internal_error(d, "borrowed sum field cannot cross an edge", function, b + 1, 0, &term->source);
+                if (owned[id - 1] == LIR_OWNED_TAKEN)
+                    return xr_lir_internal_error(d, "a sum cannot cross an edge after a field take", function, b + 1, 0, &term->source);
                 bool set_formal = lir_borrowed_set_formal(f, id);
                 if (!owned[id - 1] && !set_formal)
                     return xr_lir_internal_error(d, "Managed edge requires a distinct owned reference", function, b + 1, 0, &term->source);

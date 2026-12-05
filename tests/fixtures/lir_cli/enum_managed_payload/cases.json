@@ -18,5 +18,13 @@
   "exit": 0,
   "stdout": "xy\nxy\nxyxy\nxy3\nxy\n",
   "stderr": ""
+ },
+ "take": {
+  "exit": 0,
+  "stdout": "empty\n-1\nnone/none\ncount:1\n-1\nnone/none\nl2+r2\n-1\nnone/none\ntext-3\n6\ntext-3/text-3\ntext-7\ntext-3;text-7;text-11;\n",
+  "stderr": "",
+  "c_count": {
+   "xrt_managed_drop(v": 1
+  }
  }
 }

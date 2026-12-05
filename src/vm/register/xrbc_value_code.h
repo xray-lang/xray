@@ -54,8 +54,10 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CLASS_ADOPT, XR_RBC_VALUE_CLASS_IS,
     /* Tagged sum over one stored tag and one active owner-free variant payload.
      * SUM_NEW names its variant in index and its fields in the argument span;
-     * SUM_TAG reads the tag; SUM_GET names one flattened payload field. */
-    XR_RBC_VALUE_SUM_NEW, XR_RBC_VALUE_SUM_TAG, XR_RBC_VALUE_SUM_GET, XR_RBC_VALUE_SUM_WIDEN,
+     * SUM_TAG reads the tag; SUM_GET names one flattened payload field;
+     * SUM_TAKE moves a String field into the result's owner and empties it. */
+    XR_RBC_VALUE_SUM_NEW, XR_RBC_VALUE_SUM_TAG, XR_RBC_VALUE_SUM_GET, XR_RBC_VALUE_SUM_TAKE,
+    XR_RBC_VALUE_SUM_WIDEN,
     XR_RBC_VALUE_CLASS_SCALAR_WRITE, XR_RBC_VALUE_HOST_PATH_BOOL,
     XR_RBC_VALUE_HOST_FILE_OPEN_WRITE, XR_RBC_VALUE_HOST_FILE_CLOSE, XR_RBC_VALUE_HOST_FILE_WRITE,
     XR_RBC_VALUE_STRING_BYTE_LENGTH,

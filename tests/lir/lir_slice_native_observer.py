@@ -1,4 +1,4 @@
-"""Observe real generated Slice transactions without changing their ABI."""
+"""Observe real generated Slice transfers without changing their ABI."""
 
 
 def slice_boundary_observer_source(generated):
@@ -15,14 +15,14 @@ def slice_boundary_observer_source(generated):
 #define REQUIRE(c) do { if (!(c)) { fprintf(stderr,"Slice observer line %d: %s\n",__LINE__,#c); abort(); } } while (0)
 enum Fault {
     NO_FAULT, ROOT_ALLOCATE, FIRST_FRAME_ALLOCATE, LATE_FRAME_ALLOCATE, ARRAY_ALLOCATE,
-    RETURN_RETAIN, RETURN_BUSY, EDGE_RETAIN, EDGE_ADOPT_BUSY, EDGE_BUSY, FAULT_COUNT
+    RETURN_RETAIN, RETURN_BUSY, EDGE_RETAIN, FAULT_COUNT
 };
 typedef struct Probe {
     enum Fault fault;
     XrtBillingOwner *billing;
-    XrtManagedFrame *frames[16], *edge_frame, *stages[2];
-    size_t stage_slots[2], depth, enters, leaves, layout_calls, retain_calls, stage_count, stage_drops;
-    size_t returns, edges, injected, checked, payload_bytes;
+    XrtManagedFrame *frames[16], *edge_frame;
+    size_t depth, enters, leaves, layout_calls, retain_calls;
+    size_t returns, injected, checked, payload_bytes;
     XrtManagedHeader *edge_header;
     int32_t edge_references;
     unsigned char payload_before[8192];
@@ -141,9 +141,6 @@ static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
     xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
     no_allocation(before); return status;
 }
-static bool edge_fault(void) {
-    return probe.fault==EDGE_RETAIN || probe.fault==EDGE_ADOPT_BUSY || probe.fault==EDGE_BUSY;
-}
 static void edge_snapshot(XrtManagedHeader *header) {
     REQUIRE(probe.depth);
     probe.edge_frame=probe.frames[probe.depth-1];
@@ -153,9 +150,12 @@ static void edge_snapshot(XrtManagedHeader *header) {
     memcpy(probe.payload_before,payload,bytes); probe.payload_bytes=bytes;
     probe.edge_header=header; probe.edge_references=atomic_load(&header->references);
 }
+/* A borrowed Slice edge retains each keeper into a local before it writes
+ * any slot. When the second retain fails, the edge releases the first copy
+ * and returns; the frame then still holds exactly what it held before. */
 static bool observed_retain(XrtManagedHeader *header) {
     ++probe.retain_calls;
-    if (edge_fault() && probe.retain_calls==1) edge_snapshot(header);
+    if (probe.fault==EDGE_RETAIN && probe.retain_calls==1) edge_snapshot(header);
     if (probe.fault==EDGE_RETAIN && probe.retain_calls==2 && !probe.injected) {
         int32_t references=atomic_load(&header->references);
         atomic_store(&header->references,-INT32_MAX);
@@ -165,59 +165,14 @@ static bool observed_retain(XrtManagedHeader *header) {
     }
     return xrt_managed_retain(header);
 }
-static XrtManagedStatus observed_adopt(XrtManagedFrame *frame, size_t slot, XrtManagedHeader **incoming) {
-    XrtManagedStatus status;
-    if (probe.fault==EDGE_ADOPT_BUSY && probe.retain_calls==2 && !probe.injected) {
-        XrtManagedSlotLocation location={0}; XrtManagedHeader *saved=*incoming;
-        REQUIRE(xrt_managed_slot_location(frame,slot,&location)==XRT_MANAGED_OK);
-        REQUIRE(!*location.owner && xrt_managed_domain_enter(location)==XRT_MANAGED_OK);
-        status=xrt_managed_slot_adopt(frame,slot,incoming);
-        xrt_managed_domain_leave(location);
-        REQUIRE(status==XRT_MANAGED_ARGUMENT && *incoming==saved && !*location.owner);
-        ++probe.injected; probe.edge_failed=true; return status;
-    }
-    status=xrt_managed_slot_adopt(frame,slot,incoming);
-    if (edge_fault() && status==XRT_MANAGED_OK) {
-        REQUIRE(probe.stage_count<sizeof(probe.stages)/sizeof(*probe.stages));
-        probe.stages[probe.stage_count]=frame; probe.stage_slots[probe.stage_count++]=slot;
-    }
-    return status;
-}
-static XrtManagedStatus observed_drop(XrtManagedFrame *frame, size_t slot) {
-    XrtManagedStatus status=xrt_managed_slot_drop(frame,slot);
-    if (edge_fault() && probe.edge_failed) {
-        REQUIRE(probe.stage_drops<probe.stage_count);
-        size_t ordinal=probe.stage_count-1-probe.stage_drops;
-        REQUIRE(frame==probe.stages[ordinal] && slot==probe.stage_slots[ordinal] && status==XRT_MANAGED_OK);
-        XrtManagedHeader *remaining=NULL;
-        REQUIRE(xrt_managed_slot_borrow(frame,slot,&remaining)==XRT_MANAGED_OK && !remaining);
-        if (++probe.stage_drops==probe.stage_count) {
-            void *payload=NULL; size_t bytes=0;
-            REQUIRE(xrt_managed_frame_payload(probe.edge_frame,&payload,&bytes)==XRT_MANAGED_OK && bytes==probe.payload_bytes);
-            REQUIRE(!memcmp(probe.payload_before,payload,bytes) &&
-                atomic_load(&probe.edge_header->references)==probe.edge_references);
-            ++probe.checked;
-        }
-    }
-    return status;
-}
-static XrtManagedStatus observed_edge(const XrtPlaceEdge *edges, size_t count,
-    const XrtPlacePublication *publication) {
-    ++probe.edges;
-    XrtBillingStats before=xrt_billing_owner_stats(probe.billing);
-    xrt_billing_owner_fail_after(probe.billing,0);
-    XrtManagedStatus status;
-    if (probe.fault==EDGE_BUSY && !probe.injected) {
-        REQUIRE(count==2 && edges[0].destination.frame);
-        XrtManagedSlotLocation location={0};
-        REQUIRE(xrt_managed_slot_location(edges[0].destination.frame,edges[0].destination.slot,&location)==XRT_MANAGED_OK);
-        REQUIRE(xrt_managed_domain_enter(location)==XRT_MANAGED_OK);
-        status=xrt_place_edge_transfer(edges,count,publication);
-        xrt_managed_domain_leave(location);
-        REQUIRE(status==XRT_MANAGED_ARGUMENT); ++probe.injected; probe.edge_failed=true;
-    } else status=xrt_place_edge_transfer(edges,count,publication);
-    xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
-    no_allocation(before); return status;
+static void observed_release(XrtManagedHeader *header) {
+    xrt_managed_drop(header);
+    if (probe.fault!=EDGE_RETAIN || !probe.edge_failed || probe.checked) return;
+    void *payload=NULL; size_t bytes=0;
+    REQUIRE(xrt_managed_frame_payload(probe.edge_frame,&payload,&bytes)==XRT_MANAGED_OK && bytes==probe.payload_bytes);
+    REQUIRE(!memcmp(probe.payload_before,payload,bytes) &&
+        atomic_load(&probe.edge_header->references)==probe.edge_references);
+    ++probe.checked;
 }
 #define xrt_native_managed_root observed_root
 #define xrt_managed_frame_enter_payload(root,spec,out,payload) observed_payload((root),(spec),(out),(payload))
@@ -226,9 +181,7 @@ static XrtManagedStatus observed_edge(const XrtPlaceEdge *edges, size_t count,
 #define xrt_native_array_create observed_array
 #define xrt_inline_value_replace observed_replace
 #define xrt_managed_retain observed_retain
-#define xrt_managed_slot_adopt observed_adopt
-#define xrt_managed_slot_drop observed_drop
-#define xrt_place_edge_transfer observed_edge
+#define xrt_managed_drop observed_release
 '''
     text += f'#include "{generated.name}"\n'
     text += r'''#undef xrt_native_managed_root
@@ -238,14 +191,12 @@ static XrtManagedStatus observed_edge(const XrtPlaceEdge *edges, size_t count,
 #undef xrt_native_array_create
 #undef xrt_inline_value_replace
 #undef xrt_managed_retain
-#undef xrt_managed_slot_adopt
-#undef xrt_managed_slot_drop
-#undef xrt_place_edge_transfer
+#undef xrt_managed_drop
 typedef struct Observation { XrtValueRoot values; } Observation;
 static void observe(void *data) {
     (void)data;
     int64_t answer=0; xrl_invoke(&answer);
-    REQUIRE(answer==68 && !probe.depth && probe.enters==probe.leaves && probe.returns && probe.edges);
+    REQUIRE(answer==68 && !probe.depth && probe.enters==probe.leaves && probe.returns && probe.retain_calls);
     probe.completed=true;
 }
 int main(void) {
@@ -279,8 +230,8 @@ int main(void) {
                 failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==expected);
             if (fault==FIRST_FRAME_ALLOCATE || fault==LATE_FRAME_ALLOCATE || fault>=RETURN_RETAIN) REQUIRE(probe.checked==1);
         }
-        printf("{\"mode\":%u,\"execution\":%u,\"injected\":%zu,\"checked\":%zu,\"stageDrops\":%zu,\"returns\":%zu,\"edges\":%zu,\"bytes\":%zu,\"blocks\":%zu,\"controlBytes\":%zu,\"controlBlocks\":%zu}\n",
-            (unsigned)fault,(unsigned)status,probe.injected,probe.checked,probe.stage_drops,probe.returns,probe.edges,
+        printf("{\"mode\":%u,\"execution\":%u,\"injected\":%zu,\"checked\":%zu,\"returns\":%zu,\"retains\":%zu,\"bytes\":%zu,\"blocks\":%zu,\"controlBytes\":%zu,\"controlBlocks\":%zu}\n",
+            (unsigned)fault,(unsigned)status,probe.injected,probe.checked,probe.returns,probe.retain_calls,
             final.bytes,final.blocks,empty.bytes,empty.blocks);
         REQUIRE(fflush(stdout)==0);
         xrt_billing_owner_drop(probe.billing);
