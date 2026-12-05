@@ -771,6 +771,14 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     }
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
+    if (!aggregate && kind==XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
+    if (!aggregate && kind==XRT_VALUE_SUM) {
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
+        const uint32_t type=rbc_result_value_type(callee);
+        return rbc_value_exact_home(module,code,result,type,true) &&
+            xrt_value_image_json_scalar(&image->types[type-1]);
+    }
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);
         const XrtValueImage *image=xr_rbc_module_value_image(module);
