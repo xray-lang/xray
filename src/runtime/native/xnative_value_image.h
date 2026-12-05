@@ -85,10 +85,30 @@ static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *im
         xrt_value_image_json_scalar_shape(image,row->element-1);
 }
 
+/* Plan admission also checks the physical size, offsets and owner walk. */
+static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
+        !image->slots || !image->variants || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
+        row->variant_count > image->variant_count - row->first_variant) return false;
+    XrtValueKind kinds[2];
+    for (uint32_t i = 0; i < 2; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
+        if (variant->first_field != i || variant->field_count != 1 ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
+            return false;
+        kinds[i] = image->types[field->type - 1].kind;
+    }
+    return xrt_value_path_segment_kinds(kinds[0], kinds[1]);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
-        xrt_value_image_json_scalar_shape(image, index);
+        xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {

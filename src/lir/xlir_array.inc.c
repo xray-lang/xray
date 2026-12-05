@@ -36,11 +36,21 @@ XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType el
     return xr_lir_inline_array_ordinal(m, element) && (xr_lir_json_scalar_type(m, element) ||
         (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));
 }
+/* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
+static bool lir_json_path_segment(const XrLirTypeData *data) {
+    if (data->shape.kind != XR_LIR_TYPE_SUM || data->record.name || data->record.flags ||
+        data->variant_count != 2 || data->variants[0].field_count != 1 ||
+        data->variants[1].field_count != 1) return false;
+    XrLirType first = data->fields[0].type, second = data->fields[1].type;
+    return (first == XR_LIR_STRING && second == XR_LIR_I64) ||
+        (first == XR_LIR_I64 && second == XR_LIR_STRING);
+}
 static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     XrLirTypeKind kind = data->shape.kind;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
-        (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) || xr_lir_json_scalar_type(m, type);
+        (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
+        xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||

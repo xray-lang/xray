@@ -991,6 +991,44 @@ static void json_scalar_image(void) {
     puts("JSON scalar image and failure-atomic display passed");
 }
 
+static void path_segment_array_image(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, false);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    const size_t alignment = _Alignof(uint64_t);
+    const size_t owned[] = {0};
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)},
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_SUM,.size=2 * alignment,.alignment=alignment,.dynamic_owners=1,
+            .field_count=2,.variant_count=2,.sum_tag_size=1,.sum_payload=alignment},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=_Alignof(void *),
+            .owned_count=1,.element=3},
+    };
+    XrtValueImageSlot fields[] = {{1,0,alignment,0,0}, {2,0,alignment,0,0}};
+    XrtValueImageVariant variants[] = {{0,1}, {1,1}};
+    const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
+        .owned_offsets=owned,.owned_count=1,.variants=variants,.variant_count=2};
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_inline_array_element(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
+    same_bill(&fixture, baseline);
+
+    types[0].kind = XRT_VALUE_F64;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
+    types[0].kind = XRT_VALUE_I64;
+    fields[0].type = 3;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    fields[0].type = 1;
+    variants[0].field_count = 2;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    same_bill(&fixture, baseline);
+    fixture_done(&fixture);
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -998,7 +1036,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
-    json_scalar_image();
+    json_scalar_image(); path_segment_array_image();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

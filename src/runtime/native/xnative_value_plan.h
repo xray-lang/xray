@@ -99,12 +99,6 @@ typedef struct XrtValuePlanSpec {
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
 } XrtValuePlanSpec;
 
-/* A sealed JSON scalar plan supplies ownership for its active arm. */
-static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
-    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
-        (shape->kind == XRT_VALUE_SUM && shape->json_scalar);
-}
-
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     switch (arm) {
     case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
@@ -146,6 +140,28 @@ XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
+
+static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind second) {
+    return (first == XRT_VALUE_STRING && second == XRT_VALUE_I64) ||
+        (first == XRT_VALUE_I64 && second == XRT_VALUE_STRING);
+}
+
+/* The admitted sums have an exact active-arm owner plan. */
+static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
+    if (xrt_value_inline_array_element_supported(shape->kind, shape->class_storage)) return true;
+    if (shape->kind != XRT_VALUE_SUM) return false;
+    if (shape->json_scalar) return true;
+    if (shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
+        !shape->sum.variants) return false;
+    XrtValuePlanSpec types[2];
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name_length || field->flags || xrt_value_plan_view(field->type, &types[i]) != XRT_MANAGED_OK)
+            return false;
+    }
+    return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
+}
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);

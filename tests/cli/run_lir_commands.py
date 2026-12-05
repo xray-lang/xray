@@ -345,7 +345,8 @@ def main() -> None:
                      "owned_string_aggregate", "recursive_container", "recursive_array_append", "recursive_map_local",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
-                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array"):
+                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
+                     "json_path_carrier"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -407,6 +408,7 @@ def main() -> None:
             (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
             (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),
             (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
+            (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

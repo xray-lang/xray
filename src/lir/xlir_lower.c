@@ -749,8 +749,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_enum_sum(c, type);
     XrXirType inline_element = lower_inline_array_source_element(c, type);
     if (inline_element) {
-        bool received = inline_element == XR_XIR_JSON_VALUE ? lower_receive_type(c, inline_element) :
-            lower_receive_record_shapes(c, inline_element);
+        bool received = lower_receive_type(c, inline_element);
         if (!received) return false;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
