@@ -194,14 +194,18 @@ static unsigned sched_limit(const XrtScheduler *s) {
 
 /* Under the lock: a thread for a free processor, a parked spare's or a new
  * one, unless returning threads claim every free processor. The new thread
- * cannot claim anything before the caller releases the lock. */
+ * cannot claim anything before the caller releases the lock. Woken spares
+ * and parking workers each take a free processor when they reach the pool,
+ * whichever one they find, so while they cover every unclaimed processor no
+ * other thread is needed. */
 static bool sched_start_proc(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     XR_DCHECK(xrt_core_lock_held(m), "threads start under the scheduler lock");
-    if (!m->free_procs || !m->loaned || !s->billing || m->failed ||
-        atomic_load_explicit(&m->free_count, memory_order_relaxed) <=
-            atomic_load_explicit(&m->wanted, memory_order_relaxed) ||
+    unsigned free = atomic_load_explicit(&m->free_count, memory_order_relaxed);
+    unsigned wanted = atomic_load_explicit(&m->wanted, memory_order_relaxed);
+    if (!m->free_procs || !m->loaned || !s->billing || m->failed || free <= wanted ||
         atomic_load_explicit(&m->closing, memory_order_relaxed)) return false;
+    if (m->spare_wakes + m->parking >= free - wanted) return true;
     if (m->spares > m->spare_wakes) {
         ++m->spare_wakes;
         sched_signal(m, &m->spare, false);
@@ -270,6 +274,14 @@ static void sched_wakep(XrtScheduler *s) {
     xrt_core_lock(m);
     (void)sched_start_proc(s);
     xrt_core_unlock(m);
+}
+
+/* Under the lock: a worker without a processor goes on to sched_take_proc
+ * at once, so a thread start counts on it until it gets there. */
+static void sched_park_begin(XrtSchedCore *m, XrtRunner *self) {
+    if (self->proc || self->parking) return;
+    self->parking = true;
+    ++m->parking;
 }
 
 /* Under the lock: this runner's processor goes back to the pool with
@@ -364,6 +376,7 @@ static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
             self->spinning = false;
             atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
         }
+        sched_park_begin(m, self);
         sched_overflow_put(s, p);
     }
     xrt_core_unlock(m);
@@ -664,16 +677,24 @@ static void sched_run(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
     sched_step_end(s, self);
 }
 
-/* Under the lock, as a cancellation is requested: a running task is watched
- * for the report. */
+/* Under the lock, as a cancellation is requested: the step a running task
+ * is in is watched for the report. A runner that has named the task but not
+ * yet entered its step enters it next, with the following odd count. The
+ * task leaves that step at its next suspension point, where the cancellation
+ * reaches it, so a later step of the same task is never reported. */
 static void sched_cancel_watch(XrtScheduler *s, const XrtTask *t) {
     XrtSchedCore *m = s->core;
     if (!m || m->hold.solo || m->cancel_watched == SCHED_CANCEL_WATCH ||
         atomic_load_explicit(&t->state, memory_order_relaxed) != TASK_RUNNING) return;
+    const XrtRunner *runner = NULL;
+    for (XrtRunner *w = &m->entry; w && !runner; w = w == &m->entry ? m->workers : w->next)
+        if (atomic_load_explicit(&w->task_id, memory_order_relaxed) == t->id) runner = w;
+    if (!runner) return;
     uint64_t now = xr_time_monotonic_ns();
     if (!now) return;
+    uint32_t step = atomic_load_explicit(&runner->steps, memory_order_relaxed) | 1u;
     m->cancel_watch[m->cancel_watched++] = (struct XrtCancelWatch){.id=t->id, .source=t->start.source_id,
-        .name_length=t->start.name_length, .name=t->start.name, .since=now};
+        .name_length=t->start.name_length, .step=step, .name=t->start.name, .runner=runner, .since=now};
 }
 
 static uint32_t sched_random(XrtRunner *self) {
@@ -849,6 +870,10 @@ static void sched_sleep(XrtScheduler *s, XrtRunner *self) {
 static bool sched_take_proc(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
+    if (self->parking) {
+        self->parking = false;
+        --m->parking;
+    }
     while ((!m->free_procs || atomic_load_explicit(&m->free_count, memory_order_relaxed) <=
             atomic_load_explicit(&m->wanted, memory_order_relaxed)) &&
         !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
@@ -877,7 +902,10 @@ static void sched_worker_steps(void *context) {
         if (t) sched_run(s, self, t);
         if (sched_proc_wanted(m)) {
             xrt_core_lock(m);
-            if (sched_proc_wanted(m)) (void)sched_give_proc(s, self);
+            if (sched_proc_wanted(m)) {
+                (void)sched_give_proc(s, self);
+                sched_park_begin(m, self);
+            }
             xrt_core_unlock(m);
             continue;
         }
@@ -892,6 +920,7 @@ static void sched_worker_steps(void *context) {
 /* A failure that left a step ended it. */
 static bool sched_worker_caught(void *context, XrtExecutionFailure *failure) {
     XrtRunner *self = runner_self;
+    atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
     if (atomic_load_explicit(&self->steps, memory_order_relaxed) & 1u) sched_step_end(context, self);
     return sched_task_caught(context, failure);
 }
@@ -1182,6 +1211,7 @@ static void sched_entry_leave(XrtScheduler *s) {
     }
     if (!self->proc && m->hold.depth == 1) (void)sched_reclaim_proc(s, self);
     xrt_core_unlock(m);
+    atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
     /* The root's code runs again, whether the failure left a task's step or
      * the drive itself. */
     if (!(atomic_load_explicit(&self->steps, memory_order_relaxed) & 1u)) sched_step_mark(self);

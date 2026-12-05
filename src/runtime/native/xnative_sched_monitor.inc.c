@@ -192,7 +192,7 @@ static XR_NORET void sched_exhausted(XrtScheduler *s) {
  * for that. Returns how soon the monitor must look again, or 0. */
 static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
     XrtSchedCore *m = s->core;
-    bool starved = demand && m->free_procs && m->spares <= m->spare_wakes &&
+    bool starved = demand && m->free_procs && m->spares <= m->spare_wakes && !m->parking &&
         atomic_load_explicit(&m->free_count, memory_order_relaxed) >
             atomic_load_explicit(&m->wanted, memory_order_relaxed) &&
         m->started >= atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s);
@@ -218,9 +218,9 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
     return limits.exhausted_ns - elapsed;
 }
 
-/* Under the lock: a watched task that no runner runs any more leaves the
- * watch; one still running SCHED_CANCEL_REPORT_NS after its cancellation
- * moves to the reports. Returns how soon to look again, or 0. */
+/* Under the lock: a watched step that has ended leaves the watch; one still
+ * running SCHED_CANCEL_REPORT_NS after its cancellation moves to the
+ * reports. Returns how soon to look again, or 0. */
 static uint64_t sched_monitor_cancels(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     if (!m->cancel_watched) return 0;
@@ -228,9 +228,8 @@ static uint64_t sched_monitor_cancels(XrtScheduler *s) {
     if (!now) return SCHED_MONITOR_MAX_NS;
     for (unsigned at = 0; at < m->cancel_watched;) {
         struct XrtCancelWatch *watch = &m->cancel_watch[at];
-        bool running = false;
-        for (XrtRunner *w = &m->entry; w && !running; w = w == &m->entry ? m->workers : w->next)
-            running = atomic_load_explicit(&w->task_id, memory_order_relaxed) == watch->id;
+        bool running = atomic_load_explicit(&watch->runner->task_id, memory_order_relaxed) == watch->id &&
+            atomic_load_explicit(&watch->runner->steps, memory_order_relaxed) == watch->step;
         uint64_t ran = now > watch->since ? now - watch->since : 0;
         if (running && ran < SCHED_CANCEL_REPORT_NS) {
             if (!next || SCHED_CANCEL_REPORT_NS - ran < next) next = SCHED_CANCEL_REPORT_NS - ran;

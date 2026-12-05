@@ -737,7 +737,8 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtScheduler *s, X
     if (empty->operation) return (XrtChannelStringResult){0};
     XrtChannelStringResult answer = {0};
     if (!sending && outcome == XRT_CHANNEL_VALUE) memcpy(&answer.value, &word, sizeof(answer.value));
-    else answer.tag = channel_i64_timed_outcome(sending, outcome, 0, source).tag;
+    /* The timed outcomes are the small tags both result shapes share. */
+    else answer.tag = (uint32_t)channel_i64_timed_outcome(sending, outcome, 0, source).tag;
     return answer;
 }
 /* A failed dependency of a resumed channel step leaves through its result. */

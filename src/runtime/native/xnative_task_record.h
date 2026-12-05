@@ -230,6 +230,12 @@ static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s
  *   PARKED       the step ended parked; its wakeup enqueues the task.
  *   REVOKING     a canceller holds the parked registration and revokes it.
  *   REVOKED      the wakeup arrived while revoking; the canceller enqueues.
+ *   PARKED_MASKED
+ *                the step ended parked at a cancellation barrier: only its
+ *                wakeup enqueues the task, and a cancellation waits for it.
+ *
+ * A canceller decides from the word alone. Once the task is parked another
+ * runner may resume it and rewrite its step at any time.
  *
  * Cancelling a parked task calls revoke, which must complete the private
  * registration so that it unparks the task, unless its event completed it
@@ -238,7 +244,7 @@ static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s
  * scheduler lock. */
 enum {
     XRT_PARK_IDLE, XRT_PARK_ARMED, XRT_PARK_ARMED_CANCEL, XRT_PARK_WOKEN,
-    XRT_PARK_PARKED, XRT_PARK_REVOKING, XRT_PARK_REVOKED,
+    XRT_PARK_PARKED, XRT_PARK_REVOKING, XRT_PARK_REVOKED, XRT_PARK_PARKED_MASKED,
 };
 #define XRT_PARK_PHASE_BITS 3u
 static inline uint64_t xrt_park_word(uint64_t epoch, unsigned phase) {
