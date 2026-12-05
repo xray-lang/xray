@@ -43,14 +43,16 @@ static void due_after_cascade(XrtScheduler *s, Clock *clock) {
     Observation outcome = {.clock=clock};
     uint64_t generation = 0;
     clock->now = 2 * MS;
-    OK(xrt_sched_timer_arm(s,&entry,1030,mark,&outcome,&generation));
+    OK(xrt_sched_timer_arm_wake(s,&entry,1030,mark,&outcome,&generation));
+    /* The coarse transition at 1024 only moves the entry down a level. */
     clock->now = 1024 * MS;
-    CHECK(!xrt_sched_timer_due(s) && !outcome.calls && entry.wheel);
+    CHECK(!xrt_sched_timer_run(s) && !outcome.calls && entry.wheel);
+    clock->now = 1031 * MS;
+    CHECK(!xrt_sched_timer_run(s) && !outcome.calls && entry.wheel);
     clock->now = 1032 * MS;
-    CHECK(xrt_sched_timer_due(s) && !outcome.calls && entry.wheel);
-    xrt_sched_timer_step(s,false);
+    CHECK(xrt_sched_timer_run(s));
     CHECK(outcome.calls == 1 && outcome.at == clock->now && outcome.event == XRT_TIMER_DUE);
-    CHECK(!xrt_sched_timer_due(s));
+    CHECK(!xrt_sched_timer_pending(s));
 }
 static void tick_boundaries(XrtScheduler *s, Clock *clock) {
     const int64_t delays[] = {1048591, 1025, 1023, 7, 1, 86400000};
@@ -61,12 +63,12 @@ static void tick_boundaries(XrtScheduler *s, Clock *clock) {
     uint64_t start = clock->now;
     for (unsigned i = 0; i < N; ++i) {
         outcomes[i].clock = clock;
-        OK(xrt_sched_timer_arm(s, entries+i, delays[i], mark, outcomes+i, generation+i));
+        OK(xrt_sched_timer_arm_wake(s, entries+i, delays[i], mark, outcomes+i, generation+i));
     }
     CHECK(xrt_sched_timer_cancel(entries+2, generation[2]));
     CHECK(!xrt_sched_timer_cancel(entries+2, generation[2]));
     uint64_t fresh;
-    OK(xrt_sched_timer_arm(s, entries+2, 4, mark, outcomes+2, &fresh));
+    OK(xrt_sched_timer_arm_wake(s, entries+2, 4, mark, outcomes+2, &fresh));
     CHECK(fresh != generation[2] && !xrt_sched_timer_cancel(entries+2, generation[2]));
     xrt_sched_timer_step(s, false); CHECK(!clock->sleeps);
     while (xrt_sched_timer_pending(s)) xrt_sched_timer_step(s, true);
@@ -83,33 +85,67 @@ static void bounds_and_budget(XrtScheduler *s, Clock *clock) {
     Observation o = {.clock=clock};
     uint64_t generation = 0;
     unsigned reads = clock->reads;
-    CHECK(xrt_sched_timer_arm(s, entries, -1, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_sched_timer_arm(s, entries, 86400001, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
-    OK(xrt_sched_timer_arm(s, entries, 0, mark, &o, &generation));
+    CHECK(xrt_sched_timer_arm_wake(s, entries, -1, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_sched_timer_arm_wake(s, entries, 86400001, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
+    OK(xrt_sched_timer_arm_wake(s, entries, 0, mark, &o, &generation));
     CHECK(o.calls == 1 && o.event == XRT_TIMER_DUE && reads == clock->reads);
-    for (unsigned i = 0; i < 200; ++i) OK(xrt_sched_timer_arm(s, entries+i, 1, mark, &o, &generation));
+    for (unsigned i = 0; i < 200; ++i) OK(xrt_sched_timer_arm_wake(s, entries+i, 1, mark, &o, &generation));
     clock->now += 2 * MS;
     xrt_sched_timer_step(s, false); CHECK(o.calls == 129);
     xrt_sched_timer_step(s, false); CHECK(o.calls == 201 && !xrt_sched_timer_pending(s));
+}
+/* An entry armed under the scheduler lock is notified under it, even by a
+ * run that starts without the lock. */
+typedef struct LockProbe {
+    XrtScheduler *scheduler;
+    bool locked;
+    unsigned calls;
+} LockProbe;
+static void note_lock(void *arg, XrtTimerEvent event) {
+    LockProbe *probe = arg;
+    CHECK(event == XRT_TIMER_DUE);
+    CHECK(!probe->locked || xrt_sched_lock_depth(probe->scheduler));
+    ++probe->calls;
+}
+static void locked_entries_take_the_lock(XrtScheduler *s, Clock *clock) {
+    XrtTimerEntry entries[4] = {0};
+    uint64_t generation[4] = {0};
+    LockProbe probes[4];
+    for (unsigned i = 0; i < 4; ++i) probes[i] = (LockProbe){.scheduler=s, .locked=i == 1 || i == 2};
+    OK(xrt_sched_timer_arm_wake(s, entries, 1, note_lock, probes, generation));
+    xrt_sched_lock(s);
+    OK(xrt_sched_timer_arm(s, entries+1, 1, note_lock, probes+1, generation+1));
+    OK(xrt_sched_timer_arm(s, entries+2, 3, note_lock, probes+2, generation+2));
+    xrt_sched_unlock(s);
+    OK(xrt_sched_timer_arm_wake(s, entries+3, 3, note_lock, probes+3, generation+3));
+    clock->now += 2 * MS;
+    CHECK(xrt_sched_timer_run(s) && probes[0].calls == 1 && probes[1].calls == 1);
+    CHECK(!xrt_sched_lock_depth(s) && !probes[2].calls && !probes[3].calls);
+    xrt_sched_lock(s);
+    CHECK(xrt_sched_timer_cancel(entries+2, generation[2]) && !xrt_sched_timer_cancel(entries+2, generation[2]));
+    xrt_sched_unlock(s);
+    clock->now += 2 * MS;
+    CHECK(xrt_sched_timer_run(s) && !probes[2].calls && probes[3].calls == 1);
+    CHECK(!xrt_sched_timer_run(s) && !xrt_sched_timer_pending(s));
 }
 static void failures_and_shutdown(XrtScheduler *s, Clock *clock) {
     XrtTimerEntry e = {0};
     Observation o = {.clock=clock};
     uint64_t gen = 0;
     uint64_t real = clock->now;
-    OK(xrt_sched_timer_arm(s, &e, 5, mark, &o, &gen));
+    OK(xrt_sched_timer_arm_wake(s, &e, 5, mark, &o, &gen));
     clock->now = real - 1; xrt_sched_timer_step(s, false);
     CHECK(o.calls == 1 && o.event == XRT_TIMER_CLOCK_FAILED && !e.wheel);
     clock->now = 0;
-    OK(xrt_sched_timer_arm(s, &e, 2, mark, &o, &gen));
+    OK(xrt_sched_timer_arm_wake(s, &e, 2, mark, &o, &gen));
     CHECK(o.calls == 2 && o.event == XRT_TIMER_CLOCK_FAILED && !e.wheel);
     clock->now = real;
-    OK(xrt_sched_timer_arm(s, &e, 1, mark, &o, &gen));
+    OK(xrt_sched_timer_arm_wake(s, &e, 1, mark, &o, &gen));
     clock->stopped = true;
     xrt_sched_timer_step(s, true);
     CHECK(o.calls == 3 && o.event == XRT_TIMER_CLOCK_FAILED);
     clock->stopped = false;
-    OK(xrt_sched_timer_arm(s, &e, 1, mark, &o, &gen));
+    OK(xrt_sched_timer_arm_wake(s, &e, 1, mark, &o, &gen));
     xrt_sched_dispose(s);
     CHECK(o.calls == 4 && o.event == XRT_TIMER_SHUTDOWN && !e.wheel);
 }
@@ -495,11 +531,12 @@ int main(void) {
     Observation o = {.clock=&clock};
     uint64_t generation = 0;
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_sched_timer_arm(&scheduler, &empty, 1, mark, &o, &generation) == XRT_MANAGED_OOM);
-    CHECK(!empty.wheel && !generation && !scheduler.timers && !o.calls);
+    CHECK(xrt_sched_timer_arm_wake(&scheduler, &empty, 1, mark, &o, &generation) == XRT_MANAGED_OOM);
+    CHECK(!empty.wheel && !generation && !xrt_sched_timer_pending(&scheduler) && !o.calls);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     tick_boundaries(&scheduler, &clock);
     bounds_and_budget(&scheduler, &clock);
+    locked_entries_take_the_lock(&scheduler, &clock);
     failures_and_shutdown(&scheduler, &clock);
     scheduler = (XrtScheduler){.values=&values, .billing=billing};
     OK(xrt_sched_init(&scheduler));

@@ -264,7 +264,7 @@ static bool sched_give_proc(XrtScheduler *s, XrtRunner *self) {
     }
     sched_release_proc(m, p);
     if (atomic_load_explicit(&m->wanted, memory_order_relaxed)) return true;
-    if (queue_empty(&p->queue) && !sched_work_visible(s) && !xrt_sched_timer_armed(s)) return true;
+    if (queue_empty(&p->queue) && !sched_work_visible(s) && !xrt_sched_timer_pending(s)) return true;
     return sched_start_proc(s);
 }
 
@@ -414,12 +414,16 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     XrtSchedCore *m = xr_calloc(1, sizeof(*m));
     if (!m) return XRT_MANAGED_OOM;
     XrtProc *procs = xr_calloc(count, sizeof(*procs));
-    if (!procs) {
+    XrtTimerWheel *_Atomic *wheels = xr_calloc(count, sizeof(*wheels));
+    if (!procs || !wheels) {
+        xr_free(wheels);
+        xr_free(procs);
         xr_free(m);
         return XRT_MANAGED_OOM;
     }
-    *m = (XrtSchedCore){.hold={.solo=true}, .procs=procs, .proc_count=count,
+    *m = (XrtSchedCore){.hold={.solo=true}, .procs=procs, .proc_count=count, .wheels=wheels,
         .entry_thread=xr_thread_current_id(), .started=1};
+    for (unsigned i = 0; i < count; ++i) atomic_init(&wheels[i], NULL);
     if (xrt_execution_tasks() == s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
@@ -494,7 +498,7 @@ static void record_caches_drain(XrtScheduler *s);
 static bool sched_pristine(XrtScheduler *s) {
     const XrtSchedCore *m = s->core;
     return m->started == 1 && !m->workers && !m->monitor_started && !m->host && m->entry.proc &&
-        !xrt_sched_live(s) && !s->first && !s->main_first;
+        !xrt_sched_live(s) && !s->first && !s->main_first && !xrt_sched_timer_pending(s);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
@@ -507,6 +511,7 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     bool serial = serial_held;
     sched_retire(s);
     record_caches_drain(s);
+    xrt_sched_timer_dispose(s);
     core_free(s);
     XrtManagedStatus status = core_create(s);
     if (status == XRT_MANAGED_OK && serial && sched_serial(s)) sched_acquire_serial(s->core);
@@ -578,13 +583,14 @@ static XrtTask *sched_found(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
     return t;
 }
 
-/* Due timers, then shared work, under the lock. A timer that fires here
+/* Due timers, then shared work under the lock. A timer that fires here
  * wakes its task into this runner's own queue, so look there too. */
 static XrtTask *sched_shared_turn(XrtScheduler *s, XrtRunQueue *own) {
     XrtSchedCore *m = s->core;
-    if (!atomic_load_explicit(&m->shared, memory_order_acquire) && !xrt_sched_timer_armed(s)) return NULL;
+    bool fired = sched_claimable(s) && xrt_sched_timer_run(s);
+    if (!atomic_load_explicit(&m->shared, memory_order_acquire))
+        return fired ? queue_get(own, m->hold.solo) : NULL;
     xrt_core_lock(m);
-    if (sched_claimable(s) && xrt_sched_timer_due(s)) xrt_sched_timer_step(s, false);
     XrtTask *t = sched_claimable(s) ? sched_take_shared(s, own) : NULL;
     xrt_core_unlock(m);
     return t ? t : queue_get(own, m->hold.solo);
@@ -662,15 +668,9 @@ static bool sched_unlist_idle(XrtSchedCore *m, XrtRunner *self) {
 static void sched_sleep(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     uint64_t timeout = 0;
-    if (xrt_sched_timer_armed(s)) {
-        xrt_core_lock(m);
-        if (sched_claimable(s) && xrt_sched_timer_due(s)) {
-            xrt_sched_timer_step(s, false);
-            xrt_core_unlock(m);
-            return;
-        }
+    if (xrt_sched_timer_pending(s)) {
+        if (sched_claimable(s) && xrt_sched_timer_run(s)) return;
         timeout = sched_timer_wait_ns(s);
-        xrt_core_unlock(m);
     }
     xr_mutex_lock(&m->idle_lock);
     sched_list_idle(m, self);
@@ -965,7 +965,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
         /* Solo with one processor, the entry runs its own queue directly
          * while no timer or shared work asks for the full search. */
         if (runner && m->hold.solo && self->proc && !s->main_first && !s->unobserved &&
-            (!atomic_load_explicit(&s->timers, memory_order_relaxed) || !xrt_sched_timer_armed(s)) &&
+            !xrt_sched_timer_pending(s) &&
             !atomic_load_explicit(&m->shared, memory_order_relaxed) &&
             sched_claimable(s)) {
             XrtTask *t = queue_get(&self->proc->queue, true);
@@ -1006,10 +1006,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
                 self->proc = sched_acquire_proc(m);
             if (self->proc && sched_entry_run(s, self)) continue;
         }
-        if (sched_claimable(s) && xrt_sched_timer_due(s)) {
-            xrt_sched_timer_step(s, false);
-            continue;
-        }
+        if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) break;
     }
     m->entry_until = NULL;
@@ -1106,7 +1103,10 @@ static void core_free(XrtScheduler *s) {
     xr_cond_destroy(&m->parked);
     xr_mutex_destroy(&m->park);
     if (runner_self == &m->entry) runner_self = NULL;
+    for (unsigned at = 0; at < m->proc_count; ++at)
+        XR_CHECK(!atomic_load_explicit(&m->wheels[at], memory_order_relaxed), "timer wheels go before their core");
     s->core = NULL;
+    xr_free(m->wheels);
     xr_free(m->procs);
     xr_free(m);
 }

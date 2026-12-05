@@ -146,6 +146,9 @@ struct XrtSchedCore {
     uint64_t monitor_sleep_ns;
     XrtProc *procs;
     unsigned proc_count;
+    /* Each processor's timer wheel, made by its first timer; kept apart
+     * from the processors, whose lines their holders write. */
+    XrtTimerWheel *_Atomic *wheels;
     /* Processors no thread holds, under the lock; the count is a hint. */
     XrtProc *free_procs;
     _Atomic(unsigned) free_count;
