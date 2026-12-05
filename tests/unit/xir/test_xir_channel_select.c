@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "base/xresource_limits.h"
+#include "../../native_runtime/slot_support.h"
 #include "xir/xxir_channel_select_arm.h"
 #include "xir/xxir_generic.h"
 #include "xir_channel_select_fixture.h"
@@ -46,7 +47,7 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     XrtManagedHeader *text = NULL;
     OK(xrt_managed_root_new(f->billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    OK(xrt_string_backing_create(frame, 0, &f->strings, "nine", 4, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&f->strings, "nine", 4, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     XrtManagedHeader *identity = text;
     int64_t integer = 7;

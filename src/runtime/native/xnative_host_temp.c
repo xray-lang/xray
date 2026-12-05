@@ -37,8 +37,11 @@ static bool temp_current(void *context) {
 static XrOsIoStatus temp_prepare(void *context, const char *text, size_t length) {
     TempPreparation *p = context;
     p->status = xrt_managed_slot_drop(p->scratch.frame, p->scratch.slot);
-    if (p->status == XRT_MANAGED_OK)
-        p->status = xrt_string_backing_create(p->scratch.frame, p->scratch.slot, p->types, text, length, 0);
+    if (p->status == XRT_MANAGED_OK) {
+        XrtManagedHeader *made = NULL;
+        p->status = xrt_string_backing_create(p->types, text, length, 0, &made);
+        p->status = xrt_managed_slot_deliver(p->scratch.frame, p->scratch.slot, p->status, made);
+    }
     switch (p->status) {
     case XRT_MANAGED_OK: return XR_OS_IO_OK;
     case XRT_MANAGED_LIMIT: return XR_OS_IO_MEMORY_LIMIT;

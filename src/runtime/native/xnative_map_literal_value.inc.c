@@ -33,20 +33,17 @@ static bool map_literal_message_format(MapLiteralMessage *message, const XrtMapL
         xr_value_format_write(sink, literal->path, literal->path_length) &&
         xr_value_format_write(sink, right, (size_t)b);
 }
-static XrtManagedStatus map_literal_message_create(XrtManagedFrame *parent, const XrtBackingTypes *types,
+static XrtManagedStatus map_literal_message_create(const XrtBackingTypes *types,
     const XrtMapLiteral *literal, const XrtStringBacking *key, XrtMapLiteralDuplicate duplicate,
     XrtManagedHeader **owned) {
     MapLiteralMessage message = {0};
     if (!map_literal_message_format(&message, literal, key, duplicate) ||
         message.count > SIZE_MAX - sizeof(XrtStringBacking) - 1) return XRT_MANAGED_OVERFLOW;
     message.capacity = message.count;
-    XrtManagedRoot *root = xrt_managed_frame_root(parent);
-    XrtManagedFrame *frame = NULL;
-    XrtManagedStatus status = xrt_managed_frame_enter(root, 1, &frame);
-    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedPending pending = {0};
     XrtStringBacking *text = NULL;
-    status = xrt_string_backing_prepare(frame, 0, types->string,
-        sizeof(XrtStringBacking) + message.capacity + 1, &text);
+    XrtManagedStatus status = xrt_string_backing_prepare(types->string,
+        sizeof(XrtStringBacking) + message.capacity + 1, &pending, &text);
     if (status == XRT_MANAGED_OK) {
         message.bytes = text->bytes; message.count = 0;
         if (!map_literal_message_format(&message, literal, key, duplicate) || message.count != message.capacity)
@@ -56,13 +53,9 @@ static XrtManagedStatus map_literal_message_create(XrtManagedFrame *parent, cons
             status = scan.error == XR_UTF8_OK ? XRT_MANAGED_OK : XRT_MANAGED_BAD_UTF8;
             text->length = message.count; text->runes = scan.rune_count; text->bytes[message.count] = 0;
         }
-        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame, 0);
-        else XR_CHECK(xrt_managed_slot_abort(frame, 0) == XRT_MANAGED_OK,
-            "an incomplete duplicate message retires its actual pending String");
-        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(frame, 0, owned);
+        if (status == XRT_MANAGED_OK) status = xrt_string_backing_publish(&pending, owned);
+        else xrt_managed_abort(&pending);
     }
-    XR_CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK,
-        "the ordinary diagnostic frame retires before the message leaves execution");
     return status;
 }
 static void map_literal_release_inputs(XrtManagedSlotLocation guard,
@@ -94,7 +87,7 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
         status = xrt_map_backing_literal_create(frame, slot, types, literal, inputs, &duplicate);
     XrtManagedHeader *message = NULL;
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(frame, types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
     if (held) map_literal_release_inputs(guard, literal, inputs);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     if (message) xrt_message_panic_take(&message, 434, source_id);
@@ -128,7 +121,7 @@ XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_
         status = xrt_map_string_literal_create(frame, slot, ops, literal, inputs, &duplicate);
     XrtManagedHeader *message = NULL;
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(frame, types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
     XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK, "Map preparation owns its caller domain through input retirement");
     xrt_map_string_literal_inputs_drop(literal, inputs);
     xrt_managed_ops_drop(ops);

@@ -20,8 +20,8 @@ XR_FUNC XrtManagedStatus xrt_set_backing_contains(const XrtSetBacking *, int64_t
  * Output changes only on success. This is not a new Source operation. */
 XR_FUNC XrtManagedStatus xrt_set_backing_at(const XrtSetBacking *, size_t ordinal, int64_t *value);
 /* The caller pins the backing through both formatter passes and publication. */
-XR_FUNC XrtManagedStatus xrt_set_backing_display_held(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtSetBacking *);
+XR_FUNC XrtManagedStatus xrt_set_backing_display_held(
+    const XrtBackingTypes *, const XrtSetBacking *, XrtManagedHeader **empty);
 /* The caller holds the real binding's mutation transaction. This allocation-
  * free attempt either commits fully or requests a candidate without editing.
  * Duplicate ADD, absent REMOVE and empty CLEAR do not detach a snapshot. */

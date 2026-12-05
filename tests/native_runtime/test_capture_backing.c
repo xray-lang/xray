@@ -11,6 +11,7 @@
  *   a callable executor, compiler pool or heap allocation for frame closures.
  */
 #include "runtime/native/xnative_capture_backing.h"
+#include "slot_support.h"
 #include "base/xmalloc.h"
 #include <limits.h>
 #include <stdalign.h>
@@ -167,7 +168,7 @@ static XrtCaptureType *type_new(Fixture *f,const XrtValuePlan *plan) {
     XrtCaptureType *type=NULL; OK(xrt_capture_type_new(f->billing,plan,&type)); return type;
 }
 static XrtMapBacking *make_map(Fixture *f,size_t slot,int64_t value) {
-    OK(xrt_string_backing_create(f->frame,0,&f->types,"key",3,0));
+    OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types,"key",3,0, &slot_out)));
     XrtStringBacking *keys[]={(XrtStringBacking *)borrow(f,0)};
     OK(xrt_map_backing_create(f->frame,slot,&f->types,keys,&value,1)); return (XrtMapBacking *)borrow(f,slot);
 }
@@ -234,7 +235,7 @@ static void cross_root_cell_guard(void) {
     xrt_capture_type_drop(&type); xrt_value_plan_drop(plan); xrt_value_plan_drop(map);
     OK(xrt_managed_slot_drop(f.frame,1));
     OK(xrt_map_cell_read_copy(other_frame,0,cell));
-    OK(xrt_string_backing_create(f.frame,4,&f.types,"added",5,0));
+    OK(SLOT_INTO(f.frame, 4, xrt_string_backing_create(&f.types,"added",5,0, &slot_out)));
     XrtStringBacking *key = (XrtStringBacking *)borrow(&f,4);
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,key,42}; bool removed = true;
     atomic_store(&cell->managed.flags,UINT32_C(0x1000));
@@ -372,7 +373,7 @@ static void owned_environment_context(void) {
     XrtCaptureType *type=type_new(&f,plan),*cell_type=type_new(&f,cell);
     int64_t seed=42; OK(xrt_environment_create(f.frame,0,type,&seed));
     OK(xrt_i64_cell_create(f.frame,1,cell_type,9));
-    OK(xrt_string_backing_create(f.frame,2,&f.types,"foreign",7,0));
+    OK(SLOT_INTO(f.frame, 2, xrt_string_backing_create(&f.types,"foreign",7,0, &slot_out)));
     /* Matching geometry and an ordinary ValuePlan lease do not establish the
      * environment factory's producer identity. */
     XrtManagedLease ordinary=xrt_value_plan_lease(plan);

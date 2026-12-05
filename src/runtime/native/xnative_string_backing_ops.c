@@ -43,13 +43,13 @@ XRAY_API bool xrt_native_string_try_parse_bool(const XrtStringBacking *string, b
     return true;
 }
 
-static XrtManagedStatus string_prepare(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, size_t length, size_t runes, XrtStringBacking **output) {
+static XrtManagedStatus string_prepare(const XrtBackingTypes *types, size_t length, size_t runes,
+    XrtManagedPending *pending, XrtStringBacking **output) {
     if (!types || !types->string) return XRT_MANAGED_ARGUMENT;
     if (length > SIZE_MAX - sizeof(XrtStringBacking) - 1) return XRT_MANAGED_OVERFLOW;
     XrtStringBacking *string = NULL;
-    XrtManagedStatus status = xrt_string_backing_prepare(frame, slot, types->string,
-        sizeof(XrtStringBacking) + length + 1, &string);
+    XrtManagedStatus status = xrt_string_backing_prepare(types->string,
+        sizeof(XrtStringBacking) + length + 1, pending, &string);
     if (status == XRT_MANAGED_OK) {
         XR_CHECK(string->capacity == length + 1, "derived bytes use the actual pending extent");
         string->length = length;
@@ -59,19 +59,14 @@ static XrtManagedStatus string_prepare(XrtManagedFrame *frame, size_t slot,
     }
     return status;
 }
-static XrtManagedStatus string_finish(XrtManagedFrame *frame, size_t slot) {
-    XrtManagedStatus status = xrt_managed_slot_commit(frame, slot);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "abort only this operation's prepared token");
-    return status;
-}
-static XrtManagedStatus string_bytes_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t runes) {
+static XrtManagedStatus string_bytes_create(
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t runes, XrtManagedHeader **empty) {
     XrtStringBacking *string = NULL;
-    XrtManagedStatus status = string_prepare(frame, slot, types, length, runes, &string);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = string_prepare(types, length, runes, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     if (length) memcpy(string->bytes, bytes, length);
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 static XrtManagedStatus search_extent(const XrtStringBacking *text, const XrtStringBacking *search) {
     if (!text || !search) return XRT_MANAGED_ARGUMENT;
@@ -158,41 +153,41 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_next(const XrtStringBacking 
     *has = true;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_into(XrtManagedFrame *frame, size_t slot, const XrtStringBacking *source) {
-    if (!source) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_into(const XrtStringBacking *source, XrtManagedHeader **empty) {
+    if (!source || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *owned = (XrtManagedHeader *)&source->managed;
     if (!xrt_managed_retain(owned)) return XRT_MANAGED_REFCOUNT;
-    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &owned);
-    xrt_managed_drop(owned);
-    return status;
+    *empty = owned;
+    return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_slice_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtStringBacking *text, int64_t start, int64_t end) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_slice_create(
+    const XrtBackingTypes *types, const XrtStringBacking *text, int64_t start, int64_t end, XrtManagedHeader **empty) {
     if (!text || !types || !types->string) return XRT_MANAGED_ARGUMENT;
     if (start < 0 || end < start || (uint64_t)end > text->runes) return XRT_MANAGED_BOUNDS;
     size_t first = scalar_offset(text, (size_t)start), last = scalar_offset(text, (size_t)end);
-    return string_bytes_create(frame, slot, types, text->bytes + first, last - first, (size_t)(end - start));
+    return string_bytes_create(types, text->bytes + first, last - first, (size_t)(end - start), empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_repeat_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtStringBacking *text, int64_t count) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_repeat_create(
+    const XrtBackingTypes *types, const XrtStringBacking *text, int64_t count, XrtManagedHeader **empty) {
     if (!text || !types || !types->string) return XRT_MANAGED_ARGUMENT;
     XrStringCoreRepeatPlan plan = xr_string_core_repeat_plan(text->bytes, text->length, count);
     if (plan.kind == XR_STRING_CORE_REPEAT_INVALID) return XRT_MANAGED_OVERFLOW;
-    if (plan.kind == XR_STRING_CORE_REPEAT_ORIGINAL) return xrt_string_backing_copy_into(frame, slot, text);
+    if (plan.kind == XR_STRING_CORE_REPEAT_ORIGINAL) return xrt_string_backing_copy_into(text, empty);
     size_t runes = 0;
     if (count > 0 && text->runes) {
         if ((uint64_t)count > SIZE_MAX / text->runes) return XRT_MANAGED_OVERFLOW;
         runes = text->runes * (size_t)count;
     }
     XrtStringBacking *string = NULL;
-    XrtManagedStatus status = string_prepare(frame, slot, types, plan.len, runes, &string);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = string_prepare(types, plan.len, runes, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(xr_string_core_repeat_write(string->bytes, text->bytes, text->length, count) == plan.len,
         "the shared repetition plan and writer agree");
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_replace_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtStringBacking *text, XrtStringReplacement request) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_replace_create(
+    const XrtBackingTypes *types, const XrtStringBacking *text, XrtStringReplacement request, XrtManagedHeader **empty) {
     if (!types || !types->string || !request.replacement) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = search_extent(text, request.search);
     if (status != XRT_MANAGED_OK) return status;
@@ -200,61 +195,59 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_replace_create(XrtManagedFrame *f
     XrStringCoreReplacePlan plan = xr_string_core_replace_plan(text->bytes, text->length,
         search->bytes, search->length, replacement->bytes, replacement->length, request.all);
     if (plan.kind == XR_STRING_CORE_REPLACE_INVALID) return XRT_MANAGED_OVERFLOW;
-    if (plan.kind == XR_STRING_CORE_REPLACE_ORIGINAL) return xrt_string_backing_copy_into(frame, slot, text);
+    if (plan.kind == XR_STRING_CORE_REPLACE_ORIGINAL) return xrt_string_backing_copy_into(text, empty);
     XR_CHECK(search->runes && plan.count <= text->runes / search->runes, "nonoverlapping matches consume admitted scalars");
     size_t runes = text->runes - plan.count * search->runes;
     if (replacement->runes && plan.count > (SIZE_MAX - runes) / replacement->runes) return XRT_MANAGED_OVERFLOW;
     runes += plan.count * replacement->runes;
     XrtStringBacking *string = NULL;
-    status = string_prepare(frame, slot, types, plan.len, runes, &string);
+    XrtManagedPending pending = {0};
+    status = string_prepare(types, plan.len, runes, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(xr_string_core_replace_write(string->bytes, text->bytes, text->length, search->bytes,
         search->length, replacement->bytes, replacement->length, plan, request.all) == plan.len,
         "the shared replacement plan and writer agree");
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_bytes_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtStringBacking *text) {
     if (!text) return XRT_MANAGED_ARGUMENT;
     return xrt_array_backing_u8_create(frame, slot, types, (const uint8_t *)text->bytes, text->length, text->length);
 }
-XR_FUNCDEF XrtStringSplitResult xrt_string_backing_split_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtStringBacking *text, const XrtStringBacking *separator, size_t workspace) {
+XR_FUNCDEF XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *types,
+    const XrtStringBacking *text, const XrtStringBacking *separator, XrtManagedHeader **empty) {
     XrtStringSplitResult result = {XRT_MANAGED_ARGUMENT, false};
-    if (!types || !types->string || !types->arrays[XRT_BACKING_ARRAY_STRING] || !text || !separator || slot == workspace)
-        return result;
+    if (!types || !types->string || !types->arrays[XRT_BACKING_ARRAY_STRING] || !text || !separator ||
+        !empty || *empty) return result;
     XrtManagedHeader *borrowed = NULL;
-    result.status = xrt_managed_slot_borrow(frame, workspace, &borrowed);
-    if (result.status != XRT_MANAGED_OK || borrowed) { result.status = XRT_MANAGED_ARGUMENT; return result; }
     if (!separator->length) return (XrtStringSplitResult){XRT_MANAGED_OK, true};
     result.status = search_extent(text, separator);
     if (result.status != XRT_MANAGED_OK) return result;
     XrStringCoreSplitPlan plan = xr_string_core_split_plan(text->bytes, text->length, separator->bytes, separator->length);
     if (plan.kind == XR_STRING_CORE_SPLIT_INVALID || plan.count > (SIZE_MAX - sizeof(XrtArrayBacking)) / sizeof(borrowed))
         return (XrtStringSplitResult){XRT_MANAGED_OVERFLOW, false};
-    result.status = xrt_managed_slot_prepare(frame, slot, types->arrays[XRT_BACKING_ARRAY_STRING],
-        sizeof(XrtArrayBacking) + plan.count * sizeof(borrowed), &borrowed);
+    XrtManagedPending pending = {0};
+    result.status = xrt_managed_prepare(types->arrays[XRT_BACKING_ARRAY_STRING],
+        sizeof(XrtArrayBacking) + plan.count * sizeof(borrowed), &pending);
     if (result.status != XRT_MANAGED_OK) return result;
-    XrtArrayBacking *array = (XrtArrayBacking *)borrowed;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
     size_t position = 0;
     for (size_t i = 0; i < plan.count; ++i) {
         ptrdiff_t found = xr_string_core_index_of(text->bytes + position, text->length - position,
             separator->bytes, separator->length);
         size_t length = found < 0 ? text->length - position : (size_t)found;
         size_t runes = xr_text_scalar_count((const uint8_t *)text->bytes + position, length);
-        result.status = string_bytes_create(frame, workspace, types, text->bytes + position, length, runes);
+        XrtManagedHeader *owned = NULL;
+        result.status = string_bytes_create(types, text->bytes + position, length, runes, &owned);
         if (result.status != XRT_MANAGED_OK) {
-            XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "partial split owns its Array token");
+            xrt_managed_abort(&pending);
             return result;
         }
-        XrtManagedHeader *owned = NULL;
-        XR_CHECK(xrt_managed_slot_take(frame, workspace, &owned) == XRT_MANAGED_OK,
-            "the exclusive split workspace moves one complete owner");
         memcpy(array->elements + i * sizeof(owned), &owned, sizeof(owned));
         array->length = i + 1;
         if (found >= 0) position += length + separator->length;
     }
-    result.status = string_finish(frame, slot);
+    result.status = xrt_string_backing_publish(&pending, empty);
     return result;
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBacking *text,
@@ -390,46 +383,46 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_place(XrtPlace binding, Xr
         "String binding retirement finishes before its actual domains leave");
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_i64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, int64_t value) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_i64_create(
+    const XrtBackingTypes *types, int64_t value, XrtManagedHeader **empty) {
     uint8_t bytes[XR_TEXT_I64_DISPLAY_MAX];
     size_t length = xr_text_display_i64(value, bytes);
-    return string_bytes_create(frame, slot, types, (const char *)bytes, length, length);
+    return string_bytes_create(types, (const char *)bytes, length, length, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_u64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, uint64_t value) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_u64_create(
+    const XrtBackingTypes *types, uint64_t value, XrtManagedHeader **empty) {
     uint8_t bytes[XR_TEXT_U64_DISPLAY_MAX];
     size_t length = xr_text_display_u64(value, bytes);
-    return string_bytes_create(frame, slot, types, (const char *)bytes, length, length);
+    return string_bytes_create(types, (const char *)bytes, length, length, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_f64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, uint64_t bits) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_f64_create(
+    const XrtBackingTypes *types, uint64_t bits, XrtManagedHeader **empty) {
     char bytes[32]; size_t length = 0;
     XR_CHECK(xr_float_to_decimal(64, bits, bytes, sizeof(bytes), &length), "every binary64 pattern has canonical text");
-    return string_bytes_create(frame, slot, types, bytes, length, length);
+    return string_bytes_create(types, bytes, length, length, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_bool_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, bool value) {
-    return string_bytes_create(frame, slot, types, value ? "true" : "false", value ? 4 : 5, value ? 4 : 5);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_bool_create(
+    const XrtBackingTypes *types, bool value, XrtManagedHeader **empty) {
+    return string_bytes_create(types, value ? "true" : "false", value ? 4 : 5, value ? 4 : 5, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, uint32_t value) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_rune_create(
+    const XrtBackingTypes *types, uint32_t value, XrtManagedHeader **empty) {
     uint8_t bytes[XR_TEXT_RUNE_UTF8_MAX];
     size_t length = xr_text_encode_rune(value, bytes);
     if (!length) return XRT_MANAGED_ARGUMENT;
-    return string_bytes_create(frame, slot, types, (const char *)bytes, length, 1);
+    return string_bytes_create(types, (const char *)bytes, length, 1, empty);
 }
-static XrtManagedStatus pod_scalar_display(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrPodScalar scalar, const void *value) {
+static XrtManagedStatus pod_scalar_display(
+    const XrtBackingTypes *types, XrPodScalar scalar, const void *value, XrtManagedHeader **empty) {
     int64_t signed_value = 0;
     uint64_t unsigned_value = 0;
     uint32_t float_width = 0;
     switch (scalar) {
-    case XR_POD_UNIT: return string_bytes_create(frame, slot, types, "()", 2, 2);
+    case XR_POD_UNIT: return string_bytes_create(types, "()", 2, 2, empty);
     case XR_POD_BOOL: {
         uint8_t byte = 0; memcpy(&byte, value, sizeof(byte));
         if (byte > 1) return XRT_MANAGED_ARGUMENT;
-        return xrt_string_backing_bool_create(frame, slot, types, byte != 0);
+        return xrt_string_backing_bool_create(types, byte != 0, empty);
     }
 #define POD_SIGNED(kind, type) case kind: { type bits; memcpy(&bits, value, sizeof(bits)); signed_value = bits; break; }
     POD_SIGNED(XR_POD_I8, int8_t)
@@ -451,14 +444,14 @@ static XrtManagedStatus pod_scalar_display(XrtManagedFrame *frame, size_t slot,
         char bytes[32]; size_t length = 0;
         XR_CHECK(xr_float_to_decimal(float_width, unsigned_value, bytes, sizeof(bytes), &length),
             "every admitted POD float bit pattern has canonical text");
-        return string_bytes_create(frame, slot, types, bytes, length, length);
+        return string_bytes_create(types, bytes, length, length, empty);
     }
     if (scalar >= XR_POD_I8 && scalar <= XR_POD_I64)
-        return xrt_string_backing_i64_create(frame, slot, types, signed_value);
-    return xrt_string_backing_u64_create(frame, slot, types, unsigned_value);
+        return xrt_string_backing_i64_create(types, signed_value, empty);
+    return xrt_string_backing_u64_create(types, unsigned_value, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_pod_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtPodDisplay *description, const void *value) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_pod_display_create(
+    const XrtBackingTypes *types, const XrtPodDisplay *description, const void *value, XrtManagedHeader **empty) {
     XrPodLayout scalar = {0};
     if (!description || !xr_pod_scalar_layout(description->scalar, &scalar)) return XRT_MANAGED_ARGUMENT;
     uint64_t size = scalar.size + (uint64_t)description->nullable_depth * scalar.alignment;
@@ -468,8 +461,8 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_pod_display_create(XrtManagedFram
     const unsigned char *bytes = value;
     for (uint32_t depth = 0; depth < description->nullable_depth; ++depth) {
         if (*bytes > 1) return XRT_MANAGED_ARGUMENT;
-        if (!*bytes) return string_bytes_create(frame, slot, types, "null", 4, 4);
+        if (!*bytes) return string_bytes_create(types, "null", 4, 4, empty);
         bytes += scalar.alignment;
     }
-    return pod_scalar_display(frame, slot, types, description->scalar, bytes);
+    return pod_scalar_display(types, description->scalar, bytes, empty);
 }

@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_channel.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_task.h"
@@ -244,7 +245,7 @@ static void owned_payload(Fixture *f) {
     OK(xrt_backing_types_init(f->billing, &types));
     OK(xrt_managed_root_new(f->billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    OK(xrt_string_backing_create(frame, 0, &types, "owned", 5, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "owned", 5, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     ready_string_exchange(f, plan, text);
     retry_failed_select_transfer(f, plan, text);
@@ -297,7 +298,7 @@ static void full_channel_skips_publication(Fixture *f) {
     XrtStringBacking *strings[ITEMS];
     for (size_t i = 0; i < ITEMS; ++i) {
         XrtManagedHeader *string = NULL;
-        OK(xrt_string_backing_create(frame,i,&types,"row",3,0));
+        OK(SLOT_INTO(frame, i, xrt_string_backing_create(&types,"row",3,0, &slot_out)));
         OK(xrt_managed_slot_borrow(frame,i,&string));
         strings[i] = (XrtStringBacking *)string;
     }

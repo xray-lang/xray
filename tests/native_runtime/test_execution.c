@@ -14,6 +14,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "runtime/native/xnative_execution.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_host_environment.h"
 #include "runtime/native/xnative_host_file.h"
@@ -179,7 +180,7 @@ static void metadata_root(void *context) {
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_native_values_backings(call->root, &types));
     managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
-    managed_require(xrt_string_backing_create(frame, 0, types, "live", 4, 0));
+    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "live", 4, 0, &slot_out)));
     CHECK(xrt_billing_owner_stats(call->billing).bytes > call->cold_bytes);
     if (call->guard_result) {
         xrt_standalone_guard_result(&call->result);
@@ -352,7 +353,7 @@ static void controlled_metadata_root(void *context) {
     managed_require(xrt_native_values_backings(root, &types));
     managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
     const char name[] = ".\0invalid";
-    managed_require(xrt_string_backing_create(frame, 0, types, name, request->bad_path ? sizeof(name) - 1 : 1, 0));
+    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, name, request->bad_path ? sizeof(name) - 1 : 1, 0, &slot_out)));
     managed_require(xrt_managed_slot_borrow(frame, 0, &path));
     XrOsFileMetadata result = {.size=77};
     XrOsIoStatus status = xrt_host_stat_query(&query, path, &result);
@@ -563,7 +564,7 @@ static void host_file_read_publication(void *context) {
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
     uint8_t *open_tag = (uint8_t *)payload + homes[0], *tag = (uint8_t *)payload + homes[2];
-    managed_require(xrt_string_backing_create(frame, PATH, backings, call->path, strlen(call->path), 0));
+    managed_require(SLOT_INTO(frame, PATH, xrt_string_backing_create(backings, call->path, strlen(call->path), 0, &slot_out)));
     const XrtStringBacking *path = (const XrtStringBacking *)host_file_borrow(frame, PATH);
     const XrtHostFileStagedResult opened_home = {{frame, READER, OPEN_STAGE, homes[0]}, offsets[OPEN_STAGE]};
     const XrtHostFileStagedResult read_home = {{frame, RESULT, READ_STAGE, homes[2]}, offsets[READ_STAGE]};
@@ -642,7 +643,7 @@ static void host_file_read_publication(void *context) {
     char missing[96];
     int length = snprintf(missing, sizeof(missing), "%s/no-entry", call->path);
     CHECK(length > 0 && (size_t)length < sizeof(missing));
-    managed_require(xrt_string_backing_create(frame, MISSING, backings, missing, (size_t)length, 0));
+    managed_require(SLOT_INTO(frame, MISSING, xrt_string_backing_create(backings, missing, (size_t)length, 0, &slot_out)));
     const XrtStringBacking *missing_path = (const XrtStringBacking *)host_file_borrow(frame, MISSING);
     opened = xrt_host_file_open_read_publish(&opened_home, binding, missing_path, 1);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && !opened.opened && *open_tag == 0);
@@ -811,7 +812,7 @@ static void managed_host_file_read(void) {
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_root_new(billing, &root) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_enter(root, SLOT_COUNT, &frame) == XRT_MANAGED_OK);
-    CHECK(xrt_string_backing_create(frame, PATH, &backings, path, (size_t)length, 0) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, PATH, xrt_string_backing_create(&backings, path, (size_t)length, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtStringBacking *name = (const XrtStringBacking *)host_file_borrow(frame, PATH);
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     const XrtHostFileTarget reader_target = {frame, READER, 0}, writer_target = {frame, WRITER, 0};
@@ -865,7 +866,7 @@ static void managed_host_file_read(void) {
     check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 1), false);
     CHECK(host_file_borrow(frame, RESULT) == prior);
 
-    CHECK(xrt_string_backing_create(frame, DIRECTORY_PATH, &backings, ".", 1, 0) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, DIRECTORY_PATH, xrt_string_backing_create(&backings, ".", 1, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtStringBacking *directory = (const XrtStringBacking *)host_file_borrow(frame, DIRECTORY_PATH);
     opened = xrt_host_file_open_read(directory_target, binding, &policy, directory);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK);
@@ -995,8 +996,8 @@ static void managed_host_environment(void) {
     CHECK(xrt_backing_types_init(billing, &backings) == XRT_MANAGED_OK);
     CHECK(xrt_managed_root_new(billing, &root) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_enter(root, SLOT_COUNT, &frame) == XRT_MANAGED_OK);
-    CHECK(xrt_string_backing_create(frame, NAME, &backings, key, (size_t)key_length, 0) == XRT_MANAGED_OK);
-    CHECK(xrt_string_backing_create(frame, RESULT, &backings, "existing", 8, 0) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, NAME, xrt_string_backing_create(&backings, key, (size_t)key_length, 0, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, RESULT, xrt_string_backing_create(&backings, "existing", 8, 0, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_array_backing_u8_create(frame, NONSTRING, &backings, NULL, 0, 0) == XRT_MANAGED_OK);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
@@ -1035,8 +1036,8 @@ static void managed_host_environment(void) {
     size_t prefix_length = (size_t)key_length + 1;
     memcpy(prefix, key, prefix_length);
     memcpy(prefix + prefix_length, suffix, sizeof(suffix) - 1);
-    CHECK(xrt_string_backing_create(frame, PREFIX, &backings, prefix,
-        prefix_length + sizeof(suffix) - 1, 0) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, PREFIX, xrt_string_backing_create(&backings, prefix,
+        prefix_length + sizeof(suffix) - 1, 0, &slot_out)) == XRT_MANAGED_OK);
     got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, PREFIX));
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
@@ -1053,7 +1054,7 @@ static void managed_host_environment(void) {
 
     const char *invalid[] = {"", "invalid=name"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
-        CHECK(xrt_string_backing_create(frame, INVALID, &backings, invalid[i], strlen(invalid[i]), 0) == XRT_MANAGED_OK);
+        CHECK(SLOT_INTO(frame, INVALID, xrt_string_backing_create(&backings, invalid[i], strlen(invalid[i]), 0, &slot_out)) == XRT_MANAGED_OK);
         got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, INVALID));
         CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
         CHECK(host_environment_slot(frame, RESULT) == prior);
@@ -1318,8 +1319,8 @@ static void string_binding_root(void *context) {
         xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
         managed_require(xrt_native_values_backings(call->owner, &types));
     }
-    managed_require(xrt_string_backing_create(frame, 0, types, "ab", 2, 64));
-    managed_require(xrt_string_backing_create(frame, 3, types, "z", 1, 0));
+    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "ab", 2, 64, &slot_out)));
+    managed_require(SLOT_INTO(frame, 3, xrt_string_backing_create(types, "z", 1, 0, &slot_out)));
     before = xrt_billing_owner_stats(call->billing).allocations;
     xrt_billing_owner_fail_after(call->billing, 0);
     const XrtManagedHeader *left = NULL, *suffix = NULL;
@@ -1627,7 +1628,7 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
     managed_require(xrt_native_array_empty_checked(frame, NAMES, XRT_BACKING_ARRAY_STRING));
-    managed_require(xrt_string_backing_create(frame, NAME, backings, "entry", 5, 0));
+    managed_require(SLOT_INTO(frame, NAME, xrt_string_backing_create(backings, "entry", 5, 0, &slot_out)));
     XrtManagedHeader *before = NULL, *borrowed_name = NULL;
     managed_require(xrt_managed_slot_borrow(frame, NAMES, &before));
     managed_require(xrt_managed_slot_borrow(frame, NAME, &borrowed_name));

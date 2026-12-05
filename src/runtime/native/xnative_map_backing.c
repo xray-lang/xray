@@ -182,12 +182,12 @@ static int map_format_child(const void *context, XrValueFormatNode node, uint32_
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_backing_display_held(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtMapBacking *map) {
+XR_FUNCDEF XrtManagedStatus xrt_map_backing_display_held(
+    const XrtBackingTypes *types, const XrtMapBacking *map, XrtManagedHeader **empty) {
     if (!map_scalar_shape(map)) return XRT_MANAGED_ARGUMENT;
     if (map->length > INT64_MAX) return XRT_MANAGED_OVERFLOW;
     XrValueFormatReader reader = {map, map_format_read, map_format_child};
-    return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){map, MAP_FORMAT_ROOT});
+    return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){map, MAP_FORMAT_ROOT}, empty);
 }
 static void map_order_compact(XrtMapBacking *map) {
     size_t count = 0;

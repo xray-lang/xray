@@ -7,6 +7,7 @@
  * lir_c_transfer_strings.c - Typed factory adapter outside generated C
  */
 #include "lir_c_transfer_strings.h"
+#include "../native_runtime/slot_support.h"
 #include "runtime/native/xnative_string_backing.h"
 static XrtBackingTypes strings;
 XRAY_API XrtManagedStatus lir_c_transfer_strings_init(XrtBillingOwner *billing) {
@@ -16,7 +17,7 @@ XRAY_API void lir_c_transfer_strings_drop(void) { xrt_backing_types_drop(&string
 XRAY_API XrtManagedStatus lir_c_transfer_string_make(XrtManagedFrame *frame, size_t slot,
     int identifier, XrtManagedHeader **output) {
     char byte = (char)('a' + identifier % 26);
-    XrtManagedStatus status = xrt_string_backing_create(frame, slot, &strings, &byte, 1, 0);
+    XrtManagedStatus status = SLOT_INTO(frame, slot, xrt_string_backing_create(&strings, &byte, 1, 0, &slot_out));
     return status == XRT_MANAGED_OK ? xrt_managed_slot_borrow(frame, slot, output) : status;
 }
 XRAY_API bool lir_c_transfer_string_matches(const XrtManagedHeader *header, int identifier) {

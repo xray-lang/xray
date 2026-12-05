@@ -7,6 +7,7 @@
  * test_array_slice.c - Real hidden keepers without an owning Slice value
  */
 #include "runtime/native/xnative_array_slice.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_values.h"
@@ -130,7 +131,7 @@ static void string_window(void) {
     OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &payload));
     WindowStorage *storage = payload;
     const unsigned char text[] = {'A', 0, 195, 169};
-    OK(xrt_string_backing_create(frame, 4, &types, (const char *)text, sizeof(text), 0));
+    OK(SLOT_INTO(frame, 4, xrt_string_backing_create(&types, (const char *)text, sizeof(text), 0, &slot_out)));
     XrtManagedHeader *owner = NULL;
     OK(xrt_managed_slot_borrow(frame, 4, &owner));
 
@@ -323,7 +324,7 @@ static void strict_utf8_transaction(void *context) {
     const int64_t integers[] = {65};
     OK(xrt_array_backing_u8_create(frame, 2, types, content, sizeof(content), sizeof(content)));
     OK(xrt_array_backing_i64_create(frame, 3, types, integers, 1, 1));
-    OK(xrt_string_backing_create(frame, 0, types, "old", 3, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
     XrtManagedHeader *old = storage->result.owner;
     XrtManagedHeader *bytes = NULL, *wrong = NULL;
@@ -399,7 +400,7 @@ static void lossy_utf8_transaction(void *context) {
     const int64_t integers[] = {65};
     OK(xrt_array_backing_u8_create(frame, input, types, content, sizeof(content), sizeof(content)));
     OK(xrt_array_backing_i64_create(frame, wrong_kind, types, integers, 1, 1));
-    OK(xrt_string_backing_create(frame, destination, types, "old", 3, 0));
+    OK(SLOT_INTO(frame, destination, xrt_string_backing_create(types, "old", 3, 0, &slot_out)));
     XrtManagedHeader *source = lossy_slot(frame, input);
     XrtManagedHeader *integer = lossy_slot(frame, wrong_kind);
     const XrtManagedHeader *old = lossy_slot(frame, destination);
@@ -409,7 +410,7 @@ static void lossy_utf8_transaction(void *context) {
     XrtManagedFrame *foreign_frame = NULL;
     OK(xrt_managed_root_new(billing, &foreign_root));
     OK(xrt_managed_frame_enter(foreign_root, 1, &foreign_frame));
-    OK(xrt_string_backing_create(foreign_frame, 0, types, "foreign", 7, 0));
+    OK(SLOT_INTO(foreign_frame, 0, xrt_string_backing_create(types, "foreign", 7, 0, &slot_out)));
     CHECK(xrt_window_lossy_utf8(foreign_frame, 0, window, 0) == XRT_MANAGED_ARGUMENT);
     lossy_text(lossy_slot(foreign_frame, 0), "foreign", 7, 7);
     OK(xrt_managed_frame_leave(foreign_root, foreign_frame));

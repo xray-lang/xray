@@ -15,6 +15,7 @@
  *   image and construction path generated C uses, with no source compilation.
  */
 #include "runtime/native/xnative_value.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_place.h"
@@ -320,8 +321,8 @@ static void string_field_transactions(void) {
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_root_new(billing, &producer));
     OK(xrt_managed_frame_enter(producer, 2, &input));
-    OK(xrt_string_backing_create(input, 0, &types, "first", 5, 0));
-    OK(xrt_string_backing_create(input, 1, &types, "second", 6, 0));
+    OK(SLOT_INTO(input, 0, xrt_string_backing_create(&types, "first", 5, 0, &slot_out)));
+    OK(SLOT_INTO(input, 1, xrt_string_backing_create(&types, "second", 6, 0, &slot_out)));
     XrtManagedHeader *first = read_owner(input, 0), *second = read_owner(input, 1);
     const size_t frame_owners[] = {SIZE_MAX, SIZE_MAX, optional_owner};
     const XrtManagedFrameSpec layout = {.slot_count=STRING_SLOT_COUNT, .payload_size=sizeof(XrtHostNullableOwner),
@@ -380,7 +381,7 @@ static void string_field_transactions(void) {
     OK(xrt_class_string_field_copy(&optional, frame, OPTIONAL_SLOT, 0));
     CHECK(!result->present && !result->owner);
 
-    OK(xrt_string_backing_create(frame, SCRATCH_SLOT, &types, "retired", 7, 0));
+    OK(SLOT_INTO(frame, SCRATCH_SLOT, xrt_string_backing_create(&types, "retired", 7, 0, &slot_out)));
     XrtManagedHeader *retired = read_owner(frame, SCRATCH_SLOT);
     OK(xrt_class_string_field_replace(&plain, retired, 1, false));
     OK(xrt_managed_slot_drop(frame, SCRATCH_SLOT));

@@ -83,8 +83,8 @@ static void header_edge_case_begin(HeaderEdgeCase *c,unsigned kind) {
     const XrLirValueHome *source=&code->homes->values[c->transfer.source],*target=&code->homes->values[c->transfer.target];
     CHECK(source->owner_count==1 && target->owner_count==1 && source->size==target->size);
     CHECK((target->byte_count!=0)==(kind==1) && source->size<=sizeof(c->snapshots));
-    CHECK(xrt_string_backing_create(frame,source->first_owner,&c->types,"next",4,0)==XRT_MANAGED_OK);
-    CHECK(xrt_string_backing_create(frame,target->first_owner,&c->types,"old",3,0)==XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, source->first_owner, xrt_string_backing_create(&c->types,"next",4,0, &slot_out))==XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, target->first_owner, xrt_string_backing_create(&c->types,"old",3,0, &slot_out))==XRT_MANAGED_OK);
     if (kind==1) { c->activation.payload[source->offset]=1; c->activation.payload[target->offset]=1; }
 }
 static XrtManagedStatus header_edge_build(HeaderEdgeCase *c,XrLirOwnershipTransferMode mode) {
@@ -158,7 +158,7 @@ static void header_only_edge_failures(void) {
     CHECK(rbc_value_borrow_header(origin,source,&borrowed)==XRT_MANAGED_ARGUMENT && !borrowed);
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_MOVE)==XRT_MANAGED_ARGUMENT);
     CHECK(!*from.owner && *to.owner==old && !*temporary.owner);
-    CHECK(xrt_string_backing_create(c.activation.frame,source->first_owner,&c.types,"next",4,0)==XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(c.activation.frame, source->first_owner, xrt_string_backing_create(&c.types,"next",4,0, &slot_out))==XRT_MANAGED_OK);
     value=*from.owner;
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_MOVE)==XRT_MANAGED_OK);
     CHECK(*to.owner==value && !*from.owner && !*temporary.owner && xr_signed_rc_read(&value->references)==1);
@@ -191,8 +191,8 @@ static void mixed_edge_publication_order(bool reverse) {
     XrLirHomeTransfer tagged=homes->transfers[homes->edges[0].first+(reverse ? 0u : 1u)];
     const XrLirValueHome *source=&homes->values[tagged.source],*target=&homes->values[tagged.target];
     CHECK(source->byte_count && target->byte_count);
-    CHECK(xrt_string_backing_create(c.activation.frame,source->first_owner,&c.types,"next",4,0)==XRT_MANAGED_OK);
-    CHECK(xrt_string_backing_create(c.activation.frame,target->first_owner,&c.types,"old",3,0)==XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(c.activation.frame, source->first_owner, xrt_string_backing_create(&c.types,"next",4,0, &slot_out))==XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(c.activation.frame, target->first_owner, xrt_string_backing_create(&c.types,"old",3,0, &slot_out))==XRT_MANAGED_OK);
     c.activation.payload[source->offset]=1; c.activation.payload[target->offset]=0;
     c.activation.publication_capacity=1;
     CHECK(mixed_edge_build(&c,tagged,reverse)==XRT_MANAGED_ARGUMENT);

@@ -19,15 +19,21 @@
 #include "shared/xr_value_format_core.h"
 
 /* The typed factory initializes the cache before exposing its pending bytes. */
-static inline XrtManagedStatus xrt_string_backing_prepare(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, size_t extent, XrtStringBacking **output) {
-    XrtManagedHeader *pending = NULL;
-    XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, ops, extent, &pending);
+static inline XrtManagedStatus xrt_string_backing_prepare(XrtManagedOps *ops, size_t extent,
+    XrtManagedPending *pending, XrtStringBacking **output) {
+    XrtManagedStatus status = xrt_managed_prepare(ops, extent, pending);
     if (status == XRT_MANAGED_OK) {
-        XrtStringBacking *text = (XrtStringBacking *)pending;
+        XrtStringBacking *text = (XrtStringBacking *)pending->value;
         atomic_init(&text->cached_hash, 0);
         *output = text;
     }
+    return status;
+}
+/* Publishes a complete String into the true-empty output, or retires the
+ * pending token when publication is rejected. */
+static inline XrtManagedStatus xrt_string_backing_publish(XrtManagedPending *pending, XrtManagedHeader **empty) {
+    XrtManagedStatus status = xrt_managed_commit(pending, empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(pending);
     return status;
 }
 
@@ -44,25 +50,25 @@ static inline uint64_t xrt_string_backing_hash(const XrtStringBacking *text) {
 }
 
 /* Reserve counts tail bytes, including the terminator; zero selects length+1.
- * Inputs are synchronous borrows. The stable pending slot exists before any
- * payload write. Failure aborts only this factory's pending token and preserves
- * the old committed owner. Success leaves one complete owner in the slot. */
-XR_FUNC XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *, size_t slot,
-    const XrtBackingTypes *, const char *bytes, size_t length, size_t reserve);
-XR_FUNC XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *, size_t slot,
-    const XrtBackingTypes *, const uint8_t *bytes, size_t length);
-XR_FUNC XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *, size_t slot,
-    const XrtBackingTypes *, const XrtStringBacking *, const XrtStringBacking *, size_t reserve);
+ * Inputs are synchronous borrows. The pending token exists before any payload
+ * write. Failure aborts only this factory's pending token and leaves the output
+ * empty. Success stores one complete owner in the true-empty output. */
+XR_FUNC XrtManagedStatus xrt_string_backing_create(
+    const XrtBackingTypes *, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_lossy_create(
+    const XrtBackingTypes *, const uint8_t *bytes, size_t length, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_concat_create(
+    const XrtBackingTypes *, const XrtStringBacking *, const XrtStringBacking *, size_t reserve, XrtManagedHeader **empty);
 /* The adapter must keep every formatted borrow stable through allocation. */
-XR_FUNC XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, const char *prefix);
-XR_FUNC XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode);
+XR_FUNC XrtManagedStatus xrt_string_backing_format_prefixed_create(
+    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, const char *prefix, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_format_create(
+    const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, XrtManagedHeader **empty);
 /* Borrow a display-admitted Tuple from a validated value image. Its bytes
  * and all active String leaves stay live and stable through allocation. */
-XR_FUNC XrtManagedStatus xrt_string_backing_tuple_display_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes);
+XR_FUNC XrtManagedStatus xrt_string_backing_tuple_display_create(
+    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
 /* Borrow a JSON scalar whose marked image row was validated at reception. */
-XR_FUNC XrtManagedStatus xrt_string_backing_json_scalar_display_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes);
+XR_FUNC XrtManagedStatus xrt_string_backing_json_scalar_display_create(
+    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
 #endif // XNATIVE_STRING_BACKING_H

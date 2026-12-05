@@ -16,6 +16,7 @@
 #include "vm/register/xrbc_lir.h"
 #include "xray_native_string_value.h"
 #include "runtime/native/xnative_array_ops.h"
+#include "../native_runtime/slot_support.h"
 
 static size_t attempts, fail_at = SIZE_MAX, tracked_live;
 static void *watched_program, *watched_layout;

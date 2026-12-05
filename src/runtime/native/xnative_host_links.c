@@ -44,9 +44,11 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtHostNullableSlots 
      * missing path, a leaf that is not a link, a target outside the proven
      * native bound, or a refusal after the query began. */
     bool present = result.host == XR_OS_IO_OK && answer.text != NULL;
-    if (present)
-        result.managed = xrt_string_backing_create(places.temporary.frame, places.temporary.slot,
-            types, answer.text, answer.length, 0);
+    if (present) {
+        XrtManagedHeader *made = NULL;
+        result.managed = xrt_string_backing_create(types, answer.text, answer.length, 0, &made);
+        result.managed = xrt_managed_slot_deliver(places.temporary.frame, places.temporary.slot, result.managed, made);
+    }
     if (answer.text) policy.free(policy.context, answer.text);
     if (result.managed != XRT_MANAGED_OK || result.host != XR_OS_IO_OK) {
         XrtManagedStatus cleared = xrt_managed_slot_drop(output->frame, output->temporary);

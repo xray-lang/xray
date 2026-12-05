@@ -469,7 +469,9 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     }
     const XrtArrayBacking *array=(const XrtArrayBacking *)header;
     if (access.index==XR_LIR_ARRAY_OP_DISPLAY) {
-        status=xrt_array_backing_display_create(activation->frame,result->temporary_first_owner,types,array,kind);
+        XrtManagedHeader *made=NULL;
+        status=xrt_array_backing_display_create(types,array,kind,&made);
+        status=rbc_value_store_owner(activation,result->temporary_first_owner,status,made);
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     XrRbcRegister *output=rbc_value_register(stack,activation,access.result);

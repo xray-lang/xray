@@ -11,6 +11,7 @@
  *   value, guest registry or a linked product-family implementation.
  */
 #include "runtime/native/xnative_array_ops.h"
+#include "slot_support.h"
 #include "os/os_random.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "base/xhash.h"
@@ -157,13 +158,13 @@ static void string_values(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "\303\251\0x", 4, 16));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\303\251\0x", 4, 16, &slot_out)));
     XrtStringBacking *first = (XrtStringBacking *)borrow(&fixture, 0);
     CHECK(first->managed.ops == fixture.types.string && first->length == 4 && first->runes == 3);
     CHECK(first->capacity == 16 && !memcmp(first->bytes, "\303\251\0x", 5));
     XrtBillingStats after = xrt_billing_owner_stats(fixture.billing);
     CHECK(after.bytes == before.bytes + sizeof(*first) + 16 && after.blocks == before.blocks + 1);
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, NULL, 0, 0));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, NULL, 0, 0, &slot_out)));
     XrtStringBacking *empty = (XrtStringBacking *)borrow(&fixture, 1);
     CHECK(!empty->length && !empty->runes && empty->capacity == 1 && !empty->bytes[0]);
     OK(xrt_backing_slot_copy(fixture.frame, 2, &first->managed));
@@ -171,17 +172,17 @@ static void string_values(void) {
     BAD(xrt_backing_slot_copy(fixture.frame, 2, &first->managed));
     CHECK(xr_signed_rc_read(&first->managed.references) == 2);
     before = xrt_billing_owner_stats(fixture.billing);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "\300\200", 2, 0) == XRT_MANAGED_BAD_UTF8);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "\355\240\200", 3, 0) == XRT_MANAGED_BAD_UTF8);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "\303", 1, 0) == XRT_MANAGED_BAD_UTF8);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "x", SIZE_MAX, 0) == XRT_MANAGED_OVERFLOW);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "x", 1, SIZE_MAX) == XRT_MANAGED_OVERFLOW);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\300\200", 2, 0, &slot_out)) == XRT_MANAGED_BAD_UTF8);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\355\240\200", 3, 0, &slot_out)) == XRT_MANAGED_BAD_UTF8);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\303", 1, 0, &slot_out)) == XRT_MANAGED_BAD_UTF8);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "x", SIZE_MAX, 0, &slot_out)) == XRT_MANAGED_OVERFLOW);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "x", 1, SIZE_MAX, &slot_out)) == XRT_MANAGED_OVERFLOW);
     first->runes = SIZE_MAX;
-    CHECK(xrt_string_backing_concat_create(fixture.frame, 0, &fixture.types, first, first, 0) == XRT_MANAGED_OVERFLOW);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_concat_create(&fixture.types, first, first, 0, &slot_out)) == XRT_MANAGED_OVERFLOW);
     first->runes = 3;
     CHECK(borrow(&fixture, 0) == &first->managed);
     same_bill(fixture.billing, before);
-    OK(xrt_string_backing_concat_create(fixture.frame, 0, &fixture.types, first, first, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_concat_create(&fixture.types, first, first, 0, &slot_out)));
     XrtStringBacking *joined = (XrtStringBacking *)borrow(&fixture, 0);
     CHECK(joined != first && joined->length == 8 && joined->runes == 6 && joined->capacity == 9);
     CHECK(!memcmp(joined->bytes, first->bytes, 4) && !memcmp(joined->bytes + 4, first->bytes, 4));
@@ -191,7 +192,7 @@ static void string_values(void) {
     XrtStringBacking *manual = (XrtStringBacking *)pending;
     atomic_init(&manual->cached_hash, 0);
     manual->length = manual->runes = 1; manual->bytes[0] = 'z'; manual->bytes[1] = 0;
-    BAD(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "other", 5, 0));
+    BAD(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "other", 5, 0, &slot_out)));
     OK(xrt_managed_slot_commit(fixture.frame, 0));
     CHECK(borrow(&fixture, 0) == pending);
     fixture_done(&fixture);
@@ -233,7 +234,7 @@ static void scalar_arrays(void) {
 static void string_arrays(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "hello", 5, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "hello", 5, 0, &slot_out)));
     XrtStringBacking *string = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *values[] = {string, string, string};
     OK(xrt_array_backing_string_create(fixture.frame, 1, &fixture.types, values, 3, 7));
@@ -264,8 +265,8 @@ static void string_arrays(void) {
 static void array_reserve_preserves_snapshots(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "a", 1, 0));
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "b", 1, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "a", 1, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, "b", 1, 0, &slot_out)));
     XrtStringBacking *first = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *second = (XrtStringBacking *)borrow(&fixture, 1);
     XrtStringBacking *values[] = {first, second};
@@ -310,15 +311,15 @@ static void array_reserve_preserves_snapshots(void) {
 static void construction_failures(void) {
     Fixture fixture;
     fixture_init(&fixture, 16384);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "a", 1, 0));
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "b", 1, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "a", 1, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, "b", 1, 0, &slot_out)));
     OK(xrt_array_backing_string_create(fixture.frame, 2, &fixture.types, NULL, 0, 2));
     XrtStringBacking *first = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *second = (XrtStringBacking *)borrow(&fixture, 1);
     XrtManagedHeader *old = borrow(&fixture, 2);
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "new", 3, 0) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "new", 3, 0, &slot_out)) == XRT_MANAGED_OOM);
     XrtStringBacking *values[] = {first, second, first};
     CHECK(xrt_array_backing_string_create(fixture.frame, 2, &fixture.types, values, 3, 8) == XRT_MANAGED_OOM);
     CHECK(borrow(&fixture, 0) == &first->managed && borrow(&fixture, 2) == old);
@@ -331,7 +332,7 @@ static void construction_failures(void) {
     atomic_store(&second->managed.references, 1);
     same_bill(fixture.billing, baseline);
     xrt_billing_owner_close(fixture.billing);
-    CHECK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "new", 3, 0) == XRT_MANAGED_CLOSED);
+    CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "new", 3, 0, &slot_out)) == XRT_MANAGED_CLOSED);
     CHECK(borrow(&fixture, 0) == &first->managed);
     OK(xrt_backing_slot_copy(fixture.frame, 3, &first->managed));
     same_bill(fixture.billing, baseline);
@@ -340,7 +341,7 @@ static void construction_failures(void) {
 static void pending_capacity(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "owned", 5, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "owned", 5, 0, &slot_out)));
     OK(xrt_array_backing_string_create(fixture.frame, 1, &fixture.types, NULL, 0, 1));
     XrtManagedHeader *old = borrow(&fixture, 1), *string = borrow(&fixture, 0), *payload = NULL;
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
@@ -377,7 +378,7 @@ static void jump_pending(Fixture *fixture) {
 static void nonlocal_retirement(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "kept", 4, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "kept", 4, 0, &slot_out)));
     jump_pending(&fixture);
     fixture.frame = NULL;
     fixture_done(&fixture);
@@ -386,7 +387,7 @@ static void independent_lifetimes(void) {
     Fixture strings, arrays;
     fixture_init(&strings, SIZE_MAX);
     fixture_init(&arrays, SIZE_MAX);
-    OK(xrt_string_backing_create(strings.frame, 0, &strings.types, "cross", 5, 0));
+    OK(SLOT_INTO(strings.frame, 0, xrt_string_backing_create(&strings.types, "cross", 5, 0, &slot_out)));
     XrtManagedHeader *owned_string = NULL;
     OK(xrt_managed_slot_take(strings.frame, 0, &owned_string));
     XrtStringBacking *values[] = {(XrtStringBacking *)owned_string, (XrtStringBacking *)owned_string};
@@ -655,8 +656,8 @@ static void held_scalar_growth(void) {
 static void string_updates(void) {
     Fixture fixture;
     fixture_init(&fixture, 16384);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "old", 3, 0));
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "new", 3, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "old", 3, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, "new", 3, 0, &slot_out)));
     XrtStringBacking *old = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *fresh = (XrtStringBacking *)borrow(&fixture, 1);
     XrtStringBacking *values[] = {old, old};
@@ -706,7 +707,7 @@ static void string_updates(void) {
 static void sole_child_updates(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "sole", 4, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "sole", 4, 0, &slot_out)));
     XrtStringBacking *child = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *values[] = {child};
     OK(xrt_array_backing_string_create(fixture.frame, 1, &fixture.types, values, 1, 1));
@@ -746,7 +747,7 @@ static void repeat_and_get(void) {
         XrtBackingArrayKind kind = (XrtBackingArrayKind)family;
         XrtArrayItem fill = scalar_item(kind, kind == XRT_BACKING_ARRAY_F64 ? UINT64_C(0x8000000000000000) : UINT64_MAX);
         if (kind == XRT_BACKING_ARRAY_STRING) {
-            OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "\303\251", 2, 0));
+            OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\303\251", 2, 0, &slot_out)));
             fill.value.string = (XrtStringBacking *)borrow(&fixture, 0);
         }
         OK(xrt_array_backing_repeat_create(fixture.frame, 1, &fixture.types, &fill, 5));
@@ -813,8 +814,8 @@ static void array_displays(void) {
             const int64_t values[] = {INT64_MIN, INT64_MAX};
             OK(xrt_array_backing_i64_create(fixture.frame, 0, &fixture.types, values, 2, 2));
         } else if (kind == XRT_BACKING_ARRAY_STRING) {
-            OK(xrt_string_backing_create(fixture.frame, 2, &fixture.types, "a\"b\\c\n", 6, 0));
-            OK(xrt_string_backing_create(fixture.frame, 3, &fixture.types, "\344\275\240\345\245\275\360\237\214\215", 10, 0));
+            OK(SLOT_INTO(fixture.frame, 2, xrt_string_backing_create(&fixture.types, "a\"b\\c\n", 6, 0, &slot_out)));
+            OK(SLOT_INTO(fixture.frame, 3, xrt_string_backing_create(&fixture.types, "\344\275\240\345\245\275\360\237\214\215", 10, 0, &slot_out)));
             XrtStringBacking *values[] = {(XrtStringBacking *)borrow(&fixture, 2), (XrtStringBacking *)borrow(&fixture, 3)};
             OK(xrt_array_backing_string_create(fixture.frame, 0, &fixture.types, values, 2, 2));
         } else if (kind == XRT_BACKING_ARRAY_U8) {
@@ -828,44 +829,44 @@ static void array_displays(void) {
             OK(xrt_array_backing_u64_create(fixture.frame, 0, &fixture.types, values, 2, 2));
         }
         const XrtArrayBacking *array = (const XrtArrayBacking *)borrow(&fixture, 0);
-        OK(xrt_array_backing_display_create(fixture.frame, 1, &fixture.types, array, kind));
+        OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_display_create(&fixture.types, array, kind, &slot_out)));
         const XrtStringBacking *text = (const XrtStringBacking *)borrow(&fixture, 1);
         size_t length = strlen(expected[family]);
         CHECK(text->length == length && text->capacity == length + 1 && !memcmp(text->bytes, expected[family], length + 1));
         CHECK(text->runes == length - (kind == XRT_BACKING_ARRAY_STRING ? 7 : 0));
         XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
         xrt_billing_owner_fail_after(fixture.billing, 0);
-        CHECK(xrt_array_backing_display_create(fixture.frame, 1, &fixture.types, array, kind) == XRT_MANAGED_OOM);
+        CHECK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_display_create(&fixture.types, array, kind, &slot_out)) == XRT_MANAGED_OOM);
         CHECK(borrow(&fixture, 1) == &text->managed && borrow(&fixture, 0) == &array->managed);
         same_bill(fixture.billing, baseline);
         xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
         // The source stays alive while its very slot is replaced by display text.
-        OK(xrt_array_backing_display_create(fixture.frame, 0, &fixture.types, array, kind));
+        OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_display_create(&fixture.types, array, kind, &slot_out)));
         text = (const XrtStringBacking *)borrow(&fixture, 0);
         CHECK(text->length == length && !memcmp(text->bytes, expected[family], length + 1));
     }
     XrtArrayItem fill = scalar_item(XRT_BACKING_ARRAY_I64, 7);
     OK(xrt_array_backing_repeat_create(fixture.frame, 0, &fixture.types, &fill, 35));
-    OK(xrt_array_backing_display_create(fixture.frame, 1, &fixture.types,
-        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_display_create(&fixture.types,
+        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind, &slot_out)));
     const XrtStringBacking *text = (const XrtStringBacking *)borrow(&fixture, 1);
     CHECK(text->length == 109 && !memcmp(text->bytes + 95, ", ...(3 more)]", 14));
     OK(xrt_array_backing_repeat_create(fixture.frame, 0, &fixture.types, &fill, 0));
-    OK(xrt_array_backing_display_create(fixture.frame, 1, &fixture.types,
-        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_display_create(&fixture.types,
+        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind, &slot_out)));
     text = (const XrtStringBacking *)borrow(&fixture, 1);
     CHECK(text->length == 2 && text->runes == 2 && !memcmp(text->bytes, "[]", 3));
-    OK(xrt_string_backing_create(fixture.frame, 2, &fixture.types, "a\0b", 3, 0));
+    OK(SLOT_INTO(fixture.frame, 2, xrt_string_backing_create(&fixture.types, "a\0b", 3, 0, &slot_out)));
     fill = (XrtArrayItem){.kind=XRT_BACKING_ARRAY_STRING, .value.string=(XrtStringBacking *)borrow(&fixture, 2)};
     OK(xrt_array_backing_repeat_create(fixture.frame, 0, &fixture.types, &fill, 1));
-    OK(xrt_array_backing_display_create(fixture.frame, 1, &fixture.types,
-        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_display_create(&fixture.types,
+        (const XrtArrayBacking *)borrow(&fixture, 0), fill.kind, &slot_out)));
     text = (const XrtStringBacking *)borrow(&fixture, 1);
     CHECK(text->length == 7 && text->runes == 7 && !memcmp(text->bytes, "[\"a\0b\"]", 8));
     fixture_done(&fixture);
 }
 static XrtStringBacking *map_key(Fixture *fixture, size_t slot, const char *bytes, size_t length) {
-    OK(xrt_string_backing_create(fixture->frame, slot, &fixture->types, bytes, length, 0));
+    OK(SLOT_INTO(fixture->frame, slot, xrt_string_backing_create(&fixture->types, bytes, length, 0, &slot_out)));
     return (XrtStringBacking *)borrow(fixture, slot);
 }
 static void map_value(const XrtMapBacking *map, const XrtStringBacking *key, bool expected_found, int64_t expected) {
@@ -1035,7 +1036,7 @@ static void map_snapshot_ownership(void) {
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     CHECK(xrt_map_backing_snapshot_held(fixture.frame, 3, &fixture.types, map, true) == XRT_MANAGED_OOM);
-    CHECK(xrt_map_backing_display_held(fixture.frame, 3, &fixture.types, map) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(fixture.frame, 3, xrt_map_backing_display_held(&fixture.types, map, &slot_out)) == XRT_MANAGED_OOM);
     CHECK(borrow(&fixture, 3) == old && xr_signed_rc_read(&map->managed.references) == 2);
     same_bill(fixture.billing, before);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
@@ -1047,7 +1048,7 @@ static void map_snapshot_ownership(void) {
     same_bill(fixture.billing, before);
     OK(xrt_map_backing_snapshot_held(fixture.frame, 3, &fixture.types, map, true));
     OK(xrt_map_backing_snapshot_held(fixture.frame, 4, &fixture.types, map, false));
-    OK(xrt_map_backing_display_held(fixture.frame, 5, &fixture.types, map));
+    OK(SLOT_INTO(fixture.frame, 5, xrt_map_backing_display_held(&fixture.types, map, &slot_out)));
     xrt_managed_drop(&map->managed);
     for (size_t n = 0; n < 3; ++n) OK(xrt_managed_slot_drop(fixture.frame, n));
     const XrtArrayBacking *key_snapshot = (const XrtArrayBacking *)borrow(&fixture, 3);
@@ -1166,14 +1167,14 @@ static void string_map_lifetimes(void) {
     OK(xrt_map_string_value_ops(fixture.billing, &ops));
     CHECK(ops != fixture.types.map && xrt_map_string_ops_match(ops));
     CHECK(!xrt_map_string_ops_match(fixture.types.map));
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "key", 3, 0));
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "key", 3, 0));
-    OK(xrt_string_backing_create(fixture.frame, 2, &fixture.types, "old", 3, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "key", 3, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, "key", 3, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 2, xrt_string_backing_create(&fixture.types, "old", 3, 0, &slot_out)));
     static const char value[] = "x\0\xe4\xb8\x96";
     const size_t value_length = sizeof(value) - 1;
-    OK(xrt_string_backing_create(fixture.frame, 3, &fixture.types, value, value_length, 0));
-    OK(xrt_string_backing_create(fixture.frame, 4, &fixture.types, "", 0, 0));
-    OK(xrt_string_backing_create(fixture.frame, 5, &fixture.types, "miss", 4, 0));
+    OK(SLOT_INTO(fixture.frame, 3, xrt_string_backing_create(&fixture.types, value, value_length, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 4, xrt_string_backing_create(&fixture.types, "", 0, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 5, xrt_string_backing_create(&fixture.types, "miss", 4, 0, &slot_out)));
     XrtStringBacking *key = (XrtStringBacking *)borrow(&fixture, 0);
     XrtStringBacking *replacement_key = (XrtStringBacking *)borrow(&fixture, 1);
     XrtStringBacking *old = (XrtStringBacking *)borrow(&fixture, 2);
@@ -1245,7 +1246,7 @@ static void string_map_lifetimes(void) {
     CHECK(!applied && removed && map->rows[0].string_value == next);
     BAD(xrt_map_backing_update_create(fixture.frame, 10, &fixture.types, map, &update, &removed));
     BAD(xrt_map_backing_snapshot_held(fixture.frame, 10, &fixture.types, map, false));
-    BAD(xrt_map_backing_display_held(fixture.frame, 10, &fixture.types, map));
+    BAD(SLOT_INTO(fixture.frame, 10, xrt_map_backing_display_held(&fixture.types, map, &slot_out)));
     XrtBackingTypes wrong = fixture.types;
     wrong.map = ops;
     BAD(xrt_map_backing_create(fixture.frame, 10, &wrong, old_keys, old_values, 1));

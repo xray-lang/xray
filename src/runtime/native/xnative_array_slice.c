@@ -156,8 +156,10 @@ XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *frame, size_t 
     const XrtBackingTypes *types = NULL;
     status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_string_backing_create(places.temporary.frame, places.temporary.slot, types,
-        (const char *)data, bytes->count, 0);
+    XrtManagedHeader *made = NULL;
+    status = xrt_string_backing_create(types, (const char *)data, bytes->count, 0, &made);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_slot_deliver(places.temporary.frame, places.temporary.slot, status, made);
     if (status != XRT_MANAGED_OK && status != XRT_MANAGED_BAD_UTF8) return status;
     XR_CHECK(xrt_host_nullable_publish(&places, status == XRT_MANAGED_OK) == XRT_MANAGED_OK,
         "strict decoding keeps its preflighted nullable home");
@@ -181,7 +183,9 @@ XRAY_API XrtManagedStatus xrt_window_lossy_utf8(XrtManagedFrame *frame, size_t d
     const XrtBackingTypes *types = NULL;
     status = xrt_native_values_backings(execution, &types);
     if (status != XRT_MANAGED_OK) return status;
-    return xrt_string_backing_lossy_create(frame, destination, types, data, bytes->count);
+    XrtManagedHeader *made = NULL;
+    status = xrt_string_backing_lossy_create(types, data, bytes->count, &made);
+    return xrt_managed_slot_deliver(frame, destination, status, made);
 }
 
 XRAY_API XrtManagedStatus xrt_array_slice_bind(const XrtInlineValueHome *home,

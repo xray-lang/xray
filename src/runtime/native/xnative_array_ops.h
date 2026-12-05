@@ -56,6 +56,6 @@ XR_FUNC XrtManagedStatus xrt_array_backing_repeat_create(XrtManagedFrame *, size
     const XrtBackingTypes *, const XrtArrayItem *fill, int64_t length);
 /* Display consumes the shared pure formatting rules through a physical layout
  * adapter and commits one complete String, without an intermediate value ABI. */
-XR_FUNC XrtManagedStatus xrt_array_backing_display_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtArrayBacking *, XrtBackingArrayKind);
+XR_FUNC XrtManagedStatus xrt_array_backing_display_create(
+    const XrtBackingTypes *, const XrtArrayBacking *, XrtBackingArrayKind, XrtManagedHeader **empty);
 #endif // XNATIVE_ARRAY_OPS_H

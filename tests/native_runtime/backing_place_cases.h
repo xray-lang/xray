@@ -89,8 +89,8 @@ static void array_place_updates(void) {
         fixture_done(&f);
     }
     Fixture strings; fixture_init(&strings,SIZE_MAX);
-    OK(xrt_string_backing_create(strings.frame,3,&strings.types,"old",3,0));
-    OK(xrt_string_backing_create(strings.frame,4,&strings.types,"new",3,0));
+    OK(SLOT_INTO(strings.frame, 3, xrt_string_backing_create(&strings.types,"old",3,0, &slot_out)));
+    OK(SLOT_INTO(strings.frame, 4, xrt_string_backing_create(&strings.types,"new",3,0, &slot_out)));
     XrtStringBacking *old=(XrtStringBacking *)borrow(&strings,3),*next=(XrtStringBacking *)borrow(&strings,4);
     XrtManagedPending rejected={0};
     BAD(xrt_managed_prepare_scalar_tail(strings.types.arrays[XRT_BACKING_ARRAY_STRING],
@@ -122,8 +122,8 @@ static void array_place_updates(void) {
     CHECK(borrow(&strings,0)!=array && tail((XrtArrayBacking *)borrow(&strings,0),0)==&next->managed);
     fixture_done(&strings);
     Fixture child; fixture_init(&child,SIZE_MAX);
-    OK(xrt_string_backing_create(child.frame,3,&child.types,"retire",6,0));
-    OK(xrt_string_backing_create(child.frame,4,&child.types,"live",4,0));
+    OK(SLOT_INTO(child.frame, 3, xrt_string_backing_create(&child.types,"retire",6,0, &slot_out)));
+    OK(SLOT_INTO(child.frame, 4, xrt_string_backing_create(&child.types,"live",4,0, &slot_out)));
     old=(XrtStringBacking *)borrow(&child,3); next=(XrtStringBacking *)borrow(&child,4);
     OK(xrt_array_backing_string_create(child.frame,0,&child.types,&old,1,1));
     OK(xrt_managed_slot_drop(child.frame,3));

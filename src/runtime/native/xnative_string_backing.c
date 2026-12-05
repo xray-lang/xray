@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_string_backing.c - Complete UTF-8 construction in stable pending slots
+ * xnative_string_backing.c - Complete UTF-8 construction in pending tokens
  *
  * KEY CONCEPT:
  *   Replacement is published only after its checked bytes and rune count exist.
@@ -24,14 +24,8 @@ static XrtManagedStatus string_extent(size_t length, size_t reserve, size_t *byt
     *bytes = sizeof(XrtStringBacking) + capacity;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus string_finish(XrtManagedFrame *frame, size_t slot) {
-    XrtManagedStatus status = xrt_managed_slot_commit(frame, slot);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "factory aborts only its prepared token");
-    return status;
-}
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty) {
     if (!types || !types->string || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
     size_t extent = 0;
     XrtManagedStatus status = string_extent(length, reserve, &extent);
@@ -39,17 +33,18 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, si
     XrUtf8ScanResult scan = xr_utf8_core_scan_strict((const uint8_t *)bytes, length);
     if (scan.error != XR_UTF8_OK) return XRT_MANAGED_BAD_UTF8;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "the kernel derives the complete String extent");
     if (length) memmove(string->bytes, bytes, length);
     string->bytes[length] = 0;
     string->length = length;
     string->runes = scan.rune_count;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const uint8_t *bytes, size_t length) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(
+    const XrtBackingTypes *types, const uint8_t *bytes, size_t length, XrtManagedHeader **empty) {
     if (!types || !types->string || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
     XrUtf8LossyPlan plan = xr_utf8_core_lossy_plan(bytes, length);
     if (plan.overflow) return XRT_MANAGED_OVERFLOW;
@@ -57,7 +52,8 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *fra
     XrtManagedStatus status = string_extent(plan.output_length, 0, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > plan.output_length, "lossy decoding has room for its checked extent");
     const size_t written = xr_utf8_core_lossy_write(string->bytes, bytes, length);
@@ -65,12 +61,12 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *fra
     string->bytes[written] = 0;
     string->length = written;
     string->runes = plan.rune_count;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *frame, size_t slot,
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(
     const XrtBackingTypes *types, const XrtStringBacking *left, const XrtStringBacking *right,
-    size_t reserve) {
+    size_t reserve, XrtManagedHeader **empty) {
     if (!types || !types->string || !left || !right) return XRT_MANAGED_ARGUMENT;
     if (right->length > SIZE_MAX - left->length || right->runes > SIZE_MAX - left->runes)
         return XRT_MANAGED_OVERFLOW;
@@ -78,7 +74,8 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *fr
     XrtManagedStatus status = string_extent(length, reserve, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "concat pending storage covers both borrowed inputs");
     if (left->length) memcpy(string->bytes, left->bytes, left->length);
@@ -86,7 +83,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *fr
     string->bytes[length] = 0;
     string->length = length;
     string->runes = left->runes + right->runes;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 typedef struct StringFormatBuffer {
     char *bytes;
@@ -108,8 +105,8 @@ static int string_format_write(void *context, const void *bytes, size_t count) {
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix, XrtManagedHeader **empty) {
     if (!types || !types->string) return XRT_MANAGED_ARGUMENT;
     StringFormatBuffer buffer = {0};
     XrValueFormatSink sink = {&buffer, string_format_write};
@@ -119,13 +116,13 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManaged
     XrtManagedStatus status = string_extent(length, 0, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "format pending storage covers the measured text");
     buffer = (StringFormatBuffer){.bytes = string->bytes, .capacity = length};
     if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0) || buffer.length != length) {
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK,
-            "a failed formatter retires only its pending String");
+        xrt_managed_abort(&pending);
         return buffer.overflow ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_ARGUMENT;
     }
     XrUtf8ScanResult scan = xr_utf8_core_scan_strict((const uint8_t *)string->bytes, length);
@@ -133,12 +130,12 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManaged
     string->bytes[length] = 0;
     string->length = length;
     string->runes = scan.rune_count;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root) {
-    return xrt_string_backing_format_prefixed_create(frame, slot, types, reader, root, NULL);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, XrtManagedHeader **empty) {
+    return xrt_string_backing_format_prefixed_create(types, reader, root, NULL, empty);
 }
 
 static const XrtValueImageType *tuple_format_unwrap(const XrtValueImage *image, XrValueFormatNode *node) {
@@ -212,13 +209,13 @@ static int tuple_format_child(const void *context, XrValueFormatNode node, uint3
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(
+    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes, XrtManagedHeader **empty) {
     if (!bytes || !image || !image->types || !type_id || type_id > image->type_count ||
         image->types[type_id - 1].kind != XRT_VALUE_TUPLE)
         return XRT_MANAGED_ARGUMENT;
     XrValueFormatReader reader = {image, tuple_format_read, tuple_format_child};
-    return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){bytes, type_id});
+    return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){bytes, type_id}, empty);
 }
 
 static int json_scalar_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
@@ -237,11 +234,11 @@ static int json_scalar_format_read(const void *context, XrValueFormatNode node, 
     return tuple_format_read(image, payload, view);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_json_scalar_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_json_scalar_display_create(
+    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes, XrtManagedHeader **empty) {
     if (!bytes || !image || !image->types || !type_id || type_id > image->type_count ||
         !xrt_value_image_json_scalar(&image->types[type_id - 1]))
         return XRT_MANAGED_ARGUMENT;
     const XrValueFormatReader reader = {image, json_scalar_format_read, NULL};
-    return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){bytes, type_id});
+    return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){bytes, type_id}, empty);
 }

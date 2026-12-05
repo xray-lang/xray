@@ -7,6 +7,7 @@
  * test_lir_value_image.c - Owned raw images and independent physical bindings
  */
 #include "lir/xlir_array.h"
+#include "../native_runtime/slot_support.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_value_image.h"
@@ -157,7 +158,7 @@ static void copied_names_and_real_values(void) {
     CHECK(child.fields[1].name_length == 5 && !memcmp(child.fields[1].name, "label", 5));
     XrtBackingTypes types = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(receiving.billing, &types)); MANAGED(xrt_managed_root_new(receiving.billing, &root));
-    MANAGED(xrt_managed_frame_enter(root, 1, &frame)); MANAGED(xrt_string_backing_create(frame, 0, &types, "owned", 5, 0));
+    MANAGED(xrt_managed_frame_enter(root, 1, &frame)); MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "owned", 5, 0, &slot_out)));
     XrtManagedHeader *header = NULL; MANAGED(xrt_managed_slot_borrow(frame, 0, &header));
     CHECK(xrt_managed_retain(header) && xrt_managed_retain(header));
     OptionalRecord source = {1, {true, header, {1, header}}}, destination;
@@ -275,7 +276,7 @@ static void class_values_follow_their_exact_owner(void) {
     MANAGED(xrt_backing_types_init(owner.billing,&backings));
     MANAGED(xrt_managed_root_new(owner.billing,&root));
     MANAGED(xrt_managed_frame_enter(root,2,&frame));
-    MANAGED(xrt_string_backing_create(frame,0,&backings,"alive",5,0));
+    MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&backings,"alive",5,0, &slot_out)));
     XrtManagedHeader *text = NULL, *instance = NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&text)); MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
     const XrtValuePlan *field_plan = NULL; const void *field_bytes = NULL;
@@ -549,7 +550,7 @@ static void nested_class_owners_are_checked_before_publication(void) {
     const int64_t data[]={42}; const uint64_t unrelated[]={42};
     MANAGED(xrt_array_backing_i64_create(frame,0,&backings,data,1,1));
     MANAGED(xrt_array_backing_u64_create(frame,1,&backings,unrelated,1,1));
-    MANAGED(xrt_string_backing_create(frame,2,&backings,"ready",5,0));
+    MANAGED(SLOT_INTO(frame, 2, xrt_string_backing_create(&backings,"ready",5,0, &slot_out)));
     XrtManagedHeader *array=NULL, *wrong=NULL, *text=NULL, *old=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&array)); MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
     MANAGED(xrt_managed_slot_borrow(frame,2,&text));
@@ -1009,8 +1010,8 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_map_string_value_ops(owner.billing, &map_ops));
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 3, &frame));
-    MANAGED(xrt_string_backing_create(frame, 0, &types, "key", 3, 0));
-    MANAGED(xrt_string_backing_create(frame, 1, &types, "value", 5, 0));
+    MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "key", 3, 0, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 1, xrt_string_backing_create(&types, "value", 5, 0, &slot_out)));
     XrtManagedHeader *key = NULL, *value = NULL, *map = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &key));
     MANAGED(xrt_managed_slot_borrow(frame, 1, &value));
@@ -1037,8 +1038,8 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_managed_frame_enter_payload(root, &layout, &frame, &payload));
     MapLookupStorage *storage = payload;
     const XrtHostNullableSlots output = {frame, 0, 1, 0, offsets[1]};
-    MANAGED(xrt_string_backing_create(frame, 2, &types, "key", 3, 0));
-    MANAGED(xrt_string_backing_create(frame, 3, &types, "miss", 4, 0));
+    MANAGED(SLOT_INTO(frame, 2, xrt_string_backing_create(&types, "key", 3, 0, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 3, xrt_string_backing_create(&types, "miss", 4, 0, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 2, &key));
     XrtManagedHeader *miss = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &miss));
@@ -1059,7 +1060,7 @@ static void string_map_image_carries_independent_owner(void) {
 
     MANAGED(xrt_managed_slot_drop(frame, 0));
     storage->result.present = 0;
-    MANAGED(xrt_string_backing_create(frame, 0, &types, "old", 3, 0));
+    MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
     MANAGED(xrt_map_string_get_publish(&output, root, backing, (XrtStringBacking *)miss));
     CHECK(!storage->result.present && !storage->result.owner && !storage->stage);

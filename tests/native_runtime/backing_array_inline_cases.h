@@ -60,8 +60,8 @@ static void inline_array_rows(void) {
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     OK(xrt_array_backing_inline_bind(fixture.billing, element, &ops));
     CHECK(ops);
-    OK(xrt_string_backing_create(fixture.frame, 0, &fixture.types, "alpha", 5, 0));
-    OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "omega", 5, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "alpha", 5, 0, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_string_backing_create(&fixture.types, "omega", 5, 0, &slot_out)));
     XrtManagedHeader *first = borrow(&fixture, 0);
     XrtManagedHeader *second = borrow(&fixture, 1);
     const InlineArrayRow input[] = {{first, 10, first}, {first, 20, second}};

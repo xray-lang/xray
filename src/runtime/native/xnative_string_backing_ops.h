@@ -7,7 +7,8 @@
  * xnative_string_backing_ops.h - Typed operations on admitted UTF-8 storage
  *
  * KEY CONCEPT:
- *   Borrows read the fixed layout; derived owners publish through stable slots.
+ *   Borrows read the fixed layout; derived owners return through true-empty
+ *   outputs, so a rejected operation never publishes a partial owner.
  */
 #ifndef XNATIVE_STRING_BACKING_OPS_H
 #define XNATIVE_STRING_BACKING_OPS_H
@@ -23,7 +24,7 @@ typedef struct XrtStringReplacement {
     bool all;
 } XrtStringReplacement;
 /* Language errors are distinct from allocator/ownership failures. EmptyPattern
- * produces no Array and leaves both destination and workspace unchanged. */
+ * produces no Array and leaves the output empty. */
 typedef struct XrtStringSplitResult {
     XrtManagedStatus status;
     bool empty_pattern;
@@ -42,24 +43,21 @@ XR_FUNC XrtManagedStatus xrt_string_backing_rune_at(const XrtStringBacking *, in
  * without changing rune. The owning String must outlive this borrowed cursor. */
 XR_FUNC XrtManagedStatus xrt_string_backing_rune_next(const XrtStringBacking *, size_t *byte_cursor, uint32_t *rune, bool *has);
 
-/* Copy acquires one real reference before replacing even an occupied slot.
- * Constructors keep old committed inputs alive until complete publication,
- * including when an input is borrowed from the destination itself. */
-XR_FUNC XrtManagedStatus xrt_string_backing_copy_into(XrtManagedFrame *, size_t, const XrtStringBacking *);
-XR_FUNC XrtManagedStatus xrt_string_backing_slice_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtStringBacking *, int64_t start, int64_t end);
-XR_FUNC XrtManagedStatus xrt_string_backing_repeat_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtStringBacking *, int64_t count);
-XR_FUNC XrtManagedStatus xrt_string_backing_replace_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtStringBacking *, XrtStringReplacement);
+/* Copy returns one newly acquired real reference. Constructors only borrow
+ * their inputs; the caller keeps them alive until the result is stored. */
+XR_FUNC XrtManagedStatus xrt_string_backing_copy_into(const XrtStringBacking *, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_slice_create(
+    const XrtBackingTypes *, const XrtStringBacking *, int64_t start, int64_t end, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_repeat_create(
+    const XrtBackingTypes *, const XrtStringBacking *, int64_t count, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_replace_create(
+    const XrtBackingTypes *, const XrtStringBacking *, XrtStringReplacement, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_copy_bytes_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const XrtStringBacking *);
-/* Workspace is a distinct, exclusively reserved empty slot in the same Frame.
- * Each new field is rooted there before its real owner moves into the pending
- * Array. Success and operational failure both leave the workspace empty. A
- * pre-existing workspace pending token is rejected without aborting it. */
-XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtStringBacking *, const XrtStringBacking *, size_t workspace);
+/* Each field is published into the pending Array as soon as it is complete.
+ * A rejection retires the partial Array and leaves the output empty. */
+XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *,
+    const XrtStringBacking *, const XrtStringBacking *, XrtManagedHeader **empty);
 
 /* The caller already holds exclusive binding/storage mutation authority and
  * excludes every observing borrow. This function does not grant that authority
@@ -81,14 +79,14 @@ XR_FUNC XrtManagedStatus xrt_string_backing_append_owned(XrtManagedFrame *,
  * finish under the same Place domains. The caller supplies mutation authority. */
 XR_FUNC XrtManagedStatus xrt_string_backing_append_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtBackingTypes *, const XrtStringBacking *suffix);
-XR_FUNC XrtManagedStatus xrt_string_backing_i64_create(XrtManagedFrame *, size_t, const XrtBackingTypes *, int64_t);
-XR_FUNC XrtManagedStatus xrt_string_backing_u64_create(XrtManagedFrame *, size_t, const XrtBackingTypes *, uint64_t);
-XR_FUNC XrtManagedStatus xrt_string_backing_f64_create(XrtManagedFrame *, size_t, const XrtBackingTypes *, uint64_t bits);
-XR_FUNC XrtManagedStatus xrt_string_backing_bool_create(XrtManagedFrame *, size_t, const XrtBackingTypes *, bool);
-XR_FUNC XrtManagedStatus xrt_string_backing_rune_create(XrtManagedFrame *, size_t, const XrtBackingTypes *, uint32_t);
+XR_FUNC XrtManagedStatus xrt_string_backing_i64_create(const XrtBackingTypes *, int64_t, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_u64_create(const XrtBackingTypes *, uint64_t, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_f64_create(const XrtBackingTypes *, uint64_t bits, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_bool_create(const XrtBackingTypes *, bool, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_string_backing_rune_create(const XrtBackingTypes *, uint32_t, XrtManagedHeader **empty);
 /* Exact POD bytes are borrowed through the shared primitive/Nullable layout.
  * Input borrows need no type-pool lookup, retain or floating-point operation.
  * Complete text occupies one real pending String before atomic publication. */
-XR_FUNC XrtManagedStatus xrt_string_backing_pod_display_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtPodDisplay *, const void *bytes);
+XR_FUNC XrtManagedStatus xrt_string_backing_pod_display_create(
+    const XrtBackingTypes *, const XrtPodDisplay *, const void *bytes, XrtManagedHeader **empty);
 #endif // XNATIVE_STRING_BACKING_OPS_H

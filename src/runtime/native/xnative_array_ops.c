@@ -319,13 +319,13 @@ static int array_format_child(const void *context, XrValueFormatNode node, uint3
         (uint16_t)format->kind};
     return 1;
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtArrayBacking *array, XrtBackingArrayKind kind) {
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_display_create(
+    const XrtBackingTypes *types, const XrtArrayBacking *array, XrtBackingArrayKind kind, XrtManagedHeader **empty) {
     if (!types || !types->string || !array || !xrt_backing_array_stride(kind) || array->length > array->capacity)
         return XRT_MANAGED_ARGUMENT;
     if (array->length > INT64_MAX) return XRT_MANAGED_OVERFLOW;
     ArrayFormat format = {array, kind};
     XrValueFormatReader reader = {&format, array_format_read, array_format_child};
-    return xrt_string_backing_format_create(frame, slot, types, reader,
-        (XrValueFormatNode){array, XRT_BACKING_ARRAY_COUNT});
+    return xrt_string_backing_format_create(types, reader,
+        (XrValueFormatNode){array, XRT_BACKING_ARRAY_COUNT}, empty);
 }

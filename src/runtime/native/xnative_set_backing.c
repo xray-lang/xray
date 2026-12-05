@@ -245,12 +245,12 @@ static int set_format_child(const void *context, XrValueFormatNode node, uint32_
     *child=(XrValueFormatNode){&row->key,SET_FORMAT_KEY};
     return 1;
 }
-XR_FUNCDEF XrtManagedStatus xrt_set_backing_display_held(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtSetBacking *set) {
+XR_FUNCDEF XrtManagedStatus xrt_set_backing_display_held(
+    const XrtBackingTypes *types, const XrtSetBacking *set, XrtManagedHeader **empty) {
     if (!set_shape(set)) return XRT_MANAGED_ARGUMENT;
     if (set->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
     XrValueFormatReader reader={set,set_format_read,set_format_child};
-    return xrt_string_backing_format_create(frame,slot,types,reader,(XrValueFormatNode){set,SET_FORMAT_ROOT});
+    return xrt_string_backing_format_create(types,reader,(XrValueFormatNode){set,SET_FORMAT_ROOT}, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *set,
     const XrtSetUpdate *update, bool *applied, bool *removed) {

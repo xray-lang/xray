@@ -56,6 +56,15 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *, size_t,
  * the true-empty output, and a rejected construction publishes nothing. */
 XR_FUNC XrtManagedStatus xrt_managed_construct(XrtManagedOps *, size_t bytes,
     const XrtManagedSlotConstruction *, XrtManagedHeader **empty);
+/* Deliver a producer's result into a Frame slot that still receives it: a
+ * successful owner replaces the slot's committed owner, and any owner the
+ * producer returned but the slot did not take is dropped. */
+static inline XrtManagedStatus xrt_managed_slot_deliver(XrtManagedFrame *frame, size_t slot,
+    XrtManagedStatus status, XrtManagedHeader *made) {
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);

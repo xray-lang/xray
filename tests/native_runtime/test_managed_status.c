@@ -7,6 +7,7 @@
  * test_managed_status.c - Actual storage failures retain diagnostic identities
  */
 #include "runtime/native/xnative_array_ops.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_status.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,12 +24,12 @@ int main(void) {
     OK(xrt_backing_types_init(billing, &types));
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, 3, &frame));
-    XrtManagedStatus status = xrt_string_backing_create(frame, 0, &types, "\300\200", 2, 0);
+    XrtManagedStatus status = SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "\300\200", 2, 0, &slot_out));
     CHECK(status == XRT_MANAGED_BAD_UTF8 && xrt_managed_value_status(status) == XR_XIR_VALUE_BAD_UTF8);
-    status = xrt_string_backing_create(frame, 0, &types, "x", SIZE_MAX, 0);
+    status = SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "x", SIZE_MAX, 0, &slot_out));
     CHECK(status == XRT_MANAGED_OVERFLOW && xrt_managed_value_status(status) == XR_XIR_VALUE_OVERFLOW);
     xrt_billing_owner_fail_after(billing, 0);
-    status = xrt_string_backing_create(frame, 0, &types, "x", 1, 0);
+    status = SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "x", 1, 0, &slot_out));
     CHECK(status == XRT_MANAGED_OOM && xrt_managed_value_status(status) == XR_XIR_VALUE_OOM);
     CHECK((unsigned)xrt_managed_value_status(status) == 3);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -42,7 +43,7 @@ int main(void) {
     status = xrt_array_backing_get((const XrtArrayBacking *)borrowed, XRT_BACKING_ARRAY_I64, 0, &item);
     CHECK(status == XRT_MANAGED_BOUNDS && xrt_managed_value_status(status) == XR_XIR_VALUE_BOUNDS);
     CHECK(item.kind == XRT_BACKING_ARRAY_U64 && item.value.u64 == 99);
-    OK(xrt_string_backing_create(frame, 0, &types, "kept", 4, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "kept", 4, 0, &slot_out)));
     borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &borrowed));
     atomic_store(&borrowed->references, INT32_MAX);
@@ -50,7 +51,7 @@ int main(void) {
     CHECK(status == XRT_MANAGED_REFCOUNT && xrt_managed_value_status(status) == XR_XIR_VALUE_REFCOUNT_LIMIT);
     atomic_store(&borrowed->references, 1);
     xrt_billing_owner_close(billing);
-    status = xrt_string_backing_create(frame, 0, &types, "new", 3, 0);
+    status = SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "new", 3, 0, &slot_out));
     CHECK(status == XRT_MANAGED_CLOSED && xrt_managed_value_status(status) == XR_XIR_VALUE_BAD_ARGUMENT);
     XrtManagedHeader *unchanged = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &unchanged));

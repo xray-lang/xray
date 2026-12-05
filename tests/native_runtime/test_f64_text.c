@@ -7,6 +7,7 @@
  * test_f64_text.c - Independent decimal witnesses through native and RBC owners
  */
 #include "lir/xlir_builder.h"
+#include "slot_support.h"
 #include "lir/xlir_verify.h"
 #include "base/xchecks.h"
 #include "vm/register/xrbc_lir.h"
@@ -57,7 +58,7 @@ static void native_text(void *data) {
     text_require(xrt_managed_frame_enter(root,1,&frame));
     const XrtBackingTypes *types=NULL;
     text_require(xrt_native_values_backings(&context->strings,&types));
-    text_require(xrt_string_backing_f64_create(frame,0,types,witnesses[context->index].bits));
+    text_require(SLOT_INTO(frame, 0, xrt_string_backing_f64_create(types,witnesses[context->index].bits, &slot_out)));
     XrtManagedHeader *value=NULL; text_require(xrt_managed_slot_borrow(frame,0,&value));
     text_equal(value,witnesses[context->index].text);
     if(context->take) text_require(xrt_managed_slot_take(frame,0,&context->escaped));

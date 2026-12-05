@@ -11,6 +11,7 @@
  *   and code providers each finish only after their actual last reference.
  */
 #include "runtime/native/xnative_value_plan.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
@@ -124,7 +125,7 @@ static XrtValuePlan *reference(Fixture *f, XrtValueKind kind) {
         .owned_offsets=&offset, .owned_count=1});
 }
 static XrtManagedHeader *owned_string(Fixture *f, const char *bytes) {
-    OK(xrt_string_backing_create(f->frame, 0, &f->types, bytes, strlen(bytes), 0));
+    OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types, bytes, strlen(bytes), 0, &slot_out)));
     XrtManagedHeader *owned = NULL; OK(xrt_managed_slot_take(f->frame, 0, &owned)); return owned;
 }
 typedef struct Record { XrtManagedHeader *left, *right; int64_t number; } Record;
@@ -946,18 +947,18 @@ static void json_scalar_image(void) {
     CHECK(view.json_scalar && xrt_value_spec_owner_free(&view));
     alignas(8) unsigned char value[16] = {XR_XIR_JSON_BOOL_ARM};
     value[8] = 1;
-    OK(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)));
     const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
 
     value[8] = 2;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_STRING_ARM;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_NULL_ARM;
     xrt_billing_owner_fail_after(f.billing, 0);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     same_bill(&f, before);
@@ -975,7 +976,7 @@ static void json_scalar_image(void) {
     OK(xrt_value_image_get(set, 4, &plan));
     OK(xrt_value_plan_view(plan, &view));
     CHECK(!view.json_scalar);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
         XRT_MANAGED_ARGUMENT);
     xrt_value_image_drop(&set);
 

@@ -32,7 +32,9 @@ XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtManagedFrame *frame, s
         return result;
     }
     XR_CHECK(scratch, "a successful host lookup owns its terminated UTF-8 result");
-    result.managed = xrt_string_backing_create(frame, slot, types, scratch, strlen(scratch), 0);
+    XrtManagedHeader *made = NULL;
+    result.managed = xrt_string_backing_create(types, scratch, strlen(scratch), 0, &made);
+    result.managed = xrt_managed_slot_deliver(frame, slot, result.managed, made);
     policy.free(policy.context, scratch);
     result.present = result.managed == XRT_MANAGED_OK;
     return result;

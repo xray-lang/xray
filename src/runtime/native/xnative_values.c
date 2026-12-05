@@ -673,8 +673,9 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const X
         return directory_status(source, NATIVE_DIRECTORY_NEXT, host, XRT_MANAGED_OK);
     const bool present = host == XR_OS_IO_OK;
     if (present) {
-        status = xrt_string_backing_create(places.temporary.frame, places.temporary.slot,
-            types, name.text.bytes, name.text.length, 0);
+        XrtManagedHeader *made = NULL;
+        status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, &made);
+        status = xrt_managed_slot_deliver(places.temporary.frame, places.temporary.slot, status, made);
         xrt_host_directory_name_drop(&name);
         if (status != XRT_MANAGED_OK) return directory_status(source, NATIVE_DIRECTORY_NEXT, host, status);
     }
@@ -1066,9 +1067,10 @@ XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *cell, ui
 XRAY_API void xrt_native_string_create(XrtManagedFrame *frame, size_t slot,
     const char *bytes, size_t length, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
+    XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_create(frame, slot, types, bytes, length, 0);
+    if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(types, bytes, length, 0, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
@@ -1163,17 +1165,7 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
     _Atomic(XrtManagedHeader *) *slot = &table->strings[ordinal - 1];
     XrtManagedHeader *string = atomic_load_explicit(slot, memory_order_acquire);
     if (!string) {
-        XrtManagedRoot *root = *native_frame_root_slot(owner);
-        XrtManagedFrame *factory = NULL;
-        status = xrt_managed_frame_enter(root, 1, &factory);
-        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(factory, 0, types, bytes, length, 0);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(factory, 0, &string);
-        if (factory) {
-            XrtManagedStatus left = xrt_managed_frame_leave(root, factory);
-            if (status == XRT_MANAGED_OK && left != XRT_MANAGED_OK) {
-                xrt_managed_drop(string); string = NULL; status = left;
-            }
-        }
+        status = xrt_string_backing_create(types, bytes, length, 0, &string);
         if (status != XRT_MANAGED_OK) return status;
         /* Every thread of the execution reads the table, so the String is
          * immortal before it is stored: the table releases it at the end. */
@@ -1247,14 +1239,18 @@ XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *frame, size_t slot,
     int64_t value, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
-    if (status==XRT_MANAGED_OK) status=xrt_string_backing_i64_create(frame,slot,types,value);
+    XrtManagedHeader *made = NULL;
+    if (status==XRT_MANAGED_OK) status=xrt_string_backing_i64_create(types,value,&made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
 XRAY_API void xrt_native_string_f64_create(XrtManagedFrame *frame, size_t slot,
     uint64_t bits, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_string_backing_f64_create(frame, slot, types, bits);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_string_backing_f64_create(types, bits, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
@@ -1262,9 +1258,11 @@ XRAY_API void xrt_native_string_concat_create(XrtManagedFrame *frame, size_t slo
     const XrtManagedHeader *left, const XrtManagedHeader *right, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
+    XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_concat_create(frame, slot, types,
-            (const XrtStringBacking *)left, (const XrtStringBacking *)right, 0);
+        status = xrt_string_backing_concat_create(types,
+            (const XrtStringBacking *)left, (const XrtStringBacking *)right, 0, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 XRAY_API void xrt_native_string_slice_create(XrtManagedFrame *frame, size_t slot,
@@ -1272,8 +1270,10 @@ XRAY_API void xrt_native_string_slice_create(XrtManagedFrame *frame, size_t slot
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK) {
-        status = xrt_string_backing_slice_create(frame, slot, types, (const XrtStringBacking *)receiver, start, end);
+        XrtManagedHeader *made = NULL;
+        status = xrt_string_backing_slice_create(types, (const XrtStringBacking *)receiver, start, end, &made);
         if (status == XRT_MANAGED_BOUNDS) xrt_typed_panic(XR_ERR_STRING_SLICE_RANGE, source_id);
+        status = xrt_managed_slot_deliver(frame, slot, status, made);
     }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
@@ -1282,9 +1282,11 @@ XRAY_API void xrt_native_string_replace_create(XrtManagedFrame *frame, size_t sl
     bool all, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_replace_create(frame, slot, types, text,
-            (XrtStringReplacement){search, replacement, all});
+        status = xrt_string_backing_replace_create(types, text,
+            (XrtStringReplacement){search, replacement, all}, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 XRAY_API int64_t xrt_native_string_index_of(const XrtStringBacking *text, const XrtStringBacking *search,
@@ -1426,7 +1428,9 @@ XRAY_API void xrt_native_array_display(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *array, XrtBackingArrayKind kind, uint32_t source_id) {
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
-    if (status==XRT_MANAGED_OK) status=xrt_array_backing_display_create(frame,slot,types,(const XrtArrayBacking *)array,kind);
+    XrtManagedHeader *made=NULL;
+    if (status==XRT_MANAGED_OK) status=xrt_array_backing_display_create(types,(const XrtArrayBacking *)array,kind,&made);
+    status=xrt_managed_slot_deliver(frame,slot,status,made);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
 static XrtManagedStatus native_array_update_place(XrtValueRoot *owner, XrtPlace binding,
@@ -1504,12 +1508,14 @@ static XrtManagedStatus native_collection_project(XrtManagedFrame *frame, size_t
             status = xrt_map_backing_snapshot_held(frame, slot, types,
                 (const XrtMapBacking *)collection, projection == COLLECTION_MAP_KEYS);
             break;
-        case COLLECTION_MAP_DISPLAY:
-            status = xrt_map_backing_display_held(frame, slot, types, (const XrtMapBacking *)collection);
+        case COLLECTION_MAP_DISPLAY: case COLLECTION_SET_DISPLAY: {
+            XrtManagedHeader *made = NULL;
+            status = projection == COLLECTION_MAP_DISPLAY ?
+                xrt_map_backing_display_held(types, (const XrtMapBacking *)collection, &made) :
+                xrt_set_backing_display_held(types, (const XrtSetBacking *)collection, &made);
+            status = xrt_managed_slot_deliver(frame, slot, status, made);
             break;
-        case COLLECTION_SET_DISPLAY:
-            status = xrt_set_backing_display_held(frame, slot, types, (const XrtSetBacking *)collection);
-            break;
+        }
         }
     }
     XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK,
@@ -1576,7 +1582,9 @@ XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtPodDisplay *description, const void *bytes, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_string_backing_pod_display_create(frame, slot, types, description, bytes);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_string_backing_pod_display_create(types, description, bytes, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 static XrtStatus native_inline_display_create(XrtExec *exec, XrtManagedFrame *frame, size_t slot,
@@ -1592,10 +1600,12 @@ static XrtStatus native_inline_display_create(XrtExec *exec, XrtManagedFrame *fr
         (XrtManagedLease){0}, type, &plan);
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
         status = kind == XRT_VALUE_SUM
-            ? xrt_string_backing_json_scalar_display_create(frame, slot, types, image, type, bytes)
-            : xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
+            ? xrt_string_backing_json_scalar_display_create(types, image, type, bytes, &made)
+            : xrt_string_backing_tuple_display_create(types, image, type, bytes, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source_id);
 }
 

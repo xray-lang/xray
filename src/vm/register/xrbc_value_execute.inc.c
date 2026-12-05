@@ -86,6 +86,19 @@ struct RbcValueActivation {
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
 };
+/* Store a producer's new owner into one of this activation's owner fields;
+ * the field's previous owner retires. A rejected producer leaves it as is. */
+static XrtManagedStatus rbc_value_store_owner(RbcValueActivation *activation, size_t slot,
+    XrtManagedStatus status, XrtManagedHeader *made) {
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations, slot);
+    if (status == XRT_MANAGED_OK && !home) status = XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(made);
+        return status;
+    }
+    xrt_managed_home_store(home, made);
+    return XRT_MANAGED_OK;
+}
 /* An activation's metadata layout depends only on its immutable value code,
  * value image and code owner, so an execution computes it once per function. */
 typedef struct RbcValueLayout {
@@ -1200,19 +1213,20 @@ static XrtManagedStatus rbc_value_factory(const XrRbcModule *module, XrRbcStack 
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
     const XrtStringBacking *left=NULL,*right=NULL;
+    XrtManagedHeader *made=NULL;
     if (access.operation==XR_RBC_VALUE_STRING_CONCAT) {
         status=rbc_value_string_borrow(activation,access.source,&left);
         if (status==XRT_MANAGED_OK) status=rbc_value_string_borrow(activation,access.other,&right);
-        if (status==XRT_MANAGED_OK) status=xrt_string_backing_concat_create(activation->frame,
-            home->temporary_first_owner,types,left,right,0);
+        if (status==XRT_MANAGED_OK) status=xrt_string_backing_concat_create(types,left,right,0,&made);
     } else {
         XrRbcRegister *input=rbc_value_register(stack,activation,access.source);
         if (!input) return XRT_MANAGED_ARGUMENT;
         if (access.operation==XR_RBC_VALUE_STRING_I64) {
             int64_t integer; memcpy(&integer,&input->bits,sizeof(integer));
-            status=xrt_string_backing_i64_create(activation->frame,home->temporary_first_owner,types,integer);
-        } else status=xrt_string_backing_f64_create(activation->frame,home->temporary_first_owner,types,input->bits);
+            status=xrt_string_backing_i64_create(types,integer,&made);
+        } else status=xrt_string_backing_f64_create(types,input->bits,&made);
     }
+    status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
     if (status!=XRT_MANAGED_OK) return status;
     XrtPlace destination,temporary;
     RbcValueOrigin result={activation,access.result};
@@ -2057,14 +2071,14 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtValueImage *image = activation->image;
         const XrtValueImageType *row = home && home->type ? &image->types[home->type - 1] : NULL;
+        XrtManagedHeader *made = NULL;
         if (row && row->kind == XRT_VALUE_TUPLE)
-            status = xrt_string_backing_tuple_display_create(activation->frame,
-                result->temporary_first_owner, types, image, home->type, payload.address);
+            status = xrt_string_backing_tuple_display_create(types, image, home->type, payload.address, &made);
         else if (row && row->kind == XRT_VALUE_SUM)
-            status = xrt_string_backing_json_scalar_display_create(activation->frame,
-                result->temporary_first_owner, types, image, home->type, payload.address);
-        else status=xrt_string_backing_pod_display_create(activation->frame,result->temporary_first_owner,
-            types,&activation->code->displays[access.index],payload.address);
+            status = xrt_string_backing_json_scalar_display_create(types, image, home->type, payload.address, &made);
+        else status=xrt_string_backing_pod_display_create(types,&activation->code->displays[access.index],
+            payload.address,&made);
+        status = rbc_value_store_owner(activation, result->temporary_first_owner, status, made);
     }
     return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
 }

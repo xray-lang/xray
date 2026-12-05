@@ -7,6 +7,7 @@
  * test_lir_value_layout.c - Natural C layouts and independent metered receiving plans
  */
 #include "lir/xlir_value_layout.h"
+#include "../native_runtime/slot_support.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
@@ -201,7 +202,7 @@ static void creator_retirement(void) {
     XrtBackingTypes types = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner.billing, &types)); MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 1, &frame));
-    MANAGED(xrt_string_backing_create(frame, 0, &types, "live", 4, 0));
+    MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "live", 4, 0, &slot_out)));
     XrtManagedHeader *header = NULL; MANAGED(xrt_managed_slot_borrow(frame, 0, &header));
     CHECK(xrt_managed_retain(header) && xrt_managed_retain(header));
     Outer source = {.first={true, header}, .maybe={1, {false, header}}, .tail=42};
