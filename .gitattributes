@@ -183,3 +183,4 @@ tests/fixtures/lir_cli/json_scalar/invoke_borrowed_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_stringify.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/json_path_carrier.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_contains_path.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_get_path.out text eol=lf

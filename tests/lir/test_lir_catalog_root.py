@@ -458,6 +458,7 @@ def run_cold_json_dynamic_document(args, work):
     for fixture_stem, evidence in (
         ("public_dynamic_parse", case / "materialize"),
         ("public_contains_path", work / "public-json-path-cold"),
+        ("public_get_path", work / "public-json-get-path-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -543,6 +544,7 @@ def main():
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
+    run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 

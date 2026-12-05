@@ -410,6 +410,7 @@ def main() -> None:
             (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
             (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
+            (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

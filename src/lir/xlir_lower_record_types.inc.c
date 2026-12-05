@@ -214,7 +214,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (record && !class_type && lower_json_map_type(c, dependency)) {
+            if (((record && !class_type) || node->kind == XR_XIR_TYPE_NULLABLE) &&
+                lower_json_map_type(c, dependency)) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }

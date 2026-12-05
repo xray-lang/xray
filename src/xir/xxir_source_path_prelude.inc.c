@@ -177,7 +177,8 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
             if (source_text_same(scan->ctx, node, member->name, "decode") ||
                 source_text_same(scan->ctx, node, member->name, "decodeObject")) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_json_dynamic_declaration(scan->ctx, member->name) ||
-                source_text_same(scan->ctx, node, member->name, "containsPath"))
+                source_text_same(scan->ctx, node, member->name, "containsPath") ||
+                source_text_same(scan->ctx, node, member->name, "get"))
                 scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "stringify"))
                 scan->json_owners |= SOURCE_JSON_ENCODE | SOURCE_JSON_TYPES;

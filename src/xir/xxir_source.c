@@ -1528,11 +1528,12 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     const bool encoding = node->type == AST_CALL_EXPR && ctx->json_encode_module &&
         ctx->identities[target->index].module + 1 == ctx->json_encode_module &&
         source_json_member(ctx, node->as.call_expr.callee, "stringify");
-    const bool path_root = node->type == AST_CALL_EXPR && ctx->json_dynamic_module &&
-        ctx->identities[target->index].module + 1 == ctx->json_dynamic_module &&
-        source_json_member(ctx, node->as.call_expr.callee, "containsPath");
+    const bool path_reader = node->type == AST_CALL_EXPR && ctx->json_dynamic_module &&
+        ctx->identities[target->index].module + 1 == ctx->json_dynamic_module;
+    const bool path_get = path_reader && source_json_member(ctx, node->as.call_expr.callee, "get");
+    const bool path_root = path_get || (path_reader && source_json_member(ctx, node->as.call_expr.callee, "containsPath"));
     SourceDirectRequest direct={.function=target->index,.expected_result=result_context,
-        .json_encoding=encoding,.json_path_root=path_root};
+        .json_encoding=encoding,.json_path_root=path_root,.json_path_get=path_get};
     SourceDirectArguments prepared={0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(ctx->identities[target->index].promises & XR_XIR_FUNCTION_GENERATOR) ?
@@ -1594,15 +1595,17 @@ static SourceName *source_json_encoder(SourceContext *ctx, AstNode *member) {
     return NULL;
 }
 
-static SourceName *source_json_contains_path(SourceContext *ctx, AstNode *member) {
-    SourceName *target = source_json_declaration(ctx, ctx->json_dynamic_module, "jsonContainsPath");
-    XrXirType path;
-    if (!source_json_path_type(ctx, &path)) return NULL;
+static SourceName *source_json_path_reader(SourceContext *ctx, AstNode *member, bool locate) {
+    SourceName *target = source_json_declaration(ctx, ctx->json_dynamic_module,
+        locate ? "jsonLocatePath" : "jsonContainsPath");
+    XrXirType path, result = XR_XIR_BOOL;
+    if (!source_json_path_type(ctx, &path) || (locate && !source_nullable_type(ctx, XR_XIR_JSON_VALUE, &result)))
+        return NULL;
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
         const uint32_t index = target->index;
         const XrXirFunction *function = &ctx->functions[index];
         if (function->parameter_count == 2 && function->parameters[0] == XR_XIR_JSON_VALUE &&
-            function->parameters[1] == path && function->result == XR_XIR_BOOL &&
+            function->parameters[1] == path && function->result == result &&
             function->error_type == XR_XIR_NEVER && !function->consume_parameter_count &&
             !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
             !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
@@ -1618,7 +1621,7 @@ static SourceName *source_json_contains_path(SourceContext *ctx, AstNode *member
                 source_span_same(ctx, member, names.parameters[1].bytes, "path", 4)) return target;
         }
     }
-    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.containsPath requires its exported path reader");
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON path access requires its exported reader");
     return NULL;
 }
 
@@ -1628,7 +1631,7 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     if (!access->object || access->object->type!=AST_VARIABLE ||
         !source_text_same(ctx, member, access->object->as.variable.name, "JSON")) return NULL;
     if (source_json_member(ctx, member, "stringify")) return source_json_encoder(ctx, member);
-    if (source_json_member(ctx, member, "containsPath")) return source_json_contains_path(ctx, member);
+    if (source_json_member(ctx, member, "containsPath")) return source_json_path_reader(ctx, member, false);
     if (source_text_same(ctx, member, access->name, "parse")) {
         if (!source_json_namespace_available(ctx)) return NULL;
         SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseScalarDocument");
@@ -1839,6 +1842,59 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,.args={input.id}}, value);
 }
 
+static bool source_json_get_call(SourceContext *ctx, AstNode *node,
+    SourceExpectedType context, SourceValue *value) {
+    const CallExprNode *call = &node->as.call_expr;
+    if (call->type_arg_count > 1 || (call->type_arg_count && (!call->type_args || !call->type_args[0])))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.get expects one explicit type argument");
+
+    XrXirType target;
+    if (call->type_arg_count) {
+        if (!source_type(ctx, call->type_args[0], &target)) return false;
+    } else {
+        if (!context.present || !xr_xir_type_is_nullable(&ctx->types, context.type))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.get requires a type argument or a nullable result context");
+        target = xr_xir_nullable_element(&ctx->types, context.type);
+    }
+    XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
+    if (target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
+    SourceName *reader = source_json_path_reader(ctx, call->callee, true);
+    SourceValue found;
+    if (!reader || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &found)) return false;
+    if (target == XR_XIR_JSON_VALUE) {
+        *value = found;
+        return true;
+    }
+    XrXirType optional;
+    SourceValue exists, payload, matching, absent;
+    if (!source_nullable_type(ctx, target, &optional) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
+            .args={found.id}}, &exists)) return false;
+
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t branch = body->count, present = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,.args={exists.id}}, NULL) ||
+        !begin_block(ctx) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
+            .args={found.id}}, &payload) ||
+        !source_json_project_optional(ctx, payload, arm, target, &matching)) return false;
+    uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) ||
+        !begin_block(ctx) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=optional}, &absent)) return false;
+    uint32_t missing_jump = body->count, join = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) ||
+        !begin_block(ctx)) return false;
+    body->recipes[branch].instruction.targets[0] = present;
+    body->recipes[branch].instruction.targets[1] = missing;
+    body->recipes[match_jump].instruction.targets[0] = join;
+    body->recipes[missing_jump].instruction.targets[0] = join;
+    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=match_block}, matching,
+        {.type=XR_XIR_UNIT,.id=missing}, absent};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, value);
+}
+
 static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType result_context, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     if (call->arg_count < 0 || call->arg_count > 65536 || call->type_arg_count < 0 ||
@@ -1916,6 +1972,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_json_member(ctx, callee, "value"))
             return source_json_value_call(ctx, node, value);
+        if (source_json_member(ctx, callee, "get"))
+            return source_json_get_call(ctx, node, result_context, value);
         if (source_json_member(ctx, callee, "decode"))
             return source_json_decode_call(ctx, node, result_context, false, value);
         if (source_json_member(ctx, callee, "decodeObject"))
