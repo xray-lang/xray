@@ -230,8 +230,9 @@ static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirT
     if (!xr_xir_type_is_enum(types,error) && (!source || source->kind!=XR_XIR_TYPE_UNION)) return false;
     return error==bound || (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound));
 }
-static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates) {
+static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates,bool *has_error_channel) {
     *propagates=false;
+    *has_error_channel=false;
     XrXirType error=XR_XIR_NEVER;uint32_t target=UINT32_MAX;
     if (op->op==XR_XIR_CALL) {
         if (op->immediate<0 || (uint64_t)op->immediate>=ctx->function_count)
@@ -276,14 +277,11 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     if (target!=UINT32_MAX) {
         SourceFunction *body=&ctx->bodies[ctx->function];
         if (ctx->bodies[target].infer_initializer) {
-            if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
-                if(!source_initialization_require(ctx,target)||
-                    !source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error))return false;
-                return source_local_error(ctx,node,error,true);
-            }
-            if (body->infer_errors && !body->infer_initializer) {
+            if ((ctx->task_scope && ctx->task_scope->function==ctx->function) ||
+                (body->infer_errors && !body->infer_initializer)) {
                 if (!source_initialization_require(ctx,target) ||
                     !source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
+                *has_error_channel=error!=XR_XIR_NEVER;
                 return source_local_error(ctx,node,error,true);
             }
             uint32_t count=op->type_arguments[1];const XrXirType *source=NULL;
@@ -299,10 +297,13 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
             *site=(SourcePendingError){body->pending_errors,body->local_handler,node,target,
                 arguments,count,generated || source_local_marked(ctx),
                 body->error_context && body->error_context->asserted,body->active_try};
-            body->pending_errors=site;return true;
+            body->pending_errors=site;
+            *has_error_channel=true;
+            return true;
         }
         if (!source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
     }
+    *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error,true)) return false;
     if (op->op!=XR_XIR_CALL || !node || node->type!=AST_TRY_EXPR ||
         node->as.try_expr.mode!=XR_TRY_PROPAGATE || !ctx->active_expression ||

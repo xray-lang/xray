@@ -21,6 +21,12 @@
   "a06_inner_try_await": {
     "source_error": ":3:13: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
+  "nested_never_string_argument": {"exit": 0, "stdout": "prepare\n42\n", "stderr": ""},
+  "nested_never_string_error": {
+    "exit": 1,
+    "stdout": "inner\nouter\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Problem.Rejected\n"
+  },
   "success": {
     "exit": 0,
     "stdout": "ordinary\nvalue\n17\nunit\ndone\n",

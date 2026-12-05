@@ -1,0 +1,15 @@
+enum Problem { Rejected }
+fn inner(text: string) -> string {
+    print("inner")
+    return text + "!"
+}
+fn outer(text: string) throws(Problem) -> string {
+    print("outer")
+    if (text == "deny!") { throw Problem.Rejected }
+    return text
+}
+fn run() {
+    print(try! outer(inner("deny")))
+    print("unreachable")
+}
+run()

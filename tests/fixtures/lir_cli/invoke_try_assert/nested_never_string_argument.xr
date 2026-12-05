@@ -1,0 +1,6 @@
+fn prepare(text: string) -> string {
+    print("prepare")
+    return text + "2"
+}
+fn run() { print(try! JSON.parse<i64>(prepare("4"))) }
+run()

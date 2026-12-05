@@ -71,8 +71,8 @@ static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,Sou
 }
 
 static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
-    bool propagates;
-    if (!source_local_call(ctx,&op,&propagates) || !source_call_borrows(ctx,&op)) return false;
+    bool propagates,has_error_channel;
+    if (!source_local_call(ctx,&op,&propagates,&has_error_channel) || !source_call_borrows(ctx,&op)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if(op.op==XR_XIR_RETURN) {
         XrHirBodyOrigin origin=source_hir_origin(ctx,NULL,0);
@@ -95,8 +95,11 @@ static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, Source
             body->local_handler || !source_local_error(ctx, ctx->json_parse_call,
                 ctx->functions[ctx->function].error_type, true)) return false;
         propagates = true;
+        has_error_channel = true;
     }
-    if ((!body->error_context && !propagates) || (!json_parse && op.op != XR_XIR_CALL &&
+    /* A business-error handler does not turn a Never call into an invoke.
+     * Such calls keep their ordinary panic behavior. */
+    if (!has_error_channel || (!body->error_context && !propagates) || (!json_parse && op.op != XR_XIR_CALL &&
         op.op != XR_XIR_CALL_INDIRECT && op.op != XR_XIR_CALL_DEFAULT))
         return source_call_recipe_append(ctx,op,result);
     if (!body->block_count && !begin_block(ctx)) return false;
