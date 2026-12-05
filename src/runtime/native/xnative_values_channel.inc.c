@@ -3,8 +3,9 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-static void native_channel_check(XrtManagedStatus status, uint32_t source_id) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+/* Records a storage failure in exec; only the public entry leaves. */
+static XrtStatus native_channel_status(XrtExec *exec, XrtManagedStatus status, uint32_t source_id) {
+    return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source_id);
 }
 
 static XrtManagedStatus native_values_channel(XrtValueRoot *owner, bool string,
@@ -71,71 +72,101 @@ XRAY_API XrtManagedStatus xrt_native_channel_new_checked(XrtManagedFrame *frame,
     return native_channel_new(xrt_value_root_active(), frame, first_owner, string, capacity, source);
 }
 
+static void native_channel_new_entry(XrtManagedFrame *frame, size_t first_owner, bool string, int64_t capacity,
+    uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)native_channel_status(exec,
+        native_channel_new(xrt_value_root_current(source), frame, first_owner, string, capacity, source), source);
+    xrt_exec_bridge(exec);
+}
 XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, false, capacity, source), source);
+    native_channel_new_entry(frame, first_owner, false, capacity, source);
 }
 XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, true, capacity, source), source);
+    native_channel_new_entry(frame, first_owner, true, capacity, source);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,
  * the nonblocking miss at one and Closed at three. */
-static uint32_t native_channel_send_tag(XrtChannelResult result, uint32_t source_id) {
+static uint32_t native_channel_send_tag(XrtChannelResult result) {
     switch (result) {
     case XRT_CHANNEL_SENT: return 0;
     case XRT_CHANNEL_FULL: return 1;
     case XRT_CHANNEL_CLOSED: case XRT_CHANNEL_NO_RECEIVERS: return 3;
-    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    default:
+        XRT_PROVEN(false, "a nonblocking send reports only sent, full or closed");
+        XR_UNREACHABLE();
     }
 }
 
-static uint32_t native_channel_try_recv(XrtManagedHeader *receiver, const XrtValuePlan *plan,
+static uint32_t native_channel_try_recv(XrtExec *exec, XrtManagedHeader *receiver, const XrtValuePlan *plan,
     void *empty, uint32_t source_id) {
-    XrtChannelResult result;
-    native_channel_check(xrt_channel_try_recv(receiver, plan, empty, &result), source_id);
+    XrtChannelResult result = XRT_CHANNEL_EMPTY;
+    if (native_channel_status(exec, xrt_channel_try_recv(receiver, plan, empty, &result), source_id) != XRT_STATUS_OK)
+        return 0;
     switch (result) {
     case XRT_CHANNEL_VALUE: return 0;
     case XRT_CHANNEL_EMPTY: return 1;
     case XRT_CHANNEL_CLOSED: return 3;
-    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    default:
+        XRT_PROVEN(false, "a nonblocking receive reports only value, empty or closed");
+        XR_UNREACHABLE();
     }
 }
 
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *sender, int64_t value, uint32_t source_id) {
-    XrtChannelResult result;
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelResult result = XRT_CHANNEL_SENT;
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(sender, XRT_VALUE_SENDER_I64);
-    native_channel_check(xrt_channel_try_send(sender, plan, &value, &result), source_id);
-    return native_channel_send_tag(result, source_id);
+    (void)native_channel_status(exec, xrt_channel_try_send(sender, plan, &value, &result), source_id);
+    xrt_exec_bridge(exec);
+    return native_channel_send_tag(result);
 }
 
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *receiver, int64_t *value, uint32_t source_id) {
-    return native_channel_try_recv(receiver, xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64), value, source_id);
+    XrtExec *exec = xrt_exec_current();
+    uint32_t tag = native_channel_try_recv(exec, receiver,
+        xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64), value, source_id);
+    xrt_exec_bridge(exec);
+    return tag;
 }
 
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *sender, XrtManagedHeader *value, uint32_t source_id) {
-    if (!xrt_backing_string_matches(value)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
-    XrtChannelResult result;
-    native_channel_check(xrt_channel_try_send_string(sender, value, &result), source_id);
-    return native_channel_send_tag(result, source_id);
+    XRT_PROVEN(xrt_backing_string_matches(value), "a string channel sends only managed strings");
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelResult result = XRT_CHANNEL_SENT;
+    (void)native_channel_status(exec, xrt_channel_try_send_string(sender, value, &result), source_id);
+    xrt_exec_bridge(exec);
+    return native_channel_send_tag(result);
 }
 
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *receiver, XrtManagedHeader **empty, uint32_t source_id) {
-    if (!empty || *empty) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
-    return native_channel_try_recv(receiver, xrt_channel_endpoint_string_plan(receiver, XRT_VALUE_RECEIVER_STRING), empty, source_id);
+    XRT_PROVEN(empty && !*empty, "a string receive lands in an empty owner");
+    XrtExec *exec = xrt_exec_current();
+    uint32_t tag = native_channel_try_recv(exec, receiver,
+        xrt_channel_endpoint_string_plan(receiver, XRT_VALUE_RECEIVER_STRING), empty, source_id);
+    xrt_exec_bridge(exec);
+    return tag;
 }
 
 XRAY_API int64_t xrt_native_channel_capacity(XrtManagedHeader *endpoint, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
     int64_t capacity = 0;
-    native_channel_check(xrt_channel_capacity(endpoint, &capacity), source_id);
+    (void)native_channel_status(exec, xrt_channel_capacity(endpoint, &capacity), source_id);
+    xrt_exec_bridge(exec);
     return capacity;
 }
 
 XRAY_API bool xrt_native_channel_is_closed(XrtManagedHeader *endpoint, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
     bool closed = false;
-    native_channel_check(xrt_channel_is_closed(endpoint, &closed), source_id);
+    (void)native_channel_status(exec, xrt_channel_is_closed(endpoint, &closed), source_id);
+    xrt_exec_bridge(exec);
     return closed;
 }
 
 XRAY_API void xrt_native_channel_close(XrtManagedHeader *endpoint, uint32_t source_id) {
-    native_channel_check(xrt_channel_close(endpoint), source_id);
+    XrtExec *exec = xrt_exec_current();
+    (void)native_channel_status(exec, xrt_channel_close(endpoint), source_id);
+    xrt_exec_bridge(exec);
 }

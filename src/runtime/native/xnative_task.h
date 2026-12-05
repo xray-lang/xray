@@ -328,6 +328,9 @@ XR_FUNC void xrt_sched_require_finished(XrtScheduler *);
 /* Ends the execution with the report the scheduler took when a wait of the
  * entry thread returned XRT_MANAGED_DEADLOCK; source names that wait. */
 XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *, XrtScheduler *, uint32_t source_id);
+/* Record a failed, panicked or cancelled task result as this context's
+ * failure; OK for a value result. */
+XR_FUNC XrtStatus xrt_task_result_fail(XrtExec *, XrtTaskResult, uint32_t source);
 XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *, uint32_t source_id);
 XR_FUNC void xrt_sched_dispose(XrtScheduler *);
 #endif

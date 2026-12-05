@@ -681,9 +681,11 @@ static const XrtManagedFrameSpec file_read_abi_frame = {
     .slot_count=FILE_ABI_SLOTS, .payload_size=2 * sizeof(XrtHostFileOptional),
         .payload_alignment=_Alignof(XrtHostFileOptional), .owned_offsets=file_read_abi_offsets};
 
+/* Callable ids, class types and String operands are the compiler's proof
+ * obligations, checked only by paranoid builds; a release run reports only
+ * the failures a correct program can meet. */
 typedef enum HostFileReadAbiFault {
-    READ_ABI_OPEN_ID, READ_ABI_OPEN_PATH, READ_ABI_OPEN_RESULT,
-    READ_ABI_READ_ID, READ_ABI_READ_RESULT, READ_ABI_READ_FILE, READ_ABI_READ_STAGE, READ_ABI_READ_OOM,
+    READ_ABI_READ_STAGE, READ_ABI_READ_OOM,
 } HostFileReadAbiFault;
 typedef struct HostFileReadAbiCall {
     XrtModuleState *state;
@@ -700,31 +702,19 @@ static void host_file_read_abi_fault(void *context) {
     managed_require(xrt_managed_frame_enter_layout(root, &file_read_abi_frame, &frame));
     XrtNativeFileResult output = {frame, FILE_ABI_RESULT, FILE_ABI_STAGE, 0};
     size_t temporary = file_read_abi_offsets[FILE_ABI_STAGE];
-    if (call->fault <= READ_ABI_OPEN_RESULT) {
-        const XrtNativeFileOpenRead open = {
-            .output=output,.temporary_owner_offset=temporary,.image=&file_read_abi_image,.type=READ_ABI_FILE,
-            .result_type=call->fault == READ_ABI_OPEN_RESULT ? READ_ABI_NULL_OTHER : READ_ABI_NULL_FILE,
-            .path=call->fault == READ_ABI_OPEN_PATH ? call->reader : call->path,
-        };
-        uint32_t id = call->fault == READ_ABI_OPEN_ID ? XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE : XR_NATIVE_CALLABLE_IO_FILE_OPEN;
-        xrt_native_host_file_open_read(id, &open, 1);
-    } else {
-        if (call->fault == READ_ABI_READ_OOM) {
-            XrtBillingOwner *billing = NULL;
-            const XrtBackingTypes *types = NULL;
-            managed_require(xrt_native_values_prepare(execution, &billing));
-            managed_require(xrt_native_values_backings(execution, &types));
-            xrt_billing_owner_fail_after(billing, 0);
-        }
-        const XrtNativeFileRead read = {
-            .output=output,.temporary_owner_offset=call->fault == READ_ABI_READ_STAGE ? 0 : temporary,
-            .image=&file_read_abi_image,.type=call->fault == READ_ABI_READ_FILE ? READ_ABI_OTHER_FILE : READ_ABI_FILE,
-            .result_type=call->fault == READ_ABI_READ_RESULT ? READ_ABI_NULL_INTS : READ_ABI_NULL_BYTES,
-            .file=call->reader,.max_bytes=1,
-        };
-        uint32_t id = call->fault == READ_ABI_READ_ID ? XR_NATIVE_CALLABLE_IO_FILE_WRITE : XR_NATIVE_CALLABLE_IO_FILE_READ;
-        xrt_native_host_file_read(id, &read, 1);
+    if (call->fault == READ_ABI_READ_OOM) {
+        XrtBillingOwner *billing = NULL;
+        const XrtBackingTypes *types = NULL;
+        managed_require(xrt_native_values_prepare(execution, &billing));
+        managed_require(xrt_native_values_backings(execution, &types));
+        xrt_billing_owner_fail_after(billing, 0);
     }
+    const XrtNativeFileRead read = {
+        .output=output,.temporary_owner_offset=call->fault == READ_ABI_READ_STAGE ? 0 : temporary,
+        .image=&file_read_abi_image,.type=READ_ABI_FILE,.result_type=READ_ABI_NULL_BYTES,
+        .file=call->reader,.max_bytes=1,
+    };
+    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
     CHECK(false);
 }
 
@@ -759,7 +749,7 @@ static void host_file_read_native_abi(void *context) {
     CHECK(*(uint8_t *)file_payload == 1 && reader && !host_file_borrow(file_frame, FILE_ABI_STAGE));
 
     XrtLocationOwner *location = locations("file-read-abi-fault.xr");
-    for (HostFileReadAbiFault fault = READ_ABI_OPEN_ID; fault <= READ_ABI_READ_OOM; ++fault) {
+    for (HostFileReadAbiFault fault = READ_ABI_READ_STAGE; fault <= READ_ABI_READ_OOM; ++fault) {
         HostFileReadAbiCall rejected = {state, reader, path, fault};
         XrtExecutionFailure failure = {0};
         XrtValueRoot inner = {0};

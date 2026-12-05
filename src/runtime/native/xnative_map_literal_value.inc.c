@@ -103,9 +103,9 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_t slot,
     const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
-    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
-    if (!root || xrt_managed_frame_root(frame) != root)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    XRT_PROVEN(xrt_native_values_existing_root(owner) &&
+        xrt_managed_frame_root(frame) == xrt_native_values_existing_root(owner),
+        "a Map literal lands in a frame of the current root");
     XrtManagedSlotLocation guard = {0};
     XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
     if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
@@ -149,7 +149,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlot
     return status == XRT_MANAGED_OK ? xrt_host_nullable_publish(&places, found) : status;
 }
 XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *call, uint32_t source_id) {
-    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    XRT_PROVEN(call, "generated code passes its own call block");
     const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary,
         call->offset, call->temporary_owner_offset};
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source_id));

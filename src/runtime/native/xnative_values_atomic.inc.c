@@ -66,40 +66,51 @@ static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {
     return status;
 }
 
-static void native_atomic_new(XrtManagedFrame *frame, size_t slot, AtomicInitial initial, uint32_t source) {
-    struct XrtNativeValues *values = native_values(source);
+static XrtStatus native_atomic_new(XrtExec *exec, XrtManagedFrame *frame, size_t slot, AtomicInitial initial,
+    uint32_t source) {
+    struct XrtNativeValues *values = native_values(exec, source);
+    if (!values) return exec->status;
     XrtManagedStatus status = native_atomic_cell_ops(values);
     XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_slot_construct(frame, slot, values->atomic_cell_ops, sizeof(NativeAtomicCell), &init);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source);
+}
+
+static void native_atomic_new_entry(XrtManagedFrame *frame, size_t slot, AtomicInitial initial, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)native_atomic_new(exec, frame, slot, initial, source);
+    xrt_exec_bridge(exec);
 }
 
 XRAY_API void xrt_native_atomic_i64_new(XrtManagedFrame *frame, size_t slot, int64_t value, uint32_t source) {
-    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
+    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
 }
 XRAY_API void xrt_native_atomic_f64_new(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
-    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
+    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
 }
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
-    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64)),
+        "atomic operands are proven by the verifier");
     return atomic_load_explicit(&((NativeAtomicCell *)owner)->bits,xr_atomic_success_order(order));
 }
 XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *owner, uint64_t bits, uint32_t order, uint32_t source) {
-    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64)),
+        "atomic operands are proven by the verifier");
     atomic_store_explicit(&((NativeAtomicCell *)owner)->bits,bits,xr_atomic_success_order(order));
 }
 XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *owner, uint64_t bits, uint32_t order, uint32_t source) {
-    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64)),
+        "atomic operands are proven by the verifier");
     return atomic_exchange_explicit(&((NativeAtomicCell *)owner)->bits,bits,xr_atomic_success_order(order));
 }
 XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *observed, uint64_t operand,
     bool subtract, uint32_t order, uint32_t source) {
-    if (!observed || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(!(!observed || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_F64)),
+        "atomic operands are proven by the verifier");
     XrIeeeFormat format;
     XrIeeeParts left, right;
     xr_ieee_format(64,&format);
@@ -112,11 +123,12 @@ XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *o
     return false;
 }
 XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *frame, size_t slot, bool value, uint32_t source) {
-    native_atomic_new(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
+    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
 }
 XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
-    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64)),
+        "atomic operands are proven by the verifier");
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     uint64_t bits = atomic_load_explicit(&cell->bits, xr_atomic_success_order(order));
     int64_t value;
@@ -125,16 +137,18 @@ XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *owner, uint32_t or
 }
 
 XRAY_API void xrt_native_atomic_i64_store(XrtManagedHeader *owner, int64_t value, uint32_t order, uint32_t source) {
-    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64)),
+        "atomic operands are proven by the verifier");
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     atomic_store_explicit(&cell->bits, (uint64_t)value, xr_atomic_success_order(order));
 }
 
 XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t operand, XrtAtomicI64Rmw op,
     uint32_t order, uint32_t source) {
-    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    (void)source;
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64)),
+        "atomic operands are proven by the verifier");
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     memory_order ordering = xr_atomic_success_order(order);
     uint64_t previous;
@@ -142,7 +156,7 @@ XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t oper
     case XRT_ATOMIC_I64_ADD: previous = atomic_fetch_add_explicit(&cell->bits,(uint64_t)operand,ordering); break;
     case XRT_ATOMIC_I64_SUB: previous = atomic_fetch_sub_explicit(&cell->bits,(uint64_t)operand,ordering); break;
     case XRT_ATOMIC_I64_EXCHANGE: previous = atomic_exchange_explicit(&cell->bits,(uint64_t)operand,ordering); break;
-    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    default: XR_UNREACHABLE();
     }
     int64_t value;
     memcpy(&value, &previous, sizeof(value));
@@ -150,30 +164,35 @@ XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t oper
 }
 
 XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
-    if (!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+        "atomic operands are proven by the verifier");
     return atomic_load_explicit(&((NativeAtomicCell *)owner)->bits,xr_atomic_success_order(order)) != 0;
 }
 XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
-    if (!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+        "atomic operands are proven by the verifier");
     atomic_store_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order));
 }
 XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
-    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+        "atomic operands are proven by the verifier");
     return atomic_exchange_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order)) != 0;
 }
 XRAY_API bool xrt_native_atomic_bool_toggle(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
-    if (order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+        "atomic operands are proven by the verifier");
     return atomic_fetch_xor_explicit(&((NativeAtomicCell *)owner)->bits,UINT64_C(1),xr_atomic_success_order(order)) != 0;
 }
 XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *owner, XrtValueKind kind, uint64_t *expected,
     uint64_t desired, uint32_t order, uint32_t source) {
-    if (!expected || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,kind) ||
-        (kind == XRT_VALUE_ATOMIC_BOOL && (*expected > 1 || desired > 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    (void)source;
+    XRT_PROVEN(!(!expected || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,kind) ||
+    (kind == XRT_VALUE_ATOMIC_BOOL && (*expected > 1 || desired > 1))),
+        "atomic operands are proven by the verifier");
     return atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,expected,desired,
         xr_atomic_success_order(order),xr_atomic_failure_order(order));
 }

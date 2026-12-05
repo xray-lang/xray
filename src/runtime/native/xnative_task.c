@@ -1428,7 +1428,7 @@ XRAY_API void xrt_native_task_release(XrtTaskHandle id,uint32_t source) {
 XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_unwind_release(xrt_execution_tasks(),id),source);
 }
-XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
+XR_FUNCDEF XrtStatus xrt_task_result_fail(XrtExec *exec, XrtTaskResult result, uint32_t source) {
     if (result.kind == XRT_TASK_CANCELLED) {
         XrtTask *t = xrt_task_current(xrt_execution_tasks());
         if (t && t->unwinding_cancel)
@@ -1437,13 +1437,19 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
     }
     if (result.failure) {
         XrtExecutionFailure owned={0};
-        if (!xrt_execution_failure_copy(result.failure,&owned)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,source);
-        xrt_execution_rethrow_take(&owned);
+        if (!xrt_execution_failure_copy(result.failure,&owned)) return xrt_fail_managed(exec,XRT_MANAGED_REFCOUNT,source);
+        return xrt_fail_publish(exec,owned);
     }
-    if (result.kind==XRT_TASK_PANIC) xrt_typed_panic((uint32_t)result.value,result.source_id);
+    if (result.kind==XRT_TASK_PANIC) return xrt_fail_typed(exec,(uint32_t)result.value,result.source_id);
     if (result.kind==XRT_TASK_CANCELLED)
-        xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+        return xrt_fail_value(exec,(XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
+    return XRT_STATUS_OK;
+}
+XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_task_result_fail(exec,result,source);
+    xrt_exec_bridge(exec);
 }
 XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
     if (!xrt_task_managed_kind(expected) || result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);

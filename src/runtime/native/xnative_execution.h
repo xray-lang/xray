@@ -121,8 +121,13 @@ XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
 XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
 XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
 /* Transitional: a caller that cannot yet return the status leaves to the
- * landing pad of the context, which already holds the record. */
+ * landing pad of the context, which already holds the record. Value roots
+ * also serve hosts with no execution; recording a failure there stops the
+ * process, so an absent context has nothing to leave with. */
 XR_FUNC XR_NORET void xrt_exec_raise(XrtExec *);
+static inline void xrt_exec_bridge(XrtExec *exec) {
+    if (XR_UNLIKELY(exec && exec->status != XRT_STATUS_OK)) xrt_exec_raise(exec);
+}
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
