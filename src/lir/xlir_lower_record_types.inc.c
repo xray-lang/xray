@@ -102,7 +102,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 || field == XR_LIR_F64 ||
-            xr_lir_channel_endpoint(field) ||
+            xr_lir_channel_endpoint(field) || (!class_type && xr_lir_map_value_type(c->module, field)) ||
             (class_type && ((field == XR_LIR_ARRAY && xr_lir_class_array_element_supported(element)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field))) ||
@@ -211,6 +211,10 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
+            if (record && !class_type && lower_json_map_type(c, dependency)) {
+                good = lower_receive_type(c, dependency);
+                continue;
+            }
             if ((class_field || tuple || node->kind == XR_XIR_TYPE_NULLABLE) && dependency == XR_XIR_JSON_VALUE) {
                 good = lower_receive_type(c, dependency);
                 continue;

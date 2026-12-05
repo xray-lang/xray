@@ -19,6 +19,7 @@
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
 #include "xnative_backing_types.h"
+#include "xnative_map_backing.h"
 #include "xnative_array_backing.h"
 #include "xnative_class_array.h"
 #include "xray_native_array_slice.h"
@@ -127,6 +128,11 @@ static bool managed_nullable(const XrtValuePlan *plan) {
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         nullable_array_kind(kind);
 }
+static bool record_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+}
+
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
@@ -135,7 +141,8 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
-            if (spec->fields[i].type->checked_leaf_owners) return true;
+            if (spec->fields[i].type->checked_leaf_owners ||
+                record_map_kind(spec->fields[i].type->view.kind)) return true;
     }
     return false;
 }
@@ -168,7 +175,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
-            class_only_field(&plan->view))) ||
+            record_map_kind(kind) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
@@ -667,6 +674,9 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
     if (kind == XRT_VALUE_ARRAY_INLINE) return xrt_array_backing_inline_matches(owner, plan->view.element);
+    if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_backing_collection_matches(owner, kind);
+    if (kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(owner);
+    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) return xrt_map_json_value_matches(owner, plan->view.element);
     XrtBackingArrayKind array_kind = array_backing_kind(kind);
     return array_kind != XRT_BACKING_ARRAY_COUNT && xrt_backing_array_matches(owner, array_kind);
 }
@@ -683,7 +693,7 @@ static const XrtValueSlotSpec *class_payload_field_at(const XrtValuePlanSpec *pl
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
  * Class construction validates all owners; inline transfers validate the
- * nullable Array backings and the direction and payload of channel endpoints. */
+ * nullable Array backings, Map fields and typed channel endpoints. */
 static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char *row, bool class_field) {
     const XrtValuePlanSpec *plan = &type->view;
     for (size_t leaf = 0; leaf < plan->owned_count;) {
@@ -714,7 +724,8 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || xrt_value_kind_is_channel_endpoint(shape->kind) || xrt_value_kind_is_task_array(shape->kind)) &&
+            if ((check_leaf || record_map_kind(shape->kind) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
+                xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;
         }

@@ -27,6 +27,66 @@ static XrtValuePlan *json_map_scalar_plan(XrtBillingOwner *billing, bool json) {
     return plan;
 }
 
+typedef struct MapJsonRecord {
+    XrtManagedHeader *first;
+    XrtManagedHeader *second;
+} MapJsonRecord;
+
+static void json_map_record_owners(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtValuePlan *scalar = json_map_scalar_plan(fixture.billing, true);
+    XrtValuePlan *foreign = json_map_scalar_plan(fixture.billing, true);
+    XrtManagedOps *maps = NULL, *foreign_maps = NULL;
+    OK(xrt_map_json_value_ops(fixture.billing, scalar, &maps));
+    OK(xrt_map_json_value_ops(fixture.billing, foreign, &foreign_maps));
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_json_literal_create(fixture.frame, 0, maps, &empty, NULL, &duplicate));
+    OK(xrt_map_json_literal_create(fixture.frame, 1, maps, &empty, NULL, &duplicate));
+    OK(xrt_map_json_literal_create(fixture.frame, 2, foreign_maps, &empty, NULL, &duplicate));
+    OK(xrt_map_backing_create(fixture.frame, 3, &fixture.types, NULL, NULL, 0));
+
+    const size_t leaf = 0;
+    const XrtValuePlanSpec map = {.kind=XRT_VALUE_MAP_STRING_JSON_SCALAR,
+        .size=sizeof(XrtManagedHeader *), .alignment=_Alignof(XrtManagedHeader *),
+        .owned_offsets=&leaf, .owned_count=1, .element=scalar};
+    XrtValuePlan *map_plan = NULL, *record_plan = NULL;
+    OK(xrt_value_plan_new(fixture.billing, &map, &map_plan));
+    const size_t offsets[] = {offsetof(MapJsonRecord, first), offsetof(MapJsonRecord, second)};
+    const XrtValueSlotSpec fields[] = {
+        {map_plan, offsets[0], "first", 5, 0}, {map_plan, offsets[1], "second", 6, 0}
+    };
+    const XrtValuePlanSpec record = {.kind=XRT_VALUE_RECORD, .size=sizeof(MapJsonRecord),
+        .alignment=_Alignof(MapJsonRecord), .owned_offsets=offsets, .owned_count=2,
+        .fields=fields, .field_count=2};
+    OK(xrt_value_plan_new(fixture.billing, &record, &record_plan));
+    const MapJsonRecord input = {borrow(&fixture, 0), borrow(&fixture, 1)};
+    MapJsonRecord copied = {0};
+    const int32_t first_refs = atomic_load(&input.first->references);
+    const int32_t second_refs = atomic_load(&input.second->references);
+    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, borrow(&fixture, 2)}, &copied));
+    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, borrow(&fixture, 3)}, &copied));
+    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, NULL}, &copied));
+    CHECK(atomic_load(&input.first->references) == first_refs && !copied.first && !copied.second);
+
+    atomic_store(&input.second->references, INT32_MAX);
+    CHECK(xrt_value_copy_empty(record_plan, &input, &copied) == XRT_MANAGED_REFCOUNT);
+    CHECK(atomic_load(&input.first->references) == first_refs && !copied.first && !copied.second);
+    atomic_store(&input.second->references, second_refs);
+    OK(xrt_value_copy_empty(record_plan, &input, &copied));
+    xrt_managed_ops_drop(maps);
+    xrt_managed_ops_drop(foreign_maps);
+    xrt_value_plan_drop(foreign);
+    xrt_value_plan_drop(scalar);
+    xrt_value_plan_drop(map_plan);
+    fixture_retire(&fixture);
+    CHECK(xrt_map_json_value_matches(copied.first, scalar) && xrt_map_json_value_matches(copied.second, scalar));
+    xrt_value_drop(record_plan, &copied);
+    xrt_value_plan_drop(record_plan);
+    CHECK(atomic_load(&fixture.audit.finalized) == 1 && !atomic_load(&fixture.audit.bytes));
+}
+
 static void corrupt_json_box_input(void *context, void *memory, bool allocating) {
     (void)memory;
     if (allocating) {
