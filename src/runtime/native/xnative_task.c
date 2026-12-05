@@ -298,6 +298,10 @@ static void report_unobserved(XrtScheduler *s,XrtTask *t) {
          * reference is being dropped, which xrt_sched_unpin rechecks. */
         atomic_fetch_add_explicit(&t->refs,1u,memory_order_relaxed);
         s->unobserved=t;
+        /* A root continuation holds the root's execution: it comes back to
+         * the entry thread first, and the tasks halt once it has. */
+        if (atomic_load_explicit(&s->root_task,memory_order_relaxed))
+            atomic_store_explicit(&s->root_recall,true,memory_order_seq_cst);
         sched_halt_update(s);
         xrt_sched_wake_root(s);
     }
@@ -1039,6 +1043,68 @@ static XR_NOINLINE void step_fault(XrtScheduler *s,XrtManagedStatus status) {
     s->fault=status;
     xrt_sched_unlock(s);
 }
+/* A recalled root continuation does not wait again: it hands the wait it
+ * reached back to the entry thread, frame and all, and ends. */
+static XR_NOINLINE bool root_recalled(const XrtScheduler *s) {
+    return atomic_load_explicit(&s->root_recall,memory_order_seq_cst);
+}
+static void root_return_locked(XrtScheduler *s,const XrtTaskStep *wait) {
+    s->root_return=*wait;
+    s->root_returned=true;
+}
+/* Under the lock, for a continuation between steps: its wait goes back and
+ * it is left to end with no result. Returns the dependency the wait pinned,
+ * which the root's own wait retains instead. */
+static XrtTask *root_return_step(XrtScheduler *s,XrtTask *t) {
+    XrtTask *dependency=t->dependency;
+    t->dependency=NULL;
+    root_return_locked(s,&t->step);
+    t->step=(XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+    return dependency;
+}
+/* On a runner, for a recalled continuation whose wait completed: nothing is
+ * registered any more, so it hands the wait back instead of resuming it. */
+static void root_hand_back(XrtScheduler *s,XrtTask *t) {
+    xrt_park_settle(t);
+    xrt_sched_lock(s);
+    XrtTask *dependency=root_return_step(s,t);
+    xrt_sched_unlock(s);
+    if (dependency) xrt_sched_unpin(s,dependency);
+    finish_step(s,t);
+}
+/* Under the lock, for the entry thread while the root continuation is
+ * recalled. A continuation parked at a wait is taken back as a cancellation
+ * takes a parked task: its registration is revoked first. When the event
+ * that completed the wait is still on its way, its wakeup readies the
+ * continuation instead, which then hands the wait back itself. */
+static bool root_reclaim(XrtScheduler *s,XrtTask *t) {
+    uint64_t word=atomic_load_explicit(&t->park,memory_order_seq_cst);
+    unsigned phase;
+    for (;;) {
+        phase=xrt_park_phase(word);
+        if ((phase!=XRT_PARK_PARKED && phase!=XRT_PARK_PARKED_MASKED) ||
+            atomic_load_explicit(&t->state,memory_order_relaxed)!=TASK_PARKED) return false;
+        if (atomic_compare_exchange_weak_explicit(&t->park,&word,
+                xrt_park_word(xrt_park_epoch(word),XRT_PARK_REVOKING),memory_order_seq_cst,memory_order_seq_cst))
+            break;
+    }
+    uint64_t epoch=xrt_park_epoch(word);
+    XrtParkRevoke revoke=t->park_revoke;
+    void *context=t->park_context;
+    XR_CHECK(revoke, "a parked registration names its revocation");
+    t->park_revoke=NULL;
+    t->park_context=NULL;
+    (void)revoke(context);
+    word=xrt_park_word(epoch,XRT_PARK_REVOKING);
+    if (atomic_compare_exchange_strong_explicit(&t->park,&word,xrt_park_word(epoch,phase),
+            memory_order_acq_rel,memory_order_acquire)) return false;
+    XR_CHECK(xrt_park_phase(word)==XRT_PARK_REVOKED, "only the wakeup changes a revoking registration");
+    atomic_store_explicit(&t->park,xrt_park_word(epoch+1u,XRT_PARK_IDLE),memory_order_release);
+    XrtTask *dependency=root_return_step(s,t);
+    if (dependency) xrt_sched_unpin(s,dependency);
+    finish(s,t);
+    return true;
+}
 /* Ends a step without the scheduler lock. A running step leaves the task's
  * previous step and dependency in place, so the driving loop's landing pad
  * can settle a failed step from the task alone. A step that parks or waits
@@ -1050,6 +1116,17 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     void *previous_frame=t->step.frame;
     XrtTaskFrameDrop previous_drop=t->step.drop_frame;
     if (previous_drop && previous_frame==next->frame && previous_drop==next->drop_frame) previous_drop=NULL;
+    /* A recalled root continuation hands a task wait back before it joins
+     * the waiter list. A private wakeup is armed already: the step commits
+     * it, and the entry thread revokes it. */
+    const XrtTaskStep returned={.result.kind=XRT_TASK_VALUE};
+    bool root=t->root_continuation;
+    if (XR_UNLIKELY(root) && next->wait_for && next->wait_for!=XRT_TASK_PARKED && root_recalled(s)) {
+        xrt_sched_lock(s);
+        root_return_locked(s,next);
+        xrt_sched_unlock(s);
+        next=&returned;
+    }
     bool parks=next->wait_for==XRT_TASK_PARKED, ready=false;
     XrtManagedStatus fault=XRT_MANAGED_OK;
     t->dependency=NULL;
@@ -1069,7 +1146,16 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     if (previous_dependency) xrt_sched_unpin(s,previous_dependency);
     if (fault!=XRT_MANAGED_OK) {}
     else if (ready) sched_ready(s,t);
-    else if (next->wait_for) fault=park_commit(s,t);
+    else if (next->wait_for) {
+        fault=park_commit(s,t);
+        /* A recall that came while the step ran found the continuation
+         * running: the entry thread that waits for it can take it now. */
+        if (XR_UNLIKELY(root) && fault==XRT_MANAGED_OK && root_recalled(s)) {
+            xrt_sched_lock(s);
+            sched_finished(s,t);
+            xrt_sched_unlock(s);
+        }
+    }
     else if (atomic_load_explicit(&s->fault,memory_order_relaxed)==XRT_MANAGED_OK) {
         fault=task_result_publish(s,&t->step.result);
         if (fault==XRT_MANAGED_OK) finish_step(s,t);
@@ -1098,6 +1184,10 @@ static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatc
  * without it. Every task owns its native
  * frame chain, so a continuation can resume on any runner. */
 static void run_one(XrtScheduler *s, XrtTask *t) {
+    if (XR_UNLIKELY(t->root_continuation) && root_recalled(s)) {
+        root_hand_back(s, t);
+        return;
+    }
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
     dispatch->task = t;
@@ -1588,6 +1678,14 @@ typedef struct RootLoop {
      * alone. */
     bool native_frames;
 } RootLoop;
+/* Under the lock, once the root continuation no longer holds the root's
+ * execution: an unobserved panic that recalled it halts the tasks now. */
+static void root_settle(XrtScheduler *s) {
+    atomic_store_explicit(&s->root_task,NULL,memory_order_relaxed);
+    if (!atomic_load_explicit(&s->root_recall,memory_order_relaxed)) return;
+    atomic_store_explicit(&s->root_recall,false,memory_order_seq_cst);
+    sched_halt_update(s);
+}
 /* Replace the root step, dropping its frame if next does not keep it, and
  * return the dependency it held. Destructors may release task handles; any
  * unobserved panic waits until ownership has been retired. */
@@ -1606,7 +1704,9 @@ static void root_advance(RootLoop *r,const XrtTaskStep *next) {
         previous_drop(previous_frame);
     if (retained) (void)xrt_sched_release(s,previous_wait);
     if (adopted) {
-        atomic_store_explicit(&s->root_task,NULL,memory_order_relaxed);
+        xrt_sched_lock(s);
+        root_settle(s);
+        xrt_sched_unlock(s);
         (void)xrt_sched_release(s,adopted);
     }
     r->dispatch.driving=false;
@@ -1642,6 +1742,13 @@ static void root_adopt(RootLoop *r) {
     if (prepare(s)!=XRT_MANAGED_OK || (r->native_frames && xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK) ||
         record_take(s,&t)!=XRT_MANAGED_OK) return;
     xrt_sched_lock(s);
+    /* A panic that went unobserved since the root looked halts the tasks:
+     * the root stays to raise it. */
+    if (s->unobserved) {
+        record_put(s,t);
+        xrt_sched_unlock(s);
+        return;
+    }
     /* The root keeps number 0: task numbers in diagnostics count spawns. */
     record_reset(t);
     t->scheduler=s;
@@ -1688,10 +1795,9 @@ static void root_adopt(RootLoop *r) {
     if (status!=XRT_MANAGED_OK) {
         s->root_bindings=t->bindings;
         record_put(s,t);
-    }
+    } else atomic_store_explicit(&s->root_task,t,memory_order_relaxed);
     xrt_sched_unlock(s);
     if (status!=XRT_MANAGED_OK) return;
-    atomic_store_explicit(&s->root_task,t,memory_order_relaxed);
     r->adopted=t;
     r->step=(XrtTaskStep){.wait_for=t};
 }
@@ -1721,11 +1827,30 @@ static void root_await_adopted(RootLoop *r) {
     XrtManagedStatus status=drive_tasks(s,t,false);
     r->dispatch.driving=false;
     root_idle_release(r);
+    xrt_sched_lock(s);
+    bool done=t->state==TASK_DONE;
+    /* A recalled continuation ends by handing back the wait it reached: the
+     * root takes the wait over, with the bindings, and raises the unobserved
+     * panic there, as it would have on the entry thread. */
+    bool returned=done && s->root_returned;
+    XrtTaskStep back=s->root_return;
+    if (returned) {
+        s->root_return=(XrtTaskStep){0};
+        s->root_returned=false;
+        s->root_bindings=t->bindings;
+        s->root_cancel_mask=t->native_cancel_mask;
+        t->bindings=NULL;
+    }
+    if (done) root_settle(s);
     /* The continuation's own failure goes first, as the root's would: an
      * unobserved panic that its unwinding reported waits behind it. */
-    xrt_sched_lock(s);
-    bool failing=status==XRT_MANAGED_OK && t->state==TASK_DONE && t->step.result.failure;
+    bool failing=status==XRT_MANAGED_OK && done && !returned && t->step.result.failure;
     xrt_sched_unlock(s);
+    if (returned) {
+        root_advance(r,&back);
+        if (status!=XRT_MANAGED_OK) root_fail(r,status);
+        return;
+    }
     if (!failing) raise_unobserved(s);
     XrtTaskResult result={0};
     xrt_sched_lock(s);

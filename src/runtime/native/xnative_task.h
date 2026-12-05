@@ -116,8 +116,18 @@ struct XrtScheduler {
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
     /* The root continuation while it holds the root's step: the exhaustion
-     * report counts it as the root, not among the tasks waiting. */
+     * report counts it as the root, not among the tasks waiting. Set and
+     * cleared under the scheduler lock. */
     struct XrtTask *_Atomic root_task;
+    /* An unobserved panic recorded while a root continuation holds the
+     * root's execution recalls the continuation: at its next wait it hands
+     * that wait back to the entry thread instead of waiting, and the tasks
+     * halt only once the entry thread holds the execution again. Set under
+     * the scheduler lock; any runner tests it. */
+    _Atomic(bool) root_recall;
+    /* The wait a recalled continuation handed back, under the lock. */
+    bool root_returned;
+    XrtTaskStep root_return;
     /* The revocation of the root's latest private registration, which a
      * root continuation takes over with it. */
     XrtParkRevoke root_revoke;
