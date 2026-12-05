@@ -12,6 +12,7 @@
  */
 #include "xxir_value.h"
 #include "xxir_value_internal.h"
+#include "xxir_json_value.h"
 #include "xxir_compile_domain.h"
 #include "xxir_cell_owner_internal.h"
 #include "xxir_value_take_internal.h"
@@ -309,7 +310,7 @@ static bool arena_free_carrier(XrXirType type) {
     return type == XR_XIR_STRING || type == XR_XIR_PANIC_INFO || type == XR_XIR_BUFFER_STORAGE;
 }
 static bool owned_carrier_type(XrXirType type) {
-    return arena_free_carrier(type) || type == XR_XIR_ERROR ||
+    return arena_free_carrier(type) || type == XR_XIR_ERROR || type == XR_XIR_JSON_VALUE ||
         ((uint32_t) type >= XR_XIR_CONSTRUCTED_TYPE_BASE &&
          (uint32_t) type < XR_XIR_CONSTRUCTED_TYPE_LIMIT);
 }
@@ -351,7 +352,7 @@ static uint32_t object_storage_kind(uint32_t node_kind) {
         node_kind == XR_XIR_TYPE_CALLABLE ? XIR_OBJECT_FUNCTION : node_kind;
 }
 static bool value_object_kind_known(uint32_t kind) {
-    return !kind || kind == XIR_OBJECT_BUFFER_STORAGE || kind == XIR_OBJECT_CLASS || kind == XIR_OBJECT_CELL ||
+    return !kind || kind == XIR_OBJECT_JSON_VALUE || kind == XIR_OBJECT_BUFFER_STORAGE || kind == XIR_OBJECT_CLASS || kind == XIR_OBJECT_CELL ||
         kind == XIR_OBJECT_FUNCTION || kind == XR_XIR_TYPE_ARRAY ||
         kind == XR_XIR_TYPE_PTR || kind == XR_XIR_TYPE_MUT_PTR || kind==XR_XIR_TYPE_FIXED_ARRAY ||
         kind == XR_XIR_TYPE_NOMINAL || kind == XR_XIR_TYPE_NULLABLE ||
@@ -411,6 +412,8 @@ static bool value_header_valid(const XrXirValue *value) {
         return !object->arena && object->kind == XIR_OBJECT_BUFFER_STORAGE;
     if (arena_free_carrier(type))
         return !object->arena && !object->kind;
+    if (type == XR_XIR_JSON_VALUE)
+        return object->kind == XIR_OBJECT_JSON_VALUE && object->arena;
     const XrXirTypeNode *node = xr_xir_type_node(xr_xir_compile_type_arena_types(object->arena), type);
     if (object->kind == XIR_OBJECT_CLASS)
         return node && !node->parameter_span && xr_xir_type_is_class(xr_xir_compile_type_arena_types(object->arena),type);
@@ -427,6 +430,7 @@ static bool value_header_valid(const XrXirValue *value) {
 }
 static bool value_header_argument(const XrXirValue *value,const XrXirTypeArena *arena,XrXirType type) {
     if (!value_header_valid(value)) return false;
+    if (type==XR_XIR_JSON_VALUE) return arena && value->type==XR_XIR_JSON_VALUE && object_pointer(value)->arena==arena;
     if (type==XR_XIR_ERROR || (uint32_t)type>=XR_XIR_CONSTRUCTED_TYPE_BASE)
         return arena && owned_carrier_type((XrXirType)value->type) &&
             value_type_argument(value,arena,type);
@@ -476,6 +480,17 @@ XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
     if (!value_header_valid(value)) return false;
     if (!owned_carrier_type((XrXirType) value->type)) return true;
     XirObject *object = object_pointer(value);
+    if (object->kind == XIR_OBJECT_JSON_VALUE) {
+        const XirNominalValue *box = (const XirNominalValue *)object;
+        if (box->variant == XR_XIR_JSON_NULL_ARM) return !box->count && !box->fields;
+        if (box->count != 1 || box->fields != (const XrXirValue *)(box + 1)) return false;
+        XrXirType member = (XrXirType)box->fields[0].type;
+        XrXirJsonArm arm = xr_xir_json_inject_arm(xr_xir_compile_type_arena_types(object->arena), member);
+        return arm < XR_XIR_JSON_ARM_COUNT && box->variant == (uint32_t)arm &&
+            value_header_argument(&box->fields[0], object->arena, member) &&
+            ((arm != XR_XIR_JSON_ARRAY_ARM && arm != XR_XIR_JSON_OBJECT_ARM) ||
+             object_pointer(&box->fields[0])->arena == object->arena);
+    }
     if(object->kind==XR_XIR_TYPE_FIXED_ARRAY) {
         const XirFixedArray *fixed=(const XirFixedArray *)object;
         uint32_t length=xr_xir_fixed_array_length(xr_xir_compile_type_arena_types(object->arena),object->type);
@@ -581,6 +596,7 @@ XR_FUNC const XrXirTypeArena *xr_xir_value_arena(const XrXirValue *value) {
 }
 XR_FUNC bool xr_xir_value_argument(const XrXirValue *value, const XrXirTypeArena *arena, XrXirType type) {
     if (!value || !xr_xir_value_valid(value)) return false;
+    if (type == XR_XIR_JSON_VALUE) return arena && value->type == XR_XIR_JSON_VALUE && object_pointer(value)->arena == arena;
     if (type == XR_XIR_ERROR || (uint32_t) type >= XR_XIR_CONSTRUCTED_TYPE_BASE)
         return arena && owned_carrier_type((XrXirType)value->type) &&
             value_type_argument(value,arena,type);
@@ -1221,7 +1237,8 @@ static void release_pending(XirObject *pending) {
             XirTuple *tuple=(XirTuple *)object;
             for (uint32_t i=object->graph_dead ? 0 : tuple->count;i;--i) queue_release(&tuple->fields[i-1],&pending);
             xr_xir_domain_deallocate(domain,tuple,sizeof(*tuple)+(size_t)tuple->count*sizeof(XrXirValue));
-        } else if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE) {
+        } else if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE ||
+                   object->kind == XIR_OBJECT_JSON_VALUE) {
             XirNominalValue *record = (XirNominalValue *) object;
             for (uint32_t i = object->graph_dead ? 0 : record->count; i; --i) queue_release(&record->fields[i - 1], &pending);
             xr_xir_domain_deallocate(domain, record, sizeof(*record) + (size_t) record->count * sizeof(XrXirValue));
@@ -1566,8 +1583,8 @@ XR_FUNC void xr_xir_owned_slot_move(void *frame, uint32_t offset, XrXirValue *ow
 }
 
 
-static XirObject *constructed_allocate(XrXirDomain *domain, XrXirTypeArena *arena,
-    XrXirType type, size_t bytes, XrXirValueStatus *status) {
+static XirObject *value_allocate(XrXirDomain *domain, XrXirTypeArena *arena,
+    XrXirType type, uint32_t kind, size_t bytes, XrXirValueStatus *status) {
     if (!xr_xir_domain_current(domain)) { *status = XR_XIR_VALUE_BAD_ARGUMENT; return NULL; }
     if (!xr_xir_domain_retain(domain)) { *status = XR_XIR_VALUE_REFCOUNT_LIMIT; return NULL; }
     if (!xr_xir_compile_type_arena_retain(arena)) {
@@ -1577,13 +1594,17 @@ static XirObject *constructed_allocate(XrXirDomain *domain, XrXirTypeArena *aren
     if (!object) {
         xr_xir_compile_type_arena_drop(arena); xr_xir_domain_drop(domain); return NULL;
     }
-    const XrXirTypeNode *node = xr_xir_type_node(xr_xir_compile_type_arena_types(arena), type);
-    XR_CHECK(node, "constructed allocation requires an exact runtime descriptor");
     xir_object_initialize(object);
-    object->domain = domain; object->arena = arena; object->type = type; object->kind = object_storage_kind(node->kind);
+    object->domain = domain; object->arena = arena; object->type = type; object->kind = kind;
     object->release_next = NULL;
     graph_object_initialize(object);
     return object;
+}
+static XirObject *constructed_allocate(XrXirDomain *domain, XrXirTypeArena *arena,
+    XrXirType type, size_t bytes, XrXirValueStatus *status) {
+    const XrXirTypeNode *node = xr_xir_type_node(xr_xir_compile_type_arena_types(arena), type);
+    XR_CHECK(node, "constructed allocation requires an exact runtime descriptor");
+    return value_allocate(domain, arena, type, object_storage_kind(node->kind), bytes, status);
 }
 static void constructed_discard(XirObject *object, size_t bytes) {
     XrXirDomain *domain = object->domain;
@@ -1600,6 +1621,7 @@ static bool admission_owner(const XrXirValueAdmission *admission,
 #include "xxir_storage_admission.inc.c"
 #include "xxir_class_origin.inc.c"
 #include "xxir_value_admission.inc.c"
+#include "xxir_json_value.inc.c"
 #include "xxir_nullable_value.inc.c"
 #include "xxir_tuple_value.inc.c"
 #include "xxir_fixed_array_value.inc.c"

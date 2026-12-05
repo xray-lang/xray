@@ -1,0 +1,5 @@
+fn observe() -> string {
+    print("not permitted during evaluation")
+    return JSON.kindOf(JSON.value(-7))
+}
+print(comptime observe())

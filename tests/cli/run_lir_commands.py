@@ -337,7 +337,7 @@ def main() -> None:
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
         json_cases = [(original, original.with_suffix(".xr.expected"))]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global"):
+                     "public_inspection", "partial_global", "comptime_inspection"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -354,7 +354,12 @@ def main() -> None:
         optional = json_fixtures / "checked_optional_layers.xr"
         checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
         assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        exported = work / "comptime_json_value_export.xr"
+        exported.write_text("const value = comptime JSON.value(1)\nprint(JSON.kindOf(value))\n", encoding="utf-8")
         for source, diagnostic in (
+            (json_fixtures / "comptime_inspection_effect_reject.xr",
+             b"comptime requires an admitted deterministic closed-value call closure"),
+            (exported, b"comptime result must belong to an admitted closed value family"),
             (json_fixtures / "bad_mode_ref.xr", b"JSON.value requires one READ value and at most one type argument"),
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
             (json_fixtures / "partial_string.xr",

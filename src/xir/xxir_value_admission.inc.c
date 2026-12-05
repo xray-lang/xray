@@ -84,7 +84,7 @@ static XrXirValueStatus type_needs_admission(const XrXirTypes *types, XrXirType 
         if (!admission_is_compile(admission)) --admission->work;
         const XrXirTypeNode *node = xr_xir_type_node(types, type);
         if (!node) { *needed = type == XR_XIR_ERROR || type==XR_XIR_PANIC_INFO ||
-            type==XR_XIR_BUFFER_STORAGE; return XR_XIR_VALUE_OK; }
+            type==XR_XIR_BUFFER_STORAGE || type==XR_XIR_JSON_VALUE; return XR_XIR_VALUE_OK; }
         if (node->kind == XR_XIR_TYPE_CALLABLE || node->kind == XR_XIR_TYPE_NOMINAL ||
             node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_TUPLE ||
             node->kind == XR_XIR_TYPE_ATOMIC || node->kind == XR_XIR_TYPE_TASK ||
@@ -265,7 +265,8 @@ static XrXirValueStatus value_admit_summary_mode(const XrXirValue *value, XrXirT
                 } else if (object->kind==XR_XIR_TYPE_TUPLE) {
                     if (!admission->domain) {status=XR_XIR_VALUE_BAD_ARGUMENT;break;}
                     count=((XirTuple *)object)->count;
-                } else if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE) {
+                } else if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE ||
+                           object->kind == XIR_OBJECT_JSON_VALUE) {
                     if (!admission->domain) { status = XR_XIR_VALUE_BAD_ARGUMENT; break; }
                     count = ((XirNominalValue *) object)->count;
                 } else if (object->kind == XR_XIR_TYPE_ARRAY) {

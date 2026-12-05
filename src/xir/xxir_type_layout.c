@@ -33,7 +33,7 @@ static bool class_handle_union(const XrXirTypes *types, XrXirType type) {
 XR_FUNC XrXirStatus xir_builtin_value_layout(XrXirType type,
     XrXirLayoutContext context, XrXirLayout *layout) {
     bool carrier = type == XR_XIR_STRING || type == XR_XIR_BUFFER_STORAGE ||
-        type == XR_XIR_ERROR || type == XR_XIR_PANIC_INFO;
+        type == XR_XIR_ERROR || type == XR_XIR_PANIC_INFO || type == XR_XIR_JSON_VALUE;
     if (!layout ||
         context < XR_XIR_LAYOUT_STORAGE || context > XR_XIR_LAYOUT_FRAME ||
         (type != XR_XIR_UNIT && type != XR_XIR_BOOL && type != XR_XIR_RUNE && !xr_xir_type_is_number(type) && !carrier) ||

@@ -12,6 +12,7 @@
  */
 #include "xxir_struct.h"
 #include "xxir_enum.h"
+#include "xxir_json_value.h"
 static XrXirValue ctfe_nominal_operand(const ScalarRun *run,uint32_t id) {
     XrXirType type=xr_xir_operand_type(run->function,id);
     return type==XR_XIR_UNIT?(XrXirValue){0}:(XrXirValue){(uint32_t)type,0,xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
@@ -23,12 +24,26 @@ static const XrXirNominalVariant *ctfe_enum_variant_info(const XrXirTypes *types
     return table->declarations?&table->declarations[node->nominal.declaration].variants[variant]:&table->identities[node->nominal.declaration].variants[variant];
 }
 static bool ctfe_nominal_opcode(XrXirOp op) {
-    return (op>=XR_XIR_STRUCT_NEW && op<=XR_XIR_STRUCT_SET) || (op>=XR_XIR_ENUM_NEW && op<=XR_XIR_ENUM_GET);
+    return (op>=XR_XIR_STRUCT_NEW && op<=XR_XIR_STRUCT_SET) || (op>=XR_XIR_ENUM_NEW && op<=XR_XIR_ENUM_GET) ||
+        op==XR_XIR_JSON_NULL || op==XR_XIR_JSON_VALUE_INJECT;
 }
 static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwnedState *state);
 static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
     if (op->op==XR_XIR_STRUCT_SET) return ctfe_index_path_step(run,vm,state);
+    if (op->op==XR_XIR_JSON_NULL || op->op==XR_XIR_JSON_VALUE_INJECT) {
+        XrXirValue result={0},member={0};
+        bool inject=op->op==XR_XIR_JSON_VALUE_INJECT;
+        if (inject) member=ctfe_nominal_operand(run,op->args[0]);
+        XrXirValueAdmission admission=ctfe_value_admission(state);
+        XrXirCtfeStatus status=ctfe_value_status(xr_xir_json_value_new(inject?&member:NULL,&admission,&result));
+        if (status==XR_XIR_CTFE_OK) {
+            xr_xir_owned_slot_move(run->frame,run->layout->offsets[run->function->parameter_count+vm->instruction],&result);
+            ++vm->instruction;
+        }
+        xr_xir_value_drop(&result);
+        return status;
+    }
     bool create=op->op==XR_XIR_STRUCT_NEW || op->op==XR_XIR_ENUM_NEW;
     XrXirValue receiver={0},result={0};XrXirType type=op->type;
     if (!create) { receiver=ctfe_nominal_operand(run,op->args[0]);type=(XrXirType)receiver.type; }
@@ -48,7 +63,13 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
         value_status=op->op==XR_XIR_STRUCT_NEW?xr_xir_struct_new(type,count?vm->arguments:NULL,count,&admission,&result):
             xr_xir_enum_new(type,(uint32_t)op->immediate,count?vm->arguments:NULL,count,&admission,&result);
     } else if (op->op==XR_XIR_ENUM_TAG) {
-        uint32_t variant=0;value_status=xr_xir_enum_variant(&receiver,&variant);result=(XrXirValue){XR_XIR_I64,0,variant};
+        uint32_t variant=0;
+        if (type==XR_XIR_JSON_VALUE) {
+            XrXirJsonArm arm=XR_XIR_JSON_ARM_COUNT;
+            value_status=xr_xir_json_value_arm(&receiver,state->arena,&arm);
+            variant=(uint32_t)arm;
+        } else value_status=xr_xir_enum_variant(&receiver,&variant);
+        result=(XrXirValue){XR_XIR_I64,0,variant};
     } else {
         status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
         value_status=op->op==XR_XIR_STRUCT_GET?xr_xir_struct_get(&receiver,(uint32_t)op->immediate,&admission,&result):

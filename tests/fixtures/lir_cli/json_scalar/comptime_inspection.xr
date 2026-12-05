@@ -1,0 +1,41 @@
+fn valueFor(choice: i64) -> JSON.Value {
+    var value: JSON.Value = -7
+    if (choice == 0) { value = null }
+    if (choice == 1) { value = false }
+    if (choice == 3) { value = -0.0 }
+    if (choice == 4) { value = "北京" }
+    return value
+}
+fn observe(choice: i64) -> string {
+    const value = valueFor(choice)
+    return JSON.kindOf(value)
+}
+print(comptime observe(0))
+print(comptime observe(1))
+print(comptime observe(2))
+print(comptime observe(3))
+print(comptime observe(4))
+print(comptime JSON.isNull(null))
+print(comptime JSON.isInt(JSON.value(-7)))
+print(comptime JSON.isFloat(JSON.value(-0.0)))
+print(comptime JSON.isString(valueFor(4)))
+
+enum InputError { Rejected }
+
+fn obtain(choice: i64) throws(InputError) -> JSON.Value {
+    if (choice == 0) { throw InputError.Rejected }
+    return -7
+}
+
+fn inspectFallible(choice: i64) -> string {
+    const carried: JSON.Value = "retained"
+    try {
+        const value = try obtain(choice)
+        return JSON.kindOf(value)
+    } catch (error: InputError) {
+        return JSON.kindOf(carried)
+    }
+}
+
+print(comptime inspectFallible(1))
+print(comptime inspectFallible(0))

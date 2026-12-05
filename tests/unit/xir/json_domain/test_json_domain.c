@@ -1,5 +1,9 @@
 /* Folded JSON: exact static domain, real Source/Checked cold ownership. */
-#include "xir/xxir_json_domain.h"
+#include "xir/xxir_json_value.h"
+#include "xir/xxir_array.h"
+#include "xir/xxir_map.h"
+#include "xir/xxir_compile_domain.h"
+#include "xir/xxir_type_arena.h"
 #include "xir/xxir_compile_memory.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_source.h"
@@ -271,8 +275,94 @@ static void canonical(void) {
     null=(XrXirInstruction){.op=XR_XIR_INVALID};
     CHECK(xr_hir_json_null_check(origin,true,XR_XIR_UNIT,NULL,&null,&reason)==XR_XIR_BAD_TYPE && null.op==XR_XIR_INVALID);
 }
+
+static void owned_tags(void) {
+    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    const XrXirTypeNode nodes[]={
+        {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE},
+        {.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE}};
+    const XrXirTypes types={.nodes=nodes,.count=2};
+    const XrXirType array=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, object=(XrXirType)(array+1);
+    XrXirTypeArena *arena=NULL,*foreign=NULL;
+    CHECK(xr_xir_compile_type_arena_new(&context,&types,&arena)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_compile_type_arena_new(&context,&types,&foreign)==XR_XIR_VALUE_OK);
+    XrXirDomain *domain=NULL;
+    CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission={.arena=arena,.domain=domain,.work=1000000,.scratch_bytes=65536};
+    uint64_t baseline=xr_xir_domain_stats(domain).live_bytes;
+    XrXirValue boxes[XR_XIR_JSON_ARM_COUNT]={0};
+    XrXirValue members[XR_XIR_JSON_ARM_COUNT]={
+        {0},{XR_XIR_BOOL,0,1},{XR_XIR_I64,0,-7},{XR_XIR_F64,0,INT64_MIN}};
+    CHECK(xr_xir_string_new(domain,"field",5,&members[XR_XIR_JSON_STRING_ARM])==XR_XIR_VALUE_OK);
+
+    XrXirValue refused={0};
+    CHECK(xr_xir_json_value_new(NULL,NULL,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    XrXirValueAdmission incomplete=admission;
+    incomplete.domain=NULL;
+    CHECK(xr_xir_json_value_new(NULL,&incomplete,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    incomplete=admission;
+    incomplete.arena=NULL;
+    CHECK(xr_xir_json_value_new(NULL,&incomplete,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(!refused.type && !refused.reserved && !refused.payload);
+    XrXirDomain *fault_domain=NULL;
+    CHECK(xr_xir_compile_domain_new(context.resources,1048576,&fault_domain)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission fault=admission;
+    fault.domain=fault_domain;
+    size_t held=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts;
+    source_fixture_compile_injected=false;
+    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_STRING_ARM],&fault,&refused)==XR_XIR_VALUE_OOM);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    CHECK(source_fixture_compile_injected && !refused.type && !refused.reserved && !refused.payload);
+    CHECK(source_fixture_compile_live==held && source_fixture_compile_bytes==bytes);
+    xr_xir_domain_drop(fault_domain);
+
+    CHECK(xr_xir_json_value_new(NULL,&admission,&boxes[XR_XIR_JSON_NULL_ARM])==XR_XIR_VALUE_OK);
+    int64_t null_payload=boxes[XR_XIR_JSON_NULL_ARM].payload;
+    CHECK(xr_xir_json_value_new(NULL,&admission,&boxes[XR_XIR_JSON_NULL_ARM])==XR_XIR_VALUE_BAD_ARGUMENT &&
+        boxes[XR_XIR_JSON_NULL_ARM].payload==null_payload);
+    for (unsigned arm=XR_XIR_JSON_BOOL_ARM;arm<=XR_XIR_JSON_STRING_ARM;++arm)
+        CHECK(xr_xir_json_value_new(&members[arm],&admission,&boxes[arm])==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_array_new(array,boxes,XR_XIR_JSON_ARRAY_ARM,&admission,&members[XR_XIR_JSON_ARRAY_ARM])==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_ARRAY_ARM],&admission,&boxes[XR_XIR_JSON_ARRAY_ARM])==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_map_new(object,&members[XR_XIR_JSON_STRING_ARM],&boxes[XR_XIR_JSON_ARRAY_ARM],1,
+        &admission,&members[XR_XIR_JSON_OBJECT_ARM])==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_OBJECT_ARM],&admission,&boxes[XR_XIR_JSON_OBJECT_ARM])==XR_XIR_VALUE_OK);
+
+    XrXirValueAdmission other=admission;other.arena=foreign;
+    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_ARRAY_ARM],&other,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_new(&members[XR_XIR_JSON_NULL_ARM],&admission,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(!refused.type && !refused.reserved && !refused.payload);
+    XrXirJsonArm observed=XR_XIR_JSON_ARM_COUNT;
+    CHECK(xr_xir_json_value_arm(&boxes[XR_XIR_JSON_NULL_ARM],foreign,&observed)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(observed==XR_XIR_JSON_ARM_COUNT);
+    for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
+        CHECK(xr_xir_json_value_arm(&boxes[arm],arena,&observed)==XR_XIR_VALUE_OK && (unsigned)observed==arm);
+        CHECK(xr_xir_value_admit(&boxes[arm],XR_XIR_JSON_VALUE,&admission)==XR_XIR_VALUE_OK);
+    }
+
+    XrXirValue retained={0};
+    CHECK(xr_xir_value_copy(&boxes[XR_XIR_JSON_OBJECT_ARM],&retained)==XR_XIR_VALUE_OK);
+    for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
+        xr_xir_value_drop(&members[arm]);
+        xr_xir_value_drop(&boxes[arm]);
+    }
+    xr_xir_compile_type_arena_drop(foreign);
+    xr_xir_compile_type_arena_drop(arena);
+    CHECK(xr_xir_json_value_arm(&retained,xr_xir_value_arena(&retained),&observed)==XR_XIR_VALUE_OK &&
+        observed==XR_XIR_JSON_OBJECT_ARM);
+    xr_xir_value_drop(&retained);
+    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
+    xr_xir_domain_drop(domain);
+    xr_compile_resources_release(context.resources);
+    zero();
+}
+
 int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
+    puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
     puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);
     failures_for(source, sizeof(source)-1, true);
@@ -284,5 +374,5 @@ int main(void) {
     xr_xir_compile_source_result_free(&bounded_result);
     zero();
     puts("JSON owner phase: independent cold Catalog and consumer import");fflush(stdout);cold_catalog();
-    puts("Folded JSON static Source/HIR/Checked PASS; runtime and codec APIs remain unaccepted");return 0;
+    puts("Folded JSON common values, Source, HIR, and Checked PASS");return 0;
 }

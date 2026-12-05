@@ -301,16 +301,18 @@ def run_ctfe_reachable_frames(args, work, fixtures):
     consumer = fixtures / "consumer/main.xr"
     expected = b"5\n11\n12\n"
 
+    reached_json = consumer.parent / "reached_json.xr"
     run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
+    run_warm_ctfe_pair(args, case / "warm-json", root, provider, reached_json, b"11\n")
 
     packet, digest = produce_cold_packet(args, case, root, provider)
     provider.rename(case / "removed-provider.xr")
     require(not provider.exists(), provider)
     run_cold_pair(args, case / "cold", "cold-format", root, packet, digest, consumer, expected)
+    run_cold_pair(args, case / "cold-json", "cold-format", root, packet, digest, reached_json, b"11\n")
 
     negatives = (
         ("reached_effect", b"Source status 3 at 6:15: comptime requires an admitted deterministic closed-value call closure\n"),
-        ("reached_json", b"Source status 8 at 3:16: comptime thunk pipeline failed complete receiving\n"),
     )
     for name, diagnostic in negatives:
         rejected = case / f"{name}.c"

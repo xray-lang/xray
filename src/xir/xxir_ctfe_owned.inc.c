@@ -72,7 +72,7 @@ static XrXirCtfeStatus ctfe_bounds_fault(CtfeOwnedState *state,XrXirFaultDetail 
 }
 static bool ctfe_cell_type(const XrXirTypes *types,XrXirType type) {
     XrXirType element=xr_xir_cell_element(types,type);
-    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR || element==XR_XIR_PANIC_INFO || ctfe_result_type(element) || ctfe_execution_node(types,element,true));
+    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR || element==XR_XIR_PANIC_INFO || element==XR_XIR_JSON_VALUE || ctfe_result_type(element) || ctfe_execution_node(types,element,true));
 }
 static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFunction *body,
     const XrXirInstruction *op) {
@@ -94,6 +94,12 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
     if (op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
         return ctfe_cell_type(module->types,xr_xir_operand_type(body,op->args[0]));
     if (ctfe_scalar_type(op->type) || op->type==XR_XIR_UNIT) return true;
+    if (op->type==XR_XIR_JSON_VALUE) return op->op==XR_XIR_JSON_NULL || op->op==XR_XIR_JSON_VALUE_INJECT ||
+        op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI ||
+        op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN ||
+        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD ||
+        op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_ARRAY_GET ||
+        op->op==XR_XIR_NULLABLE_UNWRAP;
     if (xr_xir_type_is_callable(module->types,op->type)) return op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET ||

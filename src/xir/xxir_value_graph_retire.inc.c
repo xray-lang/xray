@@ -119,7 +119,8 @@ static bool graph_edges_bounded(XirObject *object, GraphEdgeVisitor visit, void 
             if (!graph_edge_work(budget) || !graph_direct_edge(&tuple->fields[i], visit, context)) return false;
         return true;
     }
-    if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE) {
+    if (object->kind == XR_XIR_TYPE_NOMINAL || object->kind == XR_XIR_TYPE_NULLABLE ||
+        object->kind == XIR_OBJECT_JSON_VALUE) {
         XirNominalValue *record = (XirNominalValue *)object;
         for (uint32_t i = 0; i < record->count; ++i)
             if (!graph_edge_work(budget) || !graph_direct_edge(&record->fields[i], visit, context)) return false;

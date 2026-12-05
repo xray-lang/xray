@@ -21,7 +21,8 @@
 #include <stdatomic.h>
 
 /* Storage generations are distinct from logical descriptor kinds. */
-enum { XIR_OBJECT_BUFFER_STORAGE = 261u,
+enum { XIR_OBJECT_JSON_VALUE = 262u,
+       XIR_OBJECT_BUFFER_STORAGE = 261u,
        XIR_OBJECT_CLASS = 260u,
        XIR_OBJECT_CELL = 258u,
        XIR_OBJECT_FUNCTION = 259u };

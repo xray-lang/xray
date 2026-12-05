@@ -238,9 +238,9 @@ XR_XIR_OP(BYTE_ARRAY_REPEAT,7,ARRAY,0,0,0)
 /* Static typed injection; no Storage-stage or executable carrier yet. */
 XR_XIR_OP(DATA_UNION_INJECT,3,VALUE,1,0,0)
 
-/* Exact folded JSON facts; physical lowering remains explicitly unsupported. */
-XR_XIR_OP(JSON_NULL,3,VALUE,0,0,0)
-XR_XIR_OP(JSON_VALUE_INJECT,3,VALUE,1,0,0)
+/* Exact JSON tags retain their owned payload through physical lowering. */
+XR_XIR_OP(JSON_NULL,7,VALUE,0,0,0)
+XR_XIR_OP(JSON_VALUE_INJECT,7,VALUE,1,0,0)
 
 XR_XIR_OP(I64_TRY_PARSE,7,OWNED,1,0,0)
 
