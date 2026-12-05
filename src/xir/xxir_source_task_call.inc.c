@@ -146,7 +146,7 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
     if (target && (ctx->identities[function].promises & XR_XIR_FUNCTION_PACKAGE_C))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
     if (target) {
-        SourceDirectRequest direct = {function, {0}, NULL, child, true, NULL};
+        SourceDirectRequest direct = {.function=function,.expected_result=child,.fixed_generic_values=true};
         if (!source_direct_arguments(ctx, call, &direct, &prepared)) return false;
     } else if (!source_go_value_arguments(ctx,call,&function,&prepared)) return false;
     XrXirType error;

@@ -72,7 +72,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
-            xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_element(rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
+            xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_value_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_REF ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64 || rbc_lir_value_type(c,v) == XR_LIR_SET_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64_REF || rbc_lir_value_type(c,v) == XR_LIR_I64_REF) return true;
@@ -371,6 +371,8 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
     return binding && image && binding->type && binding->type<=image->type_count &&
         (image->types[binding->type-1].kind==XRT_VALUE_STRING ||
          image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_I64 ||
+         (binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
+          image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_JSON_SCALAR) ||
          image->types[binding->type-1].kind==XRT_VALUE_SET_I64);
 }
 static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
@@ -858,7 +860,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"random byte fill lost its common operation");
             } else if (!map && !checked && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
-                access.source = rbc_local_map_binding_slot(c->homes, i->operands[0]);
+                const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
+                access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);
                 if (access.source) access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
             }
         } else if (map && xr_lir_map_reads_key(map) && i->operand_count == 2) {

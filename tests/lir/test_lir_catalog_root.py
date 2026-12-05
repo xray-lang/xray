@@ -92,7 +92,8 @@ def run_json_parse(args, work, fixtures):
     provider = root / "provider"
     (provider / "time").mkdir(parents=True)
     run_case(args, work / "json-parse", root, "native", provider,
-             "42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n中文🦀\nA🚀界\nInvalidSyntax\nTypeMismatch\n".encode("utf-8"),
+             ("42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n中文🦀\nA🚀界\nInvalidSyntax\nTypeMismatch\n"
+              "2\n雪\n🚀\nTypeMismatch\n").encode("utf-8"),
              closure="json-parse")
 
 
@@ -271,12 +272,37 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"])
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
+    command = (dynamic_compile_command(args, generated, binary) if mode == "cold-dynamic"
+               else compile_command(args, generated, binary))
+    build = invoke(work, "native-build", command)
+    require(build[0] == 0 and binary.is_file(), (build, work))
+    native = invoke(work, "native", [binary])
+    require(native == vm, (vm, native, work))
+
+def dynamic_compile_command(args, generated, binary):
     command = compile_command(args, generated, binary)
-    if args.asan and mode == "cold-dynamic":
+    if args.asan:
         # Use the sanitizer Debug optimization level for the full document reader.
         release, debug = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
         command[command.index(release)] = debug
-    build = invoke(work, "native-build", command)
+    return command
+
+
+def run_public_json_document(args, work, fixture_name):
+    work.mkdir()
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / (fixture_name + ".xr")
+    expected = fixture.with_suffix(".out").read_bytes()
+    binary = work / ("public-json.exe" if os.name == "nt" else "public-json")
+    vm = invoke(work, "vm", [args.binary, "run", fixture])
+    require(vm == (0, expected, b""), (vm, work))
+    if args.asan:
+        source = work / "public-json.c"
+        emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source])
+        require(emit[0] == 0 and source.is_file(), (emit, work))
+        command = dynamic_compile_command(args, source, binary)
+    else:
+        command = [args.binary, "build", "--native", fixture, "-o", binary]
+    build = invoke(work, "build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
@@ -427,10 +453,24 @@ def run_cold_json_dynamic_document(args, work):
         run_cold_pair(args, case / name, "cold-dynamic", root, packet, digest, consumer, expected)
         require(not nested.exists() and not types.exists(), namespace)
 
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.xr"
+    consumer = namespace / "materialize.xr"
+    body = fixture.read_text(encoding="utf-8")
+    body = body.replace("JSON.parseValue(", "jsonParseDynamicValue(")
+    body = body.replace("JSON.parseObject(", "jsonParseDynamicObject(")
+    consumer.write_text(
+        'import {jsonParseDynamicValue, jsonParseDynamicObject} from "./json/dynamic-document"\n' + body,
+        encoding="utf-8",
+    )
+    expected = fixture.with_suffix(".out").read_bytes()
+    run_cold_pair(args, case / "materialize", "cold-dynamic", root, packet, digest, consumer, expected)
+    require(not nested.exists() and not types.exists(), namespace)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
+    parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--include", type=Path, required=True)
@@ -464,6 +504,9 @@ def main():
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
+    run_public_json_document(args, work / "public-json", "public_dynamic_parse")
+    run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
+    run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 
 

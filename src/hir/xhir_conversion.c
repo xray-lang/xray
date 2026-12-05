@@ -92,8 +92,13 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
             node.target=expected;
             const XrXirTypeNode *target=xr_xir_type_node(context->types,expected);
             if(expected==XR_XIR_JSON_VALUE) {
-                if(!xr_xir_json_implicit_scalar(input->actual))
-                    return conversion_failure(reason,XR_XIR_BAD_TYPE,"JSON composite conversion requires explicit JSON.value");
+                if (input->explicit_json_value) {
+                    if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT)
+                        return conversion_failure(reason, XR_XIR_UNSUPPORTED,
+                            "JSON.value encoding for this argument type is not implemented");
+                } else if (!xr_xir_json_implicit_scalar(input->actual)) {
+                    return conversion_failure(reason, XR_XIR_BAD_TYPE, "JSON composite conversion requires explicit JSON.value");
+                }
                 node.kind=XR_HIR_CONVERSION_JSON;node.selected_member=input->actual;
             } else if(target && target->kind==XR_XIR_TYPE_DATA_UNION) {
                 /* Two distinct union identities never convert, not even a

@@ -21,7 +21,7 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
     case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_SET_I64:
         *size = sizeof(void *); *alignment = _Alignof(void *); return true;
     default: {
-        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL)) {
+        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) || xr_lir_json_map_element(m,type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;
@@ -37,7 +37,8 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             if (row->record.flags != LIR_SUM_PAYLOADLESS_ENUM && row->record.flags != LIR_SUM_JSON_SCALAR)
                 return false;
         } else if (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) return false;
-        if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || layout.managed || layout.size > UINT32_MAX) return false;
+        if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
+            (layout.managed && !xr_lir_json_scalar_type(m, type)) || layout.size > UINT32_MAX) return false;
         *size = (uint32_t)layout.size;
         *alignment = layout.alignment;
         return true;

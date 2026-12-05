@@ -480,7 +480,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         const XrXirJsonCodecSite *site = xir_json_codec_site_at(
             c->source_artifact->construction, instance.declaration, i);
         uint32_t reader;
-        c->diagnostic.status = xir_json_codec_select_reader(site, op->type, &reader);
+        c->diagnostic.status = xir_json_codec_select_reader(&c->types, site, op->type, &reader);
         if (c->diagnostic.status != XR_XIR_OK) return false;
         op->op = XR_XIR_INVOKE;
         op->immediate = reader;

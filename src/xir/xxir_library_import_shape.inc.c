@@ -180,7 +180,10 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
         }
         const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
         return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
-            (map->result == XR_XIR_I64 || (map->result == XR_XIR_STRING && op->op == XR_XIR_MAP_GET));
+            (map->result == XR_XIR_I64 ||
+             (map->result == XR_XIR_JSON_VALUE &&
+              (op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET)) ||
+             (map->result == XR_XIR_STRING && op->op == XR_XIR_MAP_GET));
     }
     default: return false;
     }

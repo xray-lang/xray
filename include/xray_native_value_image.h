@@ -40,7 +40,9 @@ typedef enum XrtValueKind {
     XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING,
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
     XRT_VALUE_ARRAY_TASK_STRING,
-    XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR
+    XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
+    XRT_VALUE_MAP_STRING_JSON_SCALAR,
+    XRT_VALUE_JSON_CONTAINER /* An owning reference used only in the JSON sum. */
 } XrtValueKind;
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
@@ -100,7 +102,7 @@ typedef struct XrtValueImageType {
     XrtValueKind kind;
     size_t size, alignment, count;
     uint32_t first_owned, owned_count;
-    /* One when the owners depend on a sum tag; owned_count is then zero. */
+    /* One when some owners depend on a sum tag. owned_count lists fixed owners. */
     uint32_t dynamic_owners;
     uint32_t first_field, field_count, first_capture, capture_count;
     uint32_t first_parameter, parameter_count;
@@ -117,8 +119,7 @@ typedef struct XrtValueImageType {
 typedef struct XrtValueImageVariant {
     uint32_t first_field, field_count;
 } XrtValueImageVariant;
-/* A zero owned_count alone does not mean plain bytes; a dynamic row reports
- * zero static owners. Every byte-copy or POD decision on a row asks this. */
+/* Even without fixed owners, a dynamic row may own the active payload. */
 static inline int xrt_value_image_type_owner_free(const XrtValueImageType *type) {
     return !type->owned_count && !type->dynamic_owners;
 }

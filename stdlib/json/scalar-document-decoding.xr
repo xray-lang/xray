@@ -1,6 +1,6 @@
 import {jsonInteger, jsonNumberEnd} from "./number-decoding"
 import {jsonParseFloatToken} from "./float-decoding"
-import {jsonScalarEnd, jsonValid, jsonWhitespaceEnd} from "./syntax"
+import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
 import {jsonUnquote} from "./string-decoding"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
@@ -79,4 +79,31 @@ export fn jsonParseStringDocument(text: string) throws(JSON.ParseError) -> strin
     const decoded = jsonUnquote(token)
     if (decoded == null) { throw JSON.ParseError.InvalidSyntax }
     return decoded!
+}
+
+fn jsonStringArrayToken(bytes: Array<u8>, start: i64, end: i64) -> string {
+    return try! string.fromUtf8(bytes[start:end])
+}
+
+export fn jsonParseStringArrayDocument(text: string) throws(JSON.ParseError) -> Array<string> {
+    const bytes = text.copyBytes()
+    const first = jsonWhitespaceEnd(bytes, 0)
+    var frames: Array<i64> = []
+    const end = jsonValueEnd(bytes, first, ref frames)
+    if (end < 0 || jsonWhitespaceEnd(bytes, end) != len(bytes)) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[first] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<string> = []
+    var start = jsonWhitespaceEnd(bytes, first + 1)
+    while (start < end - 1) {
+        if (bytes[start] != 34) { throw JSON.ParseError.TypeMismatch }
+        const stop = jsonScalarEnd(bytes, start)
+        const value = jsonUnquote(jsonStringArrayToken(bytes, start, stop))
+        if (value == null) { throw JSON.ParseError.InvalidSyntax }
+        output.push(value!)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == end - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
 }

@@ -98,10 +98,18 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         !json_codec_reader(module, site->string_reader, owner, XR_XIR_STRING,
             body->error_type, "jsonParseStringDocument"))
         return XR_XIR_BAD_TYPE;
+    if (site->string_array_reader) {
+        uint32_t index = site->string_array_reader - 1;
+        if (index >= module->function_count) return XR_XIR_BAD_TYPE;
+        XrXirType result = module->functions[index].result;
+        if (xr_xir_array_element(module->types, result) != XR_XIR_STRING ||
+            !json_codec_reader(module, index, owner, result, body->error_type, "jsonParseStringArrayDocument"))
+            return XR_XIR_BAD_TYPE;
+    }
     return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
+XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected) {
     if (!site || !selected) return XR_XIR_BAD_STRUCTURE;
     switch (result) {
@@ -118,6 +126,10 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
         *selected = site->string_reader;
         return XR_XIR_OK;
     default:
+        if (site->string_array_reader && xr_xir_array_element(types, result) == XR_XIR_STRING) {
+            *selected = site->string_array_reader - 1;
+            return XR_XIR_OK;
+        }
         return XR_XIR_UNSUPPORTED;
     }
 }

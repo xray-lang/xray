@@ -12,6 +12,7 @@
  */
 #include "xnative_task.h"
 #include "xnative_values.h"
+#include "xnative_value_image.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
 #include "xray_native_runtime.h"
@@ -350,7 +351,7 @@ static XrtBoundInlineArray native_inline_array(const XrtValueImage *image, uint3
     return binding;
 }
 
-static XrtValueRoot *native_array_execution(XrtManagedFrame *frame) {
+static XrtValueRoot *native_frame_execution(XrtManagedFrame *frame) {
     XrtValueRoot *owner = xrt_value_root_active();
     if (!owner || owner->implicit || !native_values_accepts_work(owner)) return NULL;
     XrtManagedRoot *root = xrt_native_values_existing_root(owner);
@@ -373,7 +374,7 @@ static XrtManagedStatus native_array_empty_slot(XrtManagedFrame *frame, size_t s
 
 XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type) {
-    XrtValueRoot *owner = native_array_execution(frame);
+    XrtValueRoot *owner = native_frame_execution(frame);
     if (!owner) return XRT_MANAGED_ARGUMENT;
     XrtBoundInlineArray binding = {0};
     XrtManagedStatus status = native_inline_array_lookup(owner->managed, image, type, &binding);
@@ -383,10 +384,46 @@ XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame 
     return xrt_array_backing_inline_create(frame, slot, binding.ops, NULL, 0, 0);
 }
 
+static const XrtValueImageType *native_image_element(const XrtValueImage *image,
+    uint32_t type, XrtValueKind kind) {
+    if (!image || !image->types || !type || type > image->type_count) return NULL;
+    const XrtValueImageType *row = &image->types[type - 1];
+    return row->kind == kind && row->element && row->element < type ? &image->types[row->element - 1] : NULL;
+}
+
+static XrtManagedStatus native_dynamic_array_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, bool json, const void *rows, size_t count) {
+    XrtValueRoot *owner = native_frame_execution(frame);
+    if (!owner) return XRT_MANAGED_ARGUMENT;
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
+
+    XrtJsonArrayInputs inputs = {0};
+    XrtBoundInlineArray binding = {0};
+    if (json) status = xrt_array_json_inputs_pin(rows, count, &inputs);
+    if (status == XRT_MANAGED_OK) status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    xrt_managed_domain_leave(guard);
+    if (status == XRT_MANAGED_OK) {
+        status = json ? xrt_array_backing_json_create_pinned(frame, slot, binding.ops, count, &inputs) :
+            xrt_array_backing_inline_create(frame, slot, binding.ops, rows, count, count);
+    }
+    xrt_array_json_inputs_drop(&inputs);
+    return status;
+}
+
 XRAY_API void xrt_native_array_inline_create(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type, const void *rows, size_t count, uint32_t source) {
-    XrtBoundInlineArray binding = native_inline_array(image,type,source);
-    XrtManagedStatus status = xrt_array_backing_inline_create(frame,slot,binding.ops,rows,count,count);
+    XrtManagedStatus status;
+    const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
+    if (element && element->dynamic_owners) {
+        bool json = xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types));
+        status = native_dynamic_array_create(frame, slot, image, type, json, rows, count);
+    } else {
+        XrtBoundInlineArray binding = native_inline_array(image,type,source);
+        status = xrt_array_backing_inline_create(frame,slot,binding.ops,rows,count,count);
+    }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t temporary,
@@ -399,6 +436,31 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
+    const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
+    XrtValueRoot *owner = native_frame_execution(place.frame);
+    const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
+    if (!owner || !row || !element ||
+        !xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(place.frame, temporary, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+
+    uint64_t snapshot[2];
+    memcpy(snapshot, row, sizeof(snapshot));
+    XrtJsonArrayInputs input = {0};
+    XrtBoundInlineArray binding = {0};
+    status = xrt_array_json_inputs_pin(snapshot, 1, &input);
+    if (status == XRT_MANAGED_OK) status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    xrt_managed_domain_leave(guard);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_json_append_pinned(place, temporary, binding.ops, &input);
+    xrt_array_json_inputs_drop(&input);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, int64_t index, uint32_t source) {
     XrtBoundInlineArray binding = native_inline_array(image,type,source);
@@ -407,18 +469,19 @@ XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *owner, c
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return row;
 }
-static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
-    struct XrtNativeValues *values = native_values(source);
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status;
+static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, const XrtValueImage *image,
+    uint32_t type, XrtBoundClass *binding) {
     if (values->state && values->state_image == image)
-        status = xrt_module_state_class(values->state, type, &binding);
-    else {
-        const XrtValueImagePlans *plans = NULL;
-        status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
-        if (status == XRT_MANAGED_OK) status = xrt_value_image_class(plans, type, &binding);
-    }
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        return xrt_module_state_class(values->state, type, binding);
+    const XrtValueImagePlans *plans = NULL;
+    XrtManagedStatus status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
+    return status == XRT_MANAGED_OK ? xrt_value_image_class(plans, type, binding) : status;
+}
+
+static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_class_lookup(native_values(source), image, type, &binding);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return binding;
 }
 
@@ -714,7 +777,22 @@ XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFi
 }
 XRAY_API void xrt_native_class_create(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
     uint32_t type, const void *row, uint32_t source) {
-    XrtBoundClass binding = native_class(image,type,source);
+    XrtBoundClass binding = {0};
+    const XrtValueImageType *payload = native_image_element(image, type, XRT_VALUE_CLASS);
+    if (payload && payload->dynamic_owners) {
+        XrtValueRoot *owner = native_frame_execution(frame);
+        XrtManagedSlotLocation guard = {0};
+        XrtManagedStatus status = owner ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
+        if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+        /* Generated input fields borrow from this execution. Cold image
+         * allocation must not retire the receiving execution's frame. */
+        status = native_class_lookup(owner->managed, image, type, &binding);
+        xrt_managed_domain_leave(guard);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    } else {
+        binding = native_class(image, type, source);
+    }
     XrtManagedStatus status = xrt_class_create(frame,slot,binding.ops,row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
@@ -1280,7 +1358,7 @@ XRAY_API void xrt_native_array_create(XrtManagedFrame *frame, size_t slot,
 
 XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtManagedFrame *frame, size_t slot,
     XrtBackingArrayKind kind) {
-    XrtValueRoot *owner = native_array_execution(frame);
+    XrtValueRoot *owner = native_frame_execution(frame);
     if (!owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
@@ -1368,7 +1446,7 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
 
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding, XrtBackingArrayKind kind,
     XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update) {
-    XrtValueRoot *owner = native_array_execution(frame);
+    XrtValueRoot *owner = native_frame_execution(frame);
     if (!owner || binding.frame != frame || binding.external) return XRT_MANAGED_ARGUMENT;
     return native_array_update_place(owner, binding, kind, frame, workspace, update);
 }
@@ -1403,7 +1481,8 @@ typedef enum CollectionProjection {
     COLLECTION_SET_DISPLAY,
 } CollectionProjection;
 static void native_collection_project(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *collection, CollectionProjection projection, uint32_t source_id) {
+    const XrtManagedHeader *collection, CollectionProjection projection,
+    const XrtMapValuesResolver *resolver, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
     XrtManagedSlotLocation guard = {0};
     XrtManagedStatus status = collection ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
@@ -1418,9 +1497,12 @@ static void native_collection_project(XrtManagedFrame *frame, size_t slot,
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source_id);
     }
     const XrtBackingTypes *types = NULL;
-    status = xrt_native_values_backings(owner, &types);
+    XrtBoundInlineArray array = {0};
+    status = resolver ? resolver->resolve(resolver->context,&array) : xrt_native_values_backings(owner,&types);
     xrt_managed_domain_leave(guard);
-    if (status == XRT_MANAGED_OK) {
+    if (status == XRT_MANAGED_OK && resolver) {
+        status = xrt_map_json_values_held(frame,slot,(const XrtMapBacking *)collection,&array);
+    } else if (status == XRT_MANAGED_OK) {
         switch (projection) {
         case COLLECTION_MAP_KEYS: case COLLECTION_MAP_VALUES:
             status = xrt_map_backing_snapshot_held(frame, slot, types,
@@ -1444,11 +1526,33 @@ XRAY_API void xrt_native_map_project(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *map, XrtMapProjection projection, uint32_t source_id) {
     if (projection != XRT_MAP_KEYS && projection != XRT_MAP_VALUES && projection != XRT_MAP_DISPLAY)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
-    native_collection_project(frame, slot, map, (CollectionProjection)projection, source_id);
+    native_collection_project(frame, slot, map, (CollectionProjection)projection, NULL, source_id);
+}
+XR_FUNCDEF void xrt_map_json_values_publish(XrtManagedFrame *frame, size_t slot, const XrtManagedHeader *map,
+    const XrtMapValuesResolver *resolver, uint32_t source) {
+    if (!resolver || !resolver->resolve) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    native_collection_project(frame,slot,map,COLLECTION_MAP_VALUES,resolver,source);
+}
+
+typedef struct NativeMapValuesResolve {
+    const XrtValueImage *image;
+    uint32_t type;
+} NativeMapValuesResolve;
+static XrtManagedStatus native_map_values_resolve(void *context, XrtBoundInlineArray *out) {
+    const NativeMapValuesResolve *call = context;
+    XrtValueRoot *owner = xrt_value_root_active();
+    if (!owner || !owner->managed || !call->image) return XRT_MANAGED_ARGUMENT;
+    return native_inline_array_lookup(owner->managed,call->image,call->type,out);
+}
+XRAY_API void xrt_native_map_json_values(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
+    uint32_t array_type, const XrtManagedHeader *map, uint32_t source) {
+    NativeMapValuesResolve call = {image,array_type};
+    const XrtMapValuesResolver resolver = {native_map_values_resolve,&call};
+    xrt_map_json_values_publish(frame,slot,map,&resolver,source);
 }
 XRAY_API void xrt_native_set_display(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *set, uint32_t source_id) {
-    native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, source_id);
+    native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, NULL, source_id);
 }
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *text) {
     return xrt_string_backing_hash(text);
@@ -1498,10 +1602,10 @@ XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *frame, size_t slot,
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_pod_display_create(frame, slot, types, description, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-static void native_inline_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type, const void *bytes, XrtValueKind kind, uint32_t source_id) {
+XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
     if (!image || !image->types || !type || type > image->type_count ||
-        image->types[type - 1].kind != kind ||
+        image->types[type - 1].kind != XRT_VALUE_TUPLE ||
         !(image->types[type - 1].flags & XRT_VALUE_INLINE_DISPLAY))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
     struct XrtNativeValues *values = native_values(source_id);
@@ -1512,20 +1616,52 @@ static void native_inline_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK)
-        status = kind == XRT_VALUE_SUM
-            ? xrt_string_backing_json_scalar_display_create(frame, slot, types, image, type, bytes)
-            : xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
+        status = xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
-XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
-    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_TUPLE, source_id);
+XR_FUNCDEF XrtManagedStatus xrt_json_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan *plan, const void *bytes) {
+    if (!bytes || !image || !image->types || !type || type > image->type_count ||
+        !xrt_value_image_json_scalar_shape(image, type - 1))
+        return XRT_MANAGED_ARGUMENT;
+
+    uint64_t snapshot[2];
+    memcpy(snapshot, bytes, sizeof(snapshot));
+    if (!xrt_value_json_input_valid(plan, snapshot)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *pin = NULL;
+    if (xrt_value_json_owns(((const unsigned char *)snapshot)[0])) {
+        memcpy(&pin, snapshot + 1, sizeof(pin));
+        if (!xrt_managed_retain(pin)) return XRT_MANAGED_REFCOUNT;
+    }
+
+    XrtValueRoot *owner = native_frame_execution(frame);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = owner ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    const XrtBackingTypes *types = NULL;
+    if (status == XRT_MANAGED_OK) {
+        /* Both metadata binding and output construction may invoke the provider. */
+        if (!plan) {
+            struct XrtNativeValues *values = owner->managed;
+            const XrtModuleState *state = image == values->state_image ? values->state : NULL;
+            status = native_capture_plan(values, image, state, (XrtManagedLease){0}, type, &plan);
+            if (status == XRT_MANAGED_OK && !xrt_value_json_input_valid(plan, snapshot))
+                status = XRT_MANAGED_ARGUMENT;
+        }
+        if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
+        xrt_managed_domain_leave(guard);
+    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_string_backing_json_display_held(frame, slot, types, image, type, snapshot);
+    xrt_managed_drop(pin);
+    return status;
 }
 
 XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
-    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
+    XrtManagedStatus status = xrt_json_display_create(frame, slot, image, type, NULL, bytes);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
 #include "xnative_values_atomic.inc.c"

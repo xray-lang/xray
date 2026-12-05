@@ -125,7 +125,7 @@ typedef struct XrLirTypeData {
     uint32_t inline_array_ordinal;
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
     bool inline_display;
-    bool class_payload_only; /* A row with immutable inline optional integer fields. */
+    bool class_payload_only; /* A row with fields admitted only in class payloads. */
 } XrLirTypeData;
 struct XrLirModule {
     XrLirTypeData *types;
@@ -333,7 +333,7 @@ XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const X
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return xr_lir_internal_optional_i64_field(m, type) ||
+    return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }
@@ -388,7 +388,8 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint3
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING || (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type));
+    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
+        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

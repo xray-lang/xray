@@ -309,7 +309,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
             result=source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"prepared expression context changed");
     } else if(result && plan->collection_element) {
         const char *reason=NULL;
-        XrXirStatus status=source_conversion_check_bound(ctx,node,plan->value.type,plan->collection_expected,false,&checked_conversion,&reason);
+        XrXirStatus status=source_conversion_check_bound(ctx,node,plan->value.type,plan->collection_expected,false,false,&checked_conversion,&reason);
         if(status==XR_XIR_BAD_TYPE && plan->value.type!=plan->collection_expected.type) {
             /* The complete literal checker receives this actual type once;
              * child failures and resource failures are never deferred. */
@@ -393,7 +393,7 @@ static bool source_collection_expression(SourceContext *ctx,AstNode *node,Source
     if(!source_ground_type(ctx,node,0,&ground))return false;
     if(ground.present && ground.type!=expected.type) {
         XrHirConversion conversion;const char *reason=NULL;
-        XrXirStatus status=source_conversion_check_bound(ctx,node,ground.type,expected,false,&conversion,&reason);
+        XrXirStatus status=source_conversion_check_bound(ctx,node,ground.type,expected,false,false,&conversion,&reason);
         if(status==XR_XIR_BAD_TYPE)context=(SourceExpectedType){0};
         else if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     }

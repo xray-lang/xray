@@ -35,6 +35,19 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_STRING) return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
 }
+static inline bool xr_lir_map_local_cell(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL;
+}
+XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
+static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_map_value_type(const XrLirModule *module, XrLirType type) {
+    XrLirType builtin = xr_lir_map_element(type);
+    return builtin ? builtin : xr_lir_json_map_element(module, type);
+}
 static inline bool xr_lir_map_reads_key(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_GET || operation == XR_LIR_MAP_OP_INDEX || operation == XR_LIR_MAP_OP_CONTAINS;
 }
@@ -42,10 +55,8 @@ static inline bool xr_lir_map_reads_key(uint32_t operation) {
 static inline bool xr_lir_map_borrows_key(uint32_t operation) {
     return xr_lir_map_reads_key(operation) || operation == XR_LIR_MAP_OP_SET || operation == XR_LIR_MAP_OP_REMOVE;
 }
-static inline XrLirType xr_lir_map_snapshot_element(uint32_t operation) {
-    if (operation == XR_LIR_MAP_OP_KEYS) return XR_LIR_STRING;
-    if (operation == XR_LIR_MAP_OP_VALUES) return XR_LIR_I64;
-    return XR_LIR_TYPE_INVALID;
+static inline bool xr_lir_map_is_snapshot(uint32_t operation) {
+    return operation == XR_LIR_MAP_OP_KEYS || operation == XR_LIR_MAP_OP_VALUES;
 }
 typedef struct XrLirMapLiteralOrigin { uint32_t kind,line,column; } XrLirMapLiteralOrigin;
 typedef struct XrLirMapLiteral {

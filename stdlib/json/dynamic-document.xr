@@ -3,9 +3,12 @@ import {jsonUnquote} from "./string-decoding"
 import {jsonInteger} from "./number-decoding"
 import {jsonFloat} from "./float-decoding"
 
+fn tokenText(bytes: Array<u8>, start: i64, end: i64) -> string {
+    return try! string.fromUtf8(bytes[start:end])
+}
+
 fn decodedKey(bytes: Array<u8>, start: i64, end: i64) -> string {
-    const token = try! string.fromUtf8(bytes[start:end])
-    return jsonUnquote(token)!
+    return jsonUnquote(tokenText(bytes, start, end))!
 }
 
 fn recordKey(key: string, level: i64, latest: ref Map<string, i64>,
@@ -45,8 +48,7 @@ fn numberInRange(bytes: Array<u8>, start: i64, end: i64) -> bool {
     return jsonInteger(try! string.fromUtf8(bytes[start:end])) != null
 }
 
-fn checkDocument(text: string) -> DynamicRoot {
-    const bytes = text.copyBytes()
+fn checkDocument(bytes: Array<u8>) -> DynamicRoot {
     var frames: Array<i64> = [0]
     var latest = Map<string, i64>()
     var marks: Array<i64> = []
@@ -100,10 +102,116 @@ fn checkDocument(text: string) -> DynamicRoot {
     return DynamicRoot.Invalid
 }
 
+// Call only when the scanner rejects a document.
+fn documentError(result: DynamicRoot) -> JSON.ParseError {
+    if (result == DynamicRoot.Duplicate) { return JSON.ParseError.DuplicateField }
+    if (result == DynamicRoot.OutOfRange) { return JSON.ParseError.OutOfRange }
+    return JSON.ParseError.InvalidSyntax
+}
+
 export fn jsonCheckDynamicDocument(text: string) throws(JSON.ParseError) -> bool {
-    const result = checkDocument(text)
-    if (result == DynamicRoot.Invalid) { throw JSON.ParseError.InvalidSyntax }
-    if (result == DynamicRoot.Duplicate) { throw JSON.ParseError.DuplicateField }
-    if (result == DynamicRoot.OutOfRange) { throw JSON.ParseError.OutOfRange }
+    const result = checkDocument(text.copyBytes())
+    if (result != DynamicRoot.Object && result != DynamicRoot.Other) { throw documentError(result) }
     return result == DynamicRoot.Object
+}
+
+fn decodedScalar(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value {
+    const first = bytes[start]
+    if (first == 110) { return JSON.value<JSON.Value>(null) }
+    if (first == 116 || first == 102) { return JSON.value(first == 116) }
+    const token = tokenText(bytes, start, end)
+    if (first == 34) { return JSON.value(jsonUnquote(token)!) }
+    for (var i = start; i < end; i++) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) { return JSON.value(jsonFloat(token)!) }
+    }
+    return JSON.value(jsonInteger(token)!)
+}
+
+fn decodedArray(values: Array<JSON.Value>, links: Array<i64>, mark: i64) -> JSON.Value {
+    var result: Array<JSON.Value> = []
+    for (var i = mark; i < len(links); i++) {
+        result.push(values[links[i]])
+    }
+    return JSON.value(result)
+}
+
+fn decodedObject(values: Array<JSON.Value>, links: Array<i64>, names: Array<string>,
+              linkKeys: Array<i64>, mark: i64) -> JSON.Value {
+    var result = Map<string, JSON.Value>()
+    for (var i = mark; i < len(links); i++) {
+        result.set(names[linkKeys[i]], values[links[i]])
+    }
+    return JSON.value(result)
+}
+
+// The grammar was checked before construction. Links index the already owned
+// values, and each container takes only the children above its frame mark.
+fn materializeDocument(bytes: Array<u8>) -> JSON.Value {
+    var states: Array<i64> = [0]
+    var frameKeys: Array<i64> = [-1]
+    var marks: Array<i64> = [0]
+    var links: Array<i64> = []
+    var linkKeys: Array<i64> = []
+    var keys: Array<string> = []
+    var values: Array<JSON.Value> = []
+    var pendingKey = -1
+    var end: i64 = 0
+    while (len(states) > 0) {
+        const top = len(states) - 1
+        const state = states[top]
+        const start = jsonWhitespaceEnd(bytes, end)
+        const step = jsonFrameStep(bytes, start, state)
+        const command = step.1
+        end = step.0
+        if (command == -2) { break }
+        const first = bytes[start]
+        if (command == -1) {
+            const mark = marks.pop()!
+            const key = frameKeys.pop()!
+            states.pop()
+            const node = first == 125 ? decodedObject(values, links, keys, linkKeys, mark) :
+                decodedArray(values, links, mark)
+            while (len(links) > mark) {
+                links.pop()
+                linkKeys.pop()
+            }
+            links.push(len(values))
+            linkKeys.push(key)
+            values.push(node)
+        } else if (command >= 16) {
+            states[top] = command >> 4
+            states.push(command & 15)
+            frameKeys.push(pendingKey)
+            marks.push(len(links))
+            pendingKey = -1
+        } else {
+            states[top] = command
+            if (jsonKeyCompleted(command)) {
+                pendingKey = len(keys)
+                keys.push(decodedKey(bytes, start, end))
+            } else if (state == 0 || state == 2 || state == 4 || state == 7) {
+                links.push(len(values))
+                linkKeys.push(pendingKey)
+                values.push(decodedScalar(bytes, start, end))
+                pendingKey = -1
+            }
+        }
+    }
+    return values[links[0]]
+}
+
+export fn jsonParseDynamicValue(text: string) throws(JSON.ParseError) -> JSON.Value {
+    const bytes = text.copyBytes()
+    const result = checkDocument(bytes)
+    if (result != DynamicRoot.Object && result != DynamicRoot.Other) { throw documentError(result) }
+    return materializeDocument(bytes)
+}
+
+export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.Object {
+    const bytes = text.copyBytes()
+    const result = checkDocument(bytes)
+    if (result == DynamicRoot.Other) { throw JSON.ParseError.TypeMismatch }
+    if (result != DynamicRoot.Object) { throw documentError(result) }
+    return JSON.asObject(materializeDocument(bytes))!
 }

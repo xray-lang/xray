@@ -473,6 +473,10 @@ jobs:
             build/lir-cli-commands/**/result.json
             build/lir-cli-commands/**/*.stdout
             build/lir-cli-commands/**/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-assertions/**/result.json
             build/lir-cli-assertions/**/*.stdout
             build/lir-cli-assertions/**/*.stderr
@@ -891,6 +895,10 @@ jobs:
             build/compile_commands.json
             build/Testing/Temporary
             build/sanitizer-array-diagnostic
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-array-native/**/result.json
             build/lir-cli-array-native/**/result.jsonl
             build/lir-cli-array-native/**/*.stdout

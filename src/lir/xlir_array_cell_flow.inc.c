@@ -12,7 +12,7 @@
  */
 enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
 static bool lir_cfg_cell(XrLirType type) {
-    return type == XR_LIR_ARRAY_CELL || type == XR_LIR_MAP_STRING_I64_CELL || type==XR_LIR_SET_I64_CELL;
+    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(type) || type==XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_reference(XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF;

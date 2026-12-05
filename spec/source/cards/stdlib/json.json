@@ -9,9 +9,9 @@
       "heading": "Parse and encode",
       "bullets": [
         "`JSON.parse<T>(text)` rejects unknown fields by default; pass `JSON.UnknownFields.Ignore` explicitly when required",
-        "`JSON.parseObject(text)` returns `JSON.Object`; `JSON.parseValue(text)` accepts any JSON root",
+        "`JSON.parseObject(text)` returns `JSON.Object` and `JSON.parseValue(text)` accepts any JSON root. Both throw `JSON.ParseError` on failure",
         "`JSON.value(value)` explicitly encodes a composite value; JSON scalars widen implicitly",
-        "`JSON.stringify(value, indent?)` serializes any value satisfying `JSON.Encodable`",
+        "`JSON.stringify(value, indent?)` serializes an encodable value and throws `JSON.EncodeError.NonFiniteNumber` for a non-finite number at any depth",
         "`JSON.parseWithRest<T>(text)` keeps unknown top-level fields in `rest: JSON.Object`"
       ]
     },

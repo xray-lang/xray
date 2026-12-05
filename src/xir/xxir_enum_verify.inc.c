@@ -12,7 +12,12 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     bool construct = op->op == XR_XIR_ENUM_NEW, tag = op->op == XR_XIR_ENUM_TAG;
     XrXirType type = construct ? op->type : xr_xir_operand_type(function, op->args[0]);
     const XrXirTypes *types = context->module->types;
-    if (tag && type == XR_XIR_JSON_VALUE) {
+    if (!construct && type == XR_XIR_JSON_VALUE) {
+        if (!tag) {
+            XrXirJsonArm arm = xr_xir_json_inject_arm(types, op->type);
+            if (op->args[1] || arm == XR_XIR_JSON_ARM_COUNT || op->immediate != arm)
+                return XR_XIR_BAD_TYPE;
+        }
         XrXirStatus status = local_operand(types, function, op, op->args[0], 0);
         return status == XR_XIR_OK ? value_use(function, graph, instruction, op->args[0], type) : status;
     }

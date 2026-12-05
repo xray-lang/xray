@@ -171,6 +171,11 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
+            if (spec->json_scalar) {
+                c_text(c, "    if (");
+                c_value(c, v->operands[0]);
+                c_format(c, ".tag != UINT8_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n", variant);
+            }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);

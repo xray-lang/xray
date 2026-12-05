@@ -207,6 +207,14 @@ static void hold_block(Hold *c, uint32_t block) {
             hold_round_trip(c, block, view.instruction_count, n, &v);
             continue;
         }
+        /* An invoke terminates the block. Its array arguments must stay
+         * unheld through the selected edge, which transfers their owners. */
+        if (v.op == XR_LIR_INVOKE) {
+            for (uint32_t a = 0; a < v.operand_count; ++a) {
+                uint32_t value = v.operands[a];
+                if (c->parent[value] && !c->text[value]) c->borrowed[hold_find(c, value)] = 1;
+            }
+        }
         int operation = hold_array_operation(c, &v);
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&
             c->parent[v.operands[0]]) {
