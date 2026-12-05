@@ -540,7 +540,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     XrtProc *procs = xr_calloc(total, sizeof(*procs));
     XrtTimerWheel *_Atomic *wheels = xr_calloc(total, sizeof(*wheels));
     if (!procs || !wheels) {
-        xr_free(wheels);
+        xr_free((void *)wheels);
         xr_free(procs);
         xr_free(m);
         return XRT_MANAGED_OOM;
@@ -1266,7 +1266,7 @@ static void core_free(XrtScheduler *s) {
     for (unsigned at = 0; at < m->proc_total; ++at)
         XR_CHECK(!atomic_load_explicit(&m->wheels[at], memory_order_relaxed), "timer wheels go before their core");
     s->core = NULL;
-    xr_free(m->wheels);
+    xr_free((void *)m->wheels);
     xr_free(m->procs);
     xr_free(m);
 }
