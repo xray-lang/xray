@@ -193,7 +193,10 @@ static int temp_transport_embedded(const char *root) {
 static TempTransportProbe *transport_output;
 
 /* Private host fixture reached through a real compiled scalar print. This
- * test executable supplies the output provider without changing VM dispatch. */
+ * test executable supplies the whole output provider without changing VM
+ * dispatch: any symbol of the provider it leaves out pulls the real one in,
+ * and with it duplicates of these. */
+XR_FUNC void xrt_io_standalone_begin(void) {}
 XR_FUNC XrtIoResult xrt_io_flush_stdout(void) { return (XrtIoResult){0}; }
 XR_FUNC XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t length) {
     if (transport_output && stream == 1 && length == 3 && !memcmp(bytes, "42\n", 3))
