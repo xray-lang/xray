@@ -7,7 +7,8 @@ schedule, on the register VM and in a native program alike. This runner
 builds each native program once and then runs every case once per round on
 each backend, each time with a worker count drawn from --workers and a fresh
 XRAY_SCHEDULER_SEED. A case whose set_env pins XRAY_WORKERS keeps that count
-and still gets a fresh seed. Any difference from the stated output is a
+and still gets a fresh seed. Any difference from the stated output, other
+than the wall-clock warning about a cancelled task that keeps running, is a
 failure: either the fixture depends on one schedule or the runtime is wrong.
 
 Each failure prints the environment that reproduces it. The master seed,
@@ -56,6 +57,14 @@ DEFAULT_FIXTURES = (
 KINDS = ("CRASH", "RC", "CONTENT", "ORDER", "STDERR")
 LOWERING_REFUSAL = "is not supported by LIR lowering yet"
 COMPILE_ERROR = re.compile(r"^\S.*:\d+:\d+: error: ")
+SANITIZER_MARKS = (b"ThreadSanitizer", b"AddressSanitizer", b"runtime error:", b"LeakSanitizer")
+# The runtime warns when a task's step still runs 100 ms after its
+# cancellation. The wall clock times that warning, and this runner starts more
+# threads than there are processors on purpose, so even a short step can be
+# descheduled past it. The warning is advice to the author, not program
+# output, and is left out of the comparison.
+CANCEL_ADVICE = re.compile(
+    rb"^\[Warning\] task #\d+(?: \(.*?\))? still runs \d+ ms after its cancellation\b.*\n", re.M)
 BACKENDS = ("native", "vm")
 
 
@@ -208,7 +217,7 @@ def main() -> int:
         command = [case.executable] if backend == "native" else [binary, "run", case.source]
         result = proc.run(command, cwd=scratch(), env=dict(environment, **settings), timeout=args.timeout)
         code = None if result.timed_out else result.returncode
-        return (code, result.stdout, result.stderr), settings
+        return (code, result.stdout, CANCEL_ADVICE.sub(b"", result.stderr)), settings
 
     mismatches, total, started = [], 0, time.monotonic()
     tally = {}
@@ -232,10 +241,15 @@ def main() -> int:
                 mismatches.append({"round": round_index, "case": case.name, "backend": backend, "kind": kind,
                                    "env": settings, "exit": got[0], "stdout": got[1].decode("utf-8", "replace"),
                                    "stderr": got[2].decode("utf-8", "replace")})
+                # A sanitizer report is printed whole: a CI log may be all
+                # that is left of a rare interleaving.
+                report = any(mark in got[2] for mark in SANITIZER_MARKS)
                 print(f"MISMATCH {kind} round {round_index} {label}: {replay} {program}\n"
                       f"  got  exit={got[0]} stdout={got[1][:300]!r} stderr={got[2][:300]!r}\n"
                       f"  want exit={case.expected[0]} stdout={case.expected[1][:300]!r} "
                       f"stderr={case.expected[2][:300]!r}", flush=True)
+                if report:
+                    print(got[2].decode("utf-8", "replace"), flush=True)
             if (round_index + 1) % 50 == 0 or round_index + 1 == args.rounds:
                 print(f"round {round_index + 1}: {total} runs, {len(mismatches)} mismatches, "
                       f"{time.monotonic() - started:.0f}s", flush=True)
