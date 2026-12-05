@@ -769,6 +769,8 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         return rbc_value_inline(module,code,result,true) && home->type==rbc_result_value_type(callee) &&
             !image->types[home->type-1].class_storage;
     }
+    if (!aggregate && kind==XRT_VALUE_RECORD)
+        return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);
         const XrtValueImage *image=xr_rbc_module_value_image(module);
