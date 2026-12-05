@@ -42,7 +42,12 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
         return result;
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
-    case XRT_CHANNEL_IMPOSSIBLE: xrt_typed_panic(XR_ERR_CORO_DEADLOCK, source);
+    case XRT_CHANNEL_IMPOSSIBLE:
+        /* A cancellation can arrive after the resume check, while the task
+         * runs, and before the closes this poll found; it is then the only
+         * way the wait can end, so it wins over the deadlock. */
+        xrt_sched_checkpoint(xrt_execution_tasks(), source);
+        xrt_typed_panic(XR_ERR_CORO_DEADLOCK, source);
     case XRT_CHANNEL_STOPPED: xrt_sched_raise_wait_cancelled(xrt_execution_tasks(), source);
     case XRT_CHANNEL_CLOCK_FAILED: xrt_execution_timer_clock_failure(source);
     default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
