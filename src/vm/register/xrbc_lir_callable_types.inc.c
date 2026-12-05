@@ -7,7 +7,7 @@
  * xrbc_lir_callable_types.inc.c - Receive exact invocation descriptors
  */
 static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirType type) {
-    if (xr_lir_atomic_handle(type)) return true;
+    if (xr_lir_atomic_handle(type) || xr_lir_json_scalar_type(input, type)) return true;
     XrLirTypeView shape = {0};
     while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(input, type, &shape) == XR_LIR_OK) {
         if (shape.kind == XR_LIR_TYPE_TUPLE ||
@@ -38,6 +38,7 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     uint32_t family = type == XR_LIR_ARRAY ? rbc_lir_array_family(element) : XR_RBC_ARRAY_FAMILY_COUNT;
     bool inline_array = type == XR_LIR_ARRAY && family == XR_RBC_ARRAY_FAMILY_COUNT;
     if (inline_array || rbc_lir_inline_signature_home_type(input, type) ||
+        rbc_lir_nullable_json_scalar(input, type) ||
         rbc_lir_payloadless_sum_signature(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {
         const XrtValuePlan *plan = NULL;

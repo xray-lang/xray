@@ -27,6 +27,7 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
         type = row->nullable_element;
         XrtValueKind payload = image->types[type - 1].kind;
         if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS) return true;
+        if (payload == XRT_VALUE_SUM) return xrt_value_image_json_scalar_shape(image, type - 1);
     }
     return false;
 }
@@ -40,7 +41,8 @@ static bool rbc_callable_payloadless_sum_signature(const XrtValueImageType *row)
 static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_t type) {
     return rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
-            rbc_callable_payloadless_sum_signature(&image->types[type - 1]));
+            (rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
+             xrt_value_image_json_scalar_shape(image, type - 1)));
 }
 
 static bool rbc_callable_value_valid(const XrRbcModule *m, XrRbcCallableValue value, size_t before) {

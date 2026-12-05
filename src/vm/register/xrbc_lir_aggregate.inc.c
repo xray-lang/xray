@@ -6,13 +6,25 @@
  *
  * xrbc_lir_aggregate.inc.c - Owned physical homes and real typed operand spans
  */
+/* The physical aggregate table cannot refer to the runtime sum image. */
+static bool rbc_lir_nullable_json_scalar(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape = {0};
+    while (xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE && shape.element < type) {
+        type = shape.element;
+        if (xr_lir_json_scalar_type(module, type)) return true;
+    }
+    return false;
+}
+
 /* This selects the existing admitted inline family, never its owned count or
  * physical offsets. Those facts come exclusively from the common image. */
 static bool rbc_lir_inline_type(const XrLirModule *module,XrLirType type) {
     XrLirTypeView shape = {0};
     return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(module,type) ||
         xr_lir_class_payload(module,type,NULL) ||
-        (xr_lir_type_view(module,type,&shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_SUM);
+        (xr_lir_type_view(module,type,&shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_SUM) ||
+        rbc_lir_nullable_json_scalar(module, type);
 }
 static bool rbc_lir_aggregate_point(const XrLirInstructionView *instruction) {
     /* Record constructors read field values from their register or spill homes. */
@@ -25,7 +37,8 @@ static bool rbc_lir_aggregate_type(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape = {0};
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
         !xr_lir_inline_aggregate_type(module, type) &&
-        (shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_NULLABLE);
+        (shape.kind == XR_LIR_TYPE_FIXED_ARRAY ||
+            (shape.kind == XR_LIR_TYPE_NULLABLE && !rbc_lir_nullable_json_scalar(module, type)));
 }
 
 static uint32_t rbc_lir_aggregate_ordinal(const RbcLirCompiler *c, XrLirType type) {

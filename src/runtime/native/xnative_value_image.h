@@ -65,6 +65,13 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     return true;
 }
 
+/* Call with an already bounded element index from the Array row. */
+static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
+        xrt_value_image_json_scalar_shape(image, index);
+}
+
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
     return xrt_value_kind_is_display_leaf(type->kind) ||
         ((type->kind == XRT_VALUE_TUPLE || type->kind == XRT_VALUE_NULLABLE) &&

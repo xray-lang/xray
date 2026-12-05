@@ -56,11 +56,8 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
-        if (type->kind == XRT_VALUE_ARRAY_INLINE) {
-            if (!type->element) return false;
-            const XrtValueImageType *element = &image->types[type->element - 1];
-            if (!xrt_value_inline_array_element_supported(element->kind, element->class_storage)) return false;
-        }
+        if (type->kind == XRT_VALUE_ARRAY_INLINE &&
+            (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
         if ((type->kind == XRT_VALUE_MAP_STRING_STRING || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
              xrt_value_kind_is_task_array(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||

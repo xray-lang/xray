@@ -99,6 +99,12 @@ typedef struct XrtValuePlanSpec {
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
 } XrtValuePlanSpec;
 
+/* On a sealed plan, the JSON scalar marker proves all arms are owner-free. */
+static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
+    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
+        (shape->kind == XRT_VALUE_SUM && shape->json_scalar);
+}
+
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     switch (arm) {
     case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
