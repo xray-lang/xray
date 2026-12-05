@@ -27,7 +27,7 @@ static XrtTaskStep save_call(XrtTaskStep step, XrtTaskResume resume,
 }
 static XrtTaskStep wait_leaf(XrtNativeTaskWorker worker) {
     Frame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
-    frame->child = xrt_native_task_spawn(worker, NULL, 0, 1);
+    frame->child = xrt_native_task_spawn(worker, NULL, 0, 1,NULL,0);
     return (XrtTaskStep){.wait_for=frame->child, .frame=frame, .drop_frame=release_frame, .resume=resumed};
 }
 static XrtTaskResult leaf_value(const int64_t *args, uint32_t count) {

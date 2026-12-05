@@ -904,13 +904,14 @@ static void rbc_scalar_activation_drop(void *context) {
 }
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
     const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *output, bool main) {
+    const XrRbcFunction *function=&module->functions[worker];
+    const char *name=function->task_name_length ? function->task_name : NULL;
     if (main)
         return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
-            source,scope,output);
+            source,name,function->task_name_length,scope,output);
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
         return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
-            source,scope,output);
-    const XrRbcFunction *function=&module->functions[worker];
+            source,name,function->task_name_length,scope,output);
     if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
     void *storage=NULL;
     XrtManagedStatus status=xrt_sched_frame_allocate(stack->scheduler,
@@ -925,7 +926,7 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     XrRbcRegister *registers=(XrRbcRegister *)(activation+1);
     for (uint32_t i=0;i<count;++i) memcpy(&registers[i].bits,&arguments[i],sizeof(arguments[i]));
     return xrt_sched_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
-        rbc_scalar_activation_drop,source,scope,output);
+        rbc_scalar_activation_drop,source,name,function->task_name_length,scope,output);
 }
 static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
     XrtModuleLayout *shared_layout, XrtModuleState *shared_state) {
@@ -1477,14 +1478,12 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
             return status;
         }
     }
-    status = access.window ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
-        args, rbc_task_args_drop, access.index, source, scope, empty) :
-        xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
-            access.index, source, scope, empty);
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
-    if (status == XRT_MANAGED_OK && callee->task_name_length)
-        xrt_native_task_name(*empty, callee->task_name, callee->task_name_length);
-    return status;
+    const char *name = callee->task_name_length ? callee->task_name : NULL;
+    return access.window ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
+        args, rbc_task_args_drop, access.index, source, name, callee->task_name_length, scope, empty) :
+        xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
+            access.index, source, name, callee->task_name_length, scope, empty);
 }
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {

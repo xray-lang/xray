@@ -973,12 +973,17 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
 
 #include "xlir_c_channel_select.inc.c"
 
-static void c_task_source_name(LirC *c, const XrLirInstructionView *v) {
+/* The worker's static name, the last two arguments of every spawn: the task
+ * carries it from submission on. */
+static void c_task_name_arguments(LirC *c, const XrLirInstructionView *v) {
     const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
-    if (!worker->task_name_length) return;
-    c_format(c, "    xrt_native_task_name(v%" PRIu32 ", ", v->result);
+    if (!worker->task_name_length) {
+        c_text(c, ", NULL, 0");
+        return;
+    }
+    c_text(c, ", ");
     c_path(c, &(XrLirSource){.path=worker->name + worker->task_name_offset, .path_length=worker->task_name_length});
-    c_format(c, ", %" PRIu32 ");\n", worker->task_name_length);
+    c_format(c, ", %" PRIu32, worker->task_name_length);
 }
 
 /* Both background entry kinds use a closed body and a private C stack. Only
@@ -1359,8 +1364,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments(xrl_mixed_start%" PRIu32 ", ",
                 v->result, route, v->callee);
             c_task_mixed_arguments(c, v, worker->parameter_types);
-            c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
-            c_task_source_name(c, v);
+            c_format(c, ", %" PRIu32 ", %" PRIu32, v->operand_count, site);
+            c_task_name_arguments(c, v);
+            c_text(c, ");\n");
             return;
         }
         if (v->operand_count == 1 && (c_value_type(c, v->operands[0]) == XR_LIR_ARRAY ||
@@ -1369,8 +1375,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_format(c, ";\n      if (!xrt_managed_retain(argument)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
                 "      v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
-                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "); }\n", site, v->result, affinity, v->callee, site);
-            c_task_source_name(c, v);
+                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32, site, v->result, affinity, v->callee, site);
+            c_task_name_arguments(c, v);
+            c_text(c, "); }\n");
             return;
         }
         bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
@@ -1378,8 +1385,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
             affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);
-        c_format(c, ", %" PRIu32 ", %" PRIu32 ");\n", v->operand_count, site);
-        c_task_source_name(c, v);
+        c_format(c, ", %" PRIu32 ", %" PRIu32, v->operand_count, site);
+        c_task_name_arguments(c, v);
+        c_text(c, ");\n");
         return;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {

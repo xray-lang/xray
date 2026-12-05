@@ -133,7 +133,7 @@ static void main_host_probe_begin(MainHostProbe *probe, XrtTaskHandle *tasks) {
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(xrt_sched_promise(s,&probe->promise) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < probe->tasks; ++i)
-        CHECK(xrt_sched_spawn_main_at(s,main_host_probe_start,probe,0,NULL,0,1,NULL,tasks+i) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn_main_at(s,main_host_probe_start,probe,0,NULL,0,1,NULL,0,NULL,tasks+i) == XRT_MANAGED_OK);
     main_host_probe_install(probe);
     main_host_probe_posts(probe,1);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->started == probe->tasks);
@@ -255,7 +255,7 @@ static void main_host_timer(void *unused) {
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);
     XrtTaskHandle task = 0;
-    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_host_timer_start,&probe,0,NULL,0,1,NULL,&task) ==
+    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_host_timer_start,&probe,0,NULL,0,1,NULL,0,NULL,&task) ==
         XRT_MANAGED_OK);
     main_host_probe_install(&probe);
     CHECK(!xrt_main_drain(UINT64_MAX));
@@ -273,7 +273,7 @@ static void main_host_panic(void *context) {
     probe->result = complete_string(NULL,0).string;
     CHECK(xrt_managed_retain(probe->result));
     probe->witness = probe->result;
-    XrtTaskHandle task = xrt_native_task_spawn_main(fail,NULL,0,1);
+    XrtTaskHandle task = xrt_native_task_spawn_main(fail,NULL,0,1,NULL,0);
     xrt_native_task_release(task,1);
     main_host_probe_install(probe);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);

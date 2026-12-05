@@ -206,7 +206,7 @@ static void main_callback_hosted_guest(void *unused) {
     MainHostProbe loop = {0};
     main_host_probe_init(&loop);
     XrtTaskHandle task = 0;
-    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_callback_guest,NULL,0,NULL,0,1,NULL,&task) ==
+    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),main_callback_guest,NULL,0,NULL,0,1,NULL,0,NULL,&task) ==
         XRT_MANAGED_OK);
     main_host_probe_install(&loop);
     main_host_probe_posts(&loop,1);
