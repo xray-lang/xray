@@ -75,13 +75,20 @@ static const XrtValueImage image = {
 
 static XrtManagedHeader *instance(XrtManagedFrame *frame, size_t slot, uint32_t type, int64_t fd) {
     Payload payload = {.fd = fd};
-    xrt_native_class_create(frame, slot, &image, type, &payload, 1);
-    XrtManagedHeader *owner = NULL;
-    OK(xrt_managed_slot_borrow(frame, slot, &owner));
+    XrtManagedHeader *owner = xrt_native_class_create(&image, type, &payload, 1), *stored = owner;
+    OK(xrt_managed_slot_replace(frame, slot, &stored));
     CHECK(owner && owner->ops);
     return owner;
 }
 
+/* Stores a constructed class into one Frame slot, retiring its previous owner. */
+static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, const void *row) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_create(ops, row, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 static void file_stat_payload_facts(void) {
     XrtBillingOwner *billing = NULL;
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
@@ -150,8 +157,10 @@ static void file_stat_payload_facts(void) {
     OK(xrt_class_backing_bind(billing, stat_plan, &ops));
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    CHECK(xrt_class_create(frame, 0, ops, &row) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_host_stat_class_create(frame, 0, (XrtBoundClass){stat_plan, ops}, &row));
+    CHECK(class_into(frame, 0, ops, &row) == XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *stat = NULL;
+    OK(xrt_host_stat_class_create((XrtBoundClass){stat_plan, ops}, &row, &stat));
+    OK(xrt_managed_slot_replace(frame, 0, &stat));
     XrtManagedHeader *object = NULL;
     const XrtValuePlan *field_type = NULL;
     const void *field = NULL;
@@ -324,11 +333,11 @@ static void string_field_transactions(void) {
     const XrtHostNullableOwner invalid[] = {{2,first}, {0,first}, {1,NULL}};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         initial.optional = invalid[i];
-        CHECK(xrt_class_create(frame, INSTANCE_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
+        CHECK(class_into(frame, INSTANCE_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
         CHECK(!read_owner(frame, INSTANCE_SLOT));
     }
     initial.optional = (XrtHostNullableOwner){0};
-    OK(xrt_class_create(frame, INSTANCE_SLOT, ops, &initial));
+    OK(class_into(frame, INSTANCE_SLOT, ops, &initial));
     StringClassBacking *backing = (StringClassBacking *)read_owner(frame, INSTANCE_SLOT);
     XrtClassFieldAccess plain = {&backing->header,class_plan,0}, optional = {&backing->header,class_plan,1};
     XrtClassFieldAccess immutable = {&backing->header,class_plan,2}, foreign = {&backing->header,other_plan,1};
@@ -343,12 +352,12 @@ static void string_field_transactions(void) {
     CHECK(borrow_type == text && *(XrtManagedHeader *const *)borrow == first);
 
     initial.optional = (XrtHostNullableOwner){1,&backing->header};
-    CHECK(xrt_class_create(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
     initial.optional.owner = first;
     initial.immutable = NULL;
-    CHECK(xrt_class_create(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
     initial.immutable = first;
-    OK(xrt_class_create(frame, SCRATCH_SLOT, ops, &initial));
+    OK(class_into(frame, SCRATCH_SLOT, ops, &initial));
     const XrtClassFieldAccess initialized = {read_owner(frame, SCRATCH_SLOT),class_plan,1};
     OK(xrt_class_string_field_copy(&initialized, frame, OPTIONAL_SLOT, 0));
     OK(xrt_managed_slot_drop(frame, SCRATCH_SLOT));
@@ -556,7 +565,7 @@ static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *
     OK(xrt_value_image_class(a,ROW_BASE,&first));
     OK(xrt_value_image_class(b,ROW_BASE,&second));
     const Payload value={7};
-    OK(xrt_class_create(frame,0,first.ops,&value));
+    OK(class_into(frame,0,first.ops,&value));
     const XrtManagedHeader *owner=slot_owner(frame,0);
     CHECK(xrt_class_task_key_backing(owner) && xrt_class_backing_matches(owner,first.plan));
     CHECK(!xrt_class_backing_matches(owner,second.plan) && !xrt_class_backing_assignable(owner,second.plan));
@@ -589,10 +598,10 @@ static void inline_class_append(void) {
     worker_key_image_identity(billing,frame);
 
     const Payload one = {1}, two = {2}, three = {3};
-    OK(xrt_class_create(frame, FIRST, base.ops, &one));
-    OK(xrt_class_create(frame, SECOND, base.ops, &two));
-    OK(xrt_class_create(frame, OTHER, other.ops, &three));
-    OK(xrt_class_create(frame, DERIVED, derived.ops, &three));
+    OK(class_into(frame, FIRST, base.ops, &one));
+    OK(class_into(frame, SECOND, base.ops, &two));
+    OK(class_into(frame, OTHER, other.ops, &three));
+    OK(class_into(frame, DERIVED, derived.ops, &three));
     XrtManagedHeader *first = slot_owner(frame, FIRST);
     XrtManagedHeader *second = slot_owner(frame, SECOND);
     XrtManagedHeader *wrong = slot_owner(frame, OTHER);

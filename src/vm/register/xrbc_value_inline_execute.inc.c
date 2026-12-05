@@ -335,8 +335,13 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             snapshot[type->nullable_tag]=1;
         }
         if (class_new) {
-            XrtManagedStatus status=xrt_class_create(activation->frame,home->temporary_first_owner,binding.ops,snapshot);
-            return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+            XrtManagedHeader **temporary=xrt_managed_frame_local_owner(&activation->frame_locations,
+                home->temporary_first_owner);
+            XrtManagedHeader *instance=NULL;
+            XrtManagedStatus status=temporary ? xrt_class_create(binding.ops,snapshot,&instance) : XRT_MANAGED_ARGUMENT;
+            if (status!=XRT_MANAGED_OK) return status;
+            xrt_managed_home_store(temporary,instance);
+            return rbc_value_publish_leaf(activation,access.result);
         }
         /* The snapshot only borrows bytes. The shared transaction acquires its
          * owners in the actual Root staging slots before publishing anything. */

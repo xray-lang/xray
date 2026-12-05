@@ -238,6 +238,14 @@ static void rejects_forged_display_closure(void) {
     CHECK(owner.audit.final == 1);
 }
 typedef struct ClassRow { int64_t id; XrtManagedHeader *name; } ClassRow;
+/* Stores a constructed class into one Frame slot, retiring its previous owner. */
+static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, const void *row) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_create(ops, row, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 static void class_values_follow_their_exact_owner(void) {
     static const char names[] = "idname";
     const size_t offsets[] = {0,offsetof(ClassRow,name)};
@@ -272,20 +280,20 @@ static void class_values_follow_their_exact_owner(void) {
     MANAGED(xrt_managed_slot_borrow(frame,0,&text)); MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
     const XrtValuePlan *field_plan = NULL; const void *field_bytes = NULL;
     CHECK(!instance && xrt_class_field_borrow(instance,box.plan,0,&field_plan,&field_bytes) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_class_create(frame,1,box.ops,NULL) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_class_create(frame,1,box.ops,&(ClassRow){42,NULL}) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame,1,box.ops,NULL) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame,1,box.ops,&(ClassRow){42,NULL}) == XRT_MANAGED_ARGUMENT);
     ClassRow row = {42,text};
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     xrt_billing_owner_fail_after(owner.billing,0);
-    CHECK(xrt_class_create(frame,1,box.ops,&row) == XRT_MANAGED_OOM);
+    CHECK(class_into(frame,1,box.ops,&row) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     atomic_store(&text->references,INT32_MAX);
-    CHECK(xrt_class_create(frame,1,box.ops,&row) == XRT_MANAGED_REFCOUNT);
+    CHECK(class_into(frame,1,box.ops,&row) == XRT_MANAGED_REFCOUNT);
     atomic_store(&text->references,1);
     XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
     CHECK(before.blocks == after.blocks && before.bytes == after.bytes);
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance)); CHECK(!instance);
-    MANAGED(xrt_class_create(frame,1,box.ops,&row));
+    MANAGED(class_into(frame,1,box.ops,&row));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance)); CHECK(instance && xrt_managed_retain(instance));
     CHECK(xrt_class_field_borrow(instance,unrelated.plan,0,&field_plan,&field_bytes) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_class_field_borrow(instance,box.plan,2,&field_plan,&field_bytes) == XRT_MANAGED_BOUNDS);
@@ -328,14 +336,14 @@ static void class_arrays_keep_their_exact_backing(void) {
     XrtManagedHeader *array=NULL, *wrong=NULL, *instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&array)); MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
-    CHECK(xrt_class_create(frame,2,holder.ops,&wrong)==XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame,2,holder.ops,&wrong)==XRT_MANAGED_ARGUMENT);
     xrt_billing_owner_fail_after(owner.billing,0);
-    CHECK(xrt_class_create(frame,2,holder.ops,&array)==XRT_MANAGED_OOM);
+    CHECK(class_into(frame,2,holder.ops,&array)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks && xr_signed_rc_read(&array->references)==1);
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance)); CHECK(!instance);
-    MANAGED(xrt_class_create(frame,2,holder.ops,&array));
+    MANAGED(class_into(frame,2,holder.ops,&array));
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance));
     const XrtValuePlan *plan=NULL;
     const void *payload=NULL;
@@ -375,8 +383,8 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     XrtManagedHeader *old=NULL,*instance=NULL,*read=NULL,*work=NULL,*wrong=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&old));
     MANAGED(xrt_managed_slot_borrow(frame,5,&wrong));
-    CHECK(xrt_class_create(frame,1,holder.ops,&wrong)==XRT_MANAGED_ARGUMENT);
-    MANAGED(xrt_class_create(frame,1,holder.ops,&old));
+    CHECK(class_into(frame,1,holder.ops,&wrong)==XRT_MANAGED_ARGUMENT);
+    MANAGED(class_into(frame,1,holder.ops,&old));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
     const XrtClassFieldAccess access={instance,holder.plan,0};
     MANAGED(xrt_class_array_field_copy(&access,frame,2));
@@ -442,7 +450,7 @@ static void derived_classes_keep_concrete_identity(void) {
     XrtManagedRoot *root=NULL; XrtManagedFrame *frame=NULL;
     MANAGED(xrt_managed_root_new(owner.billing,&root)); MANAGED(xrt_managed_frame_enter(root,1,&frame));
     _Alignas(32) const int64_t row[4]={42,73};
-    MANAGED(xrt_class_create(frame,0,derived.ops,row));
+    MANAGED(class_into(frame,0,derived.ops,row));
     XrtManagedHeader *instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&instance));
     const XrtValuePlan *type=NULL;
@@ -483,17 +491,17 @@ static void nested_classes_keep_exact_owner_plans(void) {
     XrtManagedRoot *root=NULL; XrtManagedFrame *frame=NULL;
     MANAGED(xrt_managed_root_new(owner.billing,&root)); MANAGED(xrt_managed_frame_enter(root,3,&frame));
     const unsigned char empty=0;
-    MANAGED(xrt_class_create(frame,0,child.ops,&empty));
-    MANAGED(xrt_class_create(frame,1,different.ops,&empty));
+    MANAGED(class_into(frame,0,child.ops,&empty));
+    MANAGED(class_into(frame,1,different.ops,&empty));
     XrtManagedHeader *expected=NULL,*wrong=NULL,*instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&expected));
     MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
-    CHECK(xrt_class_create(frame,2,parent.ops,&wrong)==XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame,2,parent.ops,&wrong)==XRT_MANAGED_ARGUMENT);
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(before.bytes==after.bytes && before.blocks==after.blocks && xr_signed_rc_read(&wrong->references)==1);
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance)); CHECK(!instance);
-    MANAGED(xrt_class_create(frame,2,parent.ops,&expected));
+    MANAGED(class_into(frame,2,parent.ops,&expected));
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance));
     const XrtValuePlan *type=NULL;
     const void *payload=NULL;
@@ -546,7 +554,7 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_managed_slot_borrow(frame,0,&array)); MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
     MANAGED(xrt_managed_slot_borrow(frame,2,&text));
     Row row={.required=text};
-    MANAGED(xrt_class_create(frame,3,type.ops,&row)); MANAGED(xrt_managed_slot_borrow(frame,3,&old));
+    MANAGED(class_into(frame,3,type.ops,&row)); MANAGED(xrt_managed_slot_borrow(frame,3,&old));
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
     int32_t text_refs=xr_signed_rc_read(&text->references);
     Row rejected[]={
@@ -554,17 +562,17 @@ static void nested_class_owners_are_checked_before_publication(void) {
         {{0,{NULL,text}},text}, {{0,{array,NULL}},text}, {{0,{NULL,NULL}},NULL}, {{2,{NULL,NULL}},text}
     };
     for (size_t i=0;i<sizeof(rejected)/sizeof(*rejected);++i)
-        CHECK(xrt_class_create(frame,3,type.ops,&rejected[i])==XRT_MANAGED_ARGUMENT);
+        CHECK(class_into(frame,3,type.ops,&rejected[i])==XRT_MANAGED_ARGUMENT);
     row.optional=(OptionalPair){1,{array,text}};
     xrt_billing_owner_fail_after(owner.billing,0);
-    CHECK(xrt_class_create(frame,3,type.ops,&row)==XRT_MANAGED_OOM);
+    CHECK(class_into(frame,3,type.ops,&row)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(after.blocks==before.blocks && after.bytes==before.bytes);
     CHECK(xr_signed_rc_read(&array->references)==1 && xr_signed_rc_read(&text->references)==text_refs);
     XrtManagedHeader *current=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,3,&current)); CHECK(current==old);
-    MANAGED(xrt_class_create(frame,3,type.ops,&row));
+    MANAGED(class_into(frame,3,type.ops,&row));
     current=NULL; MANAGED(xrt_managed_slot_borrow(frame,3,&current)); CHECK(current);
     const XrtValuePlan *check=NULL; const void *payload=NULL;
     MANAGED(xrt_class_field_borrow(current,type.plan,0,&check,&payload));
@@ -677,15 +685,15 @@ static void nullable_arrays_keep_their_exact_backing(void) {
         }
     }
     Row row = {{1,owners[0]},{1,owners[1]},{1,owners[2]}};
-    MANAGED(xrt_class_create(frame, 3, holder.ops, &row));
+    MANAGED(class_into(frame, 3, holder.ops, &row));
     XrtManagedHeader *saved = NULL; MANAGED(xrt_managed_slot_borrow(frame, 3, &saved));
-    row.bytes.payload = owners[1]; CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    row.bytes.payload = owners[1]; CHECK(class_into(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
     row.bytes = (OptionalArray){0}; row.items.payload = owners[0];
-    CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *current = NULL; MANAGED(xrt_managed_slot_borrow(frame, 3, &current)); CHECK(current == saved);
     row.items.payload = owners[1]; row.texts.payload = owners[0];
-    CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
-    row.texts.payload = owners[2]; MANAGED(xrt_class_create(frame, 3, holder.ops, &row));
+    CHECK(class_into(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    row.texts.payload = owners[2]; MANAGED(class_into(frame, 3, holder.ops, &row));
     CHECK(xr_signed_rc_read(&owners[0]->references) == 1 && xr_signed_rc_read(&owners[1]->references) == 2 &&
         xr_signed_rc_read(&owners[2]->references) == 2);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
@@ -723,8 +731,8 @@ static void class_array_elements_keep_their_exact_backing(void) {
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 4, &frame));
     int64_t count = 42;
-    MANAGED(xrt_class_create(frame, 0, type.ops, &count));
-    MANAGED(xrt_class_create(frame, 1, other.ops, &count));
+    MANAGED(class_into(frame, 0, type.ops, &count));
+    MANAGED(class_into(frame, 1, other.ops, &count));
     XrtManagedHeader *original = NULL, *wrong = NULL, *array = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &original));
     MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
@@ -898,7 +906,7 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 1, &frame));
     Row row = {{1,0},7,{0,0}};
-    MANAGED(xrt_class_create(frame, 0, type.ops, &row));
+    MANAGED(class_into(frame, 0, type.ops, &row));
     XrtManagedHeader *original = NULL, *current = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &original));
     size_t allocations = owner.audit.allocations;
@@ -910,7 +918,7 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     XrtValuePlan *rejected = NULL;
     CHECK(xrt_value_plan_new(owner.billing, &nested_row, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
     row.uid.tag = 2;
-    CHECK(xrt_class_create(frame, 0, type.ops, &row) == XRT_MANAGED_ARGUMENT);
+    CHECK(class_into(frame, 0, type.ops, &row) == XRT_MANAGED_ARGUMENT);
     MANAGED(xrt_managed_slot_borrow(frame, 0, &current));
     CHECK(current == original && owner.audit.allocations == allocations);
 

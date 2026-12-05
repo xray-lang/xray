@@ -135,10 +135,9 @@ XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
     const XrtValuePlanSpec *, size_t *shifted_offsets, XrtManagedLease, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
     const XrtValuePlan *class_plan, XrtManagedOps **empty);
-/* The row is complete and borrows its input owners. The destination is a real
- * empty Frame slot and remains empty on failure. */
-XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
-    XrtManagedOps *, const void *row);
+/* The row is complete and borrows its input owners. The new instance is
+ * returned through the true-empty output, which stays empty on failure. */
+XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedOps *, const void *row, XrtManagedHeader **empty);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);

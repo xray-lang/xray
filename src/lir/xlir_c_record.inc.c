@@ -354,8 +354,9 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         if (class_new) {
             c_values_ensure(c, source);
             const XrLirValueHome *home = &c->homes->values[destination];
-            c_format(c, "    xrt_native_class_create(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32
-                "), &input, UINT32_C(%" PRIu32 "));\n", home->temporary_first_owner, home->type, source);
+            c_frame_home_store(c, home->temporary_first_owner);
+            c_format(c, "xrt_native_class_create(&xrl_value_image, UINT32_C(%" PRIu32
+                "), &input, UINT32_C(%" PRIu32 ")));\n", home->type, source);
             c_values_publish_leaf(c, destination, source);
         } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "&input"); c_values_replace_end(c, source);

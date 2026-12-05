@@ -97,7 +97,11 @@ XR_FUNC XrtHostStatResult xrt_host_stat_publish(const XrtHostNullableSlots *outp
     if (metadata.present) {
         XrtHostStatRow row;
         xrt_host_stat_row(&metadata, &row);
-        result.managed = xrt_host_stat_class_create(places.temporary.frame, places.temporary.slot, binding, &row);
+        XrtManagedHeader *made = NULL;
+        result.managed = xrt_host_stat_class_create(binding, &row, &made);
+        if (result.managed == XRT_MANAGED_OK)
+            result.managed = xrt_managed_slot_replace(places.temporary.frame, places.temporary.slot, &made);
+        xrt_managed_drop(made);
         if (result.managed != XRT_MANAGED_OK) return result;
     }
     if (control && !control->current(control->context)) {

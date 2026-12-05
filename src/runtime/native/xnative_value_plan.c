@@ -736,8 +736,8 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
     return tag < member->sum.variant_count;
 }
 
-static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, const void *row, uint32_t storage, const XrtValuePlan *expected) {
+static XrtManagedStatus class_create(XrtManagedOps *ops, const void *row, uint32_t storage,
+    const XrtValuePlan *expected, XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *physical = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, class_plan_retain, class_plan_drop, &physical);
     if (status != XRT_MANAGED_OK) return status;
@@ -766,16 +766,15 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
     }
     ClassConstruction context = {payload,row};
     const XrtManagedSlotConstruction construction = {class_initialize,class_finish,&context};
-    return xrt_managed_slot_construct(frame, slot, ops, physical->fixed_size, &construction);
+    return xrt_managed_construct(ops, physical->fixed_size, &construction, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, const void *row) {
-    return class_create(frame, slot, ops, row, 0, NULL);
+XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedOps *ops, const void *row, XrtManagedHeader **empty) {
+    return class_create(ops, row, 0, NULL, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_host_stat_class_create(XrtManagedFrame *frame, size_t slot,
-    XrtBoundClass binding, const XrtHostStatRow *row) {
+XR_FUNCDEF XrtManagedStatus xrt_host_stat_class_create(XrtBoundClass binding, const XrtHostStatRow *row,
+    XrtManagedHeader **empty) {
     if (!binding.plan) return XRT_MANAGED_ARGUMENT;
-    return class_create(frame, slot, binding.ops, row, XR_NATIVE_DECLARATION_FILE_STAT, binding.plan);
+    return class_create(binding.ops, row, XR_NATIVE_DECLARATION_FILE_STAT, binding.plan, empty);
 }
 static const XrtValuePlan *class_backing_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *physical = NULL;

@@ -683,6 +683,14 @@ static void deep_nullable(void) {
     puts("deep inline Nullable traversal is iterative and needs no managed frame");
 }
 
+/* Stores a constructed class into one Frame slot, retiring its previous owner. */
+static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, const void *row) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_create(ops, row, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 static void nullable_class_state(void) {
     typedef struct MaybeClass { uint8_t tag; XrtManagedHeader *value; } MaybeClass;
     enum { EMPTY_RECORD = 1, CLASS_A, CLASS_B, MAYBE_A };
@@ -706,7 +714,7 @@ static void nullable_class_state(void) {
     XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,2,&frame));
     uint8_t empty = 0;
-    OK(xrt_class_create(frame,0,a.ops,&empty)); OK(xrt_class_create(frame,1,b.ops,&empty));
+    OK(class_into(frame,0,a.ops,&empty)); OK(class_into(frame,1,b.ops,&empty));
     XrtManagedHeader *right = borrow(frame,0), *wrong = borrow(frame,1);
     XrtModuleRef *reference = NULL;
     OK(xrt_module_begin(state,0));
@@ -817,7 +825,7 @@ static void immortal_stops_at_class(void) {
     XrtBoundClass a = {0}; OK(xrt_module_layout_class(layout,CLASS_A,&a));
     XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,1,&frame));
-    uint8_t empty = 0; OK(xrt_class_create(frame,0,a.ops,&empty));
+    uint8_t empty = 0; OK(class_into(frame,0,a.ops,&empty));
     XrtManagedHeader *object = borrow(frame,0);
     OK(xrt_module_begin(state,0)); OK(xrt_module_initialize(state,0,&object)); OK(xrt_module_ready(state,0));
     CHECK(xr_signed_rc_read(&object->references) == -2);

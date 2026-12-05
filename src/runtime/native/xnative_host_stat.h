@@ -43,8 +43,8 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *);
  * class construction. The metadata and output are distinct live objects. */
 XR_FUNC void xrt_host_stat_row(const XrOsFileMetadata *, XrtHostStatRow *output);
 
-XR_FUNC XrtManagedStatus xrt_host_stat_class_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
-    const XrtHostStatRow *);
+XR_FUNC XrtManagedStatus xrt_host_stat_class_create(XrtBoundClass, const XrtHostStatRow *,
+    XrtManagedHeader **empty);
 typedef struct XrtHostStatResult {
     XrtManagedStatus managed;
     XrOsIoStatus host;

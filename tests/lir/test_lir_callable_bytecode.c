@@ -979,6 +979,14 @@ static void scope_receiving(void) {
     execute(scoped_code(true),42);
 }
 
+/* Stores a constructed class into one Frame slot, retiring its previous owner. */
+static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, const void *row) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_create(ops, row, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 static void class_owners_outlive_programs(void) {
     CArrayFixture c={0};
     OK(xr_lir_module_create(NULL,&c.module));
@@ -1044,7 +1052,7 @@ static void class_owners_outlive_programs(void) {
     CHECK(xrt_managed_root_new(billing,&managed_root)==XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_enter(managed_root,1,&frame)==XRT_MANAGED_OK);
     int64_t stored=73;
-    CHECK(xrt_class_create(frame,0,bound.ops,&stored)==XRT_MANAGED_OK);
+    CHECK(class_into(frame,0,bound.ops,&stored)==XRT_MANAGED_OK);
     XrtManagedHeader *owned=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&owned)==XRT_MANAGED_OK && owned && xrt_managed_retain(owned));
     CHECK(xrt_managed_root_destroy(&managed_root)==XRT_MANAGED_OK);
