@@ -36,6 +36,8 @@ typedef struct ChannelQueue {
     void *rows;
     size_t stride, alignment, bytes;
     uint32_t capacity;
+    /* Where the channel was made, for diagnostics; zero when unknown. */
+    uint32_t origin;
     XrtValueKind element_kind;
 } ChannelQueue;
 
@@ -203,7 +205,7 @@ static XrtManagedStatus channel_end_new(const XrtChannelTypes *types, XrtManaged
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValuePlan *element,
-    int64_t capacity, XrtChannelPair *empty) {
+    int64_t capacity, uint32_t origin, XrtChannelPair *empty) {
     if (!types || !types->ops || !types->billing || !element || !empty || empty->sender || empty->receiver)
         return XRT_MANAGED_ARGUMENT;
     if (capacity < 0 || (uint64_t)capacity > UINT32_MAX) return XRT_MANAGED_BOUNDS;
@@ -237,7 +239,7 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelQueue *q = memory;
     *q = (ChannelQueue){.billing = types->billing, .element = element, .rows = rows,
         .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity},
-        .element_kind = shape.kind};
+        .origin = origin, .element_kind = shape.kind};
     atomic_init(&q->ends, 2);
     atomic_init(&q->locked, false);
     ChannelEndpoint *tx = (ChannelEndpoint *)pair.sender;

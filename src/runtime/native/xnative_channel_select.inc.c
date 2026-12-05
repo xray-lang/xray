@@ -615,9 +615,13 @@ static bool select_revoke(void *context) {
     return revoked;
 }
 
-XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context) {
-    if (revoke == held_revoke)
-        return ((const ChannelHeld *)context)->sending ? XRT_DEADLOCK_SEND : XRT_DEADLOCK_RECEIVE;
+XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context, uint32_t *origin) {
+    *origin = 0;
+    if (revoke == held_revoke) {
+        const ChannelHeld *h = context;
+        if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
+        return h->sending ? XRT_DEADLOCK_SEND : XRT_DEADLOCK_RECEIVE;
+    }
     return revoke == select_revoke ? XRT_DEADLOCK_SELECT : XRT_DEADLOCK_PARKED;
 }
 

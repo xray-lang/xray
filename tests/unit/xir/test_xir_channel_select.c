@@ -39,8 +39,8 @@ static void endpoint_types(void) {
 
 static void mixed_select(Fixture *f, uint32_t pick) {
     XrtChannelPair integers = {0}, strings = {0};
-    OK(xrt_channel_new(&f->endpoints, f->integer, 1, &integers));
-    OK(xrt_channel_new(&f->endpoints, f->string, 1, &strings));
+    OK(xrt_channel_new(&f->endpoints, f->integer, 1, 0, &integers));
+    OK(xrt_channel_new(&f->endpoints, f->string, 1, 0, &strings));
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *text = NULL;

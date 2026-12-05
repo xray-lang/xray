@@ -78,8 +78,9 @@ typedef enum XrtDeadlockWait {
 typedef struct XrtDeadlockTask {
     /* NULL for the top-level code, which has no task number either. */
     const XrtSourceLocation *start;
-    /* Where it waits; NULL when unknown. */
-    const XrtSourceLocation *at;
+    /* Where it waits, and where the channel it waits on was made; NULL when
+     * unknown. */
+    const XrtSourceLocation *at, *object;
     uint32_t id, awaiting;
     XrtDeadlockWait wait;
     bool top_level;

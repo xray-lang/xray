@@ -37,7 +37,7 @@ XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *owner,
     return native_values_channel(owner,false,types,element);
 }
 static XrtManagedStatus native_channel_new(XrtValueRoot *owner, XrtManagedFrame *frame,
-    size_t first_owner, bool string, int64_t capacity) {
+    size_t first_owner, bool string, int64_t capacity, uint32_t source) {
     if (!owner || first_owner == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlotLocation sender = {0}, receiver = {0};
     XrtManagedStatus status = xrt_managed_slot_location(frame, first_owner, &sender);
@@ -53,7 +53,7 @@ static XrtManagedStatus native_channel_new(XrtValueRoot *owner, XrtManagedFrame 
     status = native_values_channel(owner, string, &types, &element);
     if (status != XRT_MANAGED_OK) return status;
     XrtChannelPair pair = {0};
-    status = xrt_channel_new(types, element, capacity, &pair);
+    status = xrt_channel_new(types, element, capacity, source, &pair);
     if (status != XRT_MANAGED_OK) return status;
 
     *sender.busy = true;
@@ -67,15 +67,15 @@ static XrtManagedStatus native_channel_new(XrtValueRoot *owner, XrtManagedFrame 
 }
 
 XRAY_API XrtManagedStatus xrt_native_channel_new_checked(XrtManagedFrame *frame,
-    size_t first_owner, int64_t capacity, bool string) {
-    return native_channel_new(xrt_value_root_active(), frame, first_owner, string, capacity);
+    size_t first_owner, int64_t capacity, bool string, uint32_t source) {
+    return native_channel_new(xrt_value_root_active(), frame, first_owner, string, capacity, source);
 }
 
 XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, false, capacity), source);
+    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, false, capacity, source), source);
 }
 XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, true, capacity), source);
+    native_channel_check(native_channel_new(xrt_value_root_current(source), frame, first_owner, true, capacity, source), source);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,

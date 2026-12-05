@@ -2173,7 +2173,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         uint32_t sender=activation->image->slots[pair->first_field].type;
         if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW) {
             XrtManagedStatus status = xrt_native_channel_new_checked(activation->frame, result->first_owner,
-                capacity, activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING);
+                capacity, activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING, source);
             stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)status;
             return XRT_MANAGED_OK;
         }
