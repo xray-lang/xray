@@ -20,6 +20,42 @@ static const XrLirCleanupBlock *lir_cleanup_registration(const XrLirModule *m,
     return registration && registration->registration == target ? registration : NULL;
 }
 
+/* Closing an Iterator runs guest code only through its producer's own
+ * cleanup, and no generator body in this module registers one. */
+static bool lir_iterator_close_silent(const XrLirModule *m) {
+    for (uint32_t i = 0; i < m->function_count; ++i)
+        if (m->functions[i].generator && m->functions[i].has_cleanups) return false;
+    return true;
+}
+
+/* A for-in registration body that only closes its single Iterator capture. */
+static bool lir_iterator_closer(const XrLirModule *m, uint32_t function) {
+    if (!function || function > m->function_count) return false;
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    if (!f->cleanup_owner || f->has_cleanups || f->parameter_count != 1 || !f->parameter_types ||
+        !f->parameters || f->parameter_types[0] != XR_LIR_ITERATOR_I64 || f->result != XR_LIR_UNIT ||
+        f->error || !f->blocks) return false;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op == XR_LIR_BR || v->op == XR_LIR_RET) continue;
+            if (v->op != XR_LIR_ITERATOR_CLOSE || v->operands[0] != f->parameters[0]) return false;
+        }
+    return true;
+}
+
+/* Skipping such a registration on a panic leaves no observable effect, so
+ * the blocks under it need no panic landing. */
+static bool lir_transparent_frontier(const XrLirModule *m, uint32_t owner, uint32_t role) {
+    if (!role || !lir_iterator_close_silent(m)) return false;
+    while (role) {
+        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, role);
+        if (!registration || !lir_iterator_closer(m, role)) return false;
+        role = registration->frontier;
+    }
+    return true;
+}
+
 static bool lir_task_scope_frontier(const XrLirModule *m, const XrLirFunctionData *f, uint32_t owner, uint32_t role) {
     if (!lir_cleanup_registration(m,owner,role)) return false;
     uint32_t registration = m->functions[role - 1].cleanup_registration;
@@ -93,6 +129,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return owner && owner->op == XR_LIR_GO;
     }
     case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
+    case XR_LIR_ITERATOR_CLOSE:
+        return lir_iterator_closer(m, (uint32_t)(f - m->functions) + 1) && lir_iterator_close_silent(m);
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */
         return true;
@@ -221,7 +259,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 /* Inspect other function bodies after their SSA and operands have been validated. */
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
-                !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call)) return false;
+                !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
+                !lir_transparent_frontier(m, owner, *frontier)) return false;
             continue;
         }
         if (phase == RETIREMENT || call->callee != *frontier) return false;
@@ -1143,7 +1182,8 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
         bool masked = f->cleanup_owner != 0;
         if (!masked && !f->has_cleanups) continue;
         for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
-            if (!masked && !lir_cleanup_frontier(f, b + 1)) continue;
+            if (!masked && (!lir_cleanup_frontier(f, b + 1) ||
+                lir_transparent_frontier(m, n + 1, lir_cleanup_frontier(f, b + 1)))) continue;
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                 const XrLirInstructionView *op = &block->instructions[i].view;

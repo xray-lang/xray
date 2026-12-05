@@ -119,7 +119,14 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_ERROR,
     /* The exact fieldless error a TaskResult Error field holds erased. */
     XR_RBC_VALUE_TASK_ERROR_EXACT,
-    XR_RBC_VALUE_SCOPE_ERROR
+    XR_RBC_VALUE_SCOPE_ERROR,
+    /* GENERATOR_NEW constructs result's Iterator over the generator body in
+     * index, called with the scalar arguments first/count. GENERATOR_YIELD
+     * parks the running body after handing out source's element; result,
+     * its closing flag, reads zero when the body resumes. The pulls borrow
+     * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
+    XR_RBC_VALUE_GENERATOR_NEW, XR_RBC_VALUE_GENERATOR_YIELD,
+    XR_RBC_VALUE_ITERATOR_HAS_NEXT, XR_RBC_VALUE_ITERATOR_NEXT, XR_RBC_VALUE_ITERATOR_CLOSE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

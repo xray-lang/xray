@@ -71,7 +71,7 @@ typedef struct LirC {
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates;
-    bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays;
+    bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
     bool root_pinned;
@@ -253,10 +253,13 @@ static void c_format(LirC *c, const char *format, ...) {
     c_bytes(c, buffer, (size_t) length);
 }
 static bool c_managed_leaf(XrLirType type) {
-    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64;
+    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
+        type == XR_LIR_SET_I64;
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
+    if (xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+        xr_lir_iterator_handle(type)) return "XrtManagedHeader *";
     if (xr_lir_task_handle(type)) return "XrtTaskHandle";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
@@ -932,6 +935,21 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
+        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_CLOSE:
+            /* A generator body is a step function its Iterator drives; each
+             * yield is a continuation boundary of that body. */
+            c->runtime = c->iterators = true;
+            if (v->op == XR_LIR_GENERATOR_NEW) {
+                c_visit(c, v->callee);
+                c->seen[v->callee - 1] |= LIR_C_STEP_WORKER;
+            }
+            if (v->op == XR_LIR_GENERATOR_YIELD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "iterator source map overflow");
+                else ++c->location_count;
+            }
+            break;
         case XR_LIR_CALL: case XR_LIR_INVOKE:
             c_visit(c, v->callee);
             if (c_runtime_call(c, v) && c_located(&v->source)) {
@@ -1131,7 +1149,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !c_generator_point(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -1978,6 +1996,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
+    if (c_generator_point(v->op)) { c_generator_instruction(c, v); return; }
     if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
@@ -2487,12 +2506,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
+    if (c->iterators) c_text(c, "#include \"xray_native_iterator.h\"\n");
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
     if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
-    else if (c->atomics || c->guarded_await) c_text(c, "#include \"xray_native_values.h\"\n");
+    else if (c->atomics || c->guarded_await || c->iterators) c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");

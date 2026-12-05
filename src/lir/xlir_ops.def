@@ -285,3 +285,14 @@ XR_LIR_OP(TASK_AWAIT_RAISE, "task_await_raise", 1)
 XR_LIR_OP(TASK_TIMEOUT_UNIT, "task_timeout_unit", 2)
 XR_LIR_OP(TASK_TIMEOUT_I64, "task_timeout_i64", 2)
 XR_LIR_OP(TASK_TIMEOUT_ERROR, "task_timeout_error", 2)
+/* A generator's Iterator owns the suspended producer. GENERATOR_NEW binds the
+ * callee generator body to its arguments without running it. GENERATOR_YIELD
+ * hands one element to the driver and parks the body; its I1 result is true
+ * when the body resumes only to close, which then leaves through its exit
+ * path. HAS_NEXT advances the producer until it yields or returns and keeps
+ * a yielded element until NEXT takes it. CLOSE abandons a parked producer. */
+XR_LIR_OP(GENERATOR_NEW, "generator_new", -1)
+XR_LIR_OP(GENERATOR_YIELD, "generator_yield", 1)
+XR_LIR_OP(ITERATOR_HAS_NEXT, "iterator_has_next", 1)
+XR_LIR_OP(ITERATOR_NEXT, "iterator_next", 1)
+XR_LIR_OP(ITERATOR_CLOSE, "iterator_close", 1)

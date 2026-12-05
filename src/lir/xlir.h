@@ -73,6 +73,8 @@ enum XrLirBuiltinType {
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
     XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
+    XR_LIR_ITERATOR_I64,
     XR_LIR_TYPE_COUNT
 };
 
@@ -82,6 +84,12 @@ static inline bool xr_lir_atomic_handle(XrLirType type) {
 static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
     if (type == XR_LIR_ATOMIC_F64) return XR_LIR_F64;
     return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
+}
+
+/* A generator binds at most this many scalar arguments in its Iterator. */
+#define XR_LIR_GENERATOR_ARGUMENTS 8u
+static inline bool xr_lir_iterator_handle(XrLirType type) {
+    return type == XR_LIR_ITERATOR_I64;
 }
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
@@ -276,6 +284,10 @@ typedef struct XrLirFunctionView {
     /* A package C function bound to the root thread, to its caller's
      * pinned thread, or that may block its thread. */
     bool package_main_only, package_pinned, package_blocks;
+    /* The element type of a generator body, or zero. A generator body runs
+     * only through its Iterator: GENERATOR_NEW binds its arguments and each
+     * pull resumes it until its next GENERATOR_YIELD or its return. */
+    XrLirType generator;
 } XrLirFunctionView;
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)

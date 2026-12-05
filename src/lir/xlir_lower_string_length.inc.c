@@ -26,33 +26,45 @@ static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32
     return root->op == XR_XIR_CELL_READ && root->type == XR_XIR_STRING && operands[0] == root->args[0];
 }
 
-static void lower_byte_length_uses(const Lower *c, const XrXirFunction *f, LowerByteLength *plan) {
+/* The values an XIR instruction reads: args[first], args[first + step], ...
+ * below count. A PHI reads every second entry of its incoming pairs. */
+typedef struct LowerXirReads {
+    const uint32_t *args;
+    uint32_t count, first, step;
+} LowerXirReads;
+
+static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     static const uint8_t arity[] = {0,
 #define XR_XIR_OP(name, stages, rule, operands, edges, terminal) operands,
 #include "../xir/xxir_ops.def"
 #undef XR_XIR_OP
     };
+    bool group = xr_xir_op_uses_operand_table(op->op);
+    LowerXirReads reads = {.args = group ? f->operands + op->args[0] : op->args,
+        .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
+    reads.step = reads.first + 1;
+    if (op->op == XR_XIR_RETURN) reads.count = f->result != XR_XIR_UNIT;
+    if (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE ||
+        op->op == XR_XIR_CELL_LOCAL_WRITE) {
+        XrXirType type = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, reads.args[0]);
+        reads.count = xr_xir_cell_payload_operands(c->source->types, type, op->op);
+    } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {
+        reads.count = 0;
+    } else if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE) {
+        const XrXirDeclarations *d = c->source->declarations;
+        reads.count = xr_xir_slot_payload_operands(d->slots, d->slot_count, op);
+    }
+    return reads;
+}
+
+static void lower_byte_length_uses(const Lower *c, const XrXirFunction *f, LowerByteLength *plan) {
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         const XrXirInstruction *op = &f->instructions[i];
         /* Cleanup entries retire owners. They never consume a readable view. */
         if (op->op == XR_XIR_VIEW_CLEANUP) continue;
-        bool group = xr_xir_op_uses_operand_table(op->op);
-        const uint32_t *args = group ? f->operands + op->args[0] : op->args;
-        uint32_t count = group ? op->args[1] : arity[op->op];
-        if (op->op == XR_XIR_RETURN) count = f->result != XR_XIR_UNIT;
-        if (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE ||
-            op->op == XR_XIR_CELL_LOCAL_WRITE) {
-            XrXirType type = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, args[0]);
-            count = xr_xir_cell_payload_operands(c->source->types, type, op->op);
-        } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {
-            count = 0;
-        } else if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE) {
-            const XrXirDeclarations *d = c->source->declarations;
-            count = xr_xir_slot_payload_operands(d->slots, d->slot_count, op);
-        }
-        uint32_t first = op->op == XR_XIR_PHI ? 1u : 0u, step = first + 1;
-        for (uint32_t p = first; p < count; p += step) {
-            uint32_t value = args[p];
+        LowerXirReads reads = lower_xir_reads(c, f, op);
+        for (uint32_t p = reads.first; p < reads.count; p += reads.step) {
+            uint32_t value = reads.args[p];
             if (value >= f->parameter_count && value - f->parameter_count < f->instruction_count) {
                 LowerByteLength *used = &plan[value - f->parameter_count];
                 if (used->uses < 2) ++used->uses;

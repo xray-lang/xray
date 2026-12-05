@@ -1,0 +1,11 @@
+// A generator body that registers cleanup is outside this slice.
+fn guarded(n: i64) -> Iterator<i64> {
+    defer {
+        print("closed")
+    }
+    yield n
+}
+
+for (x in guarded(1)) {
+    print(x)
+}

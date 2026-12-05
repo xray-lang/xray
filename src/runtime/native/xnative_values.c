@@ -10,6 +10,7 @@
  *   Publish each context owner before the next fallible operation. The enclosing
  *   execution drains the same storage on normal return and longjmp recovery.
  */
+#include "base/xmax_align.h"
 #include "xnative_task.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
@@ -68,6 +69,7 @@ struct XrtNativeValues {
     XrtBackingTypes backings;
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
+    XrtManagedOps *iterator_ops;
     XrtValuePlan *channel_i64, *channel_string;
     /* Runners share these caches: entries are published whole, never removed
      * before retirement. */
@@ -1530,6 +1532,7 @@ XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, si
 
 #include "xnative_values_atomic.inc.c"
 #include "xnative_values_channel.inc.c"
+#include "xnative_values_iterator.inc.c"
 
 /* Every MULTI runner reads the execution's value root. Its fixed descriptor
  * families are built here, before the first runner starts, and nothing
@@ -1543,6 +1546,7 @@ XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *owner) {
     if (status == XRT_MANAGED_OK) status = native_values_channel(owner, false, &channels, &element);
     if (status == XRT_MANAGED_OK) status = native_values_channel(owner, true, &string_channels, &string_element);
     if (status == XRT_MANAGED_OK) status = native_atomic_cell_ops(owner->managed);
+    if (status == XRT_MANAGED_OK) status = native_iterator_ops(owner->managed);
     return status;
 }
 
@@ -1587,6 +1591,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_channel_types_drop(&values->channels);
     xrt_managed_ops_drop(values->atomic_cell_ops);
     values->atomic_cell_ops = NULL;
+    xrt_managed_ops_drop(values->iterator_ops);
+    values->iterator_ops = NULL;
     xrt_value_plan_drop(values->channel_i64);
     values->channel_i64 = NULL;
     xrt_value_plan_drop(values->channel_string);
