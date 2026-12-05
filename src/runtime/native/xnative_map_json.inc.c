@@ -6,6 +6,17 @@ typedef struct MapJsonBoxInput {
     uint64_t bytes[2];
 } MapJsonBoxInput;
 
+/* The JSON image fixes the tag at byte zero and the one-word payload at
+ * the second word. A cold resolver may need to pin the value first. */
+static bool map_json_scalar_has_string(const uint64_t bytes[2]) {
+    return ((const uint8_t *)bytes)[0] == XR_XIR_JSON_STRING_ARM;
+}
+static XrtManagedHeader *map_json_scalar_string(const uint64_t bytes[2]) {
+    XrtManagedHeader *string = NULL;
+    if (map_json_scalar_has_string(bytes)) memcpy(&string, bytes + 1, sizeof(string));
+    return string;
+}
+
 static void map_json_box_drop(XrtManagedHeader *box, void *plan) {
     xrt_value_drop(plan, box + 1);
 }
@@ -51,12 +62,13 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
 }
 
 static XrtManagedStatus map_json_box_initialize(XrtManagedHeader *pending, void *context) {
-    const MapJsonBoxInput *input = context;
-    return xrt_value_copy_empty(input->plan, input->bytes, pending + 1);
+    MapJsonBoxInput *input = context;
+    return xrt_value_move_empty(input->plan, input->bytes, pending + 1);
 }
 
 static void map_json_box_finish(void *context) {
-    (void)context;
+    MapJsonBoxInput *input = context;
+    xrt_value_drop(input->plan, input->bytes);
 }
 
 static const XrtRuntimeTypeSpec *map_json_box_input(XrtManagedOps *ops, const void *bytes,
@@ -82,25 +94,41 @@ static const XrtRuntimeTypeSpec *map_json_box_input(XrtManagedOps *ops, const vo
     return spec;
 }
 
+/* Take the value owner before a provider can retire its original Root. */
+static const XrtRuntimeTypeSpec *map_json_box_prepare(XrtManagedOps *ops, const void *bytes,
+    MapJsonBoxInput *input, XrtManagedStatus *status) {
+    MapJsonBoxInput borrowed;
+    const XrtRuntimeTypeSpec *spec = map_json_box_input(ops, bytes, &borrowed);
+    if (!spec) { *status = XRT_MANAGED_ARGUMENT; return NULL; }
+    *input = (MapJsonBoxInput){.plan=borrowed.plan};
+    *status = xrt_value_copy_empty(borrowed.plan, borrowed.bytes, input->bytes);
+    return *status == XRT_MANAGED_OK ? spec : NULL;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_map_json_box_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *bytes) {
     MapJsonBoxInput input;
-    const XrtRuntimeTypeSpec *spec = map_json_box_input(ops, bytes, &input);
-    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status;
+    const XrtRuntimeTypeSpec *spec = map_json_box_prepare(ops, bytes, &input, &status);
+    if (!spec) return status;
     const XrtManagedSlotConstruction construction = {map_json_box_initialize, map_json_box_finish, &input};
-    return xrt_managed_slot_construct(frame, slot, ops, spec->fixed_size, &construction);
+    status = xrt_managed_slot_construct(frame, slot, ops, spec->fixed_size, &construction);
+    map_json_box_finish(&input);
+    return status;
 }
 
 /* The pending Map's slot already holds the Root's construction guard. */
 static XrtManagedStatus map_json_box_owned(XrtManagedOps *ops, const void *bytes, XrtManagedHeader **empty) {
     MapJsonBoxInput input;
-    const XrtRuntimeTypeSpec *spec = map_json_box_input(ops, bytes, &input);
-    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status;
+    const XrtRuntimeTypeSpec *spec = map_json_box_prepare(ops, bytes, &input, &status);
+    if (!spec) return status;
     XrtManagedPending pending = {0};
-    XrtManagedStatus status = xrt_managed_prepare(ops, spec->fixed_size, &pending);
+    status = xrt_managed_prepare(ops, spec->fixed_size, &pending);
     if (status == XRT_MANAGED_OK) status = map_json_box_initialize(pending.value, &input);
     if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
     xrt_managed_abort(&pending);
+    map_json_box_finish(&input);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_json_get(const XrtMapBacking *map, const XrtValuePlan *plan,

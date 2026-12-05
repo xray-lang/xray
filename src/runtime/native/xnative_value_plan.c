@@ -757,13 +757,17 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
     return tag < member->sum.variant_count;
 }
 
-/* Only a sealed, owner-free JSON scalar plan reaches this boundary. */
+static bool json_scalar_value_valid(const XrtValuePlanSpec *type, const unsigned char *bytes) {
+    uint32_t tag = xrt_value_sum_tag(type, bytes);
+    if (tag >= type->sum.variant_count) return false;
+    if (tag == XR_XIR_JSON_BOOL_ARM) return bytes[type->sum.payload_offset] <= 1;
+    if (tag == XR_XIR_JSON_STRING_ARM)
+        return xrt_backing_string_matches(payload_child(bytes, type->sum.payload_offset));
+    return true;
+}
+
 static bool class_sum_value_valid(const XrtValuePlanSpec *type, const unsigned char *bytes) {
-    if (type->json_scalar) {
-        uint8_t tag = bytes[type->sum.tag_offset];
-        return tag < type->sum.variant_count &&
-            (tag != XR_XIR_JSON_BOOL_ARM || bytes[type->sum.payload_offset] <= 1);
-    }
+    if (type->json_scalar) return json_scalar_value_valid(type, bytes);
     return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
 }
 
@@ -1046,19 +1050,21 @@ XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsign
 }
 /* Plan validation caps dynamic nesting at XRT_VALUE_OWNER_DEPTH_LIMIT, which
  * bounds both recursions below. */
-static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload) {
+static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload, bool live) {
     const XrtValuePlanSpec *view = &plan->view;
+    if (live && view->json_scalar) return json_scalar_value_valid(view, payload);
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
         uint8_t present = payload[view->nullable.tag_offset];
-        return !present || (present == 1 && owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset));
+        return !present || (present == 1 &&
+            owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset, live));
     }
     uint32_t tag = xrt_value_sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
-        if (!owner_tags_valid(field->type, payload + field->offset)) return false;
+        if (!owner_tags_valid(field->type, payload + field->offset, live)) return false;
     }
     return true;
 }
@@ -1086,7 +1092,7 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
 XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, void *payload,
     XrtValueOwnerVisit visit, void *context) {
     if (!payload_valid(plan, payload) || !visit) return XRT_MANAGED_ARGUMENT;
-    if (!owner_tags_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    if (!owner_tags_valid(plan, payload, false)) return XRT_MANAGED_ARGUMENT;
     owner_walk(plan, payload, visit, context);
     return XRT_MANAGED_OK;
 }
@@ -1102,16 +1108,17 @@ static bool managed_owner_traverse(void *context, XrtManagedHeader **owner) {
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *plan, void *payload,
     XrtManagedOwnerVisitor visit, void *context) {
-    if (!visit) return XRT_MANAGED_ARGUMENT;
+    if (!visit || !payload_valid(plan, payload) || !owner_tags_valid(plan, payload, true))
+        return XRT_MANAGED_ARGUMENT;
     ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
-    XrtManagedStatus status = xrt_value_owners_visit(plan, payload, managed_owner_traverse, &walk);
-    return status == XRT_MANAGED_OK ? walk.status : status;
+    owner_walk(plan, payload, managed_owner_traverse, &walk);
+    return walk.status;
 }
 static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
     return xrt_managed_publication_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;
 }
 static bool publication_payload_valid(const XrtValuePlan *plan, const void *payload) {
-    return payload_valid(plan, payload) && owner_tags_valid(plan, payload) &&
+    return payload_valid(plan, payload) && owner_tags_valid(plan, payload, true) &&
         (!plan->checked_leaf_owners || aggregate_owners_match(plan, payload, false));
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *plan, const void *payload,
@@ -1187,7 +1194,7 @@ static bool owner_retire(void *context, XrtManagedHeader **owner) {
 /* A dynamic payload is empty when the walk finds no owner; an out-of-range
  * tag makes it not empty. */
 static bool dynamic_empty(const XrtValuePlan *plan, void *payload) {
-    return owner_tags_valid(plan, payload) && owner_walk(plan, payload, owner_found, NULL);
+    return owner_tags_valid(plan, payload, false) && owner_walk(plan, payload, owner_found, NULL);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_zero(const XrtValuePlan *plan, void *payload) {
     if (!payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
@@ -1201,7 +1208,8 @@ static bool transfer_valid(const XrtValuePlan *plan, const void *source, void *e
     if (!payload_valid(plan, source) || !payload_valid(plan, empty)) return false;
     uintptr_t left = (uintptr_t)source, right = (uintptr_t)empty;
     if (plan->view.size && (left < right ? right - left : left - right) < plan->view.size) return false;
-    if (plan->view.dynamic_owners) return owner_tags_valid(plan, source) && dynamic_empty(plan, empty);
+    if (plan->view.dynamic_owners) return owner_tags_valid(plan, source, true) && dynamic_empty(plan, empty);
+    if (plan->view.json_scalar) return json_scalar_value_valid(&plan->view, source);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
     return !plan->checked_leaf_owners || aggregate_owners_match(plan, source, false);
@@ -1247,7 +1255,7 @@ XR_FUNCDEF void xrt_value_home_drop(const void *plan, void *home) {
 XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
     XR_CHECK(payload_valid(plan, payload), "inline retirement borrows a live plan and matching payload");
     if (plan->view.dynamic_owners) {
-        XR_CHECK(owner_tags_valid(plan, payload), "a live dynamic value selects real variants");
+        XR_CHECK(owner_tags_valid(plan, payload, false), "a live dynamic value selects real variants");
         owner_walk(plan, payload, owner_retire, NULL);
         XR_CHECK(xrt_value_zero(plan, payload) == XRT_MANAGED_OK, "retired inline values have no hidden owners");
         return;
