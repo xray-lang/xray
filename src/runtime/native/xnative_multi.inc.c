@@ -42,6 +42,11 @@ enum { MULTI_SLOT_RUNS = 64 };
  * pausing between looks up to the backoff: every look reads other
  * runners' queue lines, and a producer pays for each reader. */
 enum { MULTI_SPIN_NS = 50000, MULTI_SPIN_BACKOFF_NS = 2000 };
+/* A thief whose last theft took fewer than the batch waits this long before
+ * it looks again, so that a producer's queue fills between looks: each look
+ * costs the producer the cache lines it reads, and a fuller queue gives the
+ * next look more to take. */
+enum { MULTI_STEAL_BATCH = 8, MULTI_STEAL_PACE_NS = 2000 };
 /* A thief leaves another runner's slot alone this long, so that a runner
  * about to block can still run the task it just woke. Go waits 3 us; a
  * channel element costs about three times as much here, and a runner that
@@ -103,9 +108,10 @@ typedef struct XrtMultiWorker {
     struct XrtMultiWorker *idle_next;
     xr_cond_t wake;
     bool idle, woken;
-    /* Only this runner's thread uses these. */
+    /* Only this runner's thread uses these. stole counts the tasks its last
+     * theft took, 0 once a search found nothing. */
     bool spinning, entry;
-    uint32_t turn, seed;
+    uint32_t turn, seed, stole;
     /* A worker's own frame chain and host query slot; the entry thread
      * uses the root's. */
     XrtManagedRoot *frames;
@@ -1160,6 +1166,7 @@ static XrtTask *multi_steal(XrtScheduler *s, XrtMultiWorker *self) {
             if (!n) continue;
             for (uint32_t k = 1; k < n; ++k)
                 XR_CHECK(queue_push(own, batch[k]), "a thief steals only into its empty ring");
+            self->stole = n;
             return batch[0];
         }
     }
@@ -1215,11 +1222,13 @@ static XrtTask *multi_find(XrtScheduler *s, XrtMultiWorker *self) {
         self->spinning = true;
         atomic_fetch_add_explicit(&m->spinning, 1u, memory_order_seq_cst);
     }
+    if (self->stole && self->stole < MULTI_STEAL_BATCH) multi_pause_ns(MULTI_STEAL_PACE_NS);
     uint64_t start = 0, pause = 100;
     for (;;) {
         if ((t = multi_steal(s, self))) return multi_found(s, self, t);
         if (atomic_load_explicit(&m->shared, memory_order_acquire) && (t = multi_shared_turn(s, own)))
             return multi_found(s, self, t);
+        self->stole = 0;
         if (multi_stop_looking(m, self) || !multi_claimable(s)) return NULL;
         uint64_t now = xr_time_monotonic_ns();
         if (!start) start = now;
