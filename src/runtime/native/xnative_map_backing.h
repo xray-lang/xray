@@ -18,6 +18,7 @@
 #include "xray_native_map.h"
 
 typedef struct XrtValuePlan XrtValuePlan;
+typedef struct XrtBoundJsonMap XrtBoundJsonMap;
 
 /* Keys are admitted live String borrows. Equal bytes replace the value while
  * preserving the first stored key and its insertion position. Hashing uses the
@@ -95,12 +96,23 @@ XR_FUNC bool xrt_map_json_plan_retain(void *);
 XR_FUNC void xrt_map_json_plan_drop(void *);
 XR_FUNC XrtManagedStatus xrt_map_json_value_ops(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC const XrtValuePlan *xrt_map_json_ops_plan(const XrtManagedOps *);
+XR_FUNC const XrtValuePlan *xrt_map_json_value_plan(const XrtManagedHeader *);
 XR_FUNC bool xrt_map_json_value_matches(const XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_map_json_box_create(XrtManagedFrame *, size_t, XrtManagedOps *, const void *);
 XR_FUNC XrtManagedStatus xrt_map_json_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapLiteral *, const XrtMapJsonLiteralInput *, XrtMapLiteralDuplicate *);
-/* A successful miss sets found=false without changing the payload. The
+
+typedef XrtManagedStatus (*XrtMapJsonResolve)(void *, XrtBoundJsonMap *);
+XR_FUNC void xrt_map_json_literal_values_publish(XrtManagedFrame *, size_t, const XrtMapLiteral *,
+    const XrtMapJsonValueInput *, XrtMapJsonResolve, void *, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_map_json_literal_values_retain(const XrtMapLiteral *,
+    const XrtMapJsonValueInput *, const XrtBoundJsonMap *);
+XR_FUNC void xrt_map_json_literal_values_drop(const XrtMapLiteral *,
+    const XrtMapJsonValueInput *, const XrtBoundJsonMap *);
+XR_FUNC XrtManagedStatus xrt_map_json_literal_values_create(XrtManagedFrame *, size_t,
+    const XrtBoundJsonMap *, const XrtMapLiteral *, const XrtMapJsonValueInput *, XrtMapLiteralDuplicate *);
+/* Passing a null output tests presence. A miss does not write the payload. The
  * receiver and key are synchronous, live borrows. */
 XR_FUNC XrtManagedStatus xrt_map_json_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *found);

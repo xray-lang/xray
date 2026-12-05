@@ -41,7 +41,8 @@ static bool rbc_callable_payloadless_sum_signature(const XrtValueImageType *row)
 static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_t type) {
     return rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
-            (rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
+            (xrt_value_image_json_scalar_map_shape(image,type-1) ||
+             rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
              xrt_value_image_json_scalar_shape(image, type - 1)));
 }
 
@@ -358,7 +359,7 @@ static uint32_t rbc_formal_value_type(const XrRbcValueCode *code, uint32_t param
 
 static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) {
     XrtValueKind kind = rbc_image_value_kind(image, type);
-    return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS ||
+    return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
 }
 

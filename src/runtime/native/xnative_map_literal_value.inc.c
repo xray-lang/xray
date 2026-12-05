@@ -157,3 +157,88 @@ XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *call, uint3
         (const XrtMapBacking *)call->map, call->key);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
+
+static XrtManagedStatus native_json_map_binding(struct XrtNativeValues *values,
+    const XrtValueImage *image, uint32_t type, bool cold, XrtBoundJsonMap *binding) {
+    if (!values || !image) return XRT_MANAGED_ARGUMENT;
+    if (values->state && values->state_image == image)
+        return xrt_module_state_json_map(values->state, type, binding);
+    XrtManagedLease code = {0};
+    const XrtValueImagePlans *plans = NULL;
+    if (cold) {
+        XrtManagedStatus status = native_image_plans(values,image,code,&plans);
+        if (status != XRT_MANAGED_OK) return status;
+    } else {
+        NativeEnvironmentImage *ready = find_environment_image(
+            atomic_load_explicit(&values->images,memory_order_acquire),image,code);
+        if (!ready) return XRT_MANAGED_ARGUMENT;
+        plans = ready->plans;
+    }
+    return xrt_value_image_json_map(plans,type,binding);
+}
+
+XR_FUNCDEF void xrt_map_json_literal_values_publish(XrtManagedFrame *frame, size_t slot,
+    const XrtMapLiteral *literal, const XrtMapJsonValueInput *inputs, XrtMapJsonResolve resolve,
+    void *context, uint32_t source) {
+    XrtValueRoot *owner = xrt_value_root_current(source);
+    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
+    if (!root || xrt_managed_frame_root(frame) != root)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    /* Metadata allocation can run provider callbacks before exact plan
+     * identity is known. Pin the incoming String keys and spread owners
+     * first; the constructor checks their exact plans before publication. */
+    status = xrt_map_json_literal_values_retain(literal, inputs, NULL);
+    bool held = status == XRT_MANAGED_OK;
+    XrtBoundJsonMap binding = {0};
+    if (held) status = resolve ? resolve(context,&binding) : XRT_MANAGED_ARGUMENT;
+    const XrtBackingTypes *types = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
+    xrt_managed_domain_leave(guard);
+
+    XrtMapLiteralDuplicate duplicate = {0};
+    if (status == XRT_MANAGED_OK)
+        status = xrt_map_json_literal_values_create(frame, slot, &binding, literal, inputs, &duplicate);
+    XrtManagedHeader *message = NULL;
+    if (status == XRT_MANAGED_DUPLICATE_KEY)
+        status = map_literal_message_create(frame, types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+    if (held) {
+        XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK, "literal input pins retire in the receiving Root");
+        xrt_map_json_literal_values_drop(literal, inputs, NULL);
+        xrt_managed_domain_leave(guard);
+    }
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (message) xrt_message_panic_take(&message, 434, source);
+}
+
+typedef struct NativeJsonMapResolve {
+    const XrtValueImage *image;
+    uint32_t type;
+} NativeJsonMapResolve;
+static XrtManagedStatus native_json_map_resolve(void *context, XrtBoundJsonMap *binding) {
+    const NativeJsonMapResolve *call = context;
+    XrtValueRoot *owner = xrt_value_root_active();
+    return native_json_map_binding(owner ? owner->managed : NULL,call->image,call->type,true,binding);
+}
+
+XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const XrtMapLiteral *literal,
+    const XrtMapJsonValueInput *inputs, uint32_t source) {
+    NativeJsonMapResolve call = {image,type};
+    xrt_map_json_literal_values_publish(frame,slot,literal,inputs,native_json_map_resolve,&call,source);
+}
+
+XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *map, const XrtStringBacking *key, void *value, uint32_t source) {
+    XrtBoundJsonMap binding = {0};
+    XrtValueRoot *owner = xrt_value_root_active();
+    XrtManagedStatus status = native_json_map_binding(owner ? owner->managed : NULL,image,type,false,&binding);
+    bool found = false;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_map_json_get((const XrtMapBacking *)map, binding.element, key, value, &found);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return found;
+}

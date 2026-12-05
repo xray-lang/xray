@@ -287,6 +287,12 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
+    if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP) {
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            !xr_lir_json_scalar_type(m, shape.element)) return false;
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
     if (shape.kind == XR_LIR_TYPE_CALLABLE) {
         *output = (XrLirTypeLayout){0, 1, 0, true};
         return true;
@@ -886,12 +892,18 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     if (!data || data->class_payload_only) return false;
     return data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_CLASS ||
+        data->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
         ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE ||
             data->shape.kind == XR_LIR_TYPE_SUM) && data->layout.managed);
 }
 
+XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_JSON_SCALAR_MAP, element, 0}, NULL, 0, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
-    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
+    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
         type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
 }
 

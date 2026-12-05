@@ -27,7 +27,7 @@ static bool lower_map_literals(Lower *c) {
 }
 static bool lower_map_read(LowerFunction *f, uint32_t block, XrLirValue receiver, XrLirValue *output) {
     XrLirType type = lower_value_type(f, receiver);
-    if (xr_lir_map_element(type)) { *output = receiver; return true; }
+    if (xr_lir_map_value_type(f->owner->module, type)) { *output = receiver; return true; }
     XrLirCellType cell;
     bool captured = xr_lir_cell_type_view(f->owner->module, type, &cell) == XR_LIR_OK &&
         cell.payload == XR_LIR_MAP_STRING_I64;
@@ -46,7 +46,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     if(op->op==XR_XIR_MAP_LITERAL) {
         *handled=true;
         XrLirType type = lower_type(c, op->type);
-        if (!xr_lir_map_element(type)) return lower_unsupported(c, "Map literal requires an admitted physical family");
+        if (!xr_lir_map_value_type(f->owner->module, type)) return lower_unsupported(c, "Map literal requires an admitted physical family");
         XrLirValue *args=lower_alloc(c,op->args[1],sizeof(*args));
         if(op->args[1] && !args)return false;
         bool good=true;
@@ -58,7 +58,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     }
     if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f->source, op->args[0]) : op->type;
-        if (!xr_lir_map_element(lower_type(c, type))) return true;
+        if (!xr_lir_map_value_type(c->module, lower_type(c, type))) return true;
         *handled = true;
         if (op->op == XR_XIR_CELL_PLACE) {
             if (f->array_places && f->array_places[result] != UINT32_MAX) return true;
@@ -106,7 +106,9 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
     XrXirType type = construct ? op->type : xr_xir_operand_type(f->source, source);
     XrLirType family = lower_type(c, type);
-    if (!xr_lir_map_element(family) ||
+    bool json = xr_lir_json_map_element(c->module, family) != XR_LIR_TYPE_INVALID;
+    if (!xr_lir_map_value_type(c->module, family) ||
+        (json && (operation > XR_LIR_MAP_OP_CONTAINS || (construct && count))) ||
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET && operation != XR_LIR_MAP_OP_LEN))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
@@ -128,7 +130,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     }
     uint32_t intrinsic = 0;
     if (good) good = lower_build(c, xr_lir_map_operation(c->module, operation,
-        construct ? XR_LIR_TYPE_INVALID : lower_value_type(f, args[0]), &intrinsic));
+        construct ? family : lower_value_type(f, args[0]), &intrinsic));
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, op->type),
         .intrinsic=intrinsic, .operands=args, .operand_count=count, .source=lower_source(c)};
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT ?

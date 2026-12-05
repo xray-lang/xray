@@ -341,7 +341,8 @@ def main() -> None:
         json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
                      "public_inspection", "partial_global", "comptime_inspection", "nullable_layers",
-                     "scalar_array", "scalar_callable", "class_field", "class_field_inherited"):
+                     "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
+                     "map_reads", "map_state_and_call"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -374,6 +375,19 @@ def main() -> None:
         assert vm.stdout == native.stdout == b"", (name, vm.stdout, native.stdout)
         assert vm.stderr == native.stderr, (name, vm.stderr, native.stderr)
         assert vm.stderr.startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), (name, vm.stderr)
+
+        for stem, expected, diagnostic in (
+            ("map_missing_index", b"true\n", b"[Uncaught Panic] E0431:"),
+            ("map_duplicate", b"", b'[Uncaught Panic] E0434: duplicate key "port" in Map literal'),
+        ):
+            name = "json-" + stem
+            source = json_fixtures / (stem + ".xr")
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            vm = run(name + "-vm", [binary, "run", source], 1)
+            run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+            native = run(name + "-native", [executable], 1)
+            assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
+            assert vm.stderr == native.stderr and vm.stderr.startswith(diagnostic), (name, vm.stderr, native.stderr)
 
         exported = work / "comptime_json_value_export.xr"
         exported.write_text("const value = comptime JSON.value(1)\nprint(JSON.kindOf(value))\n", encoding="utf-8")

@@ -129,10 +129,13 @@ XR_FUNCDEF const XrtValuePlan *xrt_map_json_ops_plan(const XrtManagedOps *ops) {
         !map_json_tail(spec)) return NULL;
     return spec->code.context;
 }
-XR_FUNCDEF bool xrt_map_json_value_matches(const XrtManagedHeader *owner, const XrtValuePlan *value) {
+XR_FUNCDEF const XrtValuePlan *xrt_map_json_value_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return value && xrt_managed_producer_borrow(owner, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
-        XRT_MANAGED_OK && map_json_tail(spec) && spec->code.context == value;
+    return xrt_managed_producer_borrow(owner,xrt_map_json_plan_retain,xrt_map_json_plan_drop,&spec) ==
+        XRT_MANAGED_OK && map_json_tail(spec) ? spec->code.context : NULL;
+}
+XR_FUNCDEF bool xrt_map_json_value_matches(const XrtManagedHeader *owner, const XrtValuePlan *value) {
+    return value && xrt_map_json_value_plan(owner) == value;
 }
 
 XR_FUNCDEF void xrt_backing_types_drop(XrtBackingTypes *types) {

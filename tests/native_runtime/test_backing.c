@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_array_ops.h"
 #include "os/os_random.h"
 #include "runtime/native/xnative_map_backing.h"
+#include "runtime/native/xnative_value_image.h"
 #include "base/xhash.h"
 #include "base/xmalloc.h"
 #include <limits.h>

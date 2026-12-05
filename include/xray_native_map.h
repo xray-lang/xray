@@ -14,6 +14,7 @@
 #define XRAY_NATIVE_MAP_H
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
+#include "xray_native_value_image.h"
 #include <string.h>
 
 typedef enum XrtMapUpdateKind {
@@ -54,6 +55,13 @@ typedef struct XrtMapStringLiteralInput {
     XrtMapLiteralSource source;
     XrtStringBacking *value;
 } XrtMapStringLiteralInput;
+/* The emitting backend snapshots each complete scalar Sum before calling
+ * the allocator. Inputs and their opaque key/spread borrows stay live and
+ * unchanged until the synchronous construction returns. */
+typedef struct XrtMapJsonValueInput {
+    XrtMapLiteralSource source;
+    uint64_t value[2];
+} XrtMapJsonValueInput;
 typedef struct XrtMapLiteralDuplicate { size_t first, second; } XrtMapLiteralDuplicate;
 #ifndef __cplusplus
 struct XrtMapBackingRow {
@@ -95,6 +103,10 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *, size_t slot,
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *, size_t slot,
     const XrtMapLiteral *, const XrtMapStringLiteralInput *, uint32_t source_id);
+XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapJsonValueInput *, uint32_t source_id);
+XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
 typedef struct XrtNativeMapStringGet {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

@@ -36,8 +36,30 @@ static const LirMapSignature lir_map_signatures[LIR_MAP_CATALOG_COUNT] = {
     {XR_LIR_MAP_OP_GET, XR_LIR_STRING, {XR_LIR_MAP_STRING_STRING, XR_LIR_STRING}, 2},
     {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_STRING}, 1}
 };
+static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *entry) {
+    if (entry->operation == XR_LIR_MAP_OP_NEW)
+        return !entry->parameter_count && xr_lir_json_map_element(m,entry->result);
+    if (!entry->parameter_count) return false;
+    XrLirType element = xr_lir_json_map_element(m,entry->parameters[0]);
+    if (!element) return false;
+    if (entry->operation == XR_LIR_MAP_OP_LEN)
+        return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
+    if (entry->parameter_count != 2 || entry->parameters[1] != XR_LIR_STRING) return false;
+    switch (entry->operation) {
+    case XR_LIR_MAP_OP_CONTAINS: return entry->result == XR_LIR_I1;
+    case XR_LIR_MAP_OP_INDEX: return entry->result == element;
+    case XR_LIR_MAP_OP_GET: {
+        XrLirTypeView result;
+        return xr_lir_type_view(m,entry->result,&result) == XR_LIR_OK &&
+            result.kind == XR_LIR_TYPE_NULLABLE && result.element == element;
+    }
+    default: return false;
+    }
+}
+
 XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     if (!m || !entry || !entry->scalar_sync || (entry->parameter_count && !entry->parameters)) return false;
+    if (lir_json_map_intrinsic(m, entry)) return true;
     for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
         const LirMapSignature *shape = &lir_map_signatures[n];
         if (entry->operation != (uint32_t)shape->operation || entry->parameter_count != shape->count) continue;
@@ -57,10 +79,11 @@ XR_FUNC XrLirStatus xr_lir_map_operation(const XrLirModule *m, XrLirMapOperation
     XrLirType receiver, uint32_t *output) {
     if (!m || !output || m->failure != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
     *output = 0;
+    if (operation == XR_LIR_MAP_OP_NEW && !receiver) receiver = XR_LIR_MAP_STRING_I64;
     for (uint32_t n = 0; n < m->intrinsic_count; ++n) {
         const XrLirIntrinsic *entry = &m->intrinsics[n];
         if (entry->operation == (uint32_t)operation && xr_lir_map_intrinsic_valid(m, entry) &&
-            (operation == XR_LIR_MAP_OP_NEW || entry->parameters[0] == receiver)) {
+            (operation == XR_LIR_MAP_OP_NEW ? entry->result == receiver : entry->parameters[0] == receiver)) {
             *output = entry->id; return XR_LIR_OK;
         }
     }

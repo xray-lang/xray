@@ -97,6 +97,45 @@ static void json_map_literals_and_lifetimes(void) {
     BAD(xrt_array_backing_inline_create(source.frame, 11, maps, NULL, 0, 0));
     const XrtMapLiteralOrigin origins[] = {{0,1,1}, {0,1,7}, {0,1,13}, {0,1,18}};
     const XrtMapLiteral literal = {.items=origins, .count=4};
+    const XrtMapLiteral raw_literal = {.items=origins,.count=2};
+    XrtMapJsonValueInput raw[] = {{.source.key=port}, {.source.key=limit}};
+    memcpy(raw[0].value,&integer,sizeof(raw[0].value));
+    memcpy(raw[1].value,&null,sizeof(raw[1].value));
+    XrtMapLiteralDuplicate raw_duplicate = {93,95};
+    XrtBoundJsonMap raw_binding = {plan,maps,other_boxes};
+    BAD(xrt_map_json_literal_values_retain(&raw_literal,raw,&raw_binding));
+    BAD(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
+    raw_binding = (XrtBoundJsonMap){NULL,destination.types.map,boxes};
+    BAD(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
+
+    /* Use one billing provider so the failure counter covers the pending
+     * Map and each box, then compare both providers after rollback. */
+    XrtManagedOps *destination_boxes = NULL;
+    OK(xrt_map_json_box_bind(destination.billing,plan,&destination_boxes));
+    raw_binding = (XrtBoundJsonMap){plan,maps,destination_boxes};
+    XrtBillingStats raw_baseline = xrt_billing_owner_stats(destination.billing);
+    XrtBillingStats source_baseline = xrt_billing_owner_stats(source.billing);
+    for (size_t allowed = 0; allowed < 3; ++allowed) {
+        xrt_billing_owner_fail_after(destination.billing,allowed);
+        CHECK(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate) ==
+            XRT_MANAGED_OOM);
+        same_bill(destination.billing,raw_baseline);
+        same_bill(source.billing,source_baseline);
+    }
+    xrt_billing_owner_fail_after(destination.billing,SIZE_MAX);
+    CHECK(raw_duplicate.first == 93 && raw_duplicate.second == 95);
+    OK(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
+    MapJsonScalar raw_value = {0};
+    bool raw_found = false;
+    const XrtMapBacking *raw_map = (const XrtMapBacking *)borrow(&destination,2);
+    OK(xrt_map_json_get(raw_map,plan,port,&raw_value,&raw_found));
+    CHECK(raw_found && raw_value.tag == XR_XIR_JSON_I64_ARM && raw_value.payload.integer == INT64_MIN);
+    OK(xrt_map_json_get(raw_map,plan,limit,&raw_value,&raw_found));
+    CHECK(raw_found && raw_value.tag == XR_XIR_JSON_NULL_ARM);
+    OK(xrt_managed_slot_drop(destination.frame,2));
+    same_bill(destination.billing,raw_baseline);
+    same_bill(source.billing,source_baseline);
+    xrt_managed_ops_drop(destination_boxes);
     XrtMapJsonLiteralInput entries[] = {
         {.source.key=port, .value=integer_box},
         {.source.key=limit, .value=null_box},

@@ -1,0 +1,20 @@
+fn exercise() {
+    const seed: JSON.Object = {"port": JSON.value(42), "nil": null, "ready": false}
+    const object: Map<string, JSON.Value> = {...seed, "port": -9223372036854775808, "ratio": -0.0}
+    const empty = Map<string, JSON.Value>()
+    print(len(empty))
+    print(len(object))
+    print(seed["port"])
+    print(object["port"])
+    print(object["ready"])
+    print(object["ratio"])
+    print(JSON.isNull(object.get("nil")!))
+    print(object.get("missing") == null)
+    print(object.containsKey("ready"))
+    print(object.containsKey("missing"))
+
+    const bytes: Array<u8> = [112, 111, 114, 116]
+    const key = string.fromUtf8Lossy(bytes[:])
+    print(seed[key])
+}
+exercise()
