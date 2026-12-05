@@ -7,6 +7,7 @@
 #include "xxir_stringable_internal.h"
 #include "xxir_construction.h"
 #include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_library_governed.inc.c"
 
 static XrXirStatus xir_library_range_text_verify(const XrXirModule *module, uint32_t function);
@@ -168,6 +169,13 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_EQUAL:
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
         return true;
+    case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: {
+        if (module->linkage_kind != XR_XIR_LIBRARY) return false;
+        XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
+        if (!xr_xir_json_object_type(module->types, receiver)) return false;
+        return op->op == XR_XIR_MAP_INDEX ? op->type == XR_XIR_JSON_VALUE :
+            xr_xir_array_element(module->types, op->type) == XR_XIR_STRING;
+    }
     case XR_XIR_MAP_NEW: case XR_XIR_MAP_SET: case XR_XIR_MAP_GET:
     case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: {
         /* Common verification owns operand shape and writable roots.
