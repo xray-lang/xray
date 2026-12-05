@@ -430,15 +430,7 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     bool completed = source_plan_complete(ctx,argument,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
-    if (encode) {
-        XrHirConversion conversion;
-        SourceExpectedType carrier = {.present=true, .type=XR_XIR_JSON_VALUE};
-        const char *reason = NULL;
-        XrXirStatus status = source_conversion_check_bound(ctx, argument->syntax, value->type,
-            carrier, false, true, &conversion, &reason);
-        if (status != XR_XIR_OK) return source_fail(ctx, argument->syntax, status, reason);
-        if (!source_conversion_emit(ctx, &conversion, value)) return false;
-    }
+    if (encode && !source_json_encoding_operand(ctx, argument->syntax, value)) return false;
     XrHirBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
         (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;

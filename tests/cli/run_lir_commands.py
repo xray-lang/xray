@@ -405,6 +405,8 @@ def main() -> None:
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
+            (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),
+            (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

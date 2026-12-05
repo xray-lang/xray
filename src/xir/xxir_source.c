@@ -1363,6 +1363,7 @@ static bool source_instantiation(SourceContext *ctx, AstNode *node, XrXirDeclara
 #include "xxir_source_arguments.inc.c"
 #include "xxir_source_inference_result.inc.c"
 #include "xxir_source_tuple.inc.c"
+static bool source_json_encoding_operand(SourceContext *, AstNode *, SourceValue *);
 #include "xxir_source_call_plan.inc.c"
 #include "xxir_source_rest_arguments.inc.c"
 #include "xxir_source_direct_arguments.inc.c"
@@ -1649,6 +1650,7 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
         syntax ? "JSON.isValid requires its exported string validator" : "JSON inspection requires its exported declaration");
     return NULL;
 }
+#include "xxir_source_json_encoding.inc.c"
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (!source_json_value_arguments(ctx, node)) return false;
     const CallExprNode *call = &node->as.call_expr;
@@ -1661,12 +1663,7 @@ static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValu
     SourceValue input;
     if ((!parameter.present && !source_json_encoding_hint(ctx, argument, &parameter)) ||
         !source_plan_expression(ctx, argument, parameter, &input)) return false;
-    XrHirConversion conversion;
-    const SourceExpectedType result = {.present = true, .type = XR_XIR_JSON_VALUE};
-    const char *reason = NULL;
-    XrXirStatus status = source_conversion_check_bound(ctx, argument, input.type, result, false, true, &conversion, &reason);
-    if (status != XR_XIR_OK) return source_fail(ctx, argument, status, reason);
-    if (!source_conversion_emit(ctx, &conversion, &input)) return false;
+    if (!source_json_encoding_operand(ctx, argument, &input)) return false;
     *value = input;
     return true;
 }

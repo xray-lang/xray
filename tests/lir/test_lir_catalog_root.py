@@ -481,16 +481,24 @@ def run_cold_json_encoding(args, work):
         (root / name).rename(case / f"removed-{name}")
     require(all(not (root / name).exists() for name in owners), root)
 
-    # The actual public call resolves the writer and its dependencies from the
-    # relocated Checked package. The isolated stdlib now contains only the caller.
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.xr"
-    consumer = root / "json" / "materialize.xr"
-    consumer.parent.mkdir()
-    shutil.copyfile(fixture, consumer)
-    expected = fixture.with_suffix(".out").read_bytes()
-    run_cold_pair(args, work / "public-json-encode-cold", "cold-encode", root,
-                  packet, digest, consumer, expected, env=env)
-    require([path for path in root.rglob("*.xr")] == [consumer], root)
+    # Both public calls resolve the writer and its dependencies from the
+    # relocated Checked package. Only the calling sources are present.
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    namespace = root / "json"
+    namespace.mkdir()
+    consumers = []
+    for fixture_stem, evidence_name in (
+        ("public_dynamic_stringify", "public-json-encode-cold"),
+        ("public_record_stringify", "public-json-record-encode-cold"),
+    ):
+        fixture = fixtures / f"{fixture_stem}.xr"
+        consumer = namespace / fixture.name
+        shutil.copyfile(fixture, consumer)
+        consumers.append(consumer)
+        expected = fixture.with_suffix(".out").read_bytes()
+        run_cold_pair(args, work / evidence_name, "cold-encode", root,
+                      packet, digest, consumer, expected, env=env)
+    require(set(root.rglob("*.xr")) == set(consumers), root)
 
 
 def main():
@@ -533,6 +541,7 @@ def main():
     run_cold_json_encoding(args, work)
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
+    run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 
