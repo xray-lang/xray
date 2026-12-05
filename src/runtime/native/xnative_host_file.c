@@ -43,8 +43,17 @@ static bool host_file_storage(XrtBoundClass binding) {
         spec.kind == XRT_VALUE_CLASS && spec.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE;
 }
 
+/* A wait for a peer, such as a read from an empty pipe or the open of a FIFO
+ * nobody writes, may never end: the processor goes to other tasks at once
+ * instead of after the monitor's period. */
+static void host_file_begin(void *context, XrOsBlockingWait wait) {
+    XrtBlockingCall *call = context;
+    call->policy = wait == XR_OS_WAIT_PEER ? XRT_BLOCKING_EAGER : XRT_BLOCKING_MAY;
+    xrt_blocking_enter(call);
+}
+
 static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
-    return (XrOsBlockingObserver){.context=call,.begin=xrt_blocking_enter,.end=xrt_blocking_leave};
+    return (XrOsBlockingObserver){.context=call,.begin=host_file_begin,.end=xrt_blocking_leave};
 }
 
 static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass binding,

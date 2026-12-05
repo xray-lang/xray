@@ -191,7 +191,7 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
 
 XR_FUNC XrtManagedStatus xrt_sched_timer_clock(XrtScheduler *s, XrtTimerClock clock) {
     if (!s || !s->core || s->disposing || !clock.read_ns || !clock.sleep_ns) return XRT_MANAGED_ARGUMENT;
-    for (unsigned at = 0; at < s->core->proc_count; ++at)
+    for (unsigned at = 0; at < s->core->proc_total; ++at)
         if (timer_wheel_at(s, at)) return XRT_MANAGED_ARGUMENT;
     s->timer_clock = clock;
     return XRT_MANAGED_OK;
@@ -379,7 +379,7 @@ static bool wheel_run(XrtScheduler *s, XrtTimerWheel *w, bool clock_failed) {
 
 XR_FUNC bool xrt_sched_timer_pending(const XrtScheduler *s) {
     if (!s || !s->core) return false;
-    for (unsigned at = 0; at < s->core->proc_count; ++at) {
+    for (unsigned at = 0; at < s->core->proc_total; ++at) {
         const XrtTimerWheel *w = timer_wheel_at(s, at);
         if (w && atomic_load_explicit(&w->count, memory_order_relaxed)) return true;
     }
@@ -396,7 +396,7 @@ XR_FUNC bool xrt_sched_timer_run(XrtScheduler *s) {
     if (!xrt_sched_timer_pending(s)) return false;
     uint64_t now = timer_clock_read(s);
     bool notified = false;
-    for (unsigned at = 0; at < s->core->proc_count; ++at) {
+    for (unsigned at = 0; at < s->core->proc_total; ++at) {
         XrtTimerWheel *w = timer_wheel_at(s, at);
         if (wheel_due(w, now)) notified |= wheel_run(s, w, false);
     }
@@ -406,7 +406,7 @@ XR_FUNC bool xrt_sched_timer_run(XrtScheduler *s) {
 XR_FUNC uint64_t xrt_sched_timer_next_system_wake(const XrtScheduler *s, uint64_t now) {
     if (!xrt_sched_timer_pending(s) || s->timer_clock.read_ns) return 0;
     uint64_t best = UINT64_MAX;
-    for (unsigned at = 0; at < s->core->proc_count; ++at) {
+    for (unsigned at = 0; at < s->core->proc_total; ++at) {
         const XrtTimerWheel *w = timer_wheel_at(s, at);
         if (!w || !atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
         if (!timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed))) return 0;
@@ -422,7 +422,7 @@ XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
     bool failed = false;
     if (idle) {
         uint64_t next = UINT64_MAX;
-        for (unsigned at = 0; at < s->core->proc_count; ++at) {
+        for (unsigned at = 0; at < s->core->proc_total; ++at) {
             const XrtTimerWheel *w = timer_wheel_at(s, at);
             if (!w || !atomic_load_explicit(&w->count, memory_order_relaxed)) continue;
             uint64_t due = atomic_load_explicit(&w->due, memory_order_acquire);
@@ -436,7 +436,7 @@ XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
             failed = !timer_good_time(later, now) || later == now;
         }
     }
-    for (unsigned at = 0; at < s->core->proc_count; ++at) {
+    for (unsigned at = 0; at < s->core->proc_total; ++at) {
         XrtTimerWheel *w = timer_wheel_at(s, at);
         if (w && atomic_load_explicit(&w->count, memory_order_relaxed)) (void)wheel_run(s, w, failed);
     }
@@ -446,7 +446,7 @@ XR_FUNC void xrt_sched_timer_step(XrtScheduler *s, bool idle) {
  * goes back to the budget. */
 XR_FUNC void xrt_sched_timer_dispose(XrtScheduler *s) {
     if (!s || !s->core) return;
-    for (unsigned at = 0; at < s->core->proc_count; ++at) {
+    for (unsigned at = 0; at < s->core->proc_total; ++at) {
         XrtTimerWheel *w = timer_wheel_at(s, at);
         if (!w) continue;
         XrtTimerEntry *chain = NULL, **tail = &chain;

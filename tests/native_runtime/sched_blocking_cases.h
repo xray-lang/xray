@@ -56,7 +56,7 @@ static XrtTaskStep long_call_waiter(void *context, uint32_t role, const int64_t 
     (void)args;
     CHECK(!count);
     LongCallProbe *probe = context;
-    XrtBlockingCall call = {.operation="probe_long",.policy=XRT_BLOCKING_EXTERN_MAY,.source_id=1};
+    XrtBlockingCall call = {.operation="probe_long",.policy=XRT_BLOCKING_MAY,.source_id=1};
     xrt_blocking_enter(&call);
     xr_mutex_lock(&probe->lock);
     ++probe->waiting;

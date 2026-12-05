@@ -34,7 +34,15 @@ enum { SCHED_TIMER_POLL_NS = 1000000 };
  * foreign call does not wake it: like Go's sysmon, it finds a long call
  * within its own period, so a short call costs no signal. */
 enum { SCHED_MONITOR_MIN_NS = 20000, SCHED_MONITOR_MAX_NS = 10000000 };
-enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u };
+enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u, SCHED_MONITOR_PARKED = 4u };
+/* A step that has run this long without yielding is a long computation:
+ * while work waits and no processor is free, the monitor puts one more
+ * processor into circulation for it, at most one per base processor. */
+#define SCHED_LONG_NS UINT64_C(10000000)
+/* A task still running this long after its cancellation was requested is
+ * reported once, with where it started. */
+#define SCHED_CANCEL_REPORT_NS UINT64_C(100000000)
+enum { SCHED_CANCEL_WATCH = 8 };
 enum { SCHED_QUEUE_SLOTS = 256 };
 /* Scheduler metadata up to SCHED_META_CLASSES * 16 bytes (frames, wait
  * records) is cached per processor by 16-byte class while it stays
@@ -138,6 +146,17 @@ typedef struct XrtRunner {
     _Atomic(uint32_t) call_source;
     /* The monitor's previous sample, read and written under the lock. */
     uint32_t seen;
+    /* Odd while this runner runs guest code: a task step, or the root's own
+     * code on the entry. The monitor notes when it last saw it change. */
+    _Atomic(uint32_t) steps;
+    /* The id of the task whose step runs, 0 between steps. */
+    _Atomic(uint32_t) task_id;
+    uint32_t steps_seen;
+    uint64_t steps_since;
+    bool long_counted;
+    /* Set by the monitor when it added a processor for the current step;
+     * the runner takes it back when the step ends. */
+    _Atomic(bool) long_held;
     /* Under the idle lock: listed while it sleeps holding a processor, and
      * woken by a producer that counts it as a spinner. */
     struct XrtRunner *idle_next;
@@ -171,8 +190,28 @@ struct XrtSchedCore {
     xr_cond_t spare, returning, monitor, report;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
+    /* proc_count base processors, then as many overflow ones while there
+     * are two or more. An overflow processor circulates only while a long
+     * computation holds a base one; proc_live counts those circulating. */
     XrtProc *procs;
-    unsigned proc_count;
+    unsigned proc_count, proc_total;
+    _Atomic(unsigned) proc_live;
+    /* Overflow processors out of circulation, under the lock, and how many
+     * circulating ones their holders should retire at their next turn. */
+    XrtProc *overflow_spare;
+    unsigned overflow_live, overflow_peak;
+    _Atomic(unsigned) overflow_excess;
+    /* Steps the monitor found running past SCHED_LONG_NS, counted once each. */
+    uint64_t long_steps;
+    /* Under the lock: running tasks whose cancellation was requested, copied
+     * when it was, so the monitor reads no record; and those it found still
+     * running, which it reports outside the lock. */
+    struct XrtCancelWatch {
+        uint32_t id, source, name_length;
+        const char *name;
+        uint64_t since;
+    } cancel_watch[SCHED_CANCEL_WATCH], cancel_reports[SCHED_CANCEL_WATCH];
+    unsigned cancel_watched, cancel_reported;
     /* Each processor's timer wheel, made by its first timer; kept apart
      * from the processors, whose lines their holders write. */
     XrtTimerWheel *_Atomic *wheels;
@@ -202,8 +241,12 @@ struct XrtSchedCore {
      * wants its processor back wakes it. SCHED_MONITOR_CALLS while its
      * latest sample saw a call in flight: only then may a long call hold
      * queued work up, and only then does a producer that finds every
-     * processor busy wake it. */
+     * processor busy wake it. SCHED_MONITOR_PARKED, with DEEP, while it
+     * sleeps without a timeout because no running thread holds a
+     * processor: the first runner to leave idle or take a processor wakes
+     * it, and nothing else does. */
     _Atomic(uint8_t) monitor_sleep;
+    _Atomic(uint64_t) monitor_rounds;
     /* Serializes the ordinary steps of an execution whose tasks share one
      * interpreter owner, while more than one processor exists. Taken before
      * the scheduler lock, never under it. */
@@ -353,6 +396,16 @@ static void sched_wake_monitor(XrtSchedCore *m, uint8_t want) {
     if ((atomic_load_explicit(&m->monitor_sleep, memory_order_relaxed) & want) != want) return;
     if (atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~SCHED_MONITOR_DEEP, memory_order_relaxed) &
             SCHED_MONITOR_DEEP)
+        sched_signal(m, &m->monitor, false);
+}
+
+/* After a runner left idle or took a processor: a parked monitor looks
+ * again. The seq_cst load pairs with the monitor's park, which stores the
+ * bit before it reads the idle and free counts. */
+static void sched_unpark_monitor(XrtSchedCore *m) {
+    if (XR_LIKELY(!(atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & SCHED_MONITOR_PARKED))) return;
+    if (atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~(SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP),
+            memory_order_seq_cst) & SCHED_MONITOR_PARKED)
         sched_signal(m, &m->monitor, false);
 }
 

@@ -137,7 +137,7 @@ static void record_put(XrtScheduler *s, XrtTask *t) {
 /* A core about to be made again returns its caches to the shared list. */
 static void record_caches_drain(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_count; ++at) {
+    for (unsigned at = 0; at < m->proc_total; ++at) {
         XrtProc *p = &m->procs[at];
         XrtTask *first = p->records;
         if (!first) continue;
@@ -161,7 +161,7 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
     size_t live = s->record_count - s->free_count;
     spin_unlock(&s->records_locked);
     XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_count; ++at)
+    for (unsigned at = 0; at < m->proc_total; ++at)
         live -= atomic_load_explicit(&m->procs[at].record_count, memory_order_relaxed);
     return live;
 }
@@ -170,7 +170,7 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
  * takes their frames. */
 static void frames_adopt(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_count; ++at) {
+    for (unsigned at = 0; at < m->proc_total; ++at) {
         XrtFrameList *list = &m->procs[at].frames;
         while (list->first) {
             XrtTaskFrame *frame = list->first;
@@ -200,7 +200,7 @@ static bool frames_listed(XrtFrameList *list) {
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *s) {
     if (!s || !s->core) return false;
     if (frames_listed(&s->frames)) return true;
-    for (unsigned at = 0; at < s->core->proc_count; ++at)
+    for (unsigned at = 0; at < s->core->proc_total; ++at)
         if (frames_listed(&s->core->procs[at].frames)) return true;
     return false;
 }
@@ -273,7 +273,7 @@ XR_FUNC void xrt_sched_meta_free(XrtScheduler *s, void *block, size_t size) {
  * billing owner. */
 static void meta_drain(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    for (unsigned at = 0; at < m->proc_count; ++at) {
+    for (unsigned at = 0; at < m->proc_total; ++at) {
         XrtProc *p = &m->procs[at];
         for (unsigned c = 0; c < SCHED_META_CLASSES; ++c) {
             size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
@@ -294,7 +294,7 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *s) {
     XrtSchedCore *m = s ? s->core : NULL;
     if (!m) return 0;
     size_t held = 0;
-    for (unsigned at = 0; at < m->proc_count; ++at) {
+    for (unsigned at = 0; at < m->proc_total; ++at) {
         const XrtProc *p = &m->procs[at];
         held += p->credit;
         for (unsigned c = 0; c < SCHED_META_CLASSES; ++c)

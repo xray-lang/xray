@@ -35,7 +35,7 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         sched_ensure_monitor(s);
         xrt_core_unlock(m);
     }
-    if (call->policy != XRT_BLOCKING_EXTERN_EAGER) {
+    if (call->policy != XRT_BLOCKING_EAGER) {
         uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed);
         XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
         atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
@@ -188,7 +188,7 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
     bool starved = demand && m->free_procs && m->spares <= m->spare_wakes &&
         atomic_load_explicit(&m->free_count, memory_order_relaxed) >
             atomic_load_explicit(&m->wanted, memory_order_relaxed) &&
-        m->started >= m->proc_count + sched_limit(s);
+        m->started >= atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s);
     if (!starved) {
         m->saturated_since = 0;
         return 0;
@@ -209,6 +209,105 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
     if (!s->exit_on_blocking_exhaustion) return 0;
     if (elapsed >= limits.exhausted_ns) sched_exhausted(s);
     return limits.exhausted_ns - elapsed;
+}
+
+/* Under the lock: a watched task that no runner runs any more leaves the
+ * watch; one still running SCHED_CANCEL_REPORT_NS after its cancellation
+ * moves to the reports. Returns how soon to look again, or 0. */
+static uint64_t sched_monitor_cancels(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    if (!m->cancel_watched) return 0;
+    uint64_t now = xr_time_monotonic_ns(), next = 0;
+    if (!now) return SCHED_MONITOR_MAX_NS;
+    for (unsigned at = 0; at < m->cancel_watched;) {
+        struct XrtCancelWatch *watch = &m->cancel_watch[at];
+        bool running = false;
+        for (XrtRunner *w = &m->entry; w && !running; w = w == &m->entry ? m->workers : w->next)
+            running = atomic_load_explicit(&w->task_id, memory_order_relaxed) == watch->id;
+        uint64_t ran = now > watch->since ? now - watch->since : 0;
+        if (running && ran < SCHED_CANCEL_REPORT_NS) {
+            if (!next || SCHED_CANCEL_REPORT_NS - ran < next) next = SCHED_CANCEL_REPORT_NS - ran;
+            ++at;
+            continue;
+        }
+        if (running && m->cancel_reported < SCHED_CANCEL_WATCH) m->cancel_reports[m->cancel_reported++] = *watch;
+        m->cancel_watch[at] = m->cancel_watch[--m->cancel_watched];
+    }
+    return next;
+}
+
+/* Outside the lock, so that a full stderr pipe holds no runner up. */
+static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *reports, unsigned count) {
+    for (unsigned at = 0; at < count; ++at) {
+        char message[96];
+        int length = snprintf(message, sizeof(message), "[Warning] task #%" PRIu32, reports[at].id);
+        if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2, message, (size_t)length);
+        if (reports[at].name_length) {
+            (void)xrt_io_write(2, " (", 2);
+            xrt_diagnostic_write_escaped(reports[at].name, reports[at].name_length);
+            (void)xrt_io_write(2, ")", 1);
+        }
+        length = snprintf(message, sizeof(message), " still runs %" PRIu64 " ms after its cancellation",
+            SCHED_CANCEL_REPORT_NS / 1000000u);
+        if (length > 0 && (size_t)length < sizeof(message)) (void)xrt_io_write(2, message, (size_t)length);
+        report_task_source(s, reports[at].source, ", started at ");
+        static const char hint[] = "; call Task.checkCancelled() in its loop\n";
+        (void)xrt_io_write(2, hint, sizeof(hint) - 1u);
+    }
+}
+
+/* Under the lock: a runner whose step has lasted SCHED_LONG_NS is a long
+ * computation. With an idle runner about, that one is woken to take the
+ * queue the step holds up. Otherwise, while work waits and no processor is
+ * free, one more processor circulates until the step ends, at most one per
+ * base processor; a serialized execution only counts it. A step's start is
+ * the first sample that saw it, so a waiting task starts within the
+ * threshold and one monitor period. Returns how soon to look again, or 0. */
+static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
+    XrtSchedCore *m = s->core;
+    uint64_t now = 0, next = 0;
+    for (XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
+        uint32_t steps = atomic_load_explicit(&w->steps, memory_order_seq_cst);
+        if (atomic_load_explicit(&w->long_held, memory_order_seq_cst)) {
+            if (steps == w->steps_seen) continue;
+            /* The runner missed the mark as its step ended. */
+            if (atomic_exchange_explicit(&w->long_held, false, memory_order_acq_rel)) sched_long_settle(s, true);
+        }
+        if (!(steps & 1u) || !w->proc || (atomic_load_explicit(&w->calls, memory_order_relaxed) & 1u)) {
+            w->steps_seen = steps;
+            w->steps_since = 0;
+            continue;
+        }
+        if (!now && !(now = xr_time_monotonic_ns())) return SCHED_MONITOR_MAX_NS;
+        if (steps != w->steps_seen || !w->steps_since) {
+            w->steps_seen = steps;
+            w->steps_since = now;
+            w->long_counted = false;
+            if (!next || SCHED_LONG_NS < next) next = SCHED_LONG_NS;
+            continue;
+        }
+        uint64_t ran = now - w->steps_since;
+        if (ran < SCHED_LONG_NS) {
+            if (!next || SCHED_LONG_NS - ran < next) next = SCHED_LONG_NS - ran;
+            continue;
+        }
+        if (!w->long_counted) {
+            w->long_counted = true;
+            ++m->long_steps;
+        }
+        if (halted) continue;
+        bool queued = !queue_empty(&w->proc->queue);
+        if (atomic_load_explicit(&m->idle, memory_order_relaxed)) {
+            if (queued) sched_wakep(s);
+            continue;
+        }
+        bool waiting = queued || sched_work_visible(s) || sched_proc_wanted(m);
+        if (!waiting || atomic_load_explicit(&m->spinning, memory_order_relaxed) || !m->overflow_spare ||
+            atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+                atomic_load_explicit(&m->wanted, memory_order_relaxed) || s->serial_tasks) continue;
+        sched_overflow_add(s, w);
+    }
+    return next;
 }
 
 /* Gives the processor of each runner stuck in one foreign call since the
@@ -243,7 +342,58 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
     }
     while (retaken-- && sched_start_proc(s)) {}
     *hint = sched_capacity(s, busy && visible);
+    uint64_t long_hint = sched_monitor_long(s, halted);
+    if (long_hint && (!*hint || long_hint < *hint)) *hint = long_hint;
+    uint64_t cancel_hint = sched_monitor_cancels(s);
+    if (cancel_hint && (!*hint || cancel_hint < *hint)) *hint = cancel_hint;
+    /* A runner advances the wheels when it looks for work, and an idle one
+     * sleeps until the next deadline. A timer armed on a runner that stays
+     * busy after its idle peers went to sleep is advanced here, on time. */
+    bool someone_busy = atomic_load_explicit(&m->idle, memory_order_relaxed) +
+        atomic_load_explicit(&m->free_count, memory_order_relaxed) <
+        atomic_load_explicit(&m->proc_live, memory_order_relaxed);
+    if (!halted && someone_busy && xrt_sched_timer_pending(s)) {
+        (void)xrt_sched_timer_run(s);
+        uint64_t timer_hint = sched_timer_wait_ns(s);
+        if (timer_hint && (!*hint || timer_hint < *hint)) *hint = timer_hint;
+    }
     return calling;
+}
+
+/* Under the lock, with nothing for the monitor to watch: no running thread
+ * holds a processor and none wants one back. It parks without a timeout
+ * until a runner leaves idle or takes a processor; that runner, not any
+ * operation, wakes it. A call in flight keeps its runner off the idle
+ * list, so the monitor never parks over one. Returns false, with the
+ * bit cleared, when a runner came back before the park or a post to the
+ * host loop is owed, which the ordinary wait sends. */
+static bool sched_monitor_park(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    atomic_store_explicit(&m->monitor_sleep, SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP, memory_order_seq_cst);
+    unsigned idle = atomic_load_explicit(&m->idle, memory_order_seq_cst);
+    unsigned vacant = atomic_load_explicit(&m->free_count, memory_order_seq_cst);
+    if (idle + vacant != atomic_load_explicit(&m->proc_live, memory_order_seq_cst) ||
+        atomic_load_explicit(&m->wanted, memory_order_seq_cst) ||
+        m->hold.post_owed) {
+        atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_relaxed);
+        return false;
+    }
+    XR_CHECK(m->hold.depth == 1, "the monitor parks at its outermost scheduler hold");
+    xr_mutex_lock(&m->events);
+    atomic_store_explicit(&m->owner, 0, memory_order_relaxed);
+    m->hold.depth = 0;
+    sched_unlock_word(m);
+    while ((atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) &
+                (SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP)) == (SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP) &&
+            !atomic_load_explicit(&m->closing, memory_order_seq_cst))
+        xr_cond_wait(&m->monitor, &m->events);
+    xr_mutex_unlock(&m->events);
+    sched_lock_word(m);
+    atomic_store_explicit(&m->owner, xr_thread_current_id(), memory_order_relaxed);
+    m->hold.depth = 1;
+    atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_relaxed);
+    m->monitor_sleep_ns = SCHED_MONITOR_MIN_NS;
+    return true;
 }
 
 static void *sched_monitor(void *context) {
@@ -251,9 +401,21 @@ static void *sched_monitor(void *context) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
+        atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
         uint64_t hint = 0;
         bool open = false;
         bool hot = sched_monitor_tick(s, &hint, &open);
+        if (m->cancel_reported) {
+            struct XrtCancelWatch reports[SCHED_CANCEL_WATCH];
+            unsigned count = m->cancel_reported;
+            memcpy(reports, m->cancel_reports, count * sizeof(reports[0]));
+            m->cancel_reported = 0;
+            xrt_core_unlock(m);
+            sched_report_cancels(s, reports, count);
+            xrt_core_lock(m);
+            continue;
+        }
+        if (!hot && !hint && !open && sched_monitor_park(s)) continue;
         uint64_t sleep = m->monitor_sleep_ns;
         m->monitor_sleep_ns = hot ? SCHED_MONITOR_MIN_NS :
             sleep >= SCHED_MONITOR_MAX_NS / 2 ? SCHED_MONITOR_MAX_NS : sleep * 2;

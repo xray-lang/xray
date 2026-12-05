@@ -2,6 +2,7 @@
 """Exercise hosted pipe blocking, and POSIX FIFO capacity and exhaustion."""
 
 from contextlib import ExitStack, contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -151,6 +152,35 @@ def run_case(command, directory, operation, workers):
                     child.wait(timeout=5)
 
 
+def run_peer_latency(command, directory, limit_ns):
+    """A read from an empty FIFO hands its only processor over at once: the
+    task it spawned just before runs within the limit, not after the
+    monitor's period."""
+    directory.mkdir()
+    fifo = directory / "data.fifo"
+    os.mkfifo(fifo)
+    env = dict(os.environ, XRAY_WORKERS="1", NO_COLOR="1")
+    with ExitStack() as descriptors:
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        descriptors.callback(os.close, reader)
+        writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        descriptors.callback(os.close, writer)
+        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as child:
+            try:
+                wait_marker(child, directory / "progress")
+                assert os.write(writer, b"A") == 1
+                stdout, stderr = child.communicate(timeout=5)
+                assert (child.returncode, stdout, stderr) == (0, "1\n", ""), (command, stdout, stderr)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+    waited = int((directory / "progress").read_text())
+    assert 0 <= waited < limit_ns, (command, waited, limit_ns)
+    return waited
+
+
 def run_capacity(command, directory, grow=False, full_stderr=False):
     directory.mkdir()
     fifo = directory / "data.fifo"
@@ -210,6 +240,12 @@ def run_main_backpressure(command, directory):
 
 def main():
     binary, fixtures = (Path(value).resolve() for value in sys.argv[1:])
+    # Sanitizer builds are Debug builds and start threads too slowly for the
+    # 1 ms bound of a Release build.
+    version = subprocess.run([binary, "--version", "--json"], capture_output=True, text=True, timeout=30)
+    assert version.returncode == 0, (version.stdout, version.stderr)
+    release = json.loads(version.stdout).get("buildProfile") == "Release"
+    latency_limit_ns = 1000000 if release else 50000000
     with tempfile.TemporaryDirectory(prefix="xray-host-blocking-") as directory:
         work = Path(directory)
         if os.name == "nt":
@@ -233,6 +269,14 @@ def main():
                 run_case([binary, "run", source], work / f"{operation}-vm-{workers}", operation, workers)
                 run_case([product], work / f"{operation}-native-{workers}", operation, workers)
             print(f"PASS File.{operation} allowed VM and native peer progress before FIFO release")
+
+        source = fixtures / "peer_latency.xr"
+        product = work / "peer-latency"
+        built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
+        assert built.returncode == 0, (built.stdout, built.stderr)
+        for mode, command in (("vm", [binary, "run", source]), ("native", [product])):
+            waited = run_peer_latency(command, work / f"peer-latency-{mode}", latency_limit_ns)
+            print(f"PASS {mode} ran a peer {waited} ns after an empty FIFO read on one worker")
 
         source = fixtures / "capacity.xr"
         product = work / "capacity"

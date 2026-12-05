@@ -197,6 +197,16 @@ XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
 /* Threads the runtime has started besides the entry thread: workers, spares
  * and the monitor. */
 XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);
+/* How many rounds the monitor has looked at the runners: zero until it
+ * starts, for tests. */
+XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *);
+/* Long computations: steps the monitor found running past its threshold,
+ * and the overflow processors circulating now and at most so far. */
+typedef struct XrtSchedLongStats {
+    uint64_t steps;
+    unsigned overflow_live, overflow_peak;
+} XrtSchedLongStats;
+XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *);
 /* How deep this thread holds the scheduler lock. */
 static inline uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
     if (!s) return 0;

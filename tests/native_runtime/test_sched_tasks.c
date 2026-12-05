@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+#include "os/os_time.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
@@ -10,6 +11,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#define test_dup _dup
+#define test_dup2 _dup2
+#define test_fileno _fileno
+#else
+#include <unistd.h>
+#define test_dup dup
+#define test_dup2 dup2
+#define test_fileno fileno
+#endif
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 static unsigned runs, drops;
@@ -542,6 +554,219 @@ static void ordinary_worker_resume(void *unused) {
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
+typedef struct IdleMonitorProbe {
+    XrtSleepWait sleep;
+    uint64_t started;
+} IdleMonitorProbe;
+
+static XrtTaskStep idle_monitor_resume(void *context, XrtTaskResult result) {
+    IdleMonitorProbe *probe = context;
+    CHECK(result.kind == XRT_TASK_VALUE);
+    xrt_native_sleep_finish(&probe->sleep,1);
+    uint64_t rounds = xrt_sched_monitor_rounds(xrt_execution_tasks()) - probe->started;
+    return (XrtTaskStep){.result.value=(int64_t)rounds};
+}
+
+static XrtTaskStep idle_monitor_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args; (void)count;
+    IdleMonitorProbe *probe = context;
+    probe->started = xrt_sched_monitor_rounds(xrt_execution_tasks());
+    xrt_native_sleep_begin(150,&probe->sleep,1);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=idle_monitor_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+/* While the root waits and its only task sleeps, no running thread holds a
+ * processor. The monitor parks instead of looking every 10 ms, and the
+ * runner the timer wakes wakes it: a 150 ms sleep costs it a few rounds,
+ * not fifteen. */
+static void idle_monitor_parks(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    IdleMonitorProbe probe = {0};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    int64_t rounds = xrt_native_task_await(id,1).value;
+    CHECK(xrt_sched_monitor_rounds(s) > 0);
+    CHECK(rounds >= 0 && rounds <= 5);
+    xrt_native_task_release(id,1);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+}
+
+typedef struct LongProbe {
+    _Atomic(bool) flag;
+    _Atomic(uint64_t) set_at;
+    _Atomic(unsigned) started;
+    /* The computation that starts this many spawns the setter behind it. */
+    unsigned setter_after;
+    XrtTaskHandle setter;
+    uint64_t compute_ns;
+} LongProbe;
+
+static uint64_t long_now(void) {
+    return xr_time_monotonic_ns();
+}
+
+static XrtTaskStep long_set(void *context, uint32_t role, const int64_t *args, uint32_t count);
+
+/* Runs without yielding until the flag is set, or for compute_ns. */
+static XrtTaskStep long_compute(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args; (void)count;
+    LongProbe *probe = context;
+    if (atomic_fetch_add_explicit(&probe->started, 1u, memory_order_acq_rel) + 1u == probe->setter_after)
+        CHECK(xrt_sched_spawn(xrt_execution_tasks(),long_set,probe,0,NULL,0,&probe->setter) == XRT_MANAGED_OK);
+    uint64_t start = long_now();
+    while (!atomic_load_explicit(&probe->flag, memory_order_acquire) &&
+        (!probe->compute_ns || long_now() - start < probe->compute_ns)) {}
+    return (XrtTaskStep){.result.value=1};
+}
+
+static XrtTaskStep long_set(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args; (void)count;
+    LongProbe *probe = context;
+    atomic_store_explicit(&probe->set_at, long_now(), memory_order_relaxed);
+    atomic_store_explicit(&probe->flag, true, memory_order_release);
+    return (XrtTaskStep){.result.value=1};
+}
+
+/* Every processor is held by a step that waits for a flag that only a
+ * queued task sets: the second computation to start queues the setter
+ * behind itself. The monitor puts overflow processors into circulation,
+ * the setter starts within the threshold and a monitor period, and the
+ * overflow goes back once the steps end. */
+static void long_steps_overflow(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    LongProbe probe = {.setter_after=2};
+    XrtTaskHandle spin[2] = {0};
+    uint64_t start = long_now();
+    for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&spin[i]) == XRT_MANAGED_OK);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(xrt_native_task_await(spin[i],1).value == 1);
+        xrt_native_task_release(spin[i],1);
+    }
+    CHECK(probe.setter && xrt_native_task_await(probe.setter,1).value == 1);
+    xrt_native_task_release(probe.setter,1);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    uint64_t waited = atomic_load_explicit(&probe.set_at, memory_order_relaxed) - start;
+    XrtSchedLongStats stats = xrt_sched_long_stats(s);
+    CHECK(stats.steps >= 1 && stats.overflow_peak >= 1 && stats.overflow_peak <= 2);
+    CHECK(waited < UINT64_C(500000000));
+    /* The overflow goes back at the next turn of a worker holding one. */
+    for (uint64_t deadline = long_now() + UINT64_C(2000000000);
+            xrt_sched_long_stats(s).overflow_live && long_now() < deadline;) {
+        XrtTaskHandle nudge = 0;
+        CHECK(xrt_sched_spawn(s,long_set,&probe,0,NULL,0,&nudge) == XRT_MANAGED_OK);
+        CHECK(xrt_native_task_await(nudge,1).value == 1);
+        xrt_native_task_release(nudge,1);
+    }
+    CHECK(!xrt_sched_long_stats(s).overflow_live);
+}
+
+typedef struct TimerStealProbe {
+    XrtSleepWait sleep;
+    LongProbe compute;
+    XrtTaskHandle computation;
+    uint64_t armed, woke;
+} TimerStealProbe;
+
+static XrtTaskStep timer_steal_resume(void *context, XrtTaskResult result) {
+    TimerStealProbe *probe = context;
+    CHECK(result.kind == XRT_TASK_VALUE);
+    probe->woke = long_now();
+    xrt_native_sleep_finish(&probe->sleep,1);
+    return (XrtTaskStep){.result.value=1};
+}
+
+/* Queues a long computation behind itself on its runner, then sleeps on
+ * that runner's wheel. */
+static XrtTaskStep timer_steal_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args; (void)count;
+    TimerStealProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_spawn(s,long_compute,&probe->compute,0,NULL,0,&probe->computation) == XRT_MANAGED_OK);
+    probe->armed = long_now();
+    xrt_native_sleep_begin(10,&probe->sleep,1);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=timer_steal_resume,
+        .frame=probe,.drop_frame=keep_main_probe};
+}
+
+/* A 10 ms sleep armed on a runner that then computes for 300 ms wakes on
+ * time: while the other runner sleeps, the monitor advances the wheel. */
+static void timer_steal(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    TimerStealProbe probe = {.compute={.compute_ns=UINT64_C(300000000)}};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn(s,timer_steal_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(id,1).value == 1);
+    xrt_native_task_release(id,1);
+    CHECK(xrt_native_task_await(probe.computation,1).value == 1);
+    xrt_native_task_release(probe.computation,1);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    uint64_t late = probe.woke - probe.armed;
+    CHECK(late >= UINT64_C(10000000) && late < UINT64_C(150000000));
+}
+
+/* A step still running SCHED_CANCEL_REPORT_NS after its cancellation is
+ * reported once on stderr, by name and with where it started; it still
+ * completes with its value, since it never checks. */
+static void cancel_report(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    LongProbe probe = {.compute_ns=UINT64_C(400000000)};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn_at(s,long_compute,&probe,0,NULL,0,1,"spinner",7,NULL,&id) == XRT_MANAGED_OK);
+    while (!atomic_load_explicit(&probe.started, memory_order_acquire)) xr_thread_yield();
+    FILE *captured = tmpfile();
+    CHECK(captured);
+    fflush(stderr);
+    int saved = test_dup(2);
+    CHECK(saved >= 0 && test_dup2(test_fileno(captured), 2) >= 0);
+    CHECK(xrt_sched_cancel(s,id,1) == XRT_MANAGED_OK);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,id,&result) == XRT_MANAGED_OK);
+    fflush(stderr);
+    CHECK(test_dup2(saved, 2) >= 0);
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 1);
+    xrt_native_task_release(id,1);
+    char text[512] = {0};
+    rewind(captured);
+    size_t length = fread(text, 1, sizeof(text) - 1u, captured);
+    fclose(captured);
+    const char *line = strstr(text, "[Warning] task #");
+    CHECK(length && line && strstr(line, " (spinner) still runs 100 ms after its cancellation, started at ") &&
+        strstr(line, "; call Task.checkCancelled() in its loop\n") && !strstr(line + 1, "[Warning]"));
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+}
+
+/* Independent computations with idle processors or nothing waiting get
+ * no overflow: the steps are only counted. */
+static void long_steps_alone(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    LongProbe probe = {.compute_ns=UINT64_C(40000000)};
+    XrtTaskHandle work[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&work[i]) == XRT_MANAGED_OK);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(xrt_native_task_await(work[i],1).value == 1);
+        xrt_native_task_release(work[i],1);
+    }
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    XrtSchedLongStats stats = xrt_sched_long_stats(s);
+    CHECK(stats.steps >= 1 && !stats.overflow_peak);
+}
+
 typedef struct FrameRootFailureProbe {
     XrtManagedRoot *entry;
     bool deny, entered;
@@ -866,6 +1091,11 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,long_steps_overflow,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,long_steps_alone,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,timer_steal,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,cancel_report,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,NULL)==XRT_EXECUTION_COMPLETED);
     bool deny_frame_root = true;
     CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,&deny_frame_root)==XRT_EXECUTION_COMPLETED);

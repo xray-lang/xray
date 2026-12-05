@@ -12,15 +12,15 @@
 struct XrtSchedCore;
 struct XrtRunner;
 
+/* A call that may block keeps its processor until the monitor finds it
+ * lasting. An eager one gives it up at once: an extern declared to block,
+ * or a host operation that waits for a peer. */
 typedef enum XrtBlockingPolicy {
-    XRT_BLOCKING_HOST,
-    XRT_BLOCKING_EXTERN_MAY,
-    XRT_BLOCKING_EXTERN_EAGER
+    XRT_BLOCKING_MAY,
+    XRT_BLOCKING_EAGER
 } XrtBlockingPolicy;
 
-/* Stable storage on the calling thread for one foreign call. A call that
- * may block keeps its processor until the monitor finds it lasting; one
- * declared to block gives it up at once. */
+/* Stable storage on the calling thread for one foreign call. */
 typedef struct XrtBlockingCall {
     const char *operation;
     XrtBlockingPolicy policy;

@@ -77,6 +77,11 @@ struct XrtTask {
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     bool native_cancel_mask;
+    /* Set by a channel operation that completed after the budget ran out:
+     * the step parked only to go to the back of the queue. */
+    bool yielded;
+    /* Runtime operations that completed at once left in this step. */
+    uint8_t budget;
     uint32_t cancel_source;
     /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
      * the revocation of its registration before it arms the word. */
@@ -171,6 +176,9 @@ static inline void xrt_sched_set_cancel_mask(XrtScheduler *s, bool masked) {
     bool *slot = xrt_sched_cancel_mask_slot(s);
     if (slot) *slot = masked;
 }
+/* A step may complete this many runtime operations at once before one of
+ * them parks it to let the runner's other tasks go first (tokio's value). */
+#define XRT_TASK_BUDGET 128u
 static inline bool xrt_sched_cancel_due(const XrtScheduler *s) {
     const XrtTask *t = xrt_task_current(s);
     return t && !t->native_cancel_mask &&
