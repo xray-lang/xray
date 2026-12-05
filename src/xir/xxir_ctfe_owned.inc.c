@@ -13,7 +13,7 @@
  */
 #include "xxir_compile_domain.h"
 #include "../base/xchecks.h"
-#include "xxir_type_arena.h"
+#include "xxir_type_arena_internal.h"
 #include "xxir_operand_roles.h"
 #include "xxir_cell_owner_internal.h"
 #include "xxir_cell_provenance_internal.h"
@@ -126,7 +126,7 @@ static XrXirCtfeStatus ctfe_owned_new(const XrXirArtifact *artifact,bool needed,
     if (!needed) return XR_XIR_CTFE_OK;
     state->context=&artifact->context;state->artifact=artifact;state->identity=state;
 
-    XrXirCtfeStatus status=ctfe_value_status(xr_xir_compile_type_arena_new(
+    XrXirCtfeStatus status=ctfe_value_status(xir_ctfe_type_arena_new(
         &artifact->context,artifact->module.types,&state->arena));
     /* Local capacity does not clone the compiler quota. Every allocation and
      * visit still pays the original memory owner through this Domain. */

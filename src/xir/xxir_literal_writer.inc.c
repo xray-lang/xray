@@ -15,7 +15,7 @@ static bool literal_provider(SourceContext *ctx,const XirCtfeInstanceView *view,
     SourceSubstitution substitution={binding->arguments,binding->argument_count};XrXirType result=XR_XIR_UNIT;
     uint32_t original=binding->definition,f=ctx->function_count;
     if (!source_substitute(ctx,&substitution,ctx->functions[original].result,0,&result) ||
-        !source_comptime_type_matches(ctx,NULL,view->lowered->module.types,(XrXirType)view->value->type,result))
+        !source_comptime_type_matches(ctx,NULL,view->result_types,(XrXirType)view->value->type,result))
         return source_fail(ctx,NULL,ctx->diagnostic.status==XR_XIR_OK?XR_XIR_BAD_TYPE:ctx->diagnostic.status,
             "literal result changed its actual closed definition type");
     if (f>=ctx->materialization_begin || !source_materialization_storage(ctx,f+1))

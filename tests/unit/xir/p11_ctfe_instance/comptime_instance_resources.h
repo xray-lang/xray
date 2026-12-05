@@ -14,7 +14,8 @@ static XrXirStatus comptime_instances_job(XrXirCompileContext *context,const cha
     if (status==XR_XIR_OK) {
         CHECK(result.count==2);XrXirCtfeStatus queried=xr_xir_compile_source_comptime_instances_view(&result,views,bindings,2);
         if (queried!=XR_XIR_CTFE_OK) CHECK(!views[0].checked && !views[1].checked &&
-            !views[0].lowered && !views[1].lowered && !views[0].definition && !views[1].definition &&
+            !views[0].result_types && !views[1].result_types &&
+            !views[0].result_target && !views[1].result_target && !views[0].definition && !views[1].definition &&
             !views[0].value && !views[1].value && !bindings[0].helper && !bindings[1].helper);
         status=p11_xir_from_ctfe(queried);
     }

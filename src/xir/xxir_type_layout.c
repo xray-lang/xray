@@ -127,7 +127,8 @@ XR_FUNC XrXirStatus xr_xir_check_record_alignments(const XrXirCompileContext *co
     return status;
 }
 
-static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
+static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_context, const XrXirTypes *types,
+    XrXirStorageLayout *layouts, uint32_t count, bool ctfe_arena) {
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
@@ -149,7 +150,10 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
         else {
             XrXirStatus status = value_layout(compile_context, types, (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + i),
                  XR_XIR_LAYOUT_STORAGE, &layouts[i].value);
-            if (status != XR_XIR_OK) return status;
+            if (ctfe_arena && status == XR_XIR_BAD_LAYOUT && node->kind == XR_XIR_TYPE_DATA_UNION) {
+                /* Keep the type ordinal without describing LIR storage as an XIR value. */
+                layouts[i].value = (XrXirLayout){0, 0};
+            } else if (status != XR_XIR_OK) return status;
         }
     }
     if (!nominal) { *remaining = budget; return XR_XIR_OK; }
@@ -179,11 +183,11 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
     return status;
 }
 
-XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
+static XrXirStatus value_storage_layouts(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count, bool ctfe_arena) {
     if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
     if (count != (types ? types->count : 0) || (!!count != !!layouts)) return XR_XIR_BAD_LAYOUT;
-    if (!count) return storage_layouts_into(context, types, layouts, count);
+    if (!count) return storage_layouts_into(context, types, layouts, count, ctfe_arena);
     uint64_t fields = 0;
     for (uint32_t i = 0; i < count; ++i) {
 
@@ -201,7 +205,7 @@ XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context
             result[i].field_offsets = layouts[i].field_count ? offsets + offset : NULL;
             offset += layouts[i].field_count;
         }
-        status = storage_layouts_into(context, types, result, count);
+        status = storage_layouts_into(context, types, result, count, ctfe_arena);
 
         if (status == XR_XIR_OK) for (uint32_t i = 0; i < count; ++i) {
             uint32_t *destination = (uint32_t *)layouts[i].field_offsets;
@@ -212,6 +216,16 @@ XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context
         }
     }
     xr_compile_resources_free(offsets); xr_compile_resources_free(result); return status;
+}
+
+XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
+    return value_storage_layouts(context, types, layouts, count, false);
+}
+
+XR_FUNC XrXirStatus xir_ctfe_value_storage_layouts(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
+    return value_storage_layouts(context, types, layouts, count, true);
 }
 
 XrXirStatus xr_xir_compile_storage_layouts(const XrXirCompileContext *context,

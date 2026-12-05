@@ -89,7 +89,7 @@ static bool source_instance_literal(SourceContext *ctx,uint32_t index) {
         if (!source_instance_argument(&importer,origin->arguments[a],0,&arguments[a])) return false;
     SourceSubstitution substitution={arguments,origin->argument_count};XrXirType result=XR_XIR_UNIT;
     if (!source_substitute(ctx,&substitution,ctx->functions[definition].result,0,&result) ||
-        !source_comptime_type_matches(ctx,node,view->lowered->module.types,(XrXirType)view->value->type,result) ||
+        !source_comptime_type_matches(ctx,node,view->result_types,(XrXirType)view->value->type,result) ||
         !source_comptime_result_type(ctx,node,result))
         return source_fail(ctx,node,ctx->diagnostic.status==XR_XIR_OK?XR_XIR_BAD_TYPE:ctx->diagnostic.status,
             "instance literal result changed its closed Source type");

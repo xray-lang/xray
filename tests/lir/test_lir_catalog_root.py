@@ -281,6 +281,15 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
     require(native == vm, (vm, native, work))
 
 
+def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected):
+    warm.mkdir()
+    generated = warm / "consumer.c"
+    binary = warm / ("consumer.exe" if os.name == "nt" else "consumer")
+    vm = invoke(warm, "vm-and-emit", [args.driver, "both", "disk", root, provider,
+                consumer.parent, consumer, root, generated, provider])
+    check_native_pair(args, warm, generated, binary, vm, expected)
+
+
 def run_ctfe_reachable_frames(args, work, fixtures):
     fixtures /= "ctfe_reachable_frames"
     case = work / "ctfe-reachable-frames"
@@ -291,13 +300,7 @@ def run_ctfe_reachable_frames(args, work, fixtures):
     consumer = fixtures / "consumer/main.xr"
     expected = b"5\n11\n12\n"
 
-    warm = case / "warm"
-    warm.mkdir()
-    generated = warm / "consumer.c"
-    binary = warm / ("consumer.exe" if os.name == "nt" else "consumer")
-    vm = invoke(warm, "vm-and-emit", [args.driver, "both", "disk", root, provider,
-                consumer.parent, consumer, root, generated, provider])
-    check_native_pair(args, warm, generated, binary, vm, expected)
+    run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
 
     packet, digest = produce_cold_packet(args, case, root, provider)
     provider.rename(case / "removed-provider.xr")
@@ -315,6 +318,39 @@ def run_ctfe_reachable_frames(args, work, fixtures):
             result = invoke(case, f"{name}-{mode}", [args.driver, "cold-format", root, packet, digest,
                             consumer.parent, entry, rejected, mode])
             require(result == (1, b"", diagnostic) and not rejected.exists() and not provider.exists(), result)
+
+
+def run_generic_ctfe_reachable_frames(args, work, fixtures):
+    fixtures /= "generic_ctfe_reachable_frames"
+    case = work / "generic-ctfe-reachable-frames"
+    root = case / "stdlib"
+    provider = root / "time/plain_scalar_format.xr"
+    provider.parent.mkdir(parents=True)
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    consumers = fixtures / "consumer"
+    json_consumer = consumers / "json.xr"
+    json_output = b"42\nint\n"
+
+    run_warm_ctfe_pair(args, case / "warm-json", root, provider, json_consumer, json_output)
+
+    packet, digest = produce_cold_packet(args, case, root, provider)
+    provider.rename(case / "removed-provider.xr")
+    require(not provider.exists(), provider)
+    run_cold_pair(args, case / "cold-json", "cold-format", root, packet, digest, json_consumer, json_output)
+    run_cold_pair(args, case / "cold-union", "cold-format", root, packet, digest, consumers / "union.xr",
+                  b"42\n7\n")
+
+    rejected = (
+        ("division", b"Source status 3 at 3:29: comptime division by zero\n"),
+        ("reached-union", b"Source status 8 at 5:7: comptime thunk pipeline failed complete receiving\n"),
+    )
+    for name, diagnostic in rejected:
+        for mode in ("vm", "native"):
+            label = f"{name}-{mode}"
+            generated = case / f"{label}.c"
+            result = invoke(case, label, [args.driver, "cold-format", root, packet, digest,
+                            consumers, consumers / f"{name}.xr", generated, mode])
+            require(result == (1, b"", diagnostic) and not generated.exists(), (label, result, case))
 
 
 def run_cold_maps(args, work, fixtures):
@@ -421,6 +457,7 @@ def main():
     run_cold_assertions(args, work, fixtures)
     run_cold_scalar_format(args, work, fixtures)
     run_ctfe_reachable_frames(args, work, fixtures)
+    run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)

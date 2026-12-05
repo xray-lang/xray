@@ -1,0 +1,1 @@
+export fn make<T>() -> i64 { return comptime { const v: Array<T> = []; len(v) + 42 } }

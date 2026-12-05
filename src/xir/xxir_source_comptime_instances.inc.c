@@ -56,7 +56,8 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_source_comptime_instances_view(const XirS
 
     for (uint32_t i=0;i<count;++i) {
         const XirCtfeInstanceView *v=&views[i];const XirSourceComptimeBinding *b=&bindings[i];
-        if (v->checked || v->lowered || v->definition || v->value || v->instance_function || v->definition_function ||
+        if (v->checked || v->result_types || v->result_target || v->definition || v->value ||
+            v->instance_function || v->definition_function ||
             b->source_function || b->source_instruction || b->helper || b->function || b->instruction || b->callee)
             return XR_XIR_CTFE_BAD_ARGUMENT;
     }

@@ -25,7 +25,9 @@ typedef struct XirCtfeInstanceRequest {
 } XirCtfeInstanceRequest;
 
 typedef struct XirCtfeInstanceView {
-    const XrXirArtifact *checked,*lowered,*definition;
+    const XrXirArtifact *checked,*definition;
+    const XrXirTypes *result_types;
+    const XrXirTarget *result_target;
     const XrXirValue *value;
     uint32_t instance_function,definition_function;
 } XirCtfeInstanceView;
@@ -40,18 +42,18 @@ typedef struct XirCtfeInstanceBatchRequest {
 } XirCtfeInstanceBatchRequest;
 
 /* Only genuine zero-runtime-argument generic instances qualify. This entry
- * independently receives actual Checked bytes, lowers and executes the common
- * evaluator every time. It cannot accept a caller-supplied value or PASS hint.
+ * receives an independent Checked owner and executes the common evaluator
+ * with freshly lowered reachable frames. It never accepts a supplied result.
  * All controlled allocation belongs to checked's original memory owner.
  * Failure preserves an empty output and never refunds consumed resources. */
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(
     const XirCtfeInstanceRequest *request,XrCompileRequestControl *control,XirCtfeInstanceResult **output);
 
 /* The caller keeps owner alive and excludes mutation throughout the borrow.
- * Both owned artifacts undergo complete current verification before publication,
- * and current Checked bytes must exactly match the actual Lowered source packet.
- * The view identifies real definitions and closed substitutions, not access,
- * construction or executable authority. The output must be entirely zero. */
+ * Paranoid builds verify the private frames again and compare the current
+ * Checked encoding with the captured source packet byte for byte. The view
+ * borrows result types and target together with the real definition and closed
+ * substitution. The output must be entirely zero. */
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_view(
     const XirCtfeInstanceResult *owner,XirCtfeInstanceView *output);
 XR_FUNC void xr_xir_compile_ctfe_instance_free(XirCtfeInstanceResult *owner);

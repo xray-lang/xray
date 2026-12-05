@@ -1,0 +1,5 @@
+import "std/time/plain_scalar_format" as p
+
+fn later<T>(ignored:T) -> JSON.Value { return 7 }
+print(p.make<i8>())
+print(JSON.kindOf(later<bool>(true)))

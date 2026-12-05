@@ -1,0 +1,5 @@
+import "std/time/plain_scalar_format" as p
+
+fn carry() -> i64 | string { return 7 }
+fn inspect() -> bool { return carry() is i64 }
+print(comptime inspect())

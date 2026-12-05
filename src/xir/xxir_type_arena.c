@@ -103,8 +103,8 @@ static XrXirValueStatus arena_pool_walk(
     *size = (size_t)cursor.offset;
     return XR_XIR_VALUE_OK;
 }
-XR_FUNC XrXirValueStatus xr_xir_compile_type_arena_new(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirTypeArena **output) {
+static XrXirValueStatus type_arena_new(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirTypeArena **output, bool ctfe_arena) {
     if (!output || *output || !xir_compile_context_valid(context)) return XR_XIR_VALUE_BAD_ARGUMENT;
     if (types && (types->interfaces || (types->nominals && types->nominals->declarations)))
         return XR_XIR_VALUE_BAD_ARGUMENT;
@@ -123,8 +123,10 @@ XR_FUNC XrXirValueStatus xr_xir_compile_type_arena_new(const XrXirCompileContext
     value_status = arena_pool_walk( types, arena, bytes, &copied);
     if (value_status != XR_XIR_VALUE_OK) goto failed;
     if (copied != bytes) { value_status = XR_XIR_VALUE_BAD_ARGUMENT; goto failed; }
-    value_status = arena_status(xir_value_storage_layouts(context, &arena->types,
-        arena->storage, arena->types.count));
+    status = ctfe_arena
+        ? xir_ctfe_value_storage_layouts(context, &arena->types, arena->storage, arena->types.count)
+        : xir_value_storage_layouts(context, &arena->types, arena->storage, arena->types.count);
+    value_status = arena_status(status);
     if (value_status != XR_XIR_VALUE_OK) goto failed;
     value_status=arena_status(xir_compile_view_flags_new(context,&arena->types,&arena->borrowed));
     if (value_status!=XR_XIR_VALUE_OK) goto failed;
@@ -138,6 +140,16 @@ failed:
     xr_compile_resources_free(arena);
     return value_status;
 }
+XR_FUNC XrXirValueStatus xr_xir_compile_type_arena_new(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirTypeArena **output) {
+    return type_arena_new(context, types, output, false);
+}
+
+XR_FUNC XrXirValueStatus xir_ctfe_type_arena_new(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirTypeArena **output) {
+    return type_arena_new(context, types, output, true);
+}
+
 XR_FUNC bool xr_xir_compile_type_arena_retain(XrXirTypeArena *arena) {
     return arena && xr_xir_reference_retain(&arena->references);
 }
@@ -175,8 +187,10 @@ XR_FUNC bool xr_xir_compile_type_arena_enum_sendable(const XrXirTypeArena *arena
 }
 XR_FUNC const XrXirStorageLayout *xr_xir_compile_type_arena_storage(const XrXirTypeArena *arena,
     XrXirType type) {
-    return arena && xr_xir_type_node(&arena->types, type) ?
-        &arena->storage[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE] : NULL;
+    const XrXirTypeNode *node = arena ? xr_xir_type_node(&arena->types, type) : NULL;
+    if (!node) return NULL;
+    const XrXirStorageLayout *storage = &arena->storage[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE];
+    return node->kind == XR_XIR_TYPE_DATA_UNION && !storage->value.alignment ? NULL : storage;
 }
 XR_FUNC bool xr_xir_compile_type_arena_layout(const XrXirTypeArena *arena,
     XrXirType type, XrXirLayout *layout) {

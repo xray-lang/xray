@@ -29,5 +29,8 @@ XR_FUNC XrXirStatus xr_xir_compile_storage_layouts(const XrXirCompileContext *co
 /* A closed value owner uses the one admitted XIR layout after target selection. */
 XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *, const XrXirTypes *,
     XrXirStorageLayout *, uint32_t count);
+/* Only the private CTFE arena records a checked LIR-only union without storage. */
+XR_FUNC XrXirStatus xir_ctfe_value_storage_layouts(const XrXirCompileContext *, const XrXirTypes *,
+    XrXirStorageLayout *, uint32_t count);
 XR_FUNC XrXirStatus xir_builtin_value_layout(XrXirType, XrXirLayoutContext, XrXirLayout *);
 #endif // XXIR_STORAGE_H

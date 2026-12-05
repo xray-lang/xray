@@ -9,6 +9,10 @@
 #ifndef XXIR_TYPE_ARENA_INTERNAL_H
 #define XXIR_TYPE_ARENA_INTERNAL_H
 #include "xxir_type_arena.h"
+/* The complete checked type pool preserves ordinals. Types represented only
+ * in LIR remain unavailable to CTFE storage and execution. */
+XR_FUNC XrXirValueStatus xir_ctfe_type_arena_new(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirTypeArena **output);
 typedef struct XirTypeReceivingRoot { XrXirType source, target; } XirTypeReceivingRoot;
 typedef struct XirTypeIdentity { const XrXirTypeArena *owner; XrXirType type; } XirTypeIdentity;
 /* The Source compiler has proved these exact stored-type roots using its

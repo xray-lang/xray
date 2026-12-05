@@ -39,7 +39,7 @@ static XrXirStatus literal_verify_bindings(const XrXirCompileContext *context,co
                 NULL,0,origin->arguments[a],binding->arguments[a]);
             if (status!=XR_XIR_OK) return status;
         }
-        XrXirStatus status=xr_xir_compile_type_substitution_matches_between(context,view->lowered->module.types,module->types,
+        XrXirStatus status=xr_xir_compile_type_substitution_matches_between(context,view->result_types,module->types,
             NULL,0,(XrXirType)view->value->type,module->functions[binding->provider].result);
         if (status!=XR_XIR_OK) return status;
     }
@@ -70,7 +70,7 @@ static XrXirStatus literal_receive(const XirLiteralRequest *request,const XrXirC
     uint32_t progress=0;
     status=literal_site_verify(&views[0],site);
     if (status!=XR_XIR_OK) goto done;
-    ctx.target=views[0].lowered->target;
+    ctx.target=*views[0].result_target;
     if (!xir_artifact_accepts_target(original,&ctx.target)) {
         status=XR_XIR_BAD_LAYOUT;goto done;
     }
@@ -79,7 +79,7 @@ static XrXirStatus literal_receive(const XirLiteralRequest *request,const XrXirC
         if (views[i].definition!=original || views[i].definition->context.resources!=context->resources) {
             status=XR_XIR_BAD_STRUCTURE;goto done;
         }
-        if (!xr_xir_target_equal(&views[i].lowered->target,&ctx.target)) {
+        if (!xr_xir_target_equal(views[i].result_target,&ctx.target)) {
             status=XR_XIR_BAD_LAYOUT;goto done;
         }
     }

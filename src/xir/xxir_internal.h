@@ -374,9 +374,12 @@ XR_FUNC XrXirStatus xr_xir_compile_layout_match_verified(const XrXirArtifact *ar
  * The caller must own the Artifact exclusively; all full proofs still run. */
 XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
     const XrXirTarget *target, XrCompileRequestControl *control, XrXirArtifact **output, XrXirDiagnostic *diagnostic);
-/* Only the Source CTFE batch consumes this incomplete physical view.
- * Ordinary Lowered verification still requires all function layouts. */
+/* Only scoped CTFE consumes these physical artifacts. The caller owns
+ * the resulting reachability mask. Public Lowered still requires every frame. */
 XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input,
+    const XrXirTarget *target, XirCtfeFrameScope *scope, XrCompileRequestControl *control,
+    XrXirArtifact **output, XrXirDiagnostic *diagnostic);
+XR_FUNC XrXirStatus xir_ctfe_lower_borrow(const XrXirArtifact *checked,
     const XrXirTarget *target, XirCtfeFrameScope *scope, XrCompileRequestControl *control,
     XrXirArtifact **output, XrXirDiagnostic *diagnostic);
 

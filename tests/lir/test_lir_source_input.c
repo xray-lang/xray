@@ -16,6 +16,8 @@
 #include "xir/xxir_file_stat_native.h"
 #include "xir/xxir_type_description.h"
 #include "xir/xxir_types.h"
+#include "xir/xxir_type_arena_internal.h"
+#include "xir/xxir_storage.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_module_interface.h"
 #include "xir/xxir_comptime_pending_internal.h"
@@ -264,18 +266,103 @@ static void evaluation_origin_rejected(void) {
     XirSourceComptimeBinding bindings[2] = {0};
     CHECK(xr_xir_compile_source_comptime_instances_view(&instances, views, bindings, 2) ==
           XR_XIR_CTFE_OK);
-    CHECK(views[0].definition == views[1].definition);
-    for(unsigned i=0;i<2;++i) {
-        CHECK(views[i].lowered->program_final);
+    CHECK(views[0].definition == views[1].definition && views[0].checked == views[1].checked);
+    CHECK(views[0].result_types == views[1].result_types);
+    CHECK(views[0].result_target == views[1].result_target);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(views[i].result_target && xr_xir_target_equal(views[i].result_target, &request.target));
 #if !XR_XIR_PARANOID
-        CHECK(!views[i].checked->checked_packet.bytes&&!views[i].checked->checked_packet.length);
-        CHECK(!views[i].lowered->checked_packet.bytes&&!views[i].lowered->checked_packet.length);
-        CHECK(!views[i].definition->checked_packet.bytes&&!views[i].definition->checked_packet.length);
-        CHECK(!views[i].checked->source_facts&&!views[i].lowered->source_facts&&!views[i].definition->source_facts);
+        CHECK(!views[i].checked->checked_packet.bytes && !views[i].checked->checked_packet.length);
+        CHECK(!views[i].definition->checked_packet.bytes && !views[i].definition->checked_packet.length);
+        CHECK(!views[i].checked->source_facts && !views[i].definition->source_facts);
 #endif
-        CHECK(views[i].value->type==XR_XIR_I64&&views[i].value->payload==42);
-        XIR_OK(xr_xir_compile_artifact_verify(views[i].lowered,NULL));
+        CHECK(views[i].value->type == XR_XIR_I64 && views[i].value->payload == 42);
     }
+
+    const XrXirArtifact *closed = views[0].checked;
+    XrXirArtifact *lowered = NULL;
+    XIR_OK(xr_xir_compile_lower(closed, views[0].result_target, NULL, &lowered, NULL));
+    CHECK(lowered->program_final);
+    XIR_OK(xr_xir_compile_artifact_verify(lowered, NULL));
+    xr_xir_compile_artifact_free(lowered);
+
+    XirCtfeInstanceRequest single = {closed, views[1].instance_function, request.target,
+        request.limits, request.call_depth};
+    XirCtfeInstanceResult *single_owner = NULL;
+    CHECK(xr_xir_compile_ctfe_instance(&single, NULL, &single_owner) == XR_XIR_CTFE_OK);
+    XirCtfeInstanceView one = {0};
+    CHECK(xr_xir_compile_ctfe_instance_view(single_owner, &one) == XR_XIR_CTFE_OK);
+    CHECK(one.instance_function == single.function && one.definition_function == views[1].definition_function);
+    CHECK(one.result_target && xr_xir_target_equal(one.result_target, &request.target));
+    CHECK(one.value->type == XR_XIR_I64 && one.value->payload == 42);
+    xr_xir_compile_ctfe_instance_free(single_owner);
+
+    uint32_t roots[] = {views[1].instance_function, views[0].instance_function};
+    XirCtfeInstanceBatchRequest batch = {closed, roots, 2, request.target, request.limits, request.call_depth};
+    XirCtfeInstanceBatch *batch_owner = NULL;
+    uint32_t failed = UINT32_MAX;
+    CHECK(xr_xir_compile_ctfe_instance_batch_at(&batch, NULL, &batch_owner, &failed) == XR_XIR_CTFE_OK);
+    CHECK(failed == UINT32_MAX && roots[0] != roots[1]);
+    XirCtfeInstanceView reversed[2] = {0};
+    reversed[1].result_target = &request.target;
+    CHECK(xr_xir_compile_ctfe_instance_batch_views(batch_owner, reversed, 2, NULL) == XR_XIR_CTFE_BAD_ARGUMENT);
+    CHECK(!reversed[0].checked && !reversed[0].result_target && reversed[1].result_target == &request.target);
+    reversed[1].result_target = NULL;
+    CHECK(xr_xir_compile_ctfe_instance_batch_views(batch_owner, reversed, 2, NULL) == XR_XIR_CTFE_OK);
+    CHECK(reversed[0].instance_function == roots[0] && reversed[1].instance_function == roots[1]);
+    xr_xir_compile_ctfe_instance_batch_free(batch_owner);
+
+    XirCtfeFrameScope scope = {.roots = roots, .count = 1};
+    XrXirArtifact *scoped = NULL;
+    CHECK(xir_ctfe_lower_borrow(closed, &request.target, &scope, NULL, &scoped, NULL) != XR_XIR_OK);
+    CHECK(!scoped && !scope.reachable);
+    void *root_storage = NULL;
+    CHECK(xr_compile_resources_alloc(closed->context.resources, sizeof(uint32_t), &root_storage) ==
+          XR_COMPILE_RESOURCE_OK);
+    uint32_t *owned_root = root_storage;
+    *owned_root = roots[0];
+    scope.roots = owned_root;
+    XIR_OK(xir_ctfe_lower_borrow(closed, &request.target, &scope, NULL, &scoped, NULL));
+    XIR_OK(xir_artifact_verify_ctfe(scoped, &scope, NULL));
+    CHECK(xr_xir_compile_artifact_verify(scoped, NULL) != XR_XIR_OK);
+    scope.reachable[roots[0]] = 0;
+    CHECK(xir_artifact_verify_ctfe(scoped, &scope, NULL) != XR_XIR_OK);
+#if !XR_XIR_PARANOID
+    CHECK(!scoped->checked_packet.bytes && !scoped->checked_packet.length && !scoped->source_facts);
+#endif
+    xr_xir_compile_artifact_free(scoped);
+    xr_compile_resources_free(scope.reachable);
+    xr_compile_resources_free(owned_root);
+
+    roots[1] = closed->module.function_count;
+    batch_owner = NULL;
+    CHECK(xr_xir_compile_ctfe_instance_batch_at(&batch, NULL, &batch_owner, &failed) ==
+          XR_XIR_CTFE_BAD_ARTIFACT);
+    CHECK(failed == 1 && !batch_owner);
+
+    XrXirCallableParameter members[] = {{XR_XIR_STRING, 0, 0}, {XR_XIR_I32, 0, 0}};
+    XrXirTypeNode data_union = {.kind = XR_XIR_TYPE_DATA_UNION, .parameters = members, .parameter_count = 2};
+    XrXirTypes types = {.nodes = &data_union, .count = 1};
+    XrXirType union_type = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirStorageLayout destination = {.value = {24, 8}};
+    XrXirStorageLayout before;
+    memcpy(&before, &destination, sizeof(before));
+    CHECK(xr_xir_compile_storage_layouts(&closed->context, &types, &request.target, &destination, 1) ==
+          XR_XIR_BAD_LAYOUT);
+    CHECK(memcmp(&destination, &before, sizeof(before)) == 0);
+
+    XrXirTypeArena *arena = NULL;
+    CHECK(xr_xir_compile_type_arena_new(&closed->context, &types, &arena) == XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(!arena);
+    CHECK(xir_ctfe_type_arena_new(&closed->context, &types, &arena) == XR_XIR_VALUE_OK);
+    const XrXirTypes *retained = xr_xir_compile_type_arena_types(arena);
+    CHECK(retained->count == 1 && retained->nodes[0].kind == XR_XIR_TYPE_DATA_UNION);
+    XrXirLayout layout = {0};
+    CHECK(!xr_xir_compile_type_arena_storage(arena, union_type));
+    CHECK(!xr_xir_compile_type_arena_layout(arena, union_type, &layout));
+    CHECK(xr_xir_compile_type_arena_layout(arena, XR_XIR_I32, &layout) && layout.size == 4);
+    xr_xir_compile_type_arena_drop(arena);
+
     const XrXirArtifact *checked = views[0].definition;
     XrXirComptimeSite site = {bindings[0].source_function, bindings[0].source_instruction,
                               bindings[0].helper};

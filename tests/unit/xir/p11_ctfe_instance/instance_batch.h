@@ -17,7 +17,8 @@ static void instance_batch_normal(const char *kind) {
     XirCtfeInstanceBatchRequest request=instance_batch_request(closed,functions,2);XirCtfeInstanceBatch *owner=NULL;
     CHECK(xr_xir_compile_ctfe_instance_batch(&request,NULL,&owner)==XR_XIR_CTFE_OK);
     XirCtfeInstanceView views[2]={0};CHECK(xr_xir_compile_ctfe_instance_batch_views(owner,views,2, NULL)==XR_XIR_CTFE_OK);
-    CHECK(views[0].checked==views[1].checked && views[0].lowered==views[1].lowered && views[0].checked!=closed);
+    CHECK(views[0].checked==views[1].checked && views[0].checked!=closed &&
+        views[0].result_types==views[1].result_types && views[0].result_target==views[1].result_target);
     CHECK(views[0].definition==views[1].definition && views[0].definition_function==views[1].definition_function);
     CHECK(views[0].checked->module.provenance->origins[functions[0]].arguments[0]!=
         views[1].checked->module.provenance->origins[functions[1]].arguments[0]);

@@ -1,0 +1,9 @@
+import "std/time/plain_scalar_format" as p
+
+fn later<T>(ignored:T) -> i64 | string { return 7 }
+fn read(value:i64 | string) -> i64 {
+    if (value is i64) { return value }
+    return 0
+}
+print(p.make<i8>())
+print(read(later<bool>(true)))

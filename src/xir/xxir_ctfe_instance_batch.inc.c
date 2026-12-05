@@ -9,6 +9,7 @@
 struct XirCtfeInstanceBatch {
     XrXirCompileContext context;
     XrXirArtifact *checked,*lowered;
+    XirCtfeFrameScope scope;
     XrXirValue *values;
     uint32_t *functions;
     uint32_t count;
@@ -17,6 +18,7 @@ XR_FUNC void xr_xir_compile_ctfe_instance_batch_free(XirCtfeInstanceBatch *owner
     if (!owner) return;
     for (uint32_t i=0;owner->values && i<owner->count;++i) xr_xir_value_drop(&owner->values[i]);
     xr_xir_compile_artifact_free(owner->lowered);xr_xir_compile_artifact_free(owner->checked);
+    xr_compile_resources_free(owner->scope.reachable);
     xr_compile_resources_free(owner->values);xr_compile_resources_free(owner->functions);
     xr_compile_resources_free(owner);
 }
@@ -56,14 +58,16 @@ static XrXirCtfeStatus instance_batch_receive(const XirCtfeInstanceBatchRequest 
     if (status==XR_XIR_OK) {
         controlled=instance_control_poll(control);
         if (controlled!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_batch_free(owner);return controlled; }
-        status=xr_xir_compile_lower(owner->checked,&request->target, control,&owner->lowered,NULL);
+        owner->scope=(XirCtfeFrameScope){.roots=owner->functions,.count=owner->count};
+        status=xir_ctfe_lower_borrow(owner->checked,&request->target,&owner->scope,control,&owner->lowered,NULL);
     }
     if (status!=XR_XIR_OK) { xr_xir_compile_ctfe_instance_batch_free(owner);return instance_compile_status(status); }
     XirCtfeBatchRequest call={owner->lowered,owner->functions,owner->count,request->target,{0},request->limits,request->call_depth};
 
     memcpy(call.checked_identity,owner->lowered->checked_identity,sizeof(call.checked_identity));
-    XrXirCtfeStatus evaluated=failed_index?xr_xir_compile_ctfe_batch_at(&call,control,owner->values,failed_index):
-        xr_xir_compile_ctfe_batch(&call,control,owner->values);
+    uint32_t local_failed_index=UINT32_MAX;
+    XrXirCtfeStatus evaluated=xir_ctfe_scoped_batch_at(&call,&owner->scope,control,owner->values,
+        failed_index?failed_index:&local_failed_index);
     if (evaluated!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_batch_free(owner);return evaluated; }
 
     controlled=instance_control_poll(control);
@@ -85,10 +89,9 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch_views(const XirCtfeIn
     XrXirStatus status=XR_XIR_OK;uint32_t progress=0;
     for (uint32_t i=0;i<count;++i) {
         status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return instance_compile_status(status);
-        if (output[i].checked || output[i].lowered || output[i].definition || output[i].value ||
-            output[i].instance_function || output[i].definition_function) return XR_XIR_CTFE_BAD_ARGUMENT;
+        if (!instance_view_empty(&output[i])) return XR_XIR_CTFE_BAD_ARGUMENT;
     }
-    status=instance_inputs_match(&owner->context,owner->checked,owner->lowered,control);
+    status=instance_inputs_match(&owner->context,owner->checked,owner->lowered,&owner->scope,control);
     if (status!=XR_XIR_OK) return instance_compile_status(status);
     for (uint32_t i=0;i<count;++i) {
         status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return instance_compile_status(status);
@@ -105,8 +108,8 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_batch_views(const XirCtfeIn
             memset(output,0,(size_t)i*sizeof(*output));return instance_compile_status(status);
         }
         const XrXirProvenance *proof=owner->checked->module.provenance;
-        output[i]=(XirCtfeInstanceView){owner->checked,owner->lowered,proof->source,&owner->values[i],
-            owner->functions[i],proof->origins[owner->functions[i]].function};
+        output[i]=instance_result_view(owner->checked,owner->lowered,proof->source,&owner->values[i],
+            owner->functions[i],proof->origins[owner->functions[i]].function);
     }
     status=xir_receive_poll(control);
     if (status!=XR_XIR_OK) {memset(output,0,(size_t)count*sizeof(*output));return instance_compile_status(status);}

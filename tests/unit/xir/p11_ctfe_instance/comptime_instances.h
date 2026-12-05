@@ -54,7 +54,7 @@ static void comptime_instances_normal(const char *kind) {
         CHECK(views[i].definition->module.generics[bindings[i].helper].parameter_count==(!strcmp(kind,"multi")?2u:1u));
         const XrXirInstruction *op=&views[i].checked->module.functions[bindings[i].function].instructions[bindings[i].instruction];
         CHECK((op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) && op->immediate==bindings[i].callee);
-        CHECK(xr_xir_compile_type_substitution_matches_between(&context,views[i].checked->module.types,views[i].lowered->module.types,
+        CHECK(xr_xir_compile_type_substitution_matches_between(&context,views[i].checked->module.types,views[i].result_types,
             NULL,0,op->type,(XrXirType)views[i].value->type)==XR_XIR_OK);
         if ((uint32_t)op->type!=views[i].value->type)
             fprintf(stderr,"Typed comptime cross-pool result Checked=%u Lowered=%u structural-match\n",op->type,views[i].value->type);

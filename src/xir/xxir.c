@@ -591,18 +591,25 @@ XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *c
 
 #include "xxir_generated.inc.c"
 
-XrXirStatus xr_xir_compile_lower(const XrXirArtifact *checked, const XrXirTarget *target, XrCompileRequestControl *control,
-    XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
+static XrXirStatus lower_borrow(const XrXirArtifact *checked, const XrXirTarget *target,
+    XirCtfeFrameScope *ctfe_scope, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
     if (!checked || !output || *output || !xir_compile_context_valid(&checked->context))
         return transition_error(XR_XIR_BAD_STRUCTURE,diagnostic);
     XrXirStatus status=lower_control_poll(control);
     if (status!=XR_XIR_OK) status=transition_error(status,diagnostic);
     if (status==XR_XIR_OK && !xir_artifact_accepts_target(checked,target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(&checked->module,XR_XIR_CHECKED,&checked->context,target,diagnostic);
-    if (status==XR_XIR_OK && XR_XIR_PARANOID) status=xir_artifact_verify(checked,diagnostic,control);
-    const TransitionInputProof proof={checked->evaluation_only?checked_evaluation_encode:checked_encode,NULL,NULL,&checked->target,NULL};
+    if (status == XR_XIR_OK && (XR_XIR_PARANOID || ctfe_scope))
+        status = xir_artifact_verify(checked, diagnostic, control);
+    const TransitionInputProof proof={checked->evaluation_only?checked_evaluation_encode:checked_encode,NULL,NULL,&checked->target,ctfe_scope};
     return status==XR_XIR_OK?transition_owned(&checked->module,checked->construction,
         &checked->context,output,diagnostic,target,&proof,control):status;
+}
+
+XrXirStatus xr_xir_compile_lower(const XrXirArtifact *checked, const XrXirTarget *target, XrCompileRequestControl *control,
+    XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
+    return lower_borrow(checked, target, NULL, control, output, diagnostic);
 }
 
 /* Accepting this private request consumes its only owner, including failure.
@@ -641,17 +648,32 @@ XR_FUNC XrXirStatus xr_xir_compile_lower_take(XrXirArtifact **owned_input,
     return lower_take(owned_input, target, NULL, control, output, diagnostic);
 }
 
-XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input, const XrXirTarget *target,
-    XirCtfeFrameScope *scope, XrCompileRequestControl *control, XrXirArtifact **output,
-    XrXirDiagnostic *diagnostic) {
-    if (!scope || !scope->roots || !scope->count || scope->reachable)
-        return transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
-    XrXirStatus status = lower_take(owned_input, target, scope, control, output, diagnostic);
+static bool ctfe_lower_scope_ready(const XirCtfeFrameScope *scope) {
+    return scope && scope->roots && scope->count && !scope->reachable;
+}
+
+static XrXirStatus ctfe_lower_finish(XirCtfeFrameScope *scope, XrXirStatus status) {
     if (status != XR_XIR_OK) {
         xr_compile_resources_free(scope->reachable);
         scope->reachable = NULL;
     }
     return status;
+}
+
+XR_FUNC XrXirStatus xir_ctfe_lower_take(XrXirArtifact **owned_input, const XrXirTarget *target,
+    XirCtfeFrameScope *scope, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
+    if (!ctfe_lower_scope_ready(scope))
+        return transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
+    return ctfe_lower_finish(scope, lower_take(owned_input, target, scope, control, output, diagnostic));
+}
+
+XR_FUNC XrXirStatus xir_ctfe_lower_borrow(const XrXirArtifact *checked, const XrXirTarget *target,
+    XirCtfeFrameScope *scope, XrCompileRequestControl *control, XrXirArtifact **output,
+    XrXirDiagnostic *diagnostic) {
+    if (!ctfe_lower_scope_ready(scope))
+        return transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);
+    return ctfe_lower_finish(scope, lower_borrow(checked, target, scope, control, output, diagnostic));
 }
 
 static XrXirStatus artifact_verify_owned_effects(const XrXirArtifact *artifact,

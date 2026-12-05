@@ -38,7 +38,7 @@ static void instance_faults(const char *kind,unsigned ordinal,bool prefix) {
             if (status!=XR_XIR_CTFE_OUT_OF_MEMORY) fprintf(stderr,"Instance FI %s[%u] query=%u point=%zu/%zu status=%u\n",kind,ordinal,query,fault,cost.sites,status);
             CHECK(status==XR_XIR_CTFE_OUT_OF_MEMORY && source_fixture_compile_injected);
             CHECK(source_fixture_compile_attempts==first+fault+1 && stats(&context).held_bytes==before.held_bytes);
-            CHECK(query?(!view.checked && !view.lowered && !view.definition && !view.value):!owner);
+            CHECK(query?(!view.checked && !view.result_types && !view.result_target && !view.definition && !view.value):!owner);
             source_fixture_compile_fail_at=SIZE_MAX;
             status=query?xr_xir_compile_ctfe_instance_view(owner,&view):xr_xir_compile_ctfe_instance(&request,NULL,&owner);
             CHECK(status==XR_XIR_CTFE_OK);

@@ -37,7 +37,7 @@ static void evaluation_normal(const char *kind) {
     if (evaluated!=XR_XIR_CTFE_OK) fprintf(stderr,"Evaluation %s CTFE status%u\n",kind,evaluated);
     CHECK(evaluated==XR_XIR_CTFE_OK && owner);xr_xir_compile_artifact_free(received);
     XirCtfeInstanceView view={0};CHECK(xr_xir_compile_ctfe_instance_batch_views(owner,&view,1, NULL)==XR_XIR_CTFE_OK);
-    CHECK(view.checked->evaluation_only && view.lowered->evaluation_only && view.instance_function==root);
+    CHECK(view.checked->evaluation_only && view.result_target && view.instance_function==root);
     CHECK(view.definition==view.checked->module.provenance->source && view.definition_function==view.checked->module.provenance->origins[root].function);
     CHECK(xr_xir_value_valid(view.value));
     if (!strcmp(kind,"scalar") || !strcmp(kind,"builtin") || !strcmp(kind,"call") || !strcmp(kind,"nested-unbound"))

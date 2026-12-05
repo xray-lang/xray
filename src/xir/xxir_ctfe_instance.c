@@ -21,6 +21,7 @@
 struct XirCtfeInstanceResult {
     XrXirCompileContext context;
     XrXirArtifact *checked,*lowered;
+    XirCtfeFrameScope scope;
     XrXirValue value;
     uint32_t function;
 };
@@ -79,12 +80,13 @@ static XrXirCtfeStatus instance_definition(const XrXirArtifact *artifact,uint32_
     *definition=proof->source;*declaration=origin->function;return XR_XIR_CTFE_OK;
 }
 static XrXirStatus instance_inputs_match(const XrXirCompileContext *context,
-    const XrXirArtifact *checked,const XrXirArtifact *lowered,XrCompileRequestControl *control) {
+    const XrXirArtifact *checked,const XrXirArtifact *lowered,const XirCtfeFrameScope *scope,
+    XrCompileRequestControl *control) {
     if (checked->context.resources!=context->resources ||
-        lowered->context.resources!=context->resources) return XR_XIR_BAD_STRUCTURE;
+        lowered->context.resources!=context->resources || !scope->reachable) return XR_XIR_BAD_STRUCTURE;
     if (!XR_XIR_PARANOID) return xir_receive_poll(control);
     XrXirCheckedPacket current={0};XrXirStatus status=instance_packet_write(checked,&current,control);
-    if (status==XR_XIR_OK) status=xir_artifact_verify(lowered,NULL,control);
+    if (status==XR_XIR_OK) status=xir_artifact_verify_ctfe(lowered,scope,control);
     if (status==XR_XIR_OK) {
         const XrXirCheckedPacket *original=&lowered->checked_packet;
         if (current.length!=original->length || !original->bytes) status=XR_XIR_BAD_STRUCTURE;
@@ -95,11 +97,21 @@ static XrXirStatus instance_inputs_match(const XrXirCompileContext *context,
     }
     xr_xir_compile_checked_packet_free(&current);return status;
 }
+static bool instance_view_empty(const XirCtfeInstanceView *view) {
+    return !view->checked && !view->definition && !view->result_types && !view->result_target &&
+        !view->value && !view->instance_function && !view->definition_function;
+}
+static XirCtfeInstanceView instance_result_view(const XrXirArtifact *checked,const XrXirArtifact *lowered,
+    const XrXirArtifact *definition,const XrXirValue *value,uint32_t function,uint32_t declaration) {
+    return (XirCtfeInstanceView){.checked=checked,.definition=definition,.result_types=lowered->module.types,
+        .result_target=&lowered->target,.value=value,.instance_function=function,.definition_function=declaration};
+}
 XR_FUNC void xr_xir_compile_ctfe_instance_free(XirCtfeInstanceResult *owner) {
     if (!owner) return;
     xr_xir_value_drop(&owner->value);
     xr_xir_compile_artifact_free(owner->lowered);
     xr_xir_compile_artifact_free(owner->checked);
+    xr_compile_resources_free(owner->scope.reachable);
     xr_compile_resources_free(owner);
 }
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(const XirCtfeInstanceRequest *request,XrCompileRequestControl *control,
@@ -125,14 +137,15 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(const XirCtfeInstanceReques
     if (status==XR_XIR_OK) {
         controlled=instance_control_poll(control);
         if (controlled!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_free(owner);return controlled; }
-        status=xr_xir_compile_lower(owner->checked,&request->target, control,&owner->lowered,NULL);
+        owner->scope=(XirCtfeFrameScope){.roots=&owner->function,.count=1};
+        status=xir_ctfe_lower_borrow(owner->checked,&request->target,&owner->scope,control,&owner->lowered,NULL);
     }
     if (status!=XR_XIR_OK) { xr_xir_compile_ctfe_instance_free(owner);return instance_compile_status(status); }
-    XrXirCtfeCallRequest call={.evaluation={.artifact=owner->lowered,.function=request->function,
-        .target=request->target,.limits=request->limits,.control=control},.call_depth=request->call_depth};
-
-    memcpy(call.evaluation.checked_identity,owner->lowered->checked_identity,sizeof(call.evaluation.checked_identity));
-    admitted=xr_xir_compile_ctfe_calls(&call,&owner->value);
+    XirCtfeBatchRequest call={.artifact=owner->lowered,.functions=&owner->function,.count=1,
+        .target=request->target,.limits=request->limits,.call_depth=request->call_depth};
+    memcpy(call.checked_identity,owner->lowered->checked_identity,sizeof(call.checked_identity));
+    uint32_t failed_index=UINT32_MAX;
+    admitted=xir_ctfe_scoped_batch_at(&call,&owner->scope,control,&owner->value,&failed_index);
     if (admitted!=XR_XIR_CTFE_OK) { xr_xir_compile_ctfe_instance_free(owner);return admitted; }
 
     controlled=instance_control_poll(control);
@@ -141,10 +154,9 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance(const XirCtfeInstanceReques
 }
 XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_view(const XirCtfeInstanceResult *owner,
     XirCtfeInstanceView *output) {
-    if (!owner || !output || output->checked || output->lowered || output->definition || output->value ||
-        output->instance_function || output->definition_function) return XR_XIR_CTFE_BAD_ARGUMENT;
+    if (!owner || !output || !instance_view_empty(output)) return XR_XIR_CTFE_BAD_ARGUMENT;
 
-    XrXirStatus status=instance_inputs_match(&owner->context,owner->checked,owner->lowered,NULL);
+    XrXirStatus status=instance_inputs_match(&owner->context,owner->checked,owner->lowered,&owner->scope,NULL);
     if (status!=XR_XIR_OK) return instance_compile_status(status);
     const XrXirArtifact *definition=NULL;uint32_t declaration=0;
     XrXirCtfeStatus admitted=instance_definition(owner->checked,owner->function,&definition,&declaration);
@@ -152,7 +164,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_instance_view(const XirCtfeInstanceR
     if (owner->lowered->context.resources!=owner->context.resources ||
         owner->lowered->module.functions[owner->function].result!=(XrXirType)owner->value.type)
         return XR_XIR_CTFE_BAD_ARTIFACT;
-    *output=(XirCtfeInstanceView){owner->checked,owner->lowered,definition,&owner->value,owner->function,declaration};
+    *output=instance_result_view(owner->checked,owner->lowered,definition,&owner->value,owner->function,declaration);
     return XR_XIR_CTFE_OK;
 }
 #include "xxir_ctfe_instance_batch.inc.c"
