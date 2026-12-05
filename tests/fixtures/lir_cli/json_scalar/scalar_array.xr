@@ -1,0 +1,34 @@
+fn make_values(integer: i64, fraction: f64) -> Array<JSON.Value> {
+    return [JSON.value<JSON.Value>(null), JSON.value(false), JSON.value(integer), JSON.value(fraction)]
+}
+
+fn read_value(values: Array<JSON.Value>, index: i64) -> JSON.Value {
+    return values[index]
+}
+
+fn unwrap(values: Array<JSON.Value>?) -> Array<JSON.Value> {
+    return values!
+}
+
+fn relay(callback: fn(Array<JSON.Value>?) -> Array<JSON.Value>, values: Array<JSON.Value>?) -> Array<JSON.Value> {
+    return callback(values)
+}
+
+const published: Array<JSON.Value> = [JSON.value(9007199254740993)]
+
+fn exercise() {
+    const values = make_values(-9223372036854775808, 1.0000000000000002)
+    print(len(values))
+    print(JSON.kindOf(read_value(values, 0)))
+    print(JSON.isBool(read_value(values, 1)))
+    print(read_value(values, 1))
+    print(read_value(values, 2))
+    print(read_value(values, 3))
+    const empty: Array<JSON.Value> = []
+    print(len(empty))
+    const optional: Array<JSON.Value>? = values
+    print(relay(unwrap, optional)[2])
+    print(published[0])
+}
+
+exercise()

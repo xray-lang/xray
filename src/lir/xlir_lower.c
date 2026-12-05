@@ -244,8 +244,8 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     XrXirType element = xr_xir_array_element(c->source->types, type);
     XrLirType task = lower_task_type(c, element);
     if (task) return (task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_UNIT_ERROR) ? XR_LIR_TYPE_INVALID : task;
-    XrLirType owned = lower_constructed_type(c, element);
-    if (xr_lir_inline_array_ordinal(c->module, owned)) return owned;
+    XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
+    if (xr_lir_inline_array_ordinal(c->module, inline_element)) return inline_element;
     switch (element) {
     case XR_XIR_I64: return XR_LIR_I64;
     case XR_XIR_STRING: return XR_LIR_STRING;
@@ -717,7 +717,9 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_enum_sum(c, type);
     XrXirType inline_element = lower_inline_array_source_element(c, type);
     if (inline_element) {
-        if (!lower_receive_record_shapes(c, inline_element)) return false;
+        bool received = inline_element == XR_XIR_JSON_VALUE ? lower_receive_type(c, inline_element) :
+            lower_receive_record_shapes(c, inline_element);
+        if (!received) return false;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
     if (node && node->kind == XR_XIR_TYPE_SLICE) {
