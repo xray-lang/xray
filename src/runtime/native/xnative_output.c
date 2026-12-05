@@ -187,15 +187,27 @@ XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailur
     _Exit(1);
 }
 
+static bool deadlock_location(XrValueFormatSink sink, const XrtSourceLocation *location) {
+    XrtSourceMap map = {location, 1};
+    return diagnostic_location(sink, &map, 1);
+}
+
+/* "waits [at LOC] for task N", "... to receive from the channel made at LOC". */
 static bool deadlock_wait_format(XrValueFormatSink sink, const XrtDeadlockTask *row) {
+    bool ok = xr_value_format_text(sink, "waits");
+    if (ok && row->at) ok = xr_value_format_text(sink, " at ") && deadlock_location(sink, row->at);
+    const char *channel = NULL;
     switch (row->wait) {
-    case XRT_DEADLOCK_AWAIT: return xr_value_format_text(sink, "awaits task ") && diagnostic_number(sink, row->awaiting);
-    case XRT_DEADLOCK_EVENT: return xr_value_format_text(sink, "awaits an event that cannot happen");
-    case XRT_DEADLOCK_SEND: return xr_value_format_text(sink, "waits to send on a channel");
-    case XRT_DEADLOCK_RECEIVE: return xr_value_format_text(sink, "waits to receive from a channel");
-    case XRT_DEADLOCK_SELECT: return xr_value_format_text(sink, "waits in a select");
-    default: return xr_value_format_text(sink, "waits");
+    case XRT_DEADLOCK_AWAIT: return ok && xr_value_format_text(sink, " for task ") && diagnostic_number(sink, row->awaiting);
+    case XRT_DEADLOCK_EVENT: return ok && xr_value_format_text(sink, " for an event that cannot happen");
+    case XRT_DEADLOCK_SEND: channel = " to send on "; break;
+    case XRT_DEADLOCK_RECEIVE: channel = " to receive from "; break;
+    case XRT_DEADLOCK_SELECT: return ok && xr_value_format_text(sink, " in a select");
+    default: return ok;
     }
+    ok = ok && xr_value_format_text(sink, channel);
+    if (!row->object) return ok && xr_value_format_text(sink, "a channel");
+    return ok && xr_value_format_text(sink, "the channel made at ") && deadlock_location(sink, row->object);
 }
 
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *report, const XrValueFormatSink *output) {
@@ -220,17 +232,9 @@ XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *report, const XrValueF
             if (ok && row->name_length && row->name_length <= XRT_DEADLOCK_NAME)
                 ok = xr_value_format_text(sink, " (") && diagnostic_path(sink, row->name, row->name_length) &&
                     xr_value_format_text(sink, ")");
-            if (ok && row->start) {
-                XrtSourceMap map = {row->start, 1};
-                ok = xr_value_format_text(sink, " started at ") && diagnostic_location(sink, &map, 1);
-            }
+            if (ok && row->start) ok = xr_value_format_text(sink, " started at ") && deadlock_location(sink, row->start);
         }
-        ok = ok && xr_value_format_text(sink, ": ") && deadlock_wait_format(sink, row);
-        if (ok && row->at) {
-            XrtSourceMap map = {row->at, 1};
-            ok = xr_value_format_text(sink, " at ") && diagnostic_location(sink, &map, 1);
-        }
-        ok = ok && xr_value_format_text(sink, "\n");
+        ok = ok && xr_value_format_text(sink, ": ") && deadlock_wait_format(sink, row) && xr_value_format_text(sink, "\n");
     }
     if (ok && report->waiting > report->listed)
         ok = xr_value_format_text(sink, "  and ") && diagnostic_number(sink, report->waiting - report->listed) &&

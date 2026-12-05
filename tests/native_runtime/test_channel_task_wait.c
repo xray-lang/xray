@@ -121,7 +121,7 @@ void channel_scheduler_cases(const XrtChannelTypes *types, XrtValuePlan *element
     CHECK(xrt_locations_create(&loc, 1, &locations) == XRT_LOCATION_OK);
     for (unsigned i = 0; i < 5; ++i) {
         Exchange x = {.element=element, .cancel=(i & 1u) != 0, .select=i >= 2, .send_select=i==4};
-        OK(xrt_channel_new(types, element, x.select && !x.send_select ? 1 : 0, &x.pair));
+        OK(xrt_channel_new(types, element, x.select && !x.send_select ? 1 : 0, 0, &x.pair));
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded(locations, &failure, run_exchange, &x) == XRT_EXECUTION_COMPLETED);
         xrt_managed_drop(x.pair.sender); xrt_managed_drop(x.pair.receiver);

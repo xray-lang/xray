@@ -30,8 +30,10 @@ typedef enum XrtChannelResult {
  * managed references; ordinary managed copies/drops implement endpoint aliasing. */
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *, XrtChannelTypes *empty);
 XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
+/* origin is where the program makes the channel, which a deadlock report
+ * names; zero when unknown. */
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *element,
-    int64_t capacity, XrtChannelPair *empty);
+    int64_t capacity, uint32_t origin, XrtChannelPair *empty);
 /* Borrow the queue's actual payload plan while the endpoint is owned. */
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);

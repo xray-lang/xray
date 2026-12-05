@@ -37,7 +37,7 @@ static void simulated_sleep(void *context, uint64_t ns) {
     f->slept += ns;
 }
 static void pair_new(Fixture *f, int64_t capacity) {
-    OK(xrt_channel_new(f->types, f->element, capacity, &f->pair));
+    OK(xrt_channel_new(f->types, f->element, capacity, 0, &f->pair));
 }
 static void pair_drop(Fixture *f) {
     xrt_managed_drop(f->pair.sender);

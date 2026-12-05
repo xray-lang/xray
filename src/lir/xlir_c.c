@@ -1723,7 +1723,8 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     } else {
         c_format(c, "        xrl_checked_status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
         c_value(c, v->operands[0]);
-        c_format(c, ", %s);\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false");
+        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false",
+            source);
     }
     c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);

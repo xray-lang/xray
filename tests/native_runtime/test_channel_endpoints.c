@@ -29,7 +29,7 @@ static void check_usage(Fixture *f, XrtBillingStats before) {
 }
 static XrtChannelPair make_pair(Fixture *f, XrtValuePlan *element, int64_t capacity) {
     XrtChannelPair p = {0};
-    OK(xrt_channel_new(&f->types, element, capacity, &p));
+    OK(xrt_channel_new(&f->types, element, capacity, 0, &p));
     CHECK(p.sender && p.receiver && p.sender != p.receiver);
     return p;
 }
@@ -372,7 +372,7 @@ static void unit_and_failures(Fixture *f) {
     for (size_t n = 0; n < 8; ++n) {
         p = (XrtChannelPair){0};
         xrt_billing_owner_fail_after(f->billing, n);
-        XrtManagedStatus status = xrt_channel_new(&f->types, f->i64, 2, &p);
+        XrtManagedStatus status = xrt_channel_new(&f->types, f->i64, 2, 0, &p);
         xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
         if (status == XRT_MANAGED_OK) {
             drop_pair(p);
@@ -394,7 +394,7 @@ static void checked_channel_constructor(bool string) {
     OK(xrt_native_values_prepare(&values, &billing));
     OK(xrt_native_managed_root_checked(&root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
-    OK(xrt_native_channel_new_checked(frame, 0, 2, string));
+    OK(xrt_native_channel_new_checked(frame, 0, 2, string, 1));
 
     XrtManagedHeader *original[2] = {0};
     for (size_t end = 0; end < 2; ++end) {
@@ -405,7 +405,7 @@ static void checked_channel_constructor(bool string) {
     /* Each endpoint, the queue, and the rows have independent allocations. */
     for (size_t fail = 0; fail < 4; ++fail) {
         xrt_billing_owner_fail_after(billing, fail);
-        CHECK(xrt_native_channel_new_checked(frame, 0, 3, string) == XRT_MANAGED_OOM);
+        CHECK(xrt_native_channel_new_checked(frame, 0, 3, string, 1) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         for (size_t end = 0; end < 2; ++end) {
             XrtManagedHeader *current = NULL;
@@ -415,9 +415,9 @@ static void checked_channel_constructor(bool string) {
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
     }
-    CHECK(xrt_native_channel_new_checked(frame, 1, 3, string) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_channel_new_checked(frame, 0, -1, string) == XRT_MANAGED_BOUNDS);
-    OK(xrt_native_channel_new_checked(frame, 0, 3, string));
+    CHECK(xrt_native_channel_new_checked(frame, 1, 3, string, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_native_channel_new_checked(frame, 0, -1, string, 1) == XRT_MANAGED_BOUNDS);
+    OK(xrt_native_channel_new_checked(frame, 0, 3, string, 1));
     XrtManagedHeader *current = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &current));
     CHECK(current && xrt_native_channel_capacity(current, 0) == 3);
