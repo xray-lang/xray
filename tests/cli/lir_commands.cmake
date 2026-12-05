@@ -683,6 +683,9 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_channel_pending_frames COMMAND test_native_channel_pending_frames)
     set_tests_properties(test_native_channel_ready_frames test_native_channel_pending_frames
         PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # Both sides must park: with more processors the producer may already
+    # wait in its send when the root receives, and that receive spills nothing.
+    set_tests_properties(test_native_channel_pending_frames PROPERTIES ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_checked_channel_rollback channel_select/guarded_channel_fault channel_checked_fault_probe.c)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
