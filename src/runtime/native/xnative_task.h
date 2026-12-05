@@ -56,6 +56,15 @@ typedef struct XrtBlockingLimits {
 } XrtBlockingLimits;
 /* One per execution. Set .values to its live root and the configuration
  * fields, then xrt_sched_init; dispose before the root drains. */
+/* Task frames linked for disposal, which frees any that a failure left
+ * unowned. The thread that frees a frame unlinks it under its list's
+ * guard, whichever thread made it. */
+typedef struct XrtFrameList {
+    _Atomic(bool) locked;
+    union XrtTaskFrame *first;
+    struct XrtScheduler *owner;
+} XrtFrameList;
+
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
@@ -78,7 +87,9 @@ struct XrtScheduler {
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
-    union XrtTaskFrame *frames;
+    /* Frames made by a thread that held no processor of this execution;
+     * each processor keeps its own list. */
+    XrtFrameList frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
     /* Every finishing runner advances completions and every spawner
@@ -200,6 +211,18 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *);
 typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *, size_t size, void **empty);
+/* Scheduler metadata: small blocks come from the calling thread's
+ * processor cache, still charged to the billing owner. Free with the size
+ * that was allocated. */
+XR_FUNC XrtManagedStatus xrt_sched_meta_allocate(XrtScheduler *, size_t size, void **empty);
+XR_FUNC void xrt_sched_meta_free(XrtScheduler *, void *block, size_t size);
+/* Bytes the processors' metadata caches hold charged: cached blocks and
+ * unused credit. */
+XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *);
+/* Bytes a live task frame is charged. */
+XR_FUNC size_t xrt_sched_frame_bytes(const void *frame);
+/* A frame is allocated and not yet freed. */
+XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);

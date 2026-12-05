@@ -16,12 +16,16 @@ typedef struct XrtTaskTimeout {
     bool delivered;
 } XrtTaskTimeout;
 
+/* The timeout and its contender share the record; the last owner, under
+ * the scheduler lock, frees it. */
 static void timeout_drop(void *context) {
     XrtTaskTimeout *wait = context;
-    if (--wait->owners) return;
     XrtScheduler *s = wait->scheduler;
-    XR_CHECK(release_owner(s,wait->input) == XRT_MANAGED_OK, "the timeout owns its input");
-    xrt_managed_metadata_free(s->billing,wait,sizeof(*wait));
+    xrt_sched_lock(s);
+    bool last = !--wait->owners;
+    if (last) XR_CHECK(release_owner(s,wait->input) == XRT_MANAGED_OK, "the timeout owns its input");
+    xrt_sched_unlock(s);
+    if (last) xrt_managed_metadata_free(s->billing,wait,sizeof(*wait));
 }
 
 static void timeout_cancel_worker(XrtTaskTimeout *wait, XrtTaskHandle worker) {
@@ -107,9 +111,12 @@ static bool timeout_clock_revoke(void *context) {
 
 static void timeout_clock_drop(void *context) {
     XrtTaskTimeout *wait = context;
+    XrtScheduler *s = wait->scheduler;
+    xrt_sched_lock(s);
     (void)timeout_clock_revoke(wait);
     wait->park = (XrtTaskPark){0};
     timeout_drop(wait);
+    xrt_sched_unlock(s);
 }
 
 static void timeout_clock_wake(void *context, XrtTimerEvent event) {

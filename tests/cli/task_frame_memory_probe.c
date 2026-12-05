@@ -45,12 +45,12 @@ static XrtTaskHandle measured_spawn(XrtNativeTaskStart worker, const int64_t *ar
 
 static void *measured_allocate(size_t size, uint32_t source) {
     if (!inside_worker) return xrt_native_task_frame_allocate(size, source);
-    XrtBillingOwner *owner = xrt_execution_tasks()->billing;
-    XrtBillingStats before = xrt_billing_owner_stats(owner);
+    /* Frames come from the processor's metadata cache and billing credit,
+     * so the frame reports what it is charged. */
     worker_frame = xrt_native_task_frame_allocate(size, source);
     ++spills;
     payload_bytes = size;
-    frame_bytes = allocated_bytes(before, xrt_billing_owner_stats(owner));
+    frame_bytes = xrt_sched_frame_bytes(worker_frame);
     return worker_frame;
 }
 
