@@ -1024,6 +1024,10 @@ XR_FUNC XrLirStatus xr_lir_function_at(const XrLirModule *m, uint32_t ordinal, X
     *out = (XrLirFunction) {m, ordinal + 1};
     return XR_LIR_OK;
 }
+XR_FUNC bool xr_lir_instruction_needs_main(const XrLirModule *m, const XrLirInstructionView *i) {
+    if ((i->op == XR_LIR_GO || i->op == XR_LIR_SCOPED_GO) && (i->bits & XR_LIR_GO_MAIN)) return true;
+    return i->callee && i->callee <= m->function_count && m->functions[i->callee - 1].package_main_only;
+}
 XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction handle,
                                          XrLirFunctionView *out) {
     if (out)

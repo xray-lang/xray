@@ -336,6 +336,10 @@ XR_FUNC XrLirStatus xr_lir_intrinsic_at(const XrLirModule *, uint32_t ordinal, X
 XR_FUNC XrLirStatus xr_lir_intrinsic_view(const XrLirModule *, uint32_t id, XrLirIntrinsic *);
 XR_FUNC XrLirStatus xr_lir_function_at(const XrLirModule *, uint32_t ordinal, XrLirFunction *);
 XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *, XrLirFunction, XrLirFunctionView *);
+/* Starts a go(main) or calls a function bound to the main thread. A program
+ * that reaches such an instruction keeps its root on the entry thread: a root
+ * continuation counts as the main task wherever it runs. */
+XR_FUNC bool xr_lir_instruction_needs_main(const XrLirModule *, const XrLirInstructionView *);
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *, XrLirFunction *, uint32_t *module_count);
 XR_FUNC XrLirStatus xr_lir_block_at(const XrLirModule *, XrLirFunction, uint32_t ordinal,
                                     XrLirBlock *);

@@ -106,9 +106,13 @@ struct XrtTask {
         } promise;
     } registration;
     bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;
-    /* Continues the root on any worker: it is in the main domain, borrows the
-     * root's frame chain and hands the root's bindings back when it ends. */
+    /* Continues the root on any worker: it is in the main domain and hands
+     * the root's bindings back when it ends. */
     bool root_continuation;
+    /* frame_root is the root's own chain, which a compiled root continuation
+     * borrows: a failure unwinds it only down to where the root stood, and
+     * the record never destroys it. */
+    bool borrowed_frame_root;
     XrtManagedRoot *frame_root;
     TaskStart start;
     /* The copied arguments: inline after the record, or in their own block

@@ -337,6 +337,28 @@ static bool rbc_lir_string_call(const XrLirModule *input, const XrLirInstruction
         callee.kind == XR_LIR_FUNCTION_EXTERNAL && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
 }
 
+/* A program's root may continue on any worker unless a function it reaches
+ * needs the main thread. */
+static bool rbc_lir_root_roams(const XrLirModule *input, const uint32_t *ids, uint32_t count) {
+    for (uint32_t f = 0; f < count; ++f) {
+        XrLirFunction function = {input, ids[f]};
+        XrLirFunctionView view;
+        if (xr_lir_function_view(input, function, &view) != XR_LIR_OK) return false;
+        for (uint32_t b = 0; b < view.block_count; ++b) {
+            XrLirBlock block;
+            XrLirBlockView bv;
+            xr_lir_block_at(input, function, b, &block);
+            xr_lir_block_view(input, block, &bv);
+            for (uint32_t n = 0; n < bv.instruction_count; ++n) {
+                XrLirInstructionView i;
+                xr_lir_instruction_view(input, block, n, &i);
+                if (xr_lir_instruction_needs_main(input, &i)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 static void rbc_lir_output_free(RbcLirOutputValues *output) {
     xr_free(output->literals); xr_free(output->lengths);
     xr_free(output->uses);
@@ -2827,6 +2849,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
         status = d->status;
         goto done;
     }
+    p->module.root_roams = rbc_lir_root_roams(input, ids, count);
     bool boxed = false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirFunction function = {input,ids[f]}; XrLirFunctionView view;

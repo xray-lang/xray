@@ -337,6 +337,12 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
+/* Drives a program root's step to its end, as xrt_native_task_drive_step
+ * does for a compiled root. native_frames: the frames the step leaves on the
+ * root's chain are native calls that a root continuation takes over; false
+ * for a root whose execution keeps frames there across waits and unwinds
+ * them itself. */
+XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool native_frames);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);

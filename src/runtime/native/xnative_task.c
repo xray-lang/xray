@@ -243,8 +243,7 @@ static void drop_start_context(TaskStart *start) {
     drop(context);
 }
 static void task_drop_frame_root(XrtTask *t) {
-    /* A root continuation borrows the root's chain. */
-    if (t->frame_root && !t->root_continuation) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
+    if (t->frame_root && !t->borrowed_frame_root) XR_CHECK(xrt_managed_root_destroy(&t->frame_root) == XRT_MANAGED_OK,
         "an owned task frame root retires outside each native call");
 }
 static void timeout_abandon(void *context);
@@ -1136,7 +1135,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     XR_CHECK(dispatch, "task recovery belongs to the active dispatch");
     XrtTask *t = dispatch->task;
     if (t && t->own_frame_root) {
-        XR_CHECK(xrt_managed_frame_unwind(t->frame_root,t->root_continuation ? s->root_frame_base : NULL) ==
+        XR_CHECK(xrt_managed_frame_unwind(t->frame_root,t->borrowed_frame_root ? s->root_frame_base : NULL) ==
             XRT_MANAGED_OK, "task failure unwinds only the task's own native frame chain");
         XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
             "failed task steps restore the native frame binding");
@@ -1583,6 +1582,11 @@ typedef struct RootLoop {
      * values in a chain of its own; previous_frames is its binding before. */
     XrtManagedRoot *idle_frames, **previous_frames;
     bool waiting, retained, propagate;
+    /* The root's frames on its chain are native calls of this step, which a
+     * root continuation takes over. Otherwise the steps keep frames there
+     * that their own execution unwinds, and a continuation leaves the chain
+     * alone. */
+    bool native_frames;
 } RootLoop;
 /* Replace the root step, dropping its frame if next does not keep it, and
  * return the dependency it held. Destructors may release task handles; any
@@ -1625,17 +1629,17 @@ static bool root_may_roam(const RootLoop *r) {
         !s->unobserved && s->fault == XRT_MANAGED_OK && xrt_execution_root_driver(s) &&
         !(r->previous_dispatch && r->previous_dispatch->task);
 }
-/* The continuation takes the root's step, its wait, its bindings and its
- * frame chain. The chain stays the root's: the continuation's frames go on
- * top of it, and a failure unwinds them only down to where the root stood.
- * Nothing else uses that chain until the continuation ends, since the entry
- * thread only waits for it meanwhile. Any failure here leaves the root as it
- * was, to wait on the entry thread. */
+/* The continuation takes the root's step, its wait, its bindings and, for
+ * native frames, its frame chain. The chain stays the root's: the
+ * continuation's frames go on top of it, and a failure unwinds them only
+ * down to where the root stood. Nothing else uses that chain until the
+ * continuation ends, since the entry thread only waits for it meanwhile. Any
+ * failure here leaves the root as it was, to wait on the entry thread. */
 static void root_adopt(RootLoop *r) {
     XrtScheduler *s=r->scheduler;
     XrtManagedRoot *chain=NULL;
     XrtTask *t=NULL;
-    if (prepare(s)!=XRT_MANAGED_OK || xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK ||
+    if (prepare(s)!=XRT_MANAGED_OK || (r->native_frames && xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK) ||
         record_take(s,&t)!=XRT_MANAGED_OK) return;
     xrt_sched_lock(s);
     /* The root keeps number 0: task numbers in diagnostics count spawns. */
@@ -1646,6 +1650,7 @@ static void root_adopt(RootLoop *r) {
     atomic_store_explicit(&t->observed,true,memory_order_relaxed);
     t->root_continuation=true;
     t->own_frame_root=true;
+    t->borrowed_frame_root=r->native_frames;
     t->frame_root=chain;
     t->bindings=s->root_bindings;
     t->step=r->step;
@@ -1654,7 +1659,7 @@ static void root_adopt(RootLoop *r) {
     atomic_store_explicit(&t->state,TASK_QUEUED,memory_order_relaxed);
     atomic_store_explicit(&t->started,true,memory_order_relaxed);
     task_watch(t);
-    s->root_frame_base=xrt_managed_frame_boundary(chain);
+    s->root_frame_base=chain ? xrt_managed_frame_boundary(chain) : NULL;
     /* Once parked the continuation may run on another runner at once, with
      * the root's bindings. */
     s->root_bindings=NULL;
@@ -1810,11 +1815,12 @@ XRAY_API void xrt_native_task_root_unpin(void) {
     XrtScheduler *s=xrt_execution_tasks();
     if (s && !xrt_task_current(s) && xrt_execution_root_driver(s)) s->root_roams=true;
 }
-XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
+XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool native_frames) {
     XrtScheduler *s=xrt_execution_tasks();
     if (!s || xrt_task_dispatch_driving(s) || s->disposing)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step};
+    RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
+        .native_frames=native_frames};
     xrt_task_dispatch = &r.dispatch;
     if (step.wait_for && root_may_roam(&r)) root_adopt(&r);
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
@@ -1823,6 +1829,9 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
     if (r.propagate) xrt_execution_rethrow_take(&r.propagated);
     xrt_native_task_check_result(r.step.result,source);
     return r.step.result;
+}
+XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {
+    return xrt_sched_drive_root(step,source,true);
 }
 
 #include "xnative_task_call.inc.c"

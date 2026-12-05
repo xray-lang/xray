@@ -649,9 +649,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->callee && v->callee <= c->request->module->function_count) {
         bool root_call = c->function.id == c->request->entry.id && v->op == XR_LIR_CALL;
         c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
-        if (c->request->module->functions[v->callee - 1].package_main_only) c->root_pinned = true;
     }
-    if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAIN)) c->root_pinned = true;
+    if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
