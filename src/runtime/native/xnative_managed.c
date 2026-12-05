@@ -13,6 +13,7 @@
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
+#include "base/xplatform.h"
 #include "shared/xr_hash_core.h"
 #include <stdalign.h>
 #include <string.h>
@@ -37,8 +38,11 @@ struct XrtRuntimeTypePlan {
     bool value;
 };
 
+/* Waiters spin on a plain load: an exchange per spin would contend with the
+ * holder's release for the line. */
 static void billing_lock(XrtBillingOwner *owner) {
-    while (atomic_exchange_explicit(&owner->lock, true, memory_order_acquire)) {}
+    while (atomic_exchange_explicit(&owner->lock, true, memory_order_acquire))
+        while (atomic_load_explicit(&owner->lock, memory_order_relaxed)) XR_CPU_PAUSE();
 }
 static void billing_unlock(XrtBillingOwner *owner) {
     atomic_store_explicit(&owner->lock, false, memory_order_release);
