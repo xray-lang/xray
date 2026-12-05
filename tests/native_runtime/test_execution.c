@@ -573,7 +573,7 @@ static void host_file_read_publication(void *context) {
     const XrtManagedHeader *reader = host_file_borrow(frame, READER);
     CHECK(reader && !host_file_borrow(frame, OPEN_STAGE));
 
-    managed_require(xrt_array_backing_i64_create(frame, RESULT, backings, NULL, 0, 0));
+    managed_require(SLOT_INTO(frame, RESULT, xrt_array_backing_i64_create(backings, NULL, 0, 0, &slot_out)));
     const XrtManagedHeader *wrong_family = host_file_borrow(frame, RESULT);
     *tag = 1;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -608,7 +608,7 @@ static void host_file_read_publication(void *context) {
     managed_require(xrt_managed_frame_leave(other_root, other_frame));
     managed_require(xrt_managed_root_destroy(&other_root));
 
-    managed_require(xrt_array_backing_u8_create(frame, READ_STAGE, backings, NULL, 0, 0));
+    managed_require(SLOT_INTO(frame, READ_STAGE, xrt_array_backing_u8_create(backings, NULL, 0, 0, &slot_out)));
     const XrtManagedHeader *occupied = host_file_borrow(frame, READ_STAGE);
     rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
     CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 0 && host_file_borrow(frame, READ_STAGE) == occupied);
@@ -998,7 +998,7 @@ static void managed_host_environment(void) {
     CHECK(xrt_managed_frame_enter(root, SLOT_COUNT, &frame) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, NAME, xrt_string_backing_create(&backings, key, (size_t)key_length, 0, &slot_out)) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, RESULT, xrt_string_backing_create(&backings, "existing", 8, 0, &slot_out)) == XRT_MANAGED_OK);
-    CHECK(xrt_array_backing_u8_create(frame, NONSTRING, &backings, NULL, 0, 0) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, NONSTRING, xrt_array_backing_u8_create(&backings, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
     XrtHostEnvironmentGet got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);

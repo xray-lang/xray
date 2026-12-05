@@ -121,15 +121,15 @@ XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
     *output = bits;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_window_copy_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyWindow *slice) {
+XR_FUNCDEF XrtManagedStatus xrt_window_copy_create(
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyWindow *slice, XrtManagedHeader **empty) {
     const unsigned char *data = NULL;
     XrtManagedStatus status = slice_span(slice, kind, &data);
     if (status != XRT_MANAGED_OK) return status;
     if (kind == XRT_BACKING_ARRAY_U8)
-        return xrt_array_backing_u8_create(frame, slot, types, data, slice->count, slice->count);
-    return xrt_array_backing_i64_create(frame, slot, types,
-        (const int64_t *)(const void *)data, slice->count, slice->count);
+        return xrt_array_backing_u8_create(types, data, slice->count, slice->count, empty);
+    return xrt_array_backing_i64_create(types,
+        (const int64_t *)(const void *)data, slice->count, slice->count, empty);
 }
 XRAY_API void xrt_native_window_copy(XrtManagedFrame *frame, size_t slot,
     XrtBackingArrayKind kind, const XrtReadonlyWindow *slice, uint32_t source_id) {
@@ -137,7 +137,9 @@ XRAY_API void xrt_native_window_copy(XrtManagedFrame *frame, size_t slot,
     XrtManagedStatus status = slice_span(slice, kind, NULL);
     if (status == XRT_MANAGED_OK)
         status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_window_copy_create(frame, slot, types, kind, slice);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_window_copy_create(types, kind, slice, &made);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *frame, size_t destination,
@@ -232,11 +234,11 @@ XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice 
     if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
     return xrt_window_read_bits(&window, kind, index, output);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice) {
+XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice, XrtManagedHeader **empty) {
     const XrtReadonlyWindow window = array_window(slice);
     if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_copy_create(frame, slot, types, kind, &window);
+    return xrt_window_copy_create(types, kind, &window, empty);
 }
 XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *frame, size_t destination,
     size_t temporary, size_t offset, size_t temporary_owner_offset,

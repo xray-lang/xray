@@ -614,7 +614,7 @@ static void inline_class_append(void) {
     CHECK(xrt_class_backing_assignable(subclass, base.plan));
     CHECK(!xrt_class_backing_assignable(first, derived.plan));
     XrtManagedHeader *rows_to_copy[] = {first, second};
-    OK(xrt_array_backing_inline_create(frame, ARRAY, array_ops, rows_to_copy, 2, 4));
+    OK(SLOT_INTO(frame, ARRAY, xrt_array_backing_inline_create(array_ops, rows_to_copy, 2, 4, &slot_out)));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     XrtPlace binding = {.frame=frame, .slot=ARRAY, .nulls=XRT_PLACE_NONNULL};
     CHECK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, wrong)

@@ -302,8 +302,8 @@ static void full_channel_skips_publication(Fixture *f) {
         OK(xrt_managed_slot_borrow(frame,i,&string));
         strings[i] = (XrtStringBacking *)string;
     }
-    OK(xrt_array_backing_string_create(frame,ITEMS,&types,strings,ITEMS,ITEMS));
-    OK(xrt_array_backing_string_create(frame,ITEMS+1,&types,NULL,0,0));
+    OK(SLOT_INTO(frame, ITEMS, xrt_array_backing_string_create(&types,strings,ITEMS,ITEMS, &slot_out)));
+    OK(SLOT_INTO(frame, ITEMS+1, xrt_array_backing_string_create(&types,NULL,0,0, &slot_out)));
     XrtManagedHeader *graph = NULL, *first = NULL, *received = NULL;
     OK(xrt_managed_slot_borrow(frame,ITEMS,&graph));
     OK(xrt_managed_slot_borrow(frame,ITEMS+1,&first));

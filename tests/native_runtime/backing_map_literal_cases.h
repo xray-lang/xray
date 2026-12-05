@@ -91,7 +91,7 @@ static void map_literal_rejections(void) {
     literal.count = SIZE_MAX / sizeof(*inputs);
     CHECK(xrt_map_backing_literal_create(f.frame, 2, &f.types, &literal, inputs, &duplicate) == XRT_MANAGED_OVERFLOW);
     literal.count = 2;
-    OK(xrt_array_backing_u8_create(f.frame, 3, &f.types, NULL, 0, 0));
+    OK(SLOT_INTO(f.frame, 3, xrt_array_backing_u8_create(&f.types, NULL, 0, 0, &slot_out)));
     origins[0].kind = 1; inputs[0].source.spread = (const XrtMapBacking *)borrow(&f, 3);
     BAD(xrt_map_backing_literal_create(f.frame, 2, &f.types, &literal, inputs, &duplicate));
     origins[0].kind = 0; inputs[0].source.key = (const XrtStringBacking *)borrow(&f, 3);

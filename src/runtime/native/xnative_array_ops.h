@@ -28,8 +28,8 @@ XR_FUNC XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *,
  * be the destination's current committed body, another field or a snapshot.
  * Any failure retires only this call's pending body and preserves the binding;
  * discarded source elements are never copied or needlessly retained. */
-XR_FUNC XrtManagedStatus xrt_array_backing_update_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtArrayBacking *, const XrtArrayUpdate *);
+XR_FUNC XrtManagedStatus xrt_array_backing_update_create(
+    const XrtBackingTypes *, const XrtArrayBacking *, const XrtArrayUpdate *, XrtManagedHeader **empty);
 /* The receiving boundary has already admitted a real Array owner in binding.
  * binding_kind comes from that binding's exact payload descriptor,
  * independently of the RHS item. A mismatch rejects before payload access.
@@ -52,8 +52,8 @@ XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKi
  * Negative and past-end indices return BOUNDS without changing output. */
 XR_FUNC XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *,
     XrtBackingArrayKind, int64_t index, XrtArrayItem *output);
-XR_FUNC XrtManagedStatus xrt_array_backing_repeat_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtArrayItem *fill, int64_t length);
+XR_FUNC XrtManagedStatus xrt_array_backing_repeat_create(
+    const XrtBackingTypes *, const XrtArrayItem *fill, int64_t length, XrtManagedHeader **empty);
 /* Display consumes the shared pure formatting rules through a physical layout
  * adapter and commits one complete String, without an intermediate value ABI. */
 XR_FUNC XrtManagedStatus xrt_array_backing_display_create(

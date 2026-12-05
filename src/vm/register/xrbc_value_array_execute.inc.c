@@ -83,16 +83,19 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
         memcpy(activation->snapshots+(size_t)p*stride,value,stride);
     }
     size_t slot=rbc_value_home(activation->code,access.result)->temporary_first_owner;
-    if (kind==XRT_BACKING_ARRAY_I64) return xrt_array_backing_i64_create(activation->frame,slot,types,
-        (const int64_t *)activation->snapshots,access.count,access.count);
-    if (kind==XRT_BACKING_ARRAY_U8) return xrt_array_backing_u8_create(activation->frame,slot,types,
-        activation->snapshots,access.count,access.count);
-    if (kind==XRT_BACKING_ARRAY_U64) return xrt_array_backing_u64_create(activation->frame,slot,types,
-        (const uint64_t *)activation->snapshots,access.count,access.count);
-    if (kind==XRT_BACKING_ARRAY_F64) return xrt_array_backing_f64_create(activation->frame,slot,types,
-        (const double *)activation->snapshots,access.count,access.count);
-    return xrt_array_backing_string_create(activation->frame,slot,types,
-        (XrtStringBacking *const *)activation->snapshots,access.count,access.count);
+    XrtManagedHeader *made=NULL;
+    XrtManagedStatus status;
+    if (kind==XRT_BACKING_ARRAY_I64) status=xrt_array_backing_i64_create(types,
+        (const int64_t *)activation->snapshots,access.count,access.count,&made);
+    else if (kind==XRT_BACKING_ARRAY_U8) status=xrt_array_backing_u8_create(types,
+        activation->snapshots,access.count,access.count,&made);
+    else if (kind==XRT_BACKING_ARRAY_U64) status=xrt_array_backing_u64_create(types,
+        (const uint64_t *)activation->snapshots,access.count,access.count,&made);
+    else if (kind==XRT_BACKING_ARRAY_F64) status=xrt_array_backing_f64_create(types,
+        (const double *)activation->snapshots,access.count,access.count,&made);
+    else status=xrt_array_backing_string_create(types,
+        (XrtStringBacking *const *)activation->snapshots,access.count,access.count,&made);
+    return rbc_value_store_owner(activation,slot,status,made);
 }
 static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,RbcValueOrigin origin,XrRbcValueAccess access,uint32_t source) {
@@ -218,9 +221,10 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
         if (access.count>activation->snapshot_capacity/stride) return XRT_MANAGED_ARGUMENT;
         for (uint32_t p=0;p<access.count && status==XRT_MANAGED_OK;++p)
             status=rbc_value_inline_pack(module,stack,activation,args[p],element,activation->snapshots+(size_t)p*stride);
+        XrtManagedHeader *made=NULL;
         if (status==XRT_MANAGED_OK)
-            status=xrt_array_backing_inline_create(activation->frame,home->temporary_first_owner,binding.ops,
-                activation->snapshots,access.count,access.count);
+            status=xrt_array_backing_inline_create(binding.ops,activation->snapshots,access.count,access.count,&made);
+        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     if (access.index!=XR_LIR_ARRAY_OP_GET) return XRT_MANAGED_ARGUMENT;
@@ -436,8 +440,9 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         else if (access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES) {
             const XrtStringBacking *string = NULL;
             status = rbc_value_string_borrow(activation,args[0],&string);
-            if (status==XRT_MANAGED_OK)
-                status=xrt_string_backing_copy_bytes_create(activation->frame,result->temporary_first_owner,types,string);
+            XrtManagedHeader *made=NULL;
+            if (status==XRT_MANAGED_OK) status=xrt_string_backing_copy_bytes_create(types,string,&made);
+            status=rbc_value_store_owner(activation,result->temporary_first_owner,status,made);
         } else if (access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY) {
             XrRbcRegister *capacity=rbc_value_register(stack,activation,args[0]);
             if (!capacity) return XRT_MANAGED_ARGUMENT;
@@ -450,7 +455,9 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
             if (!length) return XRT_MANAGED_ARGUMENT;
             int64_t count; memcpy(&count,&length->bits,8);
             status=rbc_value_array_item(stack,activation,args[1],kind,&item);
-            if (status==XRT_MANAGED_OK) status=xrt_array_backing_repeat_create(activation->frame,result->temporary_first_owner,types,&item,count);
+            XrtManagedHeader *made=NULL;
+            if (status==XRT_MANAGED_OK) status=xrt_array_backing_repeat_create(types,&item,count,&made);
+            status=rbc_value_store_owner(activation,result->temporary_first_owner,status,made);
         }
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }

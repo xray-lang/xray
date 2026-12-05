@@ -43,8 +43,8 @@ static void kernel(XrtBackingArrayKind kind) {
     OK(xrt_managed_frame_payload(frame, &payload, &bytes)); storage = payload;
     CHECK(bytes == sizeof(*storage));
     int64_t integers[] = {11, 22, 33}; uint8_t octets[] = {11, 22, 33};
-    if (kind == XRT_BACKING_ARRAY_I64) OK(xrt_array_backing_i64_create(frame, 4, &types, integers, 3, 3));
-    else OK(xrt_array_backing_u8_create(frame, 4, &types, octets, 3, 3));
+    if (kind == XRT_BACKING_ARRAY_I64) OK(SLOT_INTO(frame, 4, xrt_array_backing_i64_create(&types, integers, 3, 3, &slot_out)));
+    else OK(SLOT_INTO(frame, 4, xrt_array_backing_u8_create(&types, octets, 3, 3, &slot_out)));
     XrtManagedHeader *header = NULL; OK(xrt_managed_slot_borrow(frame, 4, &header)); CHECK(header);
     XrtInlineValueHome primary = home(frame, storage, false), child = home(frame, storage, true);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -94,7 +94,7 @@ static void kernel(XrtBackingArrayKind kind) {
         clear_after.blocks==clear_before.blocks);
     xrt_billing_owner_fail_after(billing,SIZE_MAX);
     OK(xrt_array_slice_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
-    OK(xrt_array_slice_copy_create(frame, 5, &types, kind, &storage->child.value));
+    OK(SLOT_INTO(frame, 5, xrt_array_slice_copy_create(&types, kind, &storage->child.value, &slot_out)));
     XrtManagedHeader *copy = NULL; OK(xrt_managed_slot_borrow(frame, 5, &copy)); CHECK(copy && copy != header);
     uint64_t copied = 0; OK(xrt_array_backing_read_bits((const XrtArrayBacking *)copy, kind, 0, &copied)); CHECK(copied == 33);
     xrt_backing_types_drop(&types);
@@ -183,7 +183,7 @@ static void string_window(void) {
 
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     OK(xrt_managed_slot_drop(frame, 5));
-    OK(xrt_window_copy_create(frame, 5, &types, XRT_BACKING_ARRAY_U8, &storage->child.value));
+    OK(SLOT_INTO(frame, 5, xrt_window_copy_create(&types, XRT_BACKING_ARRAY_U8, &storage->child.value, &slot_out)));
     XrtManagedHeader *copy = NULL;
     OK(xrt_managed_slot_borrow(frame, 5, &copy));
     CHECK(copy && copy != owner);
@@ -237,8 +237,8 @@ static XrtModuleRef *slice_ready_state(XrtModuleState *state, XrtManagedRoot *ro
     const XrtBackingTypes *types, XrtBackingArrayKind kind) {
     XrtManagedFrame *seed = NULL; OK(xrt_managed_frame_enter(root, 1, &seed));
     int64_t integers[] = {41,42,43}; uint8_t octets[] = {41,42,43};
-    if (kind == XRT_BACKING_ARRAY_I64) OK(xrt_array_backing_i64_create(seed, 0, types, integers, 3, 3));
-    else OK(xrt_array_backing_u8_create(seed, 0, types, octets, 3, 3));
+    if (kind == XRT_BACKING_ARRAY_I64) OK(SLOT_INTO(seed, 0, xrt_array_backing_i64_create(types, integers, 3, 3, &slot_out)));
+    else OK(SLOT_INTO(seed, 0, xrt_array_backing_u8_create(types, octets, 3, 3, &slot_out)));
     XrtManagedHeader *owner = NULL; OK(xrt_managed_slot_borrow(seed, 0, &owner)); CHECK(owner);
     XrtModuleRef *reference = NULL; OK(xrt_module_begin(state, 0));
     OK(xrt_module_construct(state, 0, &owner, &reference)); OK(xrt_module_publish(reference));
@@ -322,8 +322,8 @@ static void strict_utf8_transaction(void *context) {
     StrictUtf8Storage *storage = payload;
     const uint8_t content[] = {255, 'A', 0, 195, 169, 255};
     const int64_t integers[] = {65};
-    OK(xrt_array_backing_u8_create(frame, 2, types, content, sizeof(content), sizeof(content)));
-    OK(xrt_array_backing_i64_create(frame, 3, types, integers, 1, 1));
+    OK(SLOT_INTO(frame, 2, xrt_array_backing_u8_create(types, content, sizeof(content), sizeof(content), &slot_out)));
+    OK(SLOT_INTO(frame, 3, xrt_array_backing_i64_create(types, integers, 1, 1, &slot_out)));
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
     XrtManagedHeader *old = storage->result.owner;
@@ -398,8 +398,8 @@ static void lossy_utf8_transaction(void *context) {
 
     static const uint8_t content[] = {255, 'A', 0, 195, 169, 'Z', 255};
     const int64_t integers[] = {65};
-    OK(xrt_array_backing_u8_create(frame, input, types, content, sizeof(content), sizeof(content)));
-    OK(xrt_array_backing_i64_create(frame, wrong_kind, types, integers, 1, 1));
+    OK(SLOT_INTO(frame, input, xrt_array_backing_u8_create(types, content, sizeof(content), sizeof(content), &slot_out)));
+    OK(SLOT_INTO(frame, wrong_kind, xrt_array_backing_i64_create(types, integers, 1, 1, &slot_out)));
     OK(SLOT_INTO(frame, destination, xrt_string_backing_create(types, "old", 3, 0, &slot_out)));
     XrtManagedHeader *source = lossy_slot(frame, input);
     XrtManagedHeader *integer = lossy_slot(frame, wrong_kind);
@@ -464,7 +464,7 @@ static void lossy_utf8_transaction(void *context) {
     static const char replacement[] = "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd";
     for (size_t i = 0; i < sizeof(malformed) / sizeof(malformed[0]); ++i) {
         size_t length = malformed[i].length, runes = malformed[i].replacements;
-        OK(xrt_array_backing_u8_create(frame, input, types, malformed[i].bytes, length, length));
+        OK(SLOT_INTO(frame, input, xrt_array_backing_u8_create(types, malformed[i].bytes, length, length, &slot_out)));
         XrtManagedHeader *owner = lossy_slot(frame, input);
         const XrtReadonlyWindow invalid = {owner, 0, length};
         OK(xrt_window_lossy_utf8(frame, destination, &invalid, 0));

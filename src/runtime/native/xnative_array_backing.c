@@ -65,25 +65,26 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, siz
     *output = capacity;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus array_prepare(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, size_t bytes, size_t capacity, XrtManagedHeader **payload) {
-    XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, ops, bytes, payload);
-    XR_CHECK(status != XRT_MANAGED_OK || ((const XrtArrayBacking *)*payload)->capacity == capacity,
+static XrtManagedStatus array_prepare(XrtManagedOps *ops, size_t bytes, size_t capacity,
+    XrtManagedPending *pending) {
+    XrtManagedStatus status = xrt_managed_prepare(ops, bytes, pending);
+    XR_CHECK(status != XRT_MANAGED_OK || ((const XrtArrayBacking *)pending->value)->capacity == capacity,
         "Array capacity comes from its actual allocated stride");
     return status;
 }
-static XrtManagedStatus array_finish(XrtManagedFrame *frame, size_t slot, XrtArrayBacking *array,
-    size_t count, XrtManagedStatus status) {
+/* Publish the complete Array into the true-empty output, or retire the pending
+ * body with every tail owner it already holds. */
+static XrtManagedStatus array_finish(XrtManagedPending *pending, size_t count, XrtManagedStatus status,
+    XrtManagedHeader **empty) {
     if (status == XRT_MANAGED_OK) {
-        array->length = count;
-        status = xrt_managed_slot_commit(frame, slot);
+        ((XrtArrayBacking *)pending->value)->length = count;
+        status = xrt_managed_commit(pending, empty);
     }
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "failed Array construction retires every pending tail owner");
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(pending);
     return status;
 }
-static XrtManagedStatus array_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, ArrayInput input) {
+static XrtManagedStatus array_create(
+    const XrtBackingTypes *types, ArrayInput input, XrtManagedHeader **empty) {
     size_t stride = xrt_backing_array_stride(input.kind);
     if (!types || !stride || !types->arrays[input.kind] || input.count > input.capacity ||
         (!input.copy && input.count && !input.values)) return XRT_MANAGED_ARGUMENT;
@@ -94,45 +95,46 @@ static XrtManagedStatus array_create(XrtManagedFrame *frame, size_t slot,
         for (size_t i = 0; i < input.count; ++i)
             if (!strings[i]) return XRT_MANAGED_ARGUMENT;
     }
-    XrtManagedHeader *payload = NULL;
-    XrtManagedStatus status = array_prepare(frame, slot, types->arrays[input.kind], bytes, input.capacity, &payload);
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = array_prepare(types->arrays[input.kind], bytes, input.capacity, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    XrtArrayBacking *array = (XrtArrayBacking *)payload;
-    return array_finish(frame, slot, array, input.count, array_fill(array, input, stride));
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
+    return array_finish(&pending, input.count, array_fill(array, input, stride), empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const int64_t *values, size_t count, size_t capacity) {
-    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_I64, values, NULL, count, capacity});
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_create(
+    const XrtBackingTypes *types, const int64_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_I64, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t capacity) {
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t capacity, XrtManagedHeader **empty) {
     if (!types || capacity < 0) return XRT_MANAGED_ARGUMENT;
     if ((uint64_t)capacity > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
     size_t rows = (size_t)capacity;
     switch (kind) {
-    case XRT_BACKING_ARRAY_I64: return xrt_array_backing_i64_create(frame, slot, types, NULL, 0, rows);
-    case XRT_BACKING_ARRAY_STRING: return xrt_array_backing_string_create(frame, slot, types, NULL, 0, rows);
-    case XRT_BACKING_ARRAY_U8: return xrt_array_backing_u8_create(frame, slot, types, NULL, 0, rows);
-    case XRT_BACKING_ARRAY_U64: return xrt_array_backing_u64_create(frame, slot, types, NULL, 0, rows);
-    case XRT_BACKING_ARRAY_F64: return xrt_array_backing_f64_create(frame, slot, types, NULL, 0, rows);
+    case XRT_BACKING_ARRAY_I64: return xrt_array_backing_i64_create(types, NULL, 0, rows, empty);
+    case XRT_BACKING_ARRAY_STRING: return xrt_array_backing_string_create(types, NULL, 0, rows, empty);
+    case XRT_BACKING_ARRAY_U8: return xrt_array_backing_u8_create(types, NULL, 0, rows, empty);
+    case XRT_BACKING_ARRAY_U64: return xrt_array_backing_u64_create(types, NULL, 0, rows, empty);
+    case XRT_BACKING_ARRAY_F64: return xrt_array_backing_f64_create(types, NULL, 0, rows, empty);
     default: return XRT_MANAGED_ARGUMENT;
     }
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtStringBacking *const *values, size_t count, size_t capacity) {
-    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_STRING, values, NULL, count, capacity});
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_create(
+    const XrtBackingTypes *types, XrtStringBacking *const *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_STRING, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_u8_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity) {
-    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_U8, values, NULL, count, capacity});
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_u8_create(
+    const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_U8, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_u64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const uint64_t *values, size_t count, size_t capacity) {
-    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_U64, values, NULL, count, capacity});
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_u64_create(
+    const XrtBackingTypes *types, const uint64_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_U64, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const double *values, size_t count, size_t capacity) {
-    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_F64, values, NULL, count, capacity});
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(
+    const XrtBackingTypes *types, const double *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_F64, values, NULL, count, capacity}, empty);
 }
 
 /* These callbacks identify the Array producer, even when another physical
@@ -160,8 +162,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, const void *rows, size_t count, size_t capacity) {
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
+    XrtManagedOps *ops, const void *rows, size_t count, size_t capacity, XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *spec = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &spec);
     if (status != XRT_MANAGED_OK) return status;
@@ -179,15 +181,16 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
             if (!xrt_class_backing_assignable(object, spec->code.context)) return XRT_MANAGED_ARGUMENT;
         }
     }
-    XrtManagedHeader *payload = NULL;
-    status = array_prepare(frame, slot, ops, bytes, capacity, &payload);
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    status = array_prepare(ops, bytes, capacity, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    XrtArrayBacking *array = (XrtArrayBacking *)payload;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
     for (size_t row = 0; row < count && status == XRT_MANAGED_OK; ++row) {
         size_t offset = row * spec->stride;
         status = xrt_value_copy_empty(spec->code.context, (const unsigned char *)rows + offset, (unsigned char *)array + spec->fixed_size + offset);
     }
-    return array_finish(frame, slot, array, count, status);
+    return array_finish(&pending, count, status, empty);
 }
 
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
@@ -294,10 +297,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace bindi
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtArrayBacking *source, size_t capacity) {
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtArrayBacking *source, size_t capacity, XrtManagedHeader **empty) {
     if (!source || source->length > source->capacity) return XRT_MANAGED_ARGUMENT;
-    return array_create(frame, slot, types, (ArrayInput){kind, NULL, source, source->length, capacity});
+    return array_create(types, (ArrayInput){kind, NULL, source, source->length, capacity}, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *owner,
     XrtBackingArrayKind kind, int64_t *capacity) {
@@ -308,16 +311,21 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *o
     *capacity = (int64_t)array->capacity;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_reserve_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtManagedHeader *source, int64_t requested) {
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_reserve_create(
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtManagedHeader *source, int64_t requested, XrtManagedHeader **empty) {
     if (!types || requested < 0) return XRT_MANAGED_ARGUMENT;
     size_t capacity = (size_t)requested;
     if ((uint64_t)capacity != (uint64_t)requested) return XRT_MANAGED_OVERFLOW;
     int64_t current = 0;
     XrtManagedStatus status = xrt_array_backing_capacity(source,kind,&current);
     if (status != XRT_MANAGED_OK) return status;
-    if (requested <= current) return xrt_backing_slot_copy(frame,slot,source);
-    return xrt_array_backing_copy_create(frame,slot,types,kind,(const XrtArrayBacking *)source,capacity);
+    if (requested <= current) {
+        if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+        if (!xrt_managed_retain((XrtManagedHeader *)source)) return XRT_MANAGED_REFCOUNT;
+        *empty = (XrtManagedHeader *)source;
+        return XRT_MANAGED_OK;
+    }
+    return xrt_array_backing_copy_create(types,kind,(const XrtArrayBacking *)source,capacity, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, size_t index, uint64_t *output) {

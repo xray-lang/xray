@@ -65,28 +65,28 @@ static void inline_array_rows(void) {
     XrtManagedHeader *first = borrow(&fixture, 0);
     XrtManagedHeader *second = borrow(&fixture, 1);
     const InlineArrayRow input[] = {{first, 10, first}, {first, 20, second}};
-    OK(xrt_array_backing_inline_create(fixture.frame, 2, ops, input, 1, 2));
-    OK(xrt_array_backing_inline_create(fixture.frame, 3, ops, NULL, 0, 0));
+    OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 1, 2, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_inline_create(ops, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *old = borrow(&fixture, 2);
     const void *row = NULL;
     CHECK(xrt_array_backing_inline_at((const XrtArrayBacking *)borrow(&fixture, 3), element, 0, &row) ==
         XRT_MANAGED_BOUNDS && !row);
     before = xrt_billing_owner_stats(fixture.billing);
-    BAD(xrt_array_backing_inline_create(fixture.frame, 2, fixture.types.arrays[XRT_BACKING_ARRAY_I64], input, 2, 3));
-    BAD(xrt_array_backing_inline_create(fixture.frame, 2, ops, input, 2, 1));
-    CHECK(xrt_array_backing_inline_create(fixture.frame, 2, ops, NULL, 0, SIZE_MAX) == XRT_MANAGED_OVERFLOW);
+    BAD(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(fixture.types.arrays[XRT_BACKING_ARRAY_I64], input, 2, 3, &slot_out)));
+    BAD(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 1, &slot_out)));
+    CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, NULL, 0, SIZE_MAX, &slot_out)) == XRT_MANAGED_OVERFLOW);
     xrt_billing_owner_fail_after(fixture.billing, 0);
-    CHECK(xrt_array_backing_inline_create(fixture.frame, 2, ops, input, 2, 3) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 3, &slot_out)) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     const int32_t first_refs = atomic_load(&first->references);
     const int32_t second_refs = atomic_exchange(&second->references, INT32_MAX);
-    CHECK(xrt_array_backing_inline_create(fixture.frame, 2, ops, input, 2, 3) == XRT_MANAGED_REFCOUNT);
+    CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 3, &slot_out)) == XRT_MANAGED_REFCOUNT);
     CHECK(atomic_load(&first->references) == first_refs && atomic_load(&second->references) == INT32_MAX);
     atomic_store(&second->references, second_refs);
     CHECK(borrow(&fixture, 2) == old);
     same_bill(fixture.billing, before);
 
-    OK(xrt_array_backing_inline_create(fixture.frame, 2, ops, input, 2, 3));
+    OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 3, &slot_out)));
     XrtManagedHeader *owner = NULL;
     OK(xrt_managed_slot_take(fixture.frame, 2, &owner));
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;

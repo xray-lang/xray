@@ -37,9 +37,9 @@ static void array_place_observe(void *context, void *memory, bool allocating) {
 }
 static void array_place_scalar(Fixture *fixture, XrtBackingArrayKind kind, size_t capacity) {
     int64_t i64=7; uint64_t u64=7; uint8_t u8=7;
-    if (kind==XRT_BACKING_ARRAY_I64) OK(xrt_array_backing_i64_create(fixture->frame,0,&fixture->types,&i64,1,capacity));
-    else if (kind==XRT_BACKING_ARRAY_U8) OK(xrt_array_backing_u8_create(fixture->frame,0,&fixture->types,&u8,1,capacity));
-    else OK(xrt_array_backing_u64_create(fixture->frame,0,&fixture->types,&u64,1,capacity));
+    if (kind==XRT_BACKING_ARRAY_I64) OK(SLOT_INTO(fixture->frame, 0, xrt_array_backing_i64_create(&fixture->types,&i64,1,capacity, &slot_out)));
+    else if (kind==XRT_BACKING_ARRAY_U8) OK(SLOT_INTO(fixture->frame, 0, xrt_array_backing_u8_create(&fixture->types,&u8,1,capacity, &slot_out)));
+    else OK(SLOT_INTO(fixture->frame, 0, xrt_array_backing_u64_create(&fixture->types,&u64,1,capacity, &slot_out)));
 }
 static void array_place_updates(void) {
     const XrtBackingArrayKind kinds[]={XRT_BACKING_ARRAY_I64,XRT_BACKING_ARRAY_U8,XRT_BACKING_ARRAY_U64};
@@ -96,7 +96,7 @@ static void array_place_updates(void) {
     BAD(xrt_managed_prepare_scalar_tail(strings.types.arrays[XRT_BACKING_ARRAY_STRING],
         sizeof(XrtArrayBacking),&rejected));
     CHECK(!rejected.value && !rejected.allocation_bytes);
-    OK(xrt_array_backing_string_create(strings.frame,0,&strings.types,&old,1,2));
+    OK(SLOT_INTO(strings.frame, 0, xrt_array_backing_string_create(&strings.types,&old,1,2, &slot_out)));
     XrtArrayUpdate edit={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_STRING,.value.string=next}};
     XrtPlace binding={.frame=strings.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     XrtManagedHeader *array=borrow(&strings,0); xrt_billing_owner_fail_after(strings.billing,0);
@@ -125,7 +125,7 @@ static void array_place_updates(void) {
     OK(SLOT_INTO(child.frame, 3, xrt_string_backing_create(&child.types,"retire",6,0, &slot_out)));
     OK(SLOT_INTO(child.frame, 4, xrt_string_backing_create(&child.types,"live",4,0, &slot_out)));
     old=(XrtStringBacking *)borrow(&child,3); next=(XrtStringBacking *)borrow(&child,4);
-    OK(xrt_array_backing_string_create(child.frame,0,&child.types,&old,1,1));
+    OK(SLOT_INTO(child.frame, 0, xrt_array_backing_string_create(&child.types,&old,1,1, &slot_out)));
     OK(xrt_managed_slot_drop(child.frame,3));
     edit=(XrtArrayUpdate){XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_STRING,.value.string=next}};
     binding=(XrtPlace){.frame=child.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};

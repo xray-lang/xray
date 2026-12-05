@@ -421,10 +421,10 @@ static void family_borrows(void) {
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&setup,"key",3,0, &slot_out)));
     XrtStringBacking *key = (XrtStringBacking *)borrow(frame,0);
     int64_t number = 7; uint64_t u64 = 9; uint8_t u8 = 11;
-    OK(xrt_array_backing_i64_create(frame,1,&setup,&number,1,2));
-    OK(xrt_array_backing_string_create(frame,2,&setup,&key,1,3));
-    OK(xrt_array_backing_u8_create(frame,3,&setup,&u8,1,2));
-    OK(xrt_array_backing_u64_create(frame,4,&setup,&u64,1,2));
+    OK(SLOT_INTO(frame, 1, xrt_array_backing_i64_create(&setup,&number,1,2, &slot_out)));
+    OK(SLOT_INTO(frame, 2, xrt_array_backing_string_create(&setup,&key,1,3, &slot_out)));
+    OK(SLOT_INTO(frame, 3, xrt_array_backing_u8_create(&setup,&u8,1,2, &slot_out)));
+    OK(SLOT_INTO(frame, 4, xrt_array_backing_u64_create(&setup,&u64,1,2, &slot_out)));
     OK(xrt_map_backing_create(frame,5,&setup,&key,&number,1));
     XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){5,6,7,8,9},5,true);
     XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
@@ -475,7 +475,7 @@ static void array_state_guards(void) {
         XrtBackingTypes setup={0}; OK(xrt_backing_types_init(billing,&setup));
         XrtManagedRoot *root=NULL; XrtManagedFrame *frame=NULL;
         OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,2,&frame));
-        int64_t value=7; OK(xrt_array_backing_i64_create(frame,0,&setup,&value,1,2));
+        int64_t value=7; OK(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&setup,&value,1,2, &slot_out)));
         XrtManagedHeader *array=borrow(frame,0);
         XrtModuleLayout *layout=layout_new(billing,(uint32_t[]){5},1,mutable!=0);
         XrtModuleState *state=NULL; OK(xrt_module_state_new(layout,billing,&state)); OK(xrt_module_begin(state,0));
@@ -542,8 +542,8 @@ static void inline_array_state(void) {
     OK(xrt_managed_frame_enter(root,2,&frame));
     int64_t value = 42;
     double other = 42.0;
-    OK(xrt_array_backing_inline_create(frame,0,integer.ops,&value,1,1));
-    OK(xrt_array_backing_inline_create(frame,1,decimal.ops,&other,1,1));
+    OK(SLOT_INTO(frame, 0, xrt_array_backing_inline_create(integer.ops,&value,1,1, &slot_out)));
+    OK(SLOT_INTO(frame, 1, xrt_array_backing_inline_create(decimal.ops,&other,1,1, &slot_out)));
     XrtManagedHeader *right = borrow(frame,0), *wrong = borrow(frame,1);
     XrtModuleRef *reference = NULL;
     OK(xrt_module_begin(state,0));
@@ -751,8 +751,8 @@ static void immortal_constraints(void) {
         XrtStringBacking *key = (XrtStringBacking *)borrow(frame, 0);
         XrtStringBacking *items[] = {key, key};
         int64_t numbers[] = {7, 8};
-        OK(xrt_array_backing_string_create(frame, 1, &setup, items, 2, 2));
-        OK(xrt_array_backing_i64_create(frame, 2, &setup, numbers, 2, 2));
+        OK(SLOT_INTO(frame, 1, xrt_array_backing_string_create(&setup, items, 2, 2, &slot_out)));
+        OK(SLOT_INTO(frame, 2, xrt_array_backing_i64_create(&setup, numbers, 2, 2, &slot_out)));
         XrtManagedHeader *text = borrow(frame, 0), *strings = borrow(frame, 1), *values = borrow(frame, 2);
         XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){6, 1, 5}, 3, false);
         XrtModuleState *state = NULL; OK(xrt_module_state_new(layout, billing, &state));
@@ -785,8 +785,8 @@ static void immortal_constraints(void) {
          * value it replaces. */
         XrtModuleLayout *mutable_layout = layout_new(billing, (uint32_t[]){5}, 1, true);
         XrtModuleState *variables = NULL; OK(xrt_module_state_new(mutable_layout, billing, &variables));
-        OK(xrt_array_backing_i64_create(frame, 0, &setup, numbers, 2, 2));
-        OK(xrt_array_backing_i64_create(frame, 1, &setup, numbers + 1, 1, 1));
+        OK(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&setup, numbers, 2, 2, &slot_out)));
+        OK(SLOT_INTO(frame, 1, xrt_array_backing_i64_create(&setup, numbers + 1, 1, 1, &slot_out)));
         XrtManagedHeader *first = borrow(frame, 0), *second = borrow(frame, 1);
         XrtModuleRef *variable = NULL;
         OK(xrt_module_begin(variables, 0)); OK(xrt_module_construct(variables, 0, &first, &variable));
@@ -1077,7 +1077,7 @@ static void tagged_string_state(void) {
     OK(xrt_module_ready(state,0));
     BAD(xrt_module_replace(ref,&invalid));
     int64_t scalar = 9;
-    OK(xrt_array_backing_i64_create(frame,2,&setup,&scalar,1,1));
+    OK(SLOT_INTO(frame, 2, xrt_array_backing_i64_create(&setup,&scalar,1,1, &slot_out)));
     MaybeString wrong_family = {1,borrow(frame,2)};
     BAD(xrt_module_replace(ref,&wrong_family));
     CHECK(atomic_load(&wrong_family.value->references) == 1);

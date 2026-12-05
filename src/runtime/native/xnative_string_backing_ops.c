@@ -209,10 +209,10 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_replace_create(
         "the shared replacement plan and writer agree");
     return xrt_string_backing_publish(&pending, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_bytes_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtStringBacking *text) {
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_copy_bytes_create(
+    const XrtBackingTypes *types, const XrtStringBacking *text, XrtManagedHeader **empty) {
     if (!text) return XRT_MANAGED_ARGUMENT;
-    return xrt_array_backing_u8_create(frame, slot, types, (const uint8_t *)text->bytes, text->length, text->length);
+    return xrt_array_backing_u8_create(types, (const uint8_t *)text->bytes, text->length, text->length, empty);
 }
 XR_FUNCDEF XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *types,
     const XrtStringBacking *text, const XrtStringBacking *separator, XrtManagedHeader **empty) {

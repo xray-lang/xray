@@ -37,7 +37,9 @@ static void same_storage(XrtBillingStats before, XrtBillingStats after) {
 }
 static XrtManagedHeader *create_array(const XrtManagedFrameLocations *view,
     const XrtBackingTypes *types, size_t slot, int64_t key) {
-    REQUIRE(xrt_array_backing_i64_create(view->frame,slot,types,&key,1,1)==XRT_MANAGED_OK);
+    XrtManagedHeader *made=NULL;
+    REQUIRE(xrt_array_backing_i64_create(types,&key,1,1,&made)==XRT_MANAGED_OK);
+    REQUIRE(xrt_managed_slot_replace(view->frame,slot,&made)==XRT_MANAGED_OK);
     return observed_owner(view->frame,slot);
 }
 typedef struct HeaderPublication {

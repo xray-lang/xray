@@ -155,7 +155,9 @@ static void execute_pair(void *unused) {
     const size_t *g=geometry[observation.pair];
     if (observation.mode!=EMPTY_SOURCE) {
         int64_t key=17;
-        REQUIRE(xrt_array_backing_i64_create(observation.view.frame,g[0],types,&key,1,1)==XRT_MANAGED_OK);
+        XrtManagedHeader *made=NULL;
+        REQUIRE(xrt_array_backing_i64_create(types,&key,1,1,&made)==XRT_MANAGED_OK);
+        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[0],&made)==XRT_MANAGED_OK);
         observation.incoming=*owner_field(g[1]); REQUIRE(observation.incoming);
     }
     if (observation.mode==SNAPSHOT_TWO) {
@@ -164,7 +166,9 @@ static void execute_pair(void *unused) {
     observation.without_old=xrt_billing_owner_stats(observation.billing);
     if (observation.mode==OLD_TARGET) {
         int64_t old=23;
-        REQUIRE(xrt_array_backing_i64_create(observation.view.frame,g[2],types,&old,1,1)==XRT_MANAGED_OK);
+        XrtManagedHeader *made=NULL;
+        REQUIRE(xrt_array_backing_i64_create(types,&old,1,1,&made)==XRT_MANAGED_OK);
+        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[2],&made)==XRT_MANAGED_OK);
     }
     if (observation.mode==SAME_TARGET) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));

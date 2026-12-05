@@ -9,6 +9,7 @@
 #ifndef LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #define LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #include "lir_array_forwarding_fixture.h"
+#include "../native_runtime/slot_support.h"
 
 static XrRbcProgram *array_forwarding_compile(ArrayForwardFixture c) {
     XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};
@@ -269,7 +270,7 @@ static void array_forwarding_probe_root(void *context) {
     size_t source_slot=probe->read ? binding->first_owner : home->first_owner;
     size_t target_slot=probe->read ? home->first_owner : binding->first_owner;
     const XrtBackingTypes *types=NULL; CHECK(xrt_native_values_backings(xrt_value_root_current(0),&types)==XRT_MANAGED_OK);
-    if (probe->read) CHECK(xrt_array_backing_i64_create(activation->frame,source_slot,types,NULL,0,0)==XRT_MANAGED_OK);
+    if (probe->read) CHECK(SLOT_INTO(activation->frame, source_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
     XrtManagedSlotLocation from={0},to={0};
     CHECK(xrt_managed_slot_location(activation->frame,source_slot,&from)==XRT_MANAGED_OK &&
         xrt_managed_slot_location(activation->frame,target_slot,&to)==XRT_MANAGED_OK);
@@ -279,7 +280,7 @@ static void array_forwarding_probe_root(void *context) {
         .slot=home->temporary_first_owner,.nulls=XRT_PLACE_NONNULL},source,NULL)==XRT_MANAGED_OK);
     if (probe->mode==2) atomic_store(&incoming->references,-1);
     if (probe->mode==3) atomic_store(&incoming->references,INT32_MAX);
-    if (probe->mode==4) CHECK(xrt_array_backing_i64_create(activation->frame,target_slot,types,NULL,0,0)==XRT_MANAGED_OK);
+    if (probe->mode==4) CHECK(SLOT_INTO(activation->frame, target_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
     XrtManagedHeader *pending=NULL; size_t pending_slot=probe->mode==5 ? source_slot : target_slot;
     if (probe->mode==5 || probe->mode==6)
         CHECK(xrt_managed_slot_prepare(activation->frame,pending_slot,types->arrays[0],sizeof(XrtArrayBacking),&pending)==XRT_MANAGED_OK);

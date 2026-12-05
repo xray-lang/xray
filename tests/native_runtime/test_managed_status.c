@@ -33,10 +33,10 @@ int main(void) {
     CHECK(status == XRT_MANAGED_OOM && xrt_managed_value_status(status) == XR_XIR_VALUE_OOM);
     CHECK((unsigned)xrt_managed_value_status(status) == 3);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    status = xrt_array_backing_u64_create(frame, 1, &types, NULL, 0, 8192);
+    status = SLOT_INTO(frame, 1, xrt_array_backing_u64_create(&types, NULL, 0, 8192, &slot_out));
     CHECK(status == XRT_MANAGED_LIMIT && xrt_managed_value_status(status) == XR_XIR_VALUE_MEMORY_LIMIT);
     CHECK((unsigned)xrt_managed_value_status(status) == 8);
-    OK(xrt_array_backing_i64_create(frame, 1, &types, NULL, 0, 0));
+    OK(SLOT_INTO(frame, 1, xrt_array_backing_i64_create(&types, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 1, &borrowed));
     XrtArrayItem item = {.kind=XRT_BACKING_ARRAY_U64, .value.u64=99};

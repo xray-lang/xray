@@ -250,7 +250,7 @@ static void derived_alias_chain(void) {
     OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){pair, empty, false}, &slot_out))); slot_is(&f, 12, "aaa");
     OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){pair, pair, true}, &slot_out))); CHECK(string(&f, 12) == overlap);
     OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){one, empty, true}, &slot_out))); CHECK(string(&f, 12) == overlap);
-    OK(xrt_string_backing_copy_bytes_create(f.frame, 0, &f.types, text));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_copy_bytes_create(&f.types, text, &slot_out)));
     XrtArrayBacking *array = (XrtArrayBacking *)borrow(&f, 0);
     CHECK(array->length == 18 && array->capacity == 18 && !memcmp(array->elements, text->bytes, 18));
     CHECK(xr_signed_rc_read(&text->managed.references) == 2);
@@ -434,7 +434,7 @@ static void failures_and_refunds(void) {
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_OOM);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, 2, &slot_out)), XRT_MANAGED_OOM);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_replace_create(&f.types, text, (XrtStringReplacement){separator, replacement, true}, &slot_out)), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_copy_bytes_create(f.frame, 3, &f.types, text), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_bytes_create(&f.types, text, &slot_out)), XRT_MANAGED_OOM);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_i64_create(&f.types, -1, &slot_out)), XRT_MANAGED_OOM);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_f64_create(&f.types, 1, &slot_out)), XRT_MANAGED_OOM);
     CHECK(borrow(&f, 3) == old); same_bill(&f, baseline);

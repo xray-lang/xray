@@ -332,8 +332,8 @@ static void class_arrays_keep_their_exact_backing(void) {
     MANAGED(xrt_backing_types_init(owner.billing,&backings));
     MANAGED(xrt_managed_root_new(owner.billing,&root)); MANAGED(xrt_managed_frame_enter(root,3,&frame));
     const int64_t data[2]={3,7}; const uint64_t unrelated[2]={3,7};
-    MANAGED(xrt_array_backing_i64_create(frame,0,&backings,data,2,2));
-    MANAGED(xrt_array_backing_u64_create(frame,1,&backings,unrelated,2,2));
+    MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&backings,data,2,2, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_u64_create(&backings,unrelated,2,2, &slot_out)));
     XrtManagedHeader *array=NULL, *wrong=NULL, *instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&array)); MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
@@ -379,8 +379,8 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(xrt_managed_root_new(owner.billing,&root)); MANAGED(xrt_managed_frame_enter(root,6,&frame));
     const int64_t item=3;
     const uint8_t byte=3;
-    MANAGED(xrt_array_backing_i64_create(frame,byte_array ? 5 : 0,&backings,&item,1,1));
-    MANAGED(xrt_array_backing_u8_create(frame,byte_array ? 0 : 5,&backings,&byte,1,1));
+    MANAGED(SLOT_INTO(frame, byte_array ? 5 : 0, xrt_array_backing_i64_create(&backings,&item,1,1, &slot_out)));
+    MANAGED(SLOT_INTO(frame, byte_array ? 0 : 5, xrt_array_backing_u8_create(&backings,&byte,1,1, &slot_out)));
     XrtManagedHeader *old=NULL,*instance=NULL,*read=NULL,*work=NULL,*wrong=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&old));
     MANAGED(xrt_managed_slot_borrow(frame,5,&wrong));
@@ -548,8 +548,8 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_backing_types_init(owner.billing,&backings));
     MANAGED(xrt_managed_root_new(owner.billing,&root)); MANAGED(xrt_managed_frame_enter(root,4,&frame));
     const int64_t data[]={42}; const uint64_t unrelated[]={42};
-    MANAGED(xrt_array_backing_i64_create(frame,0,&backings,data,1,1));
-    MANAGED(xrt_array_backing_u64_create(frame,1,&backings,unrelated,1,1));
+    MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&backings,data,1,1, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_u64_create(&backings,unrelated,1,1, &slot_out)));
     MANAGED(SLOT_INTO(frame, 2, xrt_string_backing_create(&backings,"ready",5,0, &slot_out)));
     XrtManagedHeader *array=NULL, *wrong=NULL, *text=NULL, *old=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&array)); MANAGED(xrt_managed_slot_borrow(frame,1,&wrong));
@@ -664,9 +664,9 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     XrtBackingTypes backings = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner.billing, &backings));
     MANAGED(xrt_managed_root_new(owner.billing, &root)); MANAGED(xrt_managed_frame_enter(root, 4, &frame));
-    MANAGED(xrt_array_backing_u8_create(frame, 0, &backings, (const uint8_t[]){7}, 1, 1));
-    MANAGED(xrt_array_backing_i64_create(frame, 1, &backings, (const int64_t[]){-4}, 1, 1));
-    MANAGED(xrt_array_backing_string_create(frame, 2, &backings, NULL, 0, 0));
+    MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(&backings, (const uint8_t[]){7}, 1, 1, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_i64_create(&backings, (const int64_t[]){-4}, 1, 1, &slot_out)));
+    MANAGED(SLOT_INTO(frame, 2, xrt_array_backing_string_create(&backings, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *owners[3] = {NULL,NULL,NULL};
     for (size_t i = 0; i < sizeof(owners)/sizeof(*owners); ++i)
         MANAGED(xrt_managed_slot_borrow(frame, i, &owners[i]));
@@ -738,9 +738,9 @@ static void class_array_elements_keep_their_exact_backing(void) {
     MANAGED(xrt_managed_slot_borrow(frame, 0, &original));
     MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
     XrtManagedHeader *rows[] = {original, original};
-    MANAGED(xrt_array_backing_inline_create(frame, 2, array_type.ops, rows, 2, 2));
+    MANAGED(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(array_type.ops, rows, 2, 2, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 2, &array));
-    MANAGED(xrt_array_backing_inline_create(frame, 3, other_array_type.ops, NULL, 0, 0));
+    MANAGED(SLOT_INTO(frame, 3, xrt_array_backing_inline_create(other_array_type.ops, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *wrong_array = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &wrong_array));
     OptionalArray some = {1,array}, none = {0}, copy = {0}, held = {0};
@@ -758,9 +758,9 @@ static void class_array_elements_keep_their_exact_backing(void) {
     CHECK(xr_signed_rc_read(&original->references) == 3);
     size_t allocations = owner.audit.allocations;
     rows[1] = wrong;
-    CHECK(xrt_array_backing_inline_create(frame, 2, array_type.ops, rows, 2, 2) == XRT_MANAGED_ARGUMENT);
+    CHECK(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(array_type.ops, rows, 2, 2, &slot_out)) == XRT_MANAGED_ARGUMENT);
     rows[1] = NULL;
-    CHECK(xrt_array_backing_inline_create(frame, 2, array_type.ops, rows, 2, 2) == XRT_MANAGED_ARGUMENT);
+    CHECK(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(array_type.ops, rows, 2, 2, &slot_out)) == XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *current = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 2, &current));
     CHECK(current == array && owner.audit.allocations == allocations &&
@@ -1044,7 +1044,7 @@ static void string_map_image_carries_independent_owner(void) {
     XrtManagedHeader *miss = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &miss));
     const int64_t integers[] = {9};
-    MANAGED(xrt_array_backing_i64_create(frame, 0, &types, integers, 1, 1));
+    MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&types, integers, 1, 1, &slot_out)));
     storage->result.present = 1;
     XrtManagedHeader *wrong = storage->result.owner;
     XrtManagedRoot *foreign = NULL;

@@ -52,8 +52,8 @@ XR_FUNC XrtManagedStatus xrt_string_backing_repeat_create(
     const XrtBackingTypes *, const XrtStringBacking *, int64_t count, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_replace_create(
     const XrtBackingTypes *, const XrtStringBacking *, XrtStringReplacement, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_string_backing_copy_bytes_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtStringBacking *);
+XR_FUNC XrtManagedStatus xrt_string_backing_copy_bytes_create(
+    const XrtBackingTypes *, const XrtStringBacking *, XrtManagedHeader **empty);
 /* Each field is published into the pending Array as soon as it is complete.
  * A rejection retires the partial Array and leaves the output empty. */
 XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTypes *,

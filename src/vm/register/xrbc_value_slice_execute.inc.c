@@ -90,7 +90,9 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         const XrtBackingTypes *types=NULL;
         status=xrt_native_values_backings(xrt_value_root_current(source),&types);
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        if (status==XRT_MANAGED_OK) status=xrt_window_copy_create(activation->frame,home->temporary_first_owner,types,kind,&slice);
+        XrtManagedHeader *made=NULL;
+        if (status==XRT_MANAGED_OK) status=xrt_window_copy_create(types,kind,&slice,&made);
+        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     XrRbcRegister *output=rbc_value_register(stack,activation,access.result);

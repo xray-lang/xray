@@ -40,21 +40,9 @@ static void all_cancel_observation(void *context) {
 static XrtManagedStatus all_collect(XrtScheduler *s, const XrtArrayBacking *array,
     XrtManagedHeader **empty) {
     const XrtBackingTypes *types=NULL;
-    XrtBillingOwner *billing=NULL;
-    XrtManagedFrame *frame=NULL;
-    XrtManagedRoot *root=NULL;
     XrtManagedStatus status=xrt_native_values_backings(s->values,&types);
-    if (status==XRT_MANAGED_OK) status=xrt_native_values_prepare(s->values,&billing);
-    if (status==XRT_MANAGED_OK) status=xrt_managed_root_new(billing,&root);
-    if (status==XRT_MANAGED_OK) status=xrt_managed_frame_enter(root,1,&frame);
-    if (status!=XRT_MANAGED_OK) {
-        XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"an unused collection root is released");
-        return status;
-    }
-    status=xrt_array_backing_i64_create(frame,0,types,NULL,0,array->length);
+    if (status==XRT_MANAGED_OK) status=xrt_array_backing_i64_create(types,NULL,0,array->length,empty);
     if (status==XRT_MANAGED_OK) {
-        status=xrt_managed_slot_take(frame,0,empty);
-        XR_CHECK(status==XRT_MANAGED_OK,"constructed Array has one transferable owner");
         XrtArrayBacking *values=(XrtArrayBacking *)*empty;
         for (size_t i=0; i<array->length; ++i) {
             XrtTask *task=task_of(s,task_array_row(array,i));
@@ -63,8 +51,6 @@ static XrtManagedStatus all_collect(XrtScheduler *s, const XrtArrayBacking *arra
         }
         values->length=array->length;
     }
-    XR_CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK,"collection releases its empty frame");
-    XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"collection releases its private frame chain");
     return status;
 }
 
