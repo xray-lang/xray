@@ -11,6 +11,7 @@
 #include "xnative_host_io.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
+#include "base/xplatform.h"
 #include <stdatomic.h>
 
 struct XrtHostDirectory {
@@ -21,7 +22,8 @@ struct XrtHostDirectory {
 };
 
 static void directories_lock(XrtHostDirectories *list) {
-    while (atomic_exchange_explicit(&list->lock, true, memory_order_acquire)) {}
+    while (atomic_exchange_explicit(&list->lock, true, memory_order_acquire))
+        while (atomic_load_explicit(&list->lock, memory_order_relaxed)) XR_CPU_PAUSE();
 }
 static void directories_unlock(XrtHostDirectories *list) {
     atomic_store_explicit(&list->lock, false, memory_order_release);
