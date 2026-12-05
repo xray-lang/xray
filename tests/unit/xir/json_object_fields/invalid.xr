@@ -1,0 +1,20 @@
+import {jsonObjectFieldTokens} from "./json/object-field-decoding"
+
+fn expectFailure(text: string, policy: JSON.UnknownFields, expected: JSON.ParseError) {
+    var fields: Array<string> = ["unchanged"]
+    const result = jsonObjectFieldTokens(text, ["x"], policy, ref fields)
+    print(result != null && result! == expected && len(fields) == 1 && fields[0] == "unchanged")
+}
+
+const reject = JSON.UnknownFields.Reject
+const ignore = JSON.UnknownFields.Ignore
+expectFailure("{}", reject, JSON.ParseError.MissingField)
+expectFailure("{\"x\":[],\"extra\":{}}", reject, JSON.ParseError.UnknownField)
+expectFailure("{\"x\":null,\"\\u0078\":42}", reject, JSON.ParseError.DuplicateField)
+expectFailure("{\"x\":true,\"other\":{},\"\\u006Fther\":[]}", ignore, JSON.ParseError.DuplicateField)
+expectFailure("[1, {\"x\":2}]", reject, JSON.ParseError.TypeMismatch)
+expectFailure("{\"x\":[1,]}", reject, JSON.ParseError.InvalidSyntax)
+expectFailure("{\"x\":1,\"ignored\":{\"bad\":} }", ignore, JSON.ParseError.InvalidSyntax)
+expectFailure("{\"x\":1} []", reject, JSON.ParseError.InvalidSyntax)
+expectFailure("{\"x\":1,}", reject, JSON.ParseError.InvalidSyntax)
+expectFailure("{\"x\":1,\"bad\":\"\\uD800\"}", ignore, JSON.ParseError.InvalidSyntax)
