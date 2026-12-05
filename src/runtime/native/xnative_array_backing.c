@@ -215,7 +215,7 @@ static size_t json_array_stride(void) {
 
 static XrtManagedHeader *json_array_row_owner(const unsigned char *row) {
     XrtManagedHeader *owner = NULL;
-    if (row[0] == XR_XIR_JSON_STRING_ARM) memcpy(&owner, row + alignof(uint64_t), sizeof(owner));
+    if (xrt_value_json_owns(row[0])) memcpy(&owner, row + alignof(uint64_t), sizeof(owner));
     return owner;
 }
 
@@ -236,9 +236,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_json_inputs_pin(const void *rows, size_t c
     while (inputs->count < count) {
         const unsigned char *row = inputs->rows + inputs->count * stride;
         XrtManagedHeader *owner = json_array_row_owner(row);
-        if (row[0] > XR_XIR_JSON_STRING_ARM ||
-            (row[0] == XR_XIR_JSON_BOOL_ARM && row[alignof(uint64_t)] > 1) ||
-            (row[0] == XR_XIR_JSON_STRING_ARM && !xrt_backing_string_matches(owner))) {
+        if (!xrt_value_json_input_valid(NULL, row)) {
             xrt_array_json_inputs_drop(inputs);
             return XRT_MANAGED_ARGUMENT;
         }
@@ -264,6 +262,9 @@ static XrtManagedStatus array_inline_type(XrtManagedOps *ops, const XrtRuntimeTy
 static XrtManagedStatus array_inline_json_create(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops,
     const XrtRuntimeTypeSpec *spec, size_t capacity, XrtJsonArrayInputs *inputs) {
     if (inputs->count > capacity) return XRT_MANAGED_ARGUMENT;
+    for (size_t row = 0; row < inputs->count; ++row)
+        if (!xrt_value_json_input_valid(spec->code.context, inputs->rows + row * spec->stride))
+            return XRT_MANAGED_ARGUMENT;
     size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
     if (!bytes) return XRT_MANAGED_OVERFLOW;
     XrtManagedHeader *payload = NULL;
@@ -398,6 +399,11 @@ static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner
     if (!element || xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) != XRT_MANAGED_OK ||
         spec->code.context != element) return NULL;
     return spec;
+}
+XR_FUNCDEF const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *owner) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) == XRT_MANAGED_OK ?
+        spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_array_backing_inline_matches(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     return array_inline_spec(owner, element) != NULL;

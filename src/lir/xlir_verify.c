@@ -20,6 +20,7 @@
 #include "../xir/xxir_prelude_identity.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
+#include "shared/xr_json_arms.h"
 #include "../base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "json_container"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -104,7 +105,8 @@ XR_FUNC const char *xr_lir_op_name(XrLirOp op) {
 }
 XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bool unit) {
     if (type < XR_LIR_TYPE_COUNT) return type > XR_LIR_TYPE_INVALID && (unit || type != XR_LIR_UNIT) &&
-        type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64;
+        type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
+        type != XR_LIR_JSON_CONTAINER;
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return data && !data->class_payload_only;
 }
@@ -458,14 +460,20 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             for (uint32_t n = 0; n < variant->field_count; ++n) {
                 const XrLirValueData *input = &f->values[v->operands[n] - 1];
                 XrLirRecordField field = fields[variant->field_begin + n];
-                if (input->type != field.type || input->array_element != field.array_element) return false;
+                if (field.type == XR_LIR_JSON_CONTAINER) {
+                    if (!xr_lir_json_scalar_type(m, v->type)) return false;
+                    if (v->bits == XR_XIR_JSON_ARRAY_ARM) {
+                        if (input->type != XR_LIR_ARRAY || input->array_element != v->type) return false;
+                    } else if (v->bits != XR_XIR_JSON_OBJECT_ARM || input->array_element ||
+                        xr_lir_json_map_element(m, input->type) != v->type) return false;
+                } else if (input->type != field.type || input->array_element != field.array_element) return false;
             }
             return true;
         }
         case XR_LIR_SUM_WIDEN: {
             /* A member enters its variant; a smaller union maps every variant. */
             uint32_t variant = 0;
-            if (v->operand_count != 1 || v->bits || a == v->type ||
+            if (v->operand_count != 1 || v->bits || a == v->type || xr_lir_json_scalar_type(m, v->type) ||
                 f->values[v->operands[0] - 1].array_element) return false;
             if (!xr_lir_error_union(m, a)) return xr_lir_sum_widen_variant(m, a, v->type, 0, &variant);
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
@@ -484,9 +492,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
             const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
-            return v->operand_count == 1 && (v->op == XR_LIR_SUM_GET || v->type == XR_LIR_STRING) &&
-                xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count) &&
-                v->bits < field_count && fields[v->bits].type == v->type;
+            if (v->operand_count != 1 || (v->op == XR_LIR_SUM_TAKE && v->type != XR_LIR_STRING) ||
+                !xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count) ||
+                v->bits >= field_count) return false;
+            if (fields[v->bits].type != XR_LIR_JSON_CONTAINER) return fields[v->bits].type == v->type;
+            if (!xr_lir_json_scalar_type(m, a) || v->op != XR_LIR_SUM_GET) return false;
+            return v->bits == XR_XIR_JSON_ARRAY_ARM - 1 ? v->type == XR_LIR_ARRAY :
+                v->bits == XR_XIR_JSON_OBJECT_ARM - 1 && xr_lir_json_map_element(m, v->type) == a;
         }
         case XR_LIR_CONST:
             return lir_constant_valid(v->type, v->bits);

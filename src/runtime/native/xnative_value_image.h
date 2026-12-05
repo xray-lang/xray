@@ -39,9 +39,10 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(uint64_t);
     const size_t payload = alignment;
-    const bool string_arm = row->variant_count == XR_XIR_JSON_STRING_ARM + 1u;
-    const uint32_t last_arm = string_arm ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
-    if (!xrt_value_image_json_scalar(row) || row->owned_count || row->dynamic_owners != (string_arm ? 1u : 0u) ||
+    const uint32_t last_arm = row->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
+        row->variant_count == XR_XIR_JSON_STRING_ARM + 1u ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    if (!xrt_value_image_json_scalar(row) || row->owned_count ||
+        row->dynamic_owners != (last_arm >= XR_XIR_JSON_STRING_ARM ? 1u : 0u) ||
         row->variant_count != last_arm + 1u || row->sum_tag || row->sum_tag_size != 1 ||
         row->sum_payload != payload || row->alignment != alignment ||
         row->size != xrt_value_sum_size(payload + sizeof(uint64_t), alignment) ||
@@ -60,7 +61,7 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
         const XrtValueImageType *child = &image->types[slot->type - 1];
         const bool boolean = arm == XR_XIR_JSON_BOOL_ARM;
         if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm)) return false;
-        if (arm == XR_XIR_JSON_STRING_ARM) {
+        if (xrt_value_json_owns(arm)) {
             if (child->size != sizeof(XrtManagedHeader *) || child->alignment != _Alignof(XrtManagedHeader *) ||
                 child->dynamic_owners || child->owned_count != 1 || !image->owned_offsets ||
                 child->first_owned >= image->owned_count || image->owned_offsets[child->first_owned]) return false;

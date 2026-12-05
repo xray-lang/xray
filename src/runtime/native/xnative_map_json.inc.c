@@ -8,13 +8,10 @@ typedef struct MapJsonBoxInput {
 
 /* The JSON image fixes the tag at byte zero and the one-word payload at
  * the second word. A cold resolver may need to pin the value first. */
-static bool map_json_scalar_has_string(const uint64_t bytes[2]) {
-    return ((const uint8_t *)bytes)[0] == XR_XIR_JSON_STRING_ARM;
-}
-static XrtManagedHeader *map_json_scalar_string(const uint64_t bytes[2]) {
-    XrtManagedHeader *string = NULL;
-    if (map_json_scalar_has_string(bytes)) memcpy(&string, bytes + 1, sizeof(string));
-    return string;
+static XrtManagedHeader *map_json_input_owner(const uint64_t bytes[2]) {
+    XrtManagedHeader *owner = NULL;
+    if (xrt_value_json_owns(((const uint8_t *)bytes)[0])) memcpy(&owner, bytes + 1, sizeof(owner));
+    return owner;
 }
 
 /* A Map and one of its boxes own the same value plan through distinct
@@ -87,15 +84,7 @@ static const XrtRuntimeTypeSpec *map_json_box_input(XrtManagedOps *ops, const vo
         value.size != sizeof(input->bytes) || value.alignment > _Alignof(uint64_t)) return NULL;
     input->plan = plan;
     memcpy(input->bytes, bytes, value.size);
-    const uint8_t *snapshot = (const uint8_t *)input->bytes;
-    uint32_t tag = xrt_value_sum_tag(&value, snapshot);
-    if (tag >= value.sum.variant_count || (tag == XR_XIR_JSON_BOOL_ARM && snapshot[value.fields[0].offset] > 1))
-        return NULL;
-    if (tag == XR_XIR_JSON_STRING_ARM) {
-        XrtManagedHeader *string = NULL;
-        memcpy(&string, snapshot + value.sum.payload_offset, sizeof(string));
-        if (!xrt_backing_string_matches(string)) return NULL;
-    }
+    if (!xrt_value_json_input_valid(plan, input->bytes)) return NULL;
     return spec;
 }
 
@@ -181,4 +170,77 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *frame, siz
     MapJsonValues values = {.map=map,.element=array->element};
     const XrtJsonArrayProjection input = {array->ops,array->element,map->length,map_json_next_value,&values};
     return xrt_array_backing_json_project(frame,slot,&input);
+}
+
+/* JSON display borrows the original ordered Map or inline Array. Type zero
+ * identifies a key node, which points directly to its String backing. */
+static int json_display_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
+    const XrtValueImage *image = context;
+    if (!node.type) {
+        const XrtStringBacking *key = node.value;
+        if (!xrt_backing_string_matches((const XrtManagedHeader *)key)) return 0;
+        view->kind = XR_VALUE_FORMAT_BYTES;
+        view->bytes = (const unsigned char *)key->bytes;
+        view->size = key->length;
+        view->quote = '"';
+        return 1;
+    }
+    const XrtValueImageType *type = &image->types[node.type - 1];
+    const uint8_t *bytes = node.value;
+    const uint8_t tag = bytes[type->sum_tag];
+    if (tag >= type->variant_count || !xrt_value_json_input_valid(NULL, bytes)) return 0;
+    if (tag == XR_XIR_JSON_ARRAY_ARM || tag == XR_XIR_JSON_OBJECT_ARM) {
+        XrtManagedHeader *owner = NULL;
+        memcpy(&owner, bytes + type->sum_payload, sizeof(owner));
+        const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+        const XrtMapBacking *map = (const XrtMapBacking *)owner;
+        view->kind = tag == XR_XIR_JSON_ARRAY_ARM ? XR_VALUE_FORMAT_ARRAY : XR_VALUE_FORMAT_MAP;
+        view->unsigned_value = tag == XR_XIR_JSON_ARRAY_ARM ? array->length : map->length;
+        return 1;
+    }
+    XrValueFormatNode payload = {NULL, node.type};
+    if (tag != XR_XIR_JSON_NULL_ARM) {
+        const XrtValueImageVariant *variant = &image->variants[type->first_variant + tag];
+        const XrtValueImageSlot *field = &image->slots[type->first_field + variant->first_field];
+        payload = (XrValueFormatNode){bytes + field->offset, field->type};
+    }
+    return xrt_inline_format_read(image, payload, view);
+}
+
+static int json_display_child(const void *context, XrValueFormatNode node, uint32_t index,
+    XrValueFormatNode *child) {
+    const XrtValueImage *image = context;
+    const XrtValueImageType *type = &image->types[node.type - 1];
+    const uint8_t *bytes = node.value;
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, bytes + type->sum_payload, sizeof(owner));
+    if (bytes[type->sum_tag] == XR_XIR_JSON_ARRAY_ARM) {
+        const void *row = NULL;
+        const XrtValuePlan *element = xrt_array_backing_inline_element(owner);
+        if (xrt_array_backing_inline_at((const XrtArrayBacking *)owner, element, index, &row) != XRT_MANAGED_OK)
+            return 0;
+        *child = (XrValueFormatNode){row, node.type};
+        return 1;
+    }
+    const XrtMapBacking *map = (const XrtMapBacking *)owner;
+    if (!map_shape(map)) return 0;
+    size_t position = map_order_entry(map, index / 2u);
+    if (position == SIZE_MAX) return 0;
+    const XrtMapBackingRow *entry = &map->rows[position];
+    if (index % 2u) {
+        if (!map_json_box_matches(entry->value_owner, xrt_map_json_value_plan(owner))) return 0;
+        *child = (XrValueFormatNode){entry->value_owner + 1, node.type};
+    } else {
+        *child = (XrValueFormatNode){entry->key, 0};
+    }
+    return 1;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_json_display_held(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes) {
+    if (!bytes || !image || !image->types || !type_id || type_id > image->type_count ||
+        !xrt_value_image_json_scalar_shape(image, type_id - 1)) return XRT_MANAGED_ARGUMENT;
+    const XrValueFormatReader reader = {image, json_display_read, json_display_child};
+    return xrt_string_backing_format_create(frame, slot, types, reader,
+        (XrValueFormatNode){bytes, type_id});
 }

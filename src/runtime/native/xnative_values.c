@@ -1577,10 +1577,10 @@ XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *frame, size_t slot,
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_pod_display_create(frame, slot, types, description, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-static void native_inline_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type, const void *bytes, XrtValueKind kind, uint32_t source_id) {
+XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
     if (!image || !image->types || !type || type > image->type_count ||
-        image->types[type - 1].kind != kind ||
+        image->types[type - 1].kind != XRT_VALUE_TUPLE ||
         !(image->types[type - 1].flags & XRT_VALUE_INLINE_DISPLAY))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
     struct XrtNativeValues *values = native_values(source_id);
@@ -1591,20 +1591,52 @@ static void native_inline_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK)
-        status = kind == XRT_VALUE_SUM
-            ? xrt_string_backing_json_scalar_display_create(frame, slot, types, image, type, bytes)
-            : xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
+        status = xrt_string_backing_tuple_display_create(frame, slot, types, image, type, bytes);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
-XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
-    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_TUPLE, source_id);
+XR_FUNCDEF XrtManagedStatus xrt_json_display_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan *plan, const void *bytes) {
+    if (!bytes || !image || !image->types || !type || type > image->type_count ||
+        !xrt_value_image_json_scalar_shape(image, type - 1))
+        return XRT_MANAGED_ARGUMENT;
+
+    uint64_t snapshot[2];
+    memcpy(snapshot, bytes, sizeof(snapshot));
+    if (!xrt_value_json_input_valid(plan, snapshot)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *pin = NULL;
+    if (xrt_value_json_owns(((const unsigned char *)snapshot)[0])) {
+        memcpy(&pin, snapshot + 1, sizeof(pin));
+        if (!xrt_managed_retain(pin)) return XRT_MANAGED_REFCOUNT;
+    }
+
+    XrtValueRoot *owner = native_frame_execution(frame);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = owner ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    const XrtBackingTypes *types = NULL;
+    if (status == XRT_MANAGED_OK) {
+        /* Both metadata binding and output construction may invoke the provider. */
+        if (!plan) {
+            struct XrtNativeValues *values = owner->managed;
+            const XrtModuleState *state = image == values->state_image ? values->state : NULL;
+            status = native_capture_plan(values, image, state, (XrtManagedLease){0}, type, &plan);
+            if (status == XRT_MANAGED_OK && !xrt_value_json_input_valid(plan, snapshot))
+                status = XRT_MANAGED_ARGUMENT;
+        }
+        if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
+        xrt_managed_domain_leave(guard);
+    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_string_backing_json_display_held(frame, slot, types, image, type, snapshot);
+    xrt_managed_drop(pin);
+    return status;
 }
 
 XR_FUNCDEF void xrt_native_json_scalar_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type, const void *bytes, uint32_t source_id) {
-    native_inline_display_create(frame, slot, image, type, bytes, XRT_VALUE_SUM, source_id);
+    XrtManagedStatus status = xrt_json_display_create(frame, slot, image, type, NULL, bytes);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
 #include "xnative_values_atomic.inc.c"

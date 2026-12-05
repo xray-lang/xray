@@ -2122,9 +2122,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             lower_unsupported(c, "Task.timeout suspension");
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
-    if (op->op == XR_XIR_JSON_VALUE_INJECT &&
-        xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f, op->args[0])) > XR_XIR_JSON_STRING_ARM)
-        return lower_unsupported(c, "JSON.Value injection outside the scalar carrier");
     if (op->op==XR_XIR_PHI && op->type==XR_XIR_ERROR) {
         if (lower_optional_error_join(c,c->block)) return true;
         XrXirType exact = lower_catch_type(c,f,f->parameter_count + c->instruction);
@@ -3648,9 +3645,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         uint64_t at = (uint64_t)variant->field_begin + (uint64_t)op->args[1];
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
+        XrLirType field = fields[at].type == XR_LIR_JSON_CONTAINER ? lower_type(c, op->type) : fields[at].type;
+        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=field, .bits=at,
             .operands=&input, .operand_count=1, .source=lower_source(c)};
-        if (!lower_managed_type(c, fields[at].type))
+        if (!lower_managed_type(c, field))
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
         /* The read borrows the field for this block only. The Checked value it
          * defines can outlive the block or the sum, so it takes its own owner. */

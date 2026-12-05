@@ -93,7 +93,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_ARRAY_TASK_I64: case XRT_VALUE_ARRAY_TASK_UNIT: case XRT_VALUE_ARRAY_TASK_STRING:
     case XRT_VALUE_ARRAY_U8: case XRT_VALUE_ARRAY_U64: case XRT_VALUE_ARRAY_F64:
     case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_MAP_STRING_STRING: case XRT_VALUE_MAP_STRING_JSON_SCALAR: case XRT_VALUE_SET_I64:
-    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS:
+    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS: case XRT_VALUE_JSON_CONTAINER:
         return "XrtManagedHeader *";
     default: return NULL;
     }

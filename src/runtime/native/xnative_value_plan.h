@@ -111,15 +111,23 @@ static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     case XR_XIR_JSON_I64_ARM: return XRT_VALUE_I64;
     case XR_XIR_JSON_F64_ARM: return XRT_VALUE_F64;
     case XR_XIR_JSON_STRING_ARM: return XRT_VALUE_STRING;
+    case XR_XIR_JSON_ARRAY_ARM: case XR_XIR_JSON_OBJECT_ARM: return XRT_VALUE_JSON_CONTAINER;
     default: return XRT_VALUE_UNIT;
     }
 }
 
-/* The authenticated scalar JSON payload lane is one aligned word after its tag. */
+static inline bool xrt_value_json_owns(uint32_t tag) {
+    return tag >= XR_XIR_JSON_STRING_ARM && tag < XR_XIR_JSON_ARM_COUNT;
+}
+/* The authenticated JSON payload lane is one aligned word after its tag. */
 static inline bool xrt_value_json_owned_lane(const XrtManagedHeader *owner, size_t offset) {
     const unsigned char *bytes = (const unsigned char *)owner;
-    return bytes[offset - _Alignof(uint64_t)] == XR_XIR_JSON_STRING_ARM;
+    return xrt_value_json_owns(bytes[offset - _Alignof(uint64_t)]);
 }
+
+/* With a plan, check the exact receiving container identity. Cold callers
+ * can check the producer before taking the pin that survives plan binding. */
+XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
 
 /* Earlier plans are independent immutable runtime owners, never compiler pool
  * rows. The constructor copies all vectors and name bytes, retains every plan

@@ -89,7 +89,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
         kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
@@ -241,7 +241,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
 static bool signature_payload_valid(const XrtValuePlan *plan) {
-    if (!plan || plan->class_payload_only) return false;
+    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER) return false;
     while (plan->view.dynamic_owners && plan->view.kind == XRT_VALUE_NULLABLE)
         plan = plan->view.nullable.element;
     return !plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind);
@@ -270,7 +270,8 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
-        kind != XRT_VALUE_PANIC_INFO && !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        kind != XRT_VALUE_PANIC_INFO && kind != XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -362,7 +363,8 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment || slot->type->checked_leaf_owners) return false;
+            if (!child->size || !child->alignment || slot->type->checked_leaf_owners ||
+                (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
             if (end > SIZE_MAX - (child->alignment - 1)) return false;
@@ -406,10 +408,10 @@ static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
 }
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
-    const bool string_arm = sum->variant_count == XR_XIR_JSON_STRING_ARM + 1u;
-    const size_t last_arm = string_arm ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    const size_t last_arm = sum->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
+        sum->variant_count == XR_XIR_JSON_STRING_ARM + 1u ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
     if (sum->variant_count != last_arm + 1u || sum->tag_size != 1 ||
-        spec->field_count != last_arm || spec->owned_count || spec->dynamic_owners != string_arm ||
+        spec->field_count != last_arm || spec->owned_count || spec->dynamic_owners != (last_arm >= XR_XIR_JSON_STRING_ARM) ||
         sum->variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
     for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= last_arm; ++arm) {
         size_t field = arm - XR_XIR_JSON_BOOL_ARM;
@@ -792,17 +794,25 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
     return tag < member->sum.variant_count;
 }
 
-static bool json_scalar_value_valid(const XrtValuePlanSpec *type, const unsigned char *bytes) {
-    uint32_t tag = xrt_value_sum_tag(type, bytes);
-    if (tag >= type->sum.variant_count) return false;
-    if (tag == XR_XIR_JSON_BOOL_ARM) return bytes[type->sum.payload_offset] <= 1;
-    if (tag == XR_XIR_JSON_STRING_ARM)
-        return xrt_backing_string_matches(payload_child(bytes, type->sum.payload_offset));
-    return true;
+XR_FUNCDEF bool xrt_value_json_input_valid(const XrtValuePlan *plan, const void *input) {
+    if (!input || (plan && !plan->view.json_scalar)) return false;
+    const unsigned char *bytes = input;
+    const uint32_t tag = bytes[0];
+    const size_t payload = _Alignof(uint64_t);
+    if (tag >= (plan ? plan->view.sum.variant_count : XR_XIR_JSON_ARM_COUNT)) return false;
+    if (tag == XR_XIR_JSON_BOOL_ARM) return bytes[payload] <= 1;
+    if (!xrt_value_json_owns(tag)) return true;
+    XrtManagedHeader *owner = payload_child(bytes, payload);
+    if (tag == XR_XIR_JSON_STRING_ARM) return xrt_backing_string_matches(owner);
+    const XrtValuePlan *element = tag == XR_XIR_JSON_ARRAY_ARM ?
+        xrt_array_backing_inline_element(owner) : xrt_map_json_value_plan(owner);
+    return plan ? element == plan : element && element->view.json_scalar &&
+        element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
 
-static bool class_sum_value_valid(const XrtValuePlanSpec *type, const unsigned char *bytes) {
-    if (type->json_scalar) return json_scalar_value_valid(type, bytes);
+static bool class_sum_value_valid(const XrtValuePlan *plan, const unsigned char *bytes) {
+    const XrtValuePlanSpec *type = &plan->view;
+    if (type->json_scalar) return xrt_value_json_input_valid(plan, bytes);
     return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
 }
 
@@ -827,7 +837,7 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
         }
         if (!member->owned_count) {
             if (optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
-            if (!class_sum_value_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
+            if (!class_sum_value_valid(field->type, bytes)) return XRT_MANAGED_ARGUMENT;
             continue;
         }
         bool matched = pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0)) :
@@ -895,7 +905,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     if ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(&slot->type->view))
         return XRT_MANAGED_ARGUMENT;
     const void *payload = (const unsigned char *)owner + class_payload_offset(row) + slot->offset;
-    if (!class_sum_value_valid(&slot->type->view, payload))
+    if (!class_sum_value_valid(slot->type, payload))
         return XRT_MANAGED_ARGUMENT;
     *empty_type = slot->type;
     *empty_payload = payload;
@@ -911,7 +921,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_scalar(type) ||
         !bytes || size != type->size || (type->kind == XRT_VALUE_BOOL && *(const uint8_t *)bytes > 1))
         return XRT_MANAGED_ARGUMENT;
-    if (!class_sum_value_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
+    if (!class_sum_value_valid(slot->type, bytes)) return XRT_MANAGED_ARGUMENT;
     /* The class is executor-confined. Retain the replacement before
      * publishing it and retiring the old active arm. */
     unsigned char *destination = (unsigned char *)owner + class_payload_offset(row) + slot->offset;
@@ -1101,7 +1111,7 @@ XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsign
  * bounds both recursions below. */
 static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload, bool live) {
     const XrtValuePlanSpec *view = &plan->view;
-    if (live && view->json_scalar) return json_scalar_value_valid(view, payload);
+    if (live && view->json_scalar) return xrt_value_json_input_valid(plan, payload);
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
         uint8_t present = payload[view->nullable.tag_offset];
@@ -1314,7 +1324,7 @@ static bool transfer_valid(const XrtValuePlan *plan, const void *source, void *e
     if (plan->view.size && (left < right ? right - left : left - right) < plan->view.size) return false;
     if (plan->view.dynamic_owners)
         return publication_payload_valid(plan, source) && dynamic_empty(plan, empty);
-    if (plan->view.json_scalar) return json_scalar_value_valid(&plan->view, source);
+    if (plan->view.json_scalar) return xrt_value_json_input_valid(plan, source);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
     return !plan->checked_leaf_owners || aggregate_owners_match(plan, source, false);

@@ -11,10 +11,10 @@
  *   allocation. Every unpublished candidate is retired by its full capacity.
  */
 #include "xnative_map_backing.h"
+#include "xnative_value_image.h"
 #include "xnative_array_backing.h"
 #include "xnative_string_backing.h"
 #include "xnative_value_plan.h"
-#include "xnative_value_image.h"
 #include "base/xchecks.h"
 #include <string.h>
 

@@ -2123,21 +2123,27 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     RbcValuePayload payload;
     XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&payload);
-    const XrtBackingTypes *types=NULL;
-    if (status==XRT_MANAGED_OK) status=xrt_native_values_backings(xrt_value_root_current(source),&types);
-    const XrLirValueHome *result=rbc_value_home(activation->code,access.result);
-    if (status==XRT_MANAGED_OK) {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
-        const XrtValueImage *image = activation->image;
-        const XrtValueImageType *row = home && home->type ? &image->types[home->type - 1] : NULL;
-        if (row && row->kind == XRT_VALUE_TUPLE)
-            status = xrt_string_backing_tuple_display_create(activation->frame,
-                result->temporary_first_owner, types, image, home->type, payload.address);
-        else if (row && row->kind == XRT_VALUE_SUM)
-            status = xrt_string_backing_json_scalar_display_create(activation->frame,
-                result->temporary_first_owner, types, image, home->type, payload.address);
-        else status=xrt_string_backing_pod_display_create(activation->frame,result->temporary_first_owner,
-            types,&activation->code->displays[access.index],payload.address);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
+    const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+    const XrtValueImage *image = activation->image;
+    const XrtValueImageType *row = home && home->type ? &image->types[home->type - 1] : NULL;
+    if (row && row->kind == XRT_VALUE_SUM) {
+        const XrtValuePlan *plan = NULL;
+        status = rbc_value_image_plan(module, stack, home->type, &plan);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_json_display_create(activation->frame, result->temporary_first_owner,
+                image, home->type, plan, payload.address);
+    } else {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+        if (status == XRT_MANAGED_OK) {
+            if (row && row->kind == XRT_VALUE_TUPLE)
+                status = xrt_string_backing_tuple_display_create(activation->frame,
+                    result->temporary_first_owner, types, image, home->type, payload.address);
+            else status = xrt_string_backing_pod_display_create(activation->frame, result->temporary_first_owner,
+                types, &activation->code->displays[access.index], payload.address);
+        }
     }
     return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
 }

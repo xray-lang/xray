@@ -84,6 +84,8 @@ XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFram
  * callers can use the totals to account for allocations kept between calls. */
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 /* Generated C borrows the executing image until the String is published. */
+XR_FUNC XrtManagedStatus xrt_json_display_create(XrtManagedFrame *, size_t,
+    const XrtValueImage *, uint32_t, const XrtValuePlan *, const void *);
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);

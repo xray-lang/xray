@@ -90,7 +90,8 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
             xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
             type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_PANIC_INFO || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
-        if (xrt_value_kind_has_fields(type->spec.kind) || type->spec.kind == XRT_VALUE_SUM) {
+        if (xrt_value_kind_has_fields(type->spec.kind) ||
+            (type->spec.kind == XRT_VALUE_SUM && !type->spec.json_scalar)) {
             for (uint32_t f = 0; f < raw->field_count; ++f)
                 module_type_child(type, &layout->types[image->slots[raw->first_field + f].type - 1]);
         } else if (type->spec.kind == XRT_VALUE_NULLABLE)

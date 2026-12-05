@@ -81,9 +81,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_update_place(XrtPlace place, XrtManaged
     if (input.operation == XRT_MAP_UPDATE_SET) {
         if (!input.scalar || (uintptr_t)input.scalar % _Alignof(uint64_t)) return XRT_MANAGED_ARGUMENT;
         memcpy(scalar, input.scalar, sizeof(scalar));
-        value_owner = map_json_scalar_string(scalar);
-        if (map_json_scalar_has_string(scalar) && !xrt_backing_string_matches(value_owner))
-            return XRT_MANAGED_ARGUMENT;
+        if (!xrt_value_json_input_valid(NULL, scalar)) return XRT_MANAGED_ARGUMENT;
+        value_owner = map_json_input_owner(scalar);
     }
     XrtPlaceReplacement replacement = {0};
     XrtManagedStatus status = xrt_place_replacement_begin(place,frame,workspace,&replacement);

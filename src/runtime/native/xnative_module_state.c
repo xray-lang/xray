@@ -207,6 +207,8 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
                 for (size_t i = 0; i < spec->owned_count; ++i)
                     *(XrtManagedHeader **)(top->value + spec->owned_offsets[i]) = NULL;
             }
+        } else if (spec->json_scalar) {
+            if (!xrt_value_json_input_valid(top->plan, top->value)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_SUM) {
             uint32_t tag = xrt_value_sum_tag(spec,top->value);
             if (tag >= spec->sum.variant_count) return XRT_MANAGED_ARGUMENT;

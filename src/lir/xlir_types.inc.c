@@ -215,7 +215,8 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
         } else {
             XrLirStatus st = xr_lir_type_layout(m, field.type, &child);
             /* Builtin managed fields are the block owners: no Ref, Cell or State. */
-            if (st != XR_LIR_OK || (child.managed && !xr_lir_block_owner_type(m, field.type))) return false;
+            if (st != XR_LIR_OK || (child.managed && field.type != XR_LIR_JSON_CONTAINER &&
+                !xr_lir_block_owner_type(m, field.type))) return false;
         }
         /* A tuple's extent belongs to its receiving plan, so a sum carrying one
          * defers its own extent there too and keeps only its ownership here. */
@@ -358,6 +359,7 @@ static const XrLirRecordIdentity lir_json_scalar_identity = {
     .name = "JSON.Value", .name_length = sizeof("JSON.Value") - 1, .flags = LIR_SUM_JSON_SCALAR};
 static const XrLirRecordField lir_json_scalar_fields[] = {
     {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64}, {.type = XR_LIR_STRING},
+    {.type = XR_LIR_JSON_CONTAINER}, {.type = XR_LIR_JSON_CONTAINER},
 };
 static const XrLirSumVariant lir_json_scalar_variants[] = {
     [XR_XIR_JSON_NULL_ARM] = {.name = "Null", .name_length = sizeof("Null") - 1},
@@ -365,9 +367,11 @@ static const XrLirSumVariant lir_json_scalar_variants[] = {
     [XR_XIR_JSON_I64_ARM] = {.name = "I64", .name_length = sizeof("I64") - 1, .field_begin = 1, .field_count = 1},
     [XR_XIR_JSON_F64_ARM] = {.name = "F64", .name_length = sizeof("F64") - 1, .field_begin = 2, .field_count = 1},
     [XR_XIR_JSON_STRING_ARM] = {.name = "String", .name_length = sizeof("String") - 1, .field_begin = 3, .field_count = 1},
+    [XR_XIR_JSON_ARRAY_ARM] = {.name = "Array", .name_length = sizeof("Array") - 1, .field_begin = 4, .field_count = 1},
+    [XR_XIR_JSON_OBJECT_ARM] = {.name = "Object", .name_length = sizeof("Object") - 1, .field_begin = 5, .field_count = 1},
 };
-_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == XR_XIR_JSON_STRING_ARM + 1,
-    "the JSON scalar carrier includes the governed String arm");
+_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == XR_XIR_JSON_ARM_COUNT,
+    "the JSON value carrier has all governed arms");
 
 static bool lir_json_scalar_key(const XrLirRecordIdentity *identity) {
     return identity && identity->module && identity->name &&
@@ -441,8 +445,9 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
             /* Field types are the shape's concern; a nominal enum only adds names. */
-            if (nominal ? !lir_record_text_valid(field.name, field.name_length) :
-                field.name || field.name_length) return false;
+            if (field.type == XR_LIR_JSON_CONTAINER ||
+                (nominal ? !lir_record_text_valid(field.name, field.name_length) :
+                field.name || field.name_length)) return false;
         }
     }
     return true;
@@ -971,6 +976,10 @@ XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *m, XrLirType type,
 
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
     XrLirTypeLayout *output) {
+    if (m && output && m->failure == XR_LIR_OK && type == XR_LIR_JSON_CONTAINER) {
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 1, true};
+        return XR_LIR_OK;
+    }
     XrLirTypeView view;
     XrLirStatus status = xr_lir_type_view(m, type, &view);
     if (!output || status != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
