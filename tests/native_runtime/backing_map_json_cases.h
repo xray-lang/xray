@@ -95,6 +95,7 @@ static void json_array_string_inputs_stay_live(void) {
     OK(xrt_array_backing_inline_at(array, element, 1, &row));
     value = row;
     CHECK(value->tag == XR_XIR_JSON_BOOL_ARM && value->payload.boolean == 1);
+    OK(xrt_managed_publish(destination.billing, (XrtManagedHeader *)&array->managed));
 
     fixture_retire(&source);
     CHECK(!atomic_load(&source.audit.finalized));

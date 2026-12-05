@@ -112,6 +112,13 @@ typedef XrtManagedStatus (*XrtManagedOwnerVisitor)(void *, XrtManagedHeader **);
 typedef XrtManagedStatus (*XrtManagedPayloadOwners)(XrtManagedHeader *, void *, XrtManagedOwnerVisitor, void *);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
+/* Potential pointer lanes occupy the ordinary physical slots. The predicate
+ * reads only a separate, initialized discriminator at a trusted layout
+ * offset. Inactive lanes may contain scalar bits and never own a reference.
+ * Last release may overwrite any of the lanes for its iterative cursor. */
+typedef bool (*XrtManagedChildActive)(const XrtManagedHeader *, size_t offset);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedChildActive, XrtRuntimeTypePlan **);
 
 /* Collect a publication without touching any counts. The caller keeps the
  * roots and their local owned fields stable through commit or discard. Both

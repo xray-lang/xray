@@ -189,7 +189,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     };
     XrtRuntimeTypePlan *plan = NULL;
     XrtManagedStatus status;
-    if (shape.dynamic_owners) {
+    if (shape.json_scalar && shape.dynamic_owners) {
+        spec.tail_child_offsets = &shape.sum.payload_offset;
+        spec.tail_child_count = 1;
+        status = xrt_runtime_type_plan_new_tagged(billing, &spec, xrt_value_json_owned_lane, &plan);
+    } else if (shape.dynamic_owners) {
         spec.drop_payload = array_inline_dynamic_drop;
         status = xrt_runtime_type_plan_new_dynamic(billing, &spec, array_inline_dynamic_owners, &plan);
     } else {

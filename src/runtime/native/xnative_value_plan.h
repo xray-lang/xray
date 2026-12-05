@@ -115,6 +115,12 @@ static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     }
 }
 
+/* The authenticated scalar JSON payload lane is one aligned word after its tag. */
+static inline bool xrt_value_json_owned_lane(const XrtManagedHeader *owner, size_t offset) {
+    const unsigned char *bytes = (const unsigned char *)owner;
+    return bytes[offset - _Alignof(uint64_t)] == XR_XIR_JSON_STRING_ARM;
+}
+
 /* Earlier plans are independent immutable runtime owners, never compiler pool
  * rows. The constructor copies all vectors and name bytes, retains every plan
  * dependency and takes its own optional code lease. Code context must be an

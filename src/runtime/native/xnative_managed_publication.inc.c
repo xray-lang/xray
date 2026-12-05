@@ -80,9 +80,7 @@ static XrtManagedStatus publication_expand(XrtManagedPublication *publication, X
     if (!allocation_extent(plan, owner, &bytes) || !allocation_owned_children(owner, bytes, &children))
         return XRT_MANAGED_ARGUMENT;
     for (size_t index = 0; index < children; ++index) {
-        XrtManagedHeader *child;
-        memcpy(&child, child_field(owner, index), sizeof(child));
-        XrtManagedStatus status = publication_enqueue(publication, child);
+        XrtManagedStatus status = publication_enqueue(publication, child_read(owner, index));
         if (status != XRT_MANAGED_OK) return status;
     }
     return plan->payload_owners ? plan->payload_owners(owner, plan->spec.code.context,

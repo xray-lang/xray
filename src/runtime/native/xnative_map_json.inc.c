@@ -17,19 +17,11 @@ static XrtManagedHeader *map_json_scalar_string(const uint64_t bytes[2]) {
     return string;
 }
 
-static void map_json_box_drop(XrtManagedHeader *box, void *plan) {
-    xrt_value_drop(plan, box + 1);
-}
-
-static XrtManagedStatus map_json_box_owners(XrtManagedHeader *box, void *plan,
-    XrtManagedOwnerVisitor visit, void *context) {
-    return xrt_value_owners_traverse(plan, box + 1, visit, context);
-}
-
 static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
     return spec->capacity_offset == SIZE_MAX &&
-        spec->fixed_size == sizeof(XrtManagedHeader) + sizeof(((MapJsonBoxInput *)0)->bytes) && !spec->child_count &&
-        !spec->thaw_payload && (!spec->drop_payload || spec->drop_payload == map_json_box_drop);
+        spec->fixed_size == sizeof(XrtManagedHeader) + sizeof(((MapJsonBoxInput *)0)->bytes) &&
+        !spec->drop_payload && !spec->thaw_payload && spec->child_count <= 1 &&
+        (!spec->child_count || spec->child_offsets[0] == sizeof(XrtManagedHeader) + _Alignof(uint64_t));
 }
 
 static bool map_json_box_ops_match(const XrtManagedOps *ops, const XrtValuePlan *plan) {
@@ -52,10 +44,12 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
     if (!value.dynamic_owners) return xrt_inline_payload_backing_bind(billing, &value, NULL, identity, output);
     if (value.size != sizeof(((MapJsonBoxInput *)0)->bytes) || sizeof(XrtManagedHeader) % value.alignment)
         return XRT_MANAGED_ARGUMENT;
+    const size_t offset = sizeof(XrtManagedHeader) + value.sum.payload_offset;
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtManagedHeader) + value.size,
-        .alignment=_Alignof(XrtManagedHeader), .capacity_offset=SIZE_MAX, .drop_payload=map_json_box_drop, .code=identity};
+        .alignment=_Alignof(XrtManagedHeader), .capacity_offset=SIZE_MAX, .code=identity,
+        .child_offsets=&offset, .child_count=1};
     XrtRuntimeTypePlan *physical = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(billing, &spec, map_json_box_owners, &physical);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_tagged(billing, &spec, xrt_value_json_owned_lane, &physical);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, physical, output);
     xrt_runtime_type_plan_drop(physical);
     return status;
