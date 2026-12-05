@@ -13,7 +13,7 @@ static void task_array_first(void *context) {
     XrtTaskHandle first=xrt_native_task_spawn(scalar,&a,1,1,NULL,0);
     XrtTaskHandle later=xrt_native_task_spawn(scalar,&b,1,1,NULL,0);
     XrtTaskHandle rows[]={later,first,first};
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,rows,3,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,rows,3,1));
     XrtManagedHeader *array=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array)==XRT_MANAGED_OK);
     XrtTaskHandle race=0,second=0;
@@ -63,7 +63,7 @@ static void first_copy_failure(void *unused) {
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle inputs[] = {xrt_native_task_spawn(complete_saturated_string,NULL,0,1,NULL,0),0};
     inputs[1] = xrt_native_task_spawn(complete_string,NULL,0,1,NULL,0);
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_STRING,inputs,2,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_STRING,inputs,2,1));
     XrtManagedHeader *rows = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&rows) == XRT_MANAGED_OK);
     XrtTaskHandle race = 0;
@@ -106,7 +106,7 @@ static void first_cancel_waiter(void *second_waiter) {
         CHECK(xrt_sched_promise(s,&gates[i]) == XRT_MANAGED_OK);
         CHECK(xrt_sched_spawn(s,wait_on_gate,&gates[i],0,NULL,0,&inputs[i]) == XRT_MANAGED_OK);
     }
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,inputs,2,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,inputs,2,1));
     XrtManagedHeader *array = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array) == XRT_MANAGED_OK);
     XrtTaskHandle race=0, waiter=0, survivor=0;

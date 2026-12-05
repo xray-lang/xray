@@ -296,7 +296,7 @@ static void all_result_publication(void *context) {
     int64_t input[] = {17,31};
     XrtTaskHandle tasks[] = {xrt_native_task_spawn_scalar(all_publication_value,input,1,1,NULL,0),
         xrt_native_task_spawn_scalar(all_publication_value,input+1,1,1,NULL,0)};
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,tasks,2,1);
+    slot_keep(frame,0,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,tasks,2,1));
     XrtManagedHeader *inputs = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&inputs) == XRT_MANAGED_OK);
     XrtTaskHandle all = 0;
@@ -317,11 +317,12 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_frame_enter(root,3,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle id = xrt_native_task_spawn(complete_string,NULL,0,1,NULL,0);
     XrtTaskHandle ids[] = {id,0};
-    CHECK(xrt_native_task_array_create_checked(frame,0,XRT_VALUE_ARRAY_TASK_STRING,ids,2) == XRT_MANAGED_ARGUMENT);
+    CHECK(SLOT_INTO(frame,0,xrt_native_task_array_create_checked(XRT_VALUE_ARRAY_TASK_STRING,ids,2,&slot_out)) ==
+        XRT_MANAGED_ARGUMENT);
     ids[1] = id;
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_STRING,ids,2,1);
-    xrt_native_task_array_create(frame,1,XRT_VALUE_ARRAY_TASK_I64,NULL,0,1);
-    xrt_native_task_array_create(frame,2,XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1);
+    slot_keep(frame,0,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_STRING,ids,2,1));
+    slot_keep(frame,1,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,NULL,0,1));
+    slot_keep(frame,2,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1));
     const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_TASK_STRING, XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT};
     XrtManagedHeader *rows[3] = {0};
     for (size_t i = 0; i < 3; ++i) {

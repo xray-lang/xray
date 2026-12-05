@@ -133,9 +133,9 @@ static const XrtArrayBacking *task_array_backing(XrtScheduler *s, const XrtManag
     }
     return NULL;
 }
-XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *frame, size_t slot,
-    XrtValueKind kind, const XrtTaskHandle *items, size_t count) {
-    if (!frame || (count && !items)) return XRT_MANAGED_ARGUMENT;
+XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count, XrtManagedHeader **empty) {
+    if (!empty || *empty || (count && !items)) return XRT_MANAGED_ARGUMENT;
     size_t capacity;
     XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),0,count,sizeof(XrtTaskHandle),&capacity);
     if (status != XRT_MANAGED_OK) return status;
@@ -143,40 +143,35 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *
     XrtTaskArrayDomain *domain=NULL;
     status = task_array_setup(s,kind,&domain);
     if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *pending = NULL;
+    XrtManagedPending pending = {0};
     size_t bytes = sizeof(XrtArrayBacking) + capacity * sizeof(XrtTaskHandle);
-    status = xrt_managed_slot_prepare(frame,slot,domain->ops,bytes,&pending);
+    status = xrt_managed_prepare(domain->ops,bytes,&pending);
     if (status != XRT_MANAGED_OK) return status;
     for (size_t i=0; i<count && status==XRT_MANAGED_OK; ++i)
-        status=task_array_append_row(s,(XrtArrayBacking *)pending,items[i]);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame,slot);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame,slot)==XRT_MANAGED_OK,"a failed construction owns its pending row prefix");
+        status=task_array_append_row(s,(XrtArrayBacking *)pending.value,items[i]);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending,empty);
+    /* Abort retires the committed row prefix of a failed construction. */
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-XRAY_API void xrt_native_task_array_create(XrtManagedFrame *frame, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_task_array_create(
     XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source) {
-    XrtManagedStatus status=xrt_native_task_array_create_checked(frame,slot,kind,items,count);
+    XrtManagedHeader *made=NULL;
+    XrtManagedStatus status=xrt_native_task_array_create_checked(kind,items,count,&made);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    return made;
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
     const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty) {
     if (!empty || *empty || !xrt_value_kind_is_task_array(kind) || (count && !items) ||
         (!first && kind != XRT_VALUE_ARRAY_TASK_I64)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedRoot *root = NULL;
-    XrtManagedFrame *frame = NULL;
-    XrtManagedStatus status = xrt_native_managed_root_checked(&root);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_enter(root, 1, &frame);
-    if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *owner = NULL;
-    status = xrt_native_task_array_create_checked(frame, 0, kind, items, count);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_borrow(frame, 0, &owner);
+    XrtManagedStatus status = xrt_native_task_array_create_checked(kind, items, count, &owner);
     if (status == XRT_MANAGED_OK) {
         status = first ? xrt_native_task_first_checked(owner, source, empty) :
             xrt_native_task_all_i64_checked(owner, source, empty);
     }
-    XR_CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK,
-        "the temporary task array owns only its committed elements");
+    xrt_managed_drop(owner);
     return status;
 }
 typedef struct TaskArrayEdit {

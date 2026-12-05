@@ -22,7 +22,7 @@ static void task_all_allocation_failure(void *unused) {
     int64_t number=41;
     XrtTaskHandle input=xrt_native_task_spawn(scalar,&number,1,1,NULL,0);
     const XrtTaskHandle rows[]={input,input};
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,rows,2,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,rows,2,1));
     XrtManagedHeader *owner=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&owner)==XRT_MANAGED_OK);
     XrtBillingStats before=xrt_billing_owner_stats(s->billing);
@@ -68,7 +68,7 @@ static void task_all_ready_failures(void *unused) {
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     XrtTaskHandle ids[]={second,slow,first,first};
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,ids,4,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,ids,4,1));
     XrtManagedHeader *array=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array)==XRT_MANAGED_OK);
     XrtTaskHandle group=0;
@@ -91,8 +91,8 @@ static void task_all_checked_inputs(void *already_ready) {
     CHECK(xrt_managed_frame_enter(root,3,&frame)==XRT_MANAGED_OK);
     XrtTaskHandle gate=0, group=0;
     CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&gate,1,1);
-    xrt_native_task_array_create(frame,1,XRT_VALUE_ARRAY_TASK_STRING,NULL,0,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,&gate,1,1));
+    slot_keep(frame, 1, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_STRING,NULL,0,1));
     for (size_t i=0; i<2; ++i) {
         XrtManagedHeader *invalid=NULL;
         CHECK(xrt_managed_slot_borrow(frame,i,&invalid)==XRT_MANAGED_OK);
@@ -105,7 +105,7 @@ static void task_all_checked_inputs(void *already_ready) {
     int64_t n=29;
     XrtTaskHandle other=xrt_native_task_spawn(scalar,&n,1,1,NULL,0);
     XrtTaskHandle rows[]={wrong,other};
-    xrt_native_task_array_create(frame,2,XRT_VALUE_ARRAY_TASK_I64,rows,2,1);
+    slot_keep(frame, 2, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,rows,2,1));
     XrtManagedHeader *invalid=NULL;
     CHECK(xrt_managed_slot_borrow(frame,2,&invalid)==XRT_MANAGED_OK);
     CHECK(xrt_native_task_all_i64_checked(invalid,1,&group)==XRT_MANAGED_OK);
@@ -124,7 +124,7 @@ static void task_literal_aggregate_failure(void *first) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *warm = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&warm) == XRT_MANAGED_OK);
-    xrt_native_task_array_create(warm,0,XRT_VALUE_ARRAY_TASK_I64,NULL,0,1);
+    slot_keep(warm, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,NULL,0,1));
     CHECK(xrt_managed_frame_leave(root,warm) == XRT_MANAGED_OK);
 
     int64_t number = 41;

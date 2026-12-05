@@ -1875,16 +1875,17 @@ static XrtManagedStatus rbc_value_checked_empty_array(const XrRbcModule *module,
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     XrtValueKind kind = rbc_value_kind(module,activation->code,access.result);
     XrtManagedStatus status;
+    XrtManagedHeader *made = NULL;
     if (xrt_value_kind_is_task_array(kind)) {
-        status=xrt_native_task_array_create_checked(activation->frame,home->first_owner,kind,NULL,0);
+        status=xrt_native_task_array_create_checked(kind,NULL,0,&made);
     } else if (kind == XRT_VALUE_ARRAY_INLINE) {
-        status = xrt_native_array_inline_empty_checked(activation->frame,home->first_owner,
-            activation->image,home->type);
+        status = xrt_native_array_inline_empty_checked(activation->image,home->type,&made);
     } else {
         XrtBackingArrayKind family = xrt_backing_array_kind_from_value(kind);
-        status = xrt_native_array_empty_checked(activation->frame,home->first_owner,family);
+        status = xrt_native_array_empty_checked(family,&made);
         if (status == XRT_MANAGED_OK) activation->backings_ready = true;
     }
+    status = rbc_value_store_owner(activation,home->first_owner,status,made);
     const XrRbcFrame *frame = &stack->frames[activation->depth - 1];
     stack->slots[frame->base + access.window].bits = (uint64_t)status;
     return XRT_MANAGED_OK;

@@ -87,13 +87,12 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32
  * A successful read borrows the row while the caller keeps the Array live. */
 XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *, uint32_t type,
     const void *rows, size_t count, uint32_t source_id);
-/* Allocate the actual zero-capacity backing in a private empty slot of the
- * active execution. An error leaves the destination unchanged and does not
- * transfer control. Inline arrays use the receiver's exact image binding. */
-XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtManagedFrame *, size_t slot,
-    XrtBackingArrayKind kind);
-XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type);
+/* Allocate the actual zero-capacity backing of the active execution into a
+ * true-empty output. An error leaves the output empty and does not transfer
+ * control. Inline arrays use the receiver's exact image binding. */
+XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kind, XrtManagedHeader **empty);
+XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader **empty);
 /* Append through a verified local binding in the active execution frame. */
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);

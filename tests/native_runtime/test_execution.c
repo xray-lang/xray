@@ -1627,7 +1627,7 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
     enum { NAMES, WORKSPACE, NAME, SLOT_COUNT };
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
-    managed_require(xrt_native_array_empty_checked(frame, NAMES, XRT_BACKING_ARRAY_STRING));
+    managed_require(SLOT_INTO(frame, NAMES, xrt_native_array_empty_checked(XRT_BACKING_ARRAY_STRING, &slot_out)));
     managed_require(SLOT_INTO(frame, NAME, xrt_string_backing_create(backings, "entry", 5, 0, &slot_out)));
     XrtManagedHeader *before = NULL, *borrowed_name = NULL;
     managed_require(xrt_managed_slot_borrow(frame, NAMES, &before));
@@ -1667,15 +1667,6 @@ static void checked_empty_array_root(void *context) {
     CHECK(root && root == xrt_native_managed_root(1));
     CHECK(xrt_native_managed_root_checked(&root) == XRT_MANAGED_ARGUMENT);
 
-    XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &frame));
-    XrtManagedRoot *foreign = NULL;
-    XrtManagedFrame *foreign_frame = NULL;
-    managed_require(xrt_managed_root_new(billing, &foreign));
-    managed_require(xrt_managed_frame_enter(foreign, 1, &foreign_frame));
-    CHECK(xrt_native_array_empty_checked(foreign_frame, 0, XRT_BACKING_ARRAY_I64) == XRT_MANAGED_ARGUMENT);
-    managed_require(xrt_managed_root_destroy(&foreign));
-
     const XrtBackingTypes *backings = NULL;
     managed_require(xrt_native_values_backings(xrt_value_root_active(), &backings));
     CHECK(backings);
@@ -1684,22 +1675,22 @@ static void checked_empty_array_root(void *context) {
         XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtManagedHeader *owner = NULL;
         xrt_billing_owner_fail_after(billing, 0);
-        CHECK(xrt_native_array_empty_checked(frame, 0, kind) == XRT_MANAGED_OOM);
-        managed_require(xrt_managed_slot_borrow(frame, 0, &owner));
+        CHECK(xrt_native_array_empty_checked(kind, &owner) == XRT_MANAGED_OOM);
         CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        managed_require(xrt_native_array_empty_checked(frame, 0, kind));
-        managed_require(xrt_managed_slot_borrow(frame, 0, &owner));
+        managed_require(xrt_native_array_empty_checked(kind, &owner));
         CHECK(xrt_backing_array_matches(owner, kind));
         const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
         CHECK(!array->length && !array->capacity);
-        CHECK(xrt_native_array_empty_checked(frame, 0, kind) == XRT_MANAGED_ARGUMENT);
-        XrtManagedHeader *unchanged = NULL;
-        managed_require(xrt_managed_slot_borrow(frame, 0, &unchanged));
-        CHECK(unchanged == owner);
-        managed_require(xrt_managed_slot_drop(frame, 0));
+        /* The output must be true-empty; a rejection leaves it unchanged. */
+        XrtManagedHeader *unchanged = owner;
+        CHECK(xrt_native_array_empty_checked(kind, &owner) == XRT_MANAGED_ARGUMENT && owner == unchanged);
+        xrt_managed_drop(owner);
         CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes);
     }
+    XrtManagedHeader *rejected = NULL;
+    CHECK(xrt_native_array_empty_checked(XRT_BACKING_ARRAY_COUNT, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
+    CHECK(xrt_native_array_empty_checked(XRT_BACKING_ARRAY_I64, NULL) == XRT_MANAGED_ARGUMENT);
 
     static const size_t offsets[] = {0};
     static const XrtValueImageSlot fields[] = {{.type=1}};
@@ -1712,38 +1703,19 @@ static void checked_empty_array_root(void *context) {
         .owned_offsets=offsets,.owned_count=1};
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    CHECK(xrt_native_array_inline_empty_checked(frame, 0, &image, 3) == XRT_MANAGED_OOM);
     XrtManagedHeader *owner = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &owner));
+    CHECK(xrt_native_array_inline_empty_checked(&image, 3, &owner) == XRT_MANAGED_OOM);
     CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    managed_require(xrt_native_array_inline_empty_checked(frame, 0, &image, 3));
-    managed_require(xrt_managed_slot_borrow(frame, 0, &owner));
+    managed_require(xrt_native_array_inline_empty_checked(&image, 3, &owner));
     CHECK(owner);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     CHECK(!array->length && !array->capacity);
-    CHECK(xrt_native_array_inline_empty_checked(frame, 0, &image, 1) == XRT_MANAGED_ARGUMENT);
-    managed_require(xrt_managed_slot_drop(frame, 0));
-
-    XrtManagedSlotLocation destination = {0};
-    managed_require(xrt_managed_slot_location(frame, 0, &destination));
-    managed_require(xrt_managed_domain_enter(destination));
-    CHECK(xrt_native_array_empty_checked(frame, 0, XRT_BACKING_ARRAY_U8) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_array_inline_empty_checked(frame, 0, &image, 3) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_managed_domain_held(destination) && !*destination.owner);
-    xrt_managed_domain_leave(destination);
-
-    XrtManagedHeader *pending = NULL;
-    managed_require(xrt_managed_slot_prepare(frame, 0, backings->arrays[XRT_BACKING_ARRAY_U8],
-        sizeof(XrtArrayBacking), &pending));
-    size_t bytes = destination.pending->allocation_bytes;
-    CHECK(pending && bytes);
-    CHECK(xrt_native_array_empty_checked(frame, 0, XRT_BACKING_ARRAY_U8) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_array_inline_empty_checked(frame, 0, &image, 3) == XRT_MANAGED_ARGUMENT);
-    CHECK(!*destination.owner && destination.pending->value == pending &&
-        destination.pending->allocation_bytes == bytes);
-    managed_require(xrt_managed_slot_abort(frame, 0));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    XrtManagedHeader *unchanged = owner;
+    CHECK(xrt_native_array_inline_empty_checked(&image, 3, &owner) == XRT_MANAGED_ARGUMENT && owner == unchanged);
+    xrt_managed_drop(owner);
+    owner = NULL;
+    CHECK(xrt_native_array_inline_empty_checked(&image, 1, &owner) == XRT_MANAGED_ARGUMENT && !owner);
     checked_directory_name_append(root, billing, backings);
 }
 

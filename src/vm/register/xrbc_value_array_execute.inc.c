@@ -365,8 +365,9 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
             if (!reg) return XRT_MANAGED_ARGUMENT;
             items[p]=xr_rbc_task(reg->bits);
         }
-        XrtManagedStatus status=xrt_native_task_array_create_checked(activation->frame,home->temporary_first_owner,
-            kind,items,access.count);
+        XrtManagedHeader *made=NULL;
+        XrtManagedStatus status=xrt_native_task_array_create_checked(kind,items,access.count,&made);
+        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     RbcValueOrigin origin=rbc_value_origin(activation,args[0]);

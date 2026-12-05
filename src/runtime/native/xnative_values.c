@@ -366,39 +366,22 @@ static XrtBoundInlineArray native_inline_array(XrtExec *exec, const XrtValueImag
     return binding;
 }
 
-static XrtValueRoot *native_array_execution(XrtManagedFrame *frame) {
+/* The active execution that already owns its Root; checked constructors run
+ * only inside the receiving activation. */
+static XrtValueRoot *native_array_execution(void) {
     XrtValueRoot *owner = xrt_value_root_active();
     if (!owner || owner->implicit || !native_values_accepts_work(owner)) return NULL;
-    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
-    return root && xrt_managed_frame_root(frame) == root ? owner : NULL;
+    return xrt_native_values_existing_root(owner) ? owner : NULL;
 }
 
-/* Run after the cold plan setup. No call can observe or change the private
- * destination between this inspection and the backing worker's own guard. */
-static XrtManagedStatus native_array_empty_slot(XrtManagedFrame *frame, size_t slot) {
-    XrtManagedSlotLocation location = {0};
-    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &location);
-    if (status != XRT_MANAGED_OK) return status;
-    status = xrt_managed_domain_enter(location);
-    if (status != XRT_MANAGED_OK) return status;
-    if (*location.owner || location.pending->value || location.pending->allocation_bytes)
-        status = XRT_MANAGED_ARGUMENT;
-    xrt_managed_domain_leave(location);
-    return status;
-}
-
-XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *frame, size_t slot,
-    const XrtValueImage *image, uint32_t type) {
-    XrtValueRoot *owner = native_array_execution(frame);
-    if (!owner) return XRT_MANAGED_ARGUMENT;
+XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader **empty) {
+    XrtValueRoot *owner = native_array_execution();
+    if (!owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtBoundInlineArray binding = {0};
     XrtManagedStatus status = native_inline_array_lookup(owner->managed, image, type, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    status = native_array_empty_slot(frame, slot);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *made = NULL;
-    status = xrt_array_backing_inline_create(binding.ops, NULL, 0, 0, &made);
-    return xrt_managed_slot_deliver(frame, slot, status, made);
+    return xrt_array_backing_inline_create(binding.ops, NULL, 0, 0, empty);
 }
 
 XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *image, uint32_t type,
@@ -1358,18 +1341,13 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, u
     return made;
 }
 
-XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtManagedFrame *frame, size_t slot,
-    XrtBackingArrayKind kind) {
-    XrtValueRoot *owner = native_array_execution(frame);
-    if (!owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
+XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kind, XrtManagedHeader **empty) {
+    XrtValueRoot *owner = native_array_execution();
+    if (!owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
     if (status != XRT_MANAGED_OK) return status;
-    status = native_array_empty_slot(frame, slot);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *made = NULL;
-    status = xrt_array_backing_with_capacity_create(types, kind, 0, &made);
-    return xrt_managed_slot_deliver(frame, slot, status, made);
+    return xrt_array_backing_with_capacity_create(types, kind, 0, empty);
 }
 
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *item, int64_t length, uint32_t source_id) {
@@ -1462,8 +1440,9 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
 
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding, XrtBackingArrayKind kind,
     XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update) {
-    XrtValueRoot *owner = native_array_execution(frame);
-    if (!owner || binding.frame != frame || binding.external) return XRT_MANAGED_ARGUMENT;
+    XrtValueRoot *owner = native_array_execution();
+    if (!owner || binding.frame != frame || binding.external ||
+        xrt_managed_frame_root(frame) != xrt_native_values_existing_root(owner)) return XRT_MANAGED_ARGUMENT;
     return native_array_update_place(owner, binding, kind, frame, workspace, update);
 }
 XRAY_API void xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,

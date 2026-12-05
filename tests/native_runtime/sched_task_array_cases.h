@@ -33,9 +33,10 @@ static void task_array_owners(void *context) {
     XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     /* A failed construction after one good row must release only that row. */
     XrtTaskHandle source[]={id,0};
-    CHECK(xrt_native_task_array_create_checked(frame,0,XRT_VALUE_ARRAY_TASK_I64,source,2)==XRT_MANAGED_ARGUMENT);
+    CHECK(SLOT_INTO(frame,0,xrt_native_task_array_create_checked(XRT_VALUE_ARRAY_TASK_I64,source,2,&slot_out))==
+        XRT_MANAGED_ARGUMENT);
     source[1]=id;
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,source,2,1);
+    slot_keep(frame,0,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,source,2,1));
     XrtManagedHeader *old=NULL,*current=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&old)==XRT_MANAGED_OK);
     CHECK(xrt_native_task_array_length(old,1)==2 && xrt_task_array_matches(old,XRT_VALUE_ARRAY_TASK_I64));
@@ -95,10 +96,10 @@ static void task_array_owners(void *context) {
     xrt_native_task_release(b,1);
     CHECK(!xrt_sched_live(s));
     id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&id,1,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,&id,1,1));
     xrt_native_task_release(id,1);
     CHECK(xrt_managed_slot_take(frame,0,survivor)==XRT_MANAGED_OK);
-    xrt_native_task_array_create(frame,3,XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1);
+    slot_keep(frame, 3, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1));
     XrtManagedHeader *unit=NULL;
     CHECK(xrt_managed_slot_borrow(frame,3,&unit)==XRT_MANAGED_OK);
     CHECK(xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_UNIT) && !xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_I64));
@@ -124,7 +125,7 @@ static void task_array_unobserved(void) {
     XrtManagedRoot *root=xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     XrtTaskHandle failed=xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&failed,1,1);
+    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,&failed,1,1));
     xrt_native_task_release(failed,1);
     int64_t arg=42;
     XrtTaskHandle next=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);

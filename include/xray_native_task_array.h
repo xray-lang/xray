@@ -16,9 +16,9 @@ extern "C" {
  * initialized row. Inputs are borrowed for the operation. Reads return an
  * independent owner, even when several rows refer to the same task. */
 XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *, XrtValueKind);
-XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *, size_t slot,
-    XrtValueKind kind, const XrtTaskHandle *items, size_t count);
-XRAY_API void xrt_native_task_array_create(XrtManagedFrame *, size_t slot,
+XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
+    XrtValueKind kind, const XrtTaskHandle *items, size_t count, XrtManagedHeader **empty);
+XRAY_API XrtManagedHeader *xrt_native_task_array_create(
     XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding,
     XrtManagedFrame *frame, size_t temporary, XrtTaskHandle item);
