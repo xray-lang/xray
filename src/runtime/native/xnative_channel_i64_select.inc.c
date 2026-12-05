@@ -21,11 +21,9 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
             xrt_channel_select_poll(token->selection, entropy, false, &winner);
     } while (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_REROLL);
     if (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_PENDING) {
-        XrtChannelTaskWatch watch = {0};
-        status = xrt_channel_task_watch_until(xrt_execution_tasks(), token->selection, token->deadline, &watch);
+        status = xrt_channel_select_park(xrt_execution_tasks(), token->selection, token->deadline, &token->watch);
         if (status == XRT_MANAGED_OK) {
-            token->watch = watch.registration;
-            token->ready = watch.ready;
+            token->ready = XRT_TASK_PARKED;
             return (XrtChannelI64SelectResult){0};
         }
     }
@@ -58,6 +56,17 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
     xrt_channel_select_watch_drop(token->watch);
     token->watch = NULL;
     token->ready = 0;
+    /* A wake that committed nothing leaves the task at its suspension point,
+     * so a cancellation that lost the race to the wake is delivered here
+     * instead of waiting for a later checkpoint. An arm a peer committed is
+     * a delivery and wins. */
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtTaskResult cancelled;
+    if (XR_UNLIKELY(xrt_sched_cancel_due(scheduler)) && !xrt_channel_select_committed(token->selection) &&
+        xrt_native_task_take_cancel(source, &cancelled)) {
+        xrt_native_channel_i64_select_drop(token);
+        xrt_native_task_check_result(cancelled, source);
+    }
     return channel_i64_select_poll(token, source);
 }
 

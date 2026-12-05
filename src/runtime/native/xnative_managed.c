@@ -678,26 +678,6 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
     *pending = (XrtManagedPending){value, bytes};
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_metadata_spare_acquire(XrtBillingOwner *owner, XrtMetadataSpare *spare,
-    size_t bytes, void **empty) {
-    if (!spare->block) return xrt_managed_metadata_allocate(owner, bytes, empty);
-    XR_CHECK(spare->bytes == bytes && empty && !*empty, "each SINGLE metadata spare has one fixed size");
-    XrtManagedStatus status = billing_reserve(owner, bytes);
-    if (status == XRT_MANAGED_OK) {
-        *empty = spare->block;
-        spare->block = NULL;
-    }
-    return status;
-}
-XR_FUNCDEF void xrt_metadata_spare_return(XrtBillingOwner *owner, XrtMetadataSpare *spare,
-    void *block, size_t bytes) {
-    if (spare->block) {
-        xrt_managed_metadata_free(owner, block, bytes);
-        return;
-    }
-    billing_refund(owner, bytes);
-    *spare = (XrtMetadataSpare){.block=block, .bytes=bytes};
-}
 /* A metadata block cached outside its owner's usage: parking refunds it,
  * unparking charges it again exactly like a new allocation, and a parked
  * block is released without a second refund. */
@@ -724,10 +704,6 @@ XR_FUNCDEF void xrt_metadata_parked_free_aligned(XrtBillingOwner *owner, void *m
     size_t physical;
     XR_CHECK(aligned_allocation_bytes(bytes, alignment, &physical), "a parked block mirrors its admitted allocation");
     owner->allocator.deallocate(owner->allocator.context, ((void **)memory)[-1], physical);
-}
-XR_FUNCDEF void xrt_metadata_spare_dispose(XrtBillingOwner *owner, XrtMetadataSpare *spare) {
-    if (spare->block) owner->allocator.deallocate(owner->allocator.context, spare->block, spare->bytes);
-    *spare = (XrtMetadataSpare){0};
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_metadata_pool_grow(XrtBillingOwner *owner, XrtMetadataPool *pool, size_t bytes) {

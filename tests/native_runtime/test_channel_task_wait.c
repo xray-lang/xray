@@ -3,7 +3,8 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include "runtime/native/xnative_channel_task.h"
+#include "runtime/native/xnative_channel.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_execution.h"
 #include "xray_native_channel.h"
 #include <stdio.h>
@@ -22,12 +23,12 @@ typedef struct ReceiveFrame {
     Exchange *exchange;
     XrtChannelI64Wait wait;
     XrtChannelSelection *selection;
-    XrtChannelTaskWatch watch;
+    XrtChannelSelectWatch *watch;
 } ReceiveFrame;
 
 static void frame_drop(void *owned) {
     ReceiveFrame *frame = owned;
-    xrt_channel_task_watch_drop(&frame->watch);
+    xrt_channel_select_watch_drop(frame->watch);
     xrt_channel_select_drop(frame->selection);
     xrt_native_channel_i64_wait_drop(&frame->wait);
     xrt_native_task_frame_free(frame);
@@ -69,8 +70,8 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
             XrtChannelWinner winner;
             OK(xrt_channel_select_poll(frame->selection, 0, false, &winner));
             CHECK(winner.choice == XRT_CHANNEL_PENDING);
-            OK(xrt_channel_task_watch(scheduler, frame->selection, &frame->watch));
-            ready = frame->watch.ready;
+            OK(xrt_channel_select_park(scheduler, frame->selection, NULL, &frame->watch));
+            ready = XRT_TASK_PARKED;
         } else {
             XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(scheduler, x->pair.receiver, &frame->wait, 1);
             CHECK(!result.tag && frame->wait.ready == XRT_TASK_PARKED);

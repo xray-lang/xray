@@ -60,11 +60,12 @@ static void mixed_select(Fixture *f, uint32_t pick) {
         {XRT_CHANNEL_ARM_RECEIVE, strings.receiver, f->string, NULL}};
     XrtChannelSelection *selection = NULL;
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
+    /* One-word payloads live in their arms: the selection is the only block. */
     for (size_t n = 0; n < 8; ++n) {
         xrt_billing_owner_fail_after(f->billing, n);
         XrtManagedStatus status = xrt_channel_select_new(f->billing, arms, 2, XRT_CHANNEL_WAIT, &selection);
         xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
-        if (status == XRT_MANAGED_OK) { CHECK(n >= 3); break; }
+        if (status == XRT_MANAGED_OK) { CHECK(n == 1); break; }
         XrtBillingStats after = xrt_billing_owner_stats(f->billing);
         CHECK(status == XRT_MANAGED_OOM && !selection && before.bytes == after.bytes && before.blocks == after.blocks);
     }

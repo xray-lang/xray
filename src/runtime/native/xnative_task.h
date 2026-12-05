@@ -134,7 +134,6 @@ struct XrtScheduler {
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
-    XrtMetadataSpare channel_promise;
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;
