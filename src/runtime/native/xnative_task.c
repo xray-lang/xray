@@ -1068,6 +1068,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
 #include "xnative_sched_runner.inc.c"
 #include "xnative_sched_records.inc.c"
 #include "xnative_sched_monitor.inc.c"
+#include "xnative_sched_timer.inc.c"
 
 static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id,
     XrtBlockingPolicy policy) {

@@ -30,7 +30,7 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         memory_order_release);
     /* A call with nothing else to run needs no monitor yet. */
     if (XR_UNLIKELY(!m->monitor_started) && m->loaned &&
-        (!queue_empty(&self->proc->queue) || sched_work_visible(s) || xrt_sched_timer_armed(s))) {
+        (!queue_empty(&self->proc->queue) || sched_work_visible(s) || xrt_sched_timer_pending(s))) {
         xrt_core_lock(m);
         sched_ensure_monitor(s);
         xrt_core_unlock(m);
@@ -220,7 +220,7 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
     bool busy = !atomic_load_explicit(&m->idle, memory_order_relaxed) &&
         !atomic_load_explicit(&m->spinning, memory_order_relaxed);
     bool wanted = sched_proc_wanted(m);
-    bool visible = !halted && (sched_work_visible(s) || xrt_sched_timer_armed(s));
+    bool visible = !halted && (sched_work_visible(s) || xrt_sched_timer_pending(s));
     bool calling = false;
     *any_open = false;
     unsigned retaken = 0;
