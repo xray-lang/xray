@@ -707,7 +707,13 @@ typedef struct LongProbe {
     unsigned setter_after;
     XrtTaskHandle setter;
     uint64_t compute_ns;
+    /* Past compute_ns, keep computing until the monitor has counted a long
+     * step, for at most LONG_COUNT_NS: a loaded host may keep the monitor
+     * from sampling within any fixed span. */
+    bool until_counted;
 } LongProbe;
+
+#define LONG_COUNT_NS UINT64_C(2000000000)
 
 static uint64_t long_now(void) {
     return xr_time_monotonic_ns();
@@ -721,9 +727,16 @@ static XrtTaskStep long_compute(void *context, uint32_t role, const int64_t *arg
     LongProbe *probe = context;
     if (atomic_fetch_add_explicit(&probe->started, 1u, memory_order_acq_rel) + 1u == probe->setter_after)
         CHECK(xrt_sched_spawn(xrt_execution_tasks(),long_set,probe,0,NULL,0,&probe->setter) == XRT_MANAGED_OK);
-    uint64_t start = long_now();
-    while (!atomic_load_explicit(&probe->flag, memory_order_acquire) &&
-        (!probe->compute_ns || long_now() - start < probe->compute_ns)) {}
+    uint64_t start = long_now(), polled = 0;
+    while (!atomic_load_explicit(&probe->flag, memory_order_acquire)) {
+        uint64_t now = long_now();
+        if (!probe->compute_ns || now - start < probe->compute_ns) continue;
+        if (!probe->until_counted || now - start >= LONG_COUNT_NS) break;
+        /* The count takes the scheduler lock, which the monitor needs. */
+        if (now - polled < UINT64_C(1000000)) continue;
+        polled = now;
+        if (xrt_sched_long_stats(xrt_execution_tasks()).steps) break;
+    }
     return (XrtTaskStep){.result.value=1};
 }
 
@@ -852,20 +865,21 @@ static void cancel_report(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
-/* Independent computations with nothing waiting: the steps are counted.
- * The entry waits for both, and when the first ends it wants a processor
- * back while the second still computes; an idle runner hands it one. A
- * loaded host can delay that hand-off, or the entry's own wait before the
- * second computation starts, past the long-step threshold, and each such
- * delay lends one overflow processor. No more than one per base processor
- * ever circulates. */
+/* Independent computations with nothing waiting: the steps are counted,
+ * however late a loaded host lets the monitor sample them. The entry waits
+ * for both, and when the first ends it wants a processor back while the
+ * second still computes; an idle runner hands it one. A loaded host can
+ * delay that hand-off, or the entry's own wait before the second
+ * computation starts, past the long-step threshold, and each such delay
+ * lends one overflow processor. No more than one per base processor ever
+ * circulates. */
 static void long_steps_alone(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    /* Ten long-step thresholds: a monitor that wakes late still sees one. */
-    LongProbe probe = {.compute_ns=UINT64_C(100000000)};
+    /* Ten long-step thresholds at least, then until the monitor counts one. */
+    LongProbe probe = {.compute_ns=UINT64_C(100000000), .until_counted=true};
     XrtTaskHandle work[2] = {0};
     for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&work[i]) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < 2; ++i) {
@@ -874,7 +888,8 @@ static void long_steps_alone(void *unused) {
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(stats.steps >= 1 && stats.overflow_peak <= 2u);
+    CHECK(stats.steps >= 1);
+    CHECK(stats.overflow_peak <= 2u);
 }
 
 typedef struct FrameRootFailureProbe {
