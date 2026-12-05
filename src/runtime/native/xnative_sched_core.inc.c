@@ -36,6 +36,23 @@ enum { SCHED_TIMER_POLL_NS = 1000000 };
 enum { SCHED_MONITOR_MIN_NS = 20000, SCHED_MONITOR_MAX_NS = 10000000 };
 enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u };
 enum { SCHED_QUEUE_SLOTS = 256 };
+/* Scheduler metadata up to SCHED_META_CLASSES * 16 bytes (frames, wait
+ * records) is cached per processor by 16-byte class while it stays
+ * charged to the billing owner, whose lock it then rarely takes. Address
+ * sanitizer builds free every block, so a stale use is still caught. */
+enum { SCHED_META_CLASS_BYTES = 16, SCHED_META_CLASSES = 32, SCHED_META_CACHE_LIMIT = 64 };
+/* Billing credit a processor takes at a time and keeps at most. */
+enum { SCHED_META_CREDIT = 16384 };
+#if defined(__SANITIZE_ADDRESS__)
+#define SCHED_META_CACHED 0
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SCHED_META_CACHED 0
+#endif
+#endif
+#ifndef SCHED_META_CACHED
+#define SCHED_META_CACHED 1
+#endif
 /* A runner looks at the shared queue and the timers once in this many turns
  * even while its own queue has work. */
 enum { SCHED_SHARED_TURNS = 61 };
@@ -94,7 +111,17 @@ typedef struct XrtProc {
      * returns them, anyone may read the count. */
     XrtTask *records;
     _Atomic(uint32_t) record_count;
+    /* Cached metadata blocks by class, linked through their first word;
+     * only the holder takes and returns them. */
+    void *meta[SCHED_META_CLASSES];
+    uint8_t meta_count[SCHED_META_CLASSES];
+    /* Billing credit for new blocks, charged to the owner already. */
+    size_t credit;
     uint8_t proc_end[XRT_LINE_BYTES];
+    /* Frames made while a thread held this processor; another thread
+     * that frees one takes the guard, so the list has a line of its own. */
+    XrtFrameList frames;
+    uint8_t frames_end[XRT_LINE_BYTES];
 } XrtProc;
 
 typedef struct XrtRunner {

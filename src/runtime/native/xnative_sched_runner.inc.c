@@ -423,7 +423,11 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     }
     *m = (XrtSchedCore){.hold={.solo=true}, .procs=procs, .proc_count=count, .wheels=wheels,
         .entry_thread=xr_thread_current_id(), .started=1};
-    for (unsigned i = 0; i < count; ++i) atomic_init(&wheels[i], NULL);
+    for (unsigned i = 0; i < count; ++i) {
+        atomic_init(&wheels[i], NULL);
+        procs[i].frames.owner = s;
+    }
+    s->frames.owner = s;
     if (xrt_execution_tasks() == s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
@@ -493,6 +497,8 @@ XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *s) {
 static void sched_retire(XrtScheduler *s);
 static void core_free(XrtScheduler *s);
 static void record_caches_drain(XrtScheduler *s);
+static void frames_adopt(XrtScheduler *s);
+static void meta_drain(XrtScheduler *s);
 
 /* Nothing has used the core beyond its creation. */
 static bool sched_pristine(XrtScheduler *s) {
@@ -1103,6 +1109,8 @@ static void core_free(XrtScheduler *s) {
     xr_cond_destroy(&m->parked);
     xr_mutex_destroy(&m->park);
     if (runner_self == &m->entry) runner_self = NULL;
+    frames_adopt(s);
+    meta_drain(s);
     for (unsigned at = 0; at < m->proc_count; ++at)
         XR_CHECK(!atomic_load_explicit(&m->wheels[at], memory_order_relaxed), "timer wheels go before their core");
     s->core = NULL;

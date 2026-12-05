@@ -276,7 +276,7 @@ static void nested_blocking_handoff(void *context) {
         CHECK(probe.threads[BLOCKING_RELEASE] == driver);
     } else CHECK(probe.threads[BLOCKING_RELEASE] != driver &&
         probe.threads[BLOCKING_RELEASE] != probe.threads[BLOCKING_SECOND]);
-    CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !xrt_sched_has_runnable(scheduler));
+    CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !xrt_sched_has_runnable(scheduler));
     xr_cond_destroy(&probe.ready);
     xr_mutex_destroy(&probe.lock);
 }
@@ -403,7 +403,7 @@ static void scaled_blocking_growth(void *unused) {
         CHECK(xrt_sched_release(scheduler, tasks[role]) == XRT_MANAGED_OK);
     }
     CHECK(probe.threads[0] == driver && !probe.waiting && probe.returned == BLOCKING_SCALED_WAITERS);
-    CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !xrt_sched_has_runnable(scheduler));
+    CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !xrt_sched_has_runnable(scheduler));
     xr_cond_destroy(&probe.change);
     xr_mutex_destroy(&probe.lock);
 }
