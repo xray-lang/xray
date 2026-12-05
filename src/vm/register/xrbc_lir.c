@@ -1311,6 +1311,8 @@ static bool rbc_lir_kinds(RbcLirCompiler *c) {
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, v, type);
         uint32_t slot = c->slots[v];
         if(c->typed_spills && c->spill_home[v]!=UINT32_MAX)continue;
+        if (slot >= c->register_count)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "typed value has no register or spill location");
         if (kind == XR_RBC_FUNCTION) {
             if (!c->register_callables) {
                 c->register_callables = xr_calloc(c->register_count, sizeof(*c->register_callables));

@@ -7,8 +7,16 @@ fn render(value: JSON.Value) throws(JSON.EncodeError) -> string {
     }
     throw JSON.EncodeError.NonFiniteNumber
 }
-fn inspect(text: string) {
-    const value = try! JSON.parseValue(text)
+fn construct(text: string, kind: i64) -> JSON.Value {
+    const owned = text + "!"
+    if (kind == 0) { return JSON.value(owned) }
+    if (kind == 1) { return JSON.value<Array<JSON.Value>>([owned]) }
+    if (kind == 2) { return JSON.value<JSON.Object>({"kept": owned}) }
+    return null
+}
+
+fn inspect(text: string, kind: i64) {
+    const value = construct(text, kind)
     try {
         const output = render(value)
         print(output)
@@ -18,8 +26,8 @@ fn inspect(text: string) {
         print(JSON.kindOf(value))
     }
 }
-inspect("\"雪\"")
-inspect("[\"木\"]")
-inspect("{\"kept\":\"枝\"}")
-inspect("null")
-print(try! render(try! JSON.parseValue("\"again\"")))
+inspect("雪", 0)
+inspect("木", 1)
+inspect("枝", 2)
+inspect("", 3)
+print(try! render(construct("again", 0)))
