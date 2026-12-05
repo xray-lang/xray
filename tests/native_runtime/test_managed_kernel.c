@@ -681,8 +681,9 @@ typedef struct TaggedChild {
 typedef struct TaggedTail {
     XrtManagedHeader header;
     size_t capacity;
-    TaggedChild rows[];
 } TaggedTail;
+_Static_assert(sizeof(TaggedTail) % _Alignof(TaggedChild) == 0,
+    "the fixed test prefix aligns its first tagged row");
 static bool conditional_child(const XrtManagedHeader *value, size_t offset) {
     const unsigned char *bytes = (const unsigned char *)value;
     return bytes[offset - offsetof(TaggedChild, payload)] == 1;
@@ -695,7 +696,7 @@ static void deep_tagged_tail_retirement(void) {
     OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &billing));
     const size_t child = offsetof(TaggedChild, payload);
     const XrtRuntimeTypeSpec spec = {
-        .fixed_size=offsetof(TaggedTail, rows), .alignment=_Alignof(TaggedTail),
+        .fixed_size=sizeof(TaggedTail), .alignment=_Alignof(TaggedTail),
         .capacity_offset=offsetof(TaggedTail, capacity), .stride=sizeof(TaggedChild),
         .tail_child_offsets=&child, .tail_child_count=1
     };
@@ -710,10 +711,11 @@ static void deep_tagged_tail_retirement(void) {
         XrtManagedPending pending = {0};
         OK(xrt_managed_prepare(ops, spec.fixed_size + 3 * spec.stride, &pending));
         TaggedTail *tail = (TaggedTail *)pending.value;
-        tail->rows[0].payload.bits = UINTPTR_MAX;
-        tail->rows[1].tag = 1;
-        tail->rows[1].payload.owner = head;
-        tail->rows[2].payload.bits = 1;
+        TaggedChild *rows = (TaggedChild *)(tail + 1);
+        rows[0].payload.bits = UINTPTR_MAX;
+        rows[1].tag = 1;
+        rows[1].payload.owner = head;
+        rows[2].payload.bits = 1;
         head = NULL;
         OK(xrt_managed_commit(&pending, &head));
     }
@@ -721,7 +723,8 @@ static void deep_tagged_tail_retirement(void) {
     OK(xrt_managed_publish(billing, head));
     OK(xrt_managed_thaw(&head));
     const TaggedTail *tail = (const TaggedTail *)head;
-    CHECK(tail->rows[0].payload.bits == UINTPTR_MAX && tail->rows[2].payload.bits == 1);
+    const TaggedChild *rows = (const TaggedChild *)(tail + 1);
+    CHECK(rows[0].payload.bits == UINTPTR_MAX && rows[2].payload.bits == 1);
 
     xrt_billing_owner_fail_after(billing, 0);
     xrt_managed_drop(head);
