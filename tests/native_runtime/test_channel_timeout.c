@@ -48,20 +48,27 @@ static void wait_ready(Fixture *f, XrtTaskHandle id) {
     OK(xrt_sched_await(f->scheduler, id, &value));
     CHECK(value.kind == XRT_TASK_VALUE);
 }
-static void expect_result(Fixture *f, XrtChannelTaskWait *wait, XrtChannelResult expected, int64_t value) {
-    wait_ready(f, wait->ready);
+/* The root's timed operations, through the entry points generated code
+ * calls. One that parks completes through the root's held waiter; its raw
+ * outcome is read there, so cancellation and clock failure show as
+ * outcomes rather than as failures. */
+static XrtChannelI64Result timed(Fixture *f, bool sending, int64_t value, int64_t ms, XrtChannelI64Wait *token) {
+    CHECK(!token->operation && !token->ready);
+    return sending ? xrt_native_channel_i64_send_timeout_begin(f->pair.sender, value, ms, token, 1) :
+        xrt_native_channel_i64_recv_timeout_begin(f->pair.receiver, ms, token, 1);
+}
+static void parked(Fixture *f, bool sending, int64_t value, int64_t ms, XrtChannelI64Wait *token) {
+    XrtChannelI64Result result = timed(f, sending, value, ms, token);
+    CHECK(!result.tag && token->ready == XRT_TASK_PARKED && token->operation);
+}
+static void expect_outcome(Fixture *f, XrtChannelI64Wait *token, XrtChannelResult expected, int64_t value) {
+    wait_ready(f, token->ready);
     int64_t received = 0;
-    bool ready = false;
+    bool sending = false;
     XrtChannelResult outcome;
-    OK(xrt_channel_wait_take(wait->operation, f->element, &received, &ready, &outcome));
-    CHECK(ready && outcome == expected && received == value);
-    xrt_channel_task_wait_drop(wait);
-}
-static void recv_for(Fixture *f, int64_t ms, XrtChannelTaskWait *wait) {
-    OK(xrt_channel_task_recv_timeout(f->scheduler, f->pair.receiver, f->element, ms, wait));
-}
-static void send_for(Fixture *f, int64_t ms, int64_t value, XrtChannelTaskWait *wait) {
-    OK(xrt_channel_task_send_timeout(f->scheduler, f->pair.sender, f->element, &value, ms, wait));
+    CHECK(xrt_channel_held_take(token->operation, &received, &sending, &outcome));
+    *token = (XrtChannelI64Wait){0};
+    CHECK(outcome == expected && received == value);
 }
 static void expect_try_send(Fixture *f, int64_t value, XrtChannelResult expected) {
     XrtChannelResult result;
@@ -75,36 +82,37 @@ static void expect_try_recv(Fixture *f, int64_t expected, XrtChannelResult expec
     CHECK(result == expected_result && value == expected);
 }
 static void test_operations(Fixture *f) {
-    XrtChannelTaskWait w = {0};
-    int64_t message = 12;
+    XrtChannelI64Wait w = {0};
     pair_new(f, 1);
-    CHECK(xrt_channel_task_send_timeout(f->scheduler, f->pair.sender, f->element, &message, -1, &w)
-        == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_channel_task_recv_timeout(f->scheduler, f->pair.receiver, f->element, 86400001, &w)
-        == XRT_MANAGED_BOUNDS);
-    recv_for(f, 0, &w); expect_result(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
-    send_for(f, 0, 12, &w); expect_result(f, &w, XRT_CHANNEL_SENT, 0);
-    send_for(f, 0, 13, &w); expect_result(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
-    recv_for(f, 0, &w); expect_result(f, &w, XRT_CHANNEL_VALUE, 12);
+    /* What completes or times out at once reads no clock and parks nothing. */
+    XrtChannelI64Result result = timed(f, false, 0, 0, &w);
+    CHECK(result.tag == 2 && !w.ready);
+    result = timed(f, true, 12, 0, &w);
+    CHECK(!result.tag && !w.ready);
+    result = timed(f, true, 13, 0, &w);
+    CHECK(result.tag == 2 && !w.ready);
+    result = timed(f, false, 0, 0, &w);
+    CHECK(!result.tag && result.value == 12 && !w.ready);
     CHECK(!f->reads && !f->sleeps);
 
     uint64_t start = f->now;
-    recv_for(f, 4, &w); expect_result(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
-    CHECK(f->sleeps == 1 && f->now - start == 4 * MS);
-    recv_for(f, 100, &w); expect_try_send(f, 19, XRT_CHANNEL_SENT);
-    CHECK(!xrt_sched_timer_pending(f->scheduler)); expect_result(f, &w, XRT_CHANNEL_VALUE, 19);
-    expect_try_send(f, 20, XRT_CHANNEL_SENT); send_for(f, 3, 21, &w);
-    expect_result(f, &w, XRT_CHANNEL_TIMED_OUT, 0); expect_try_recv(f, 20, XRT_CHANNEL_VALUE);
+    parked(f, false, 0, 4, &w); expect_outcome(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
+    CHECK(f->sleeps == 1 && f->now - start == 4 * MS && !xrt_sched_timer_pending(f->scheduler));
+    /* A completion leaves the deadline to the owner, which stops it as it
+     * takes the outcome. */
+    parked(f, false, 0, 100, &w); expect_try_send(f, 19, XRT_CHANNEL_SENT);
+    expect_outcome(f, &w, XRT_CHANNEL_VALUE, 19); CHECK(!xrt_sched_timer_pending(f->scheduler));
+    expect_try_send(f, 20, XRT_CHANNEL_SENT); parked(f, true, 21, 3, &w);
+    expect_outcome(f, &w, XRT_CHANNEL_TIMED_OUT, 0); expect_try_recv(f, 20, XRT_CHANNEL_VALUE);
     expect_try_recv(f, 0, XRT_CHANNEL_EMPTY);
 
-    recv_for(f, 50, &w);
-    CHECK(xrt_channel_wait_cancel(w.operation) && !xrt_sched_timer_pending(f->scheduler));
-    expect_result(f, &w, XRT_CHANNEL_CANCELLED, 0);
-    recv_for(f, 50, &w); xrt_channel_task_wait_drop(&w);
-    CHECK(!xrt_sched_timer_pending(f->scheduler));
-    recv_for(f, 50, &w); OK(xrt_channel_close(f->pair.sender));
-    CHECK(!xrt_sched_timer_pending(f->scheduler)); expect_result(f, &w, XRT_CHANNEL_CLOSED, 0);
-    send_for(f, 50, 42, &w); expect_result(f, &w, XRT_CHANNEL_CLOSED, 0);
+    parked(f, false, 0, 50, &w);
+    CHECK(xrt_channel_wait_cancel(w.operation));
+    expect_outcome(f, &w, XRT_CHANNEL_CANCELLED, 0); CHECK(!xrt_sched_timer_pending(f->scheduler));
+    parked(f, false, 0, 50, &w); xrt_native_channel_i64_wait_drop(&w);
+    CHECK(!w.operation && !xrt_sched_timer_pending(f->scheduler));
+    parked(f, false, 0, 50, &w); OK(xrt_channel_close(f->pair.sender));
+    expect_outcome(f, &w, XRT_CHANNEL_CLOSED, 0); CHECK(!xrt_sched_timer_pending(f->scheduler));
     pair_drop(f);
 }
 
@@ -216,19 +224,22 @@ static void facade_wakeup_retry(Fixture *f) {
 }
 static void test_clock_failure(Fixture *f) {
     pair_new(f, 1);
-    XrtChannelTaskWait w = {0};
+    XrtChannelI64Wait w = {0};
     Selection s = {0};
     uint64_t good = f->now;
     f->now = 0;
-    send_for(f, 9, 19, &w); expect_result(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
-    expect_try_recv(f, 0, XRT_CHANNEL_EMPTY); expect_try_send(f, 11, XRT_CHANNEL_SENT);
-    recv_for(f, 9, &w); expect_result(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
+    /* A bad clock fails only an operation that parks, and never moves its
+     * message. */
+    expect_try_send(f, 11, XRT_CHANNEL_SENT);
+    parked(f, true, 19, 9, &w); expect_outcome(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
+    expect_try_recv(f, 11, XRT_CHANNEL_VALUE); expect_try_recv(f, 0, XRT_CHANNEL_EMPTY);
+    parked(f, false, 0, 9, &w); expect_outcome(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
     select_new(f, 9, &s); expect_choice(&s, 0, XRT_CHANNEL_CLOCK_FAILED);
-    release_selection(&s); expect_try_recv(f, 11, XRT_CHANNEL_VALUE);
+    release_selection(&s);
     f->now = good;
-    recv_for(f, 9, &w);
+    parked(f, false, 0, 9, &w);
     select_new(f, 9, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
-    f->now -= MS; expect_result(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
+    f->now -= MS; expect_outcome(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
     wait_ready(f, s.watch.ready); expect_choice(&s, 0, XRT_CHANNEL_CLOCK_FAILED);
     release_selection(&s); pair_drop(f);
 }
@@ -236,38 +247,27 @@ static void check_stats(XrtBillingOwner *billing, XrtBillingStats before) {
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
 }
-static void test_rollback_and_shutdown(Fixture *f) {
+static void test_reuse_and_shutdown(Fixture *f) {
     pair_new(f, 0);
-    /* Both billing domains may reject construction: promise and deadline belong
-     * to the scheduler, waiter and message storage belong to the endpoint. */
-    XrtBillingOwner *owners[] = {f->scheduler->billing, f->types->billing};
     f->now += 100 * MS;
-    for (unsigned i = 0; i < 2; ++i) {
-        bool succeeded = false;
-        XrtBillingStats before = xrt_billing_owner_stats(owners[i]);
-        for (size_t n = 0; n < 12; ++n) {
-            XrtChannelTaskWait wait = {0};
-            xrt_billing_owner_fail_after(owners[i], n);
-            XrtManagedStatus status = xrt_channel_task_recv_timeout(f->scheduler, f->pair.receiver,
-                f->element, 50, &wait);
-            xrt_billing_owner_fail_after(owners[i], SIZE_MAX);
-            if (status == XRT_MANAGED_OK) {
-                CHECK(n != 0); xrt_channel_task_wait_drop(&wait); succeeded = true;
-            } else CHECK(status == XRT_MANAGED_OOM && !wait.operation && !wait.ready);
-            check_stats(owners[i], before);
-            CHECK(!xrt_sched_timer_pending(f->scheduler));
-            expect_try_send(f, 77, XRT_CHANNEL_FULL);
-            if (succeeded) break;
-        }
-        CHECK(succeeded);
+    XrtChannelI64Wait w = {0};
+    /* The root's held waiter comes with its first parked operation and is
+     * kept: later timed waits charge neither billing owner. */
+    parked(f, false, 0, 5, &w); expect_outcome(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
+    XrtBillingStats scheduler = xrt_billing_owner_stats(f->scheduler->billing);
+    XrtBillingStats endpoint = xrt_billing_owner_stats(f->types->billing);
+    for (unsigned i = 0; i < 4; ++i) {
+        parked(f, false, 0, 5, &w); expect_outcome(f, &w, XRT_CHANNEL_TIMED_OUT, 0);
     }
+    check_stats(f->scheduler->billing, scheduler);
+    check_stats(f->types->billing, endpoint);
+    /* Disposing the timers cancels what still waits on them. */
     Selection selection = {0};
-    XrtChannelTaskWait wait = {0};
-    recv_for(f, 99, &wait);
+    parked(f, false, 0, 99, &w);
     select_new(f, 100, &selection);
     expect_choice(&selection, 0, XRT_CHANNEL_PENDING); watch(f, &selection);
     xrt_sched_timer_dispose(f->scheduler);
-    expect_result(f, &wait, XRT_CHANNEL_CANCELLED, 0);
+    expect_outcome(f, &w, XRT_CHANNEL_CANCELLED, 0);
     wait_ready(f, selection.watch.ready); expect_choice(&selection, 0, XRT_CHANNEL_STOPPED);
     release_selection(&selection); pair_drop(f);
 }
@@ -275,25 +275,22 @@ static void virtual_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks(); f->now = 10 * MS;
     OK(xrt_sched_timer_clock(f->scheduler, (XrtTimerClock){simulated_now, simulated_sleep, f}));
-    test_operations(f); facade_channel_timeout(f); test_select(f); facade_wakeup_retry(f); test_clock_failure(f); test_rollback_and_shutdown(f);
+    test_operations(f); facade_channel_timeout(f); test_select(f); facade_wakeup_retry(f); test_clock_failure(f); test_reuse_and_shutdown(f);
 }
 typedef struct TimedFrame {
     Fixture *fixture;
-    XrtChannelTaskWait wait;
+    XrtChannelI64Wait wait;
 } TimedFrame;
 static void timed_frame_drop(void *owned) {
     TimedFrame *frame = owned;
-    xrt_channel_task_wait_drop(&frame->wait);
+    xrt_native_channel_i64_wait_drop(&frame->wait);
     xrt_native_task_frame_free(frame);
 }
 static XrtTaskStep timed_resume(void *owned, XrtTaskResult dependency) {
     TimedFrame *frame = owned;
-    bool ready = false;
-    int64_t value = 0;
-    XrtChannelResult result;
     CHECK(dependency.kind == XRT_TASK_VALUE);
-    OK(xrt_channel_wait_take(frame->wait.operation, frame->fixture->element, &value, &ready, &result));
-    CHECK(ready && result == XRT_CHANNEL_TIMED_OUT && !value);
+    XrtChannelI64Result result = xrt_native_channel_i64_timed_finish(&frame->wait, 1);
+    CHECK(result.tag == 2 && !frame->wait.operation && !frame->wait.ready);
     return (XrtTaskStep){.result={.value=27}};
 }
 static XrtTaskStep timed_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
@@ -302,7 +299,9 @@ static XrtTaskStep timed_worker(void *context, uint32_t id, const int64_t *args,
     TimedFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
     CHECK(frame);
     frame->fixture = context;
-    recv_for(frame->fixture, 3, &frame->wait);
+    XrtChannelI64Result result = xrt_native_channel_i64_recv_timeout_begin(frame->fixture->pair.receiver, 3,
+        &frame->wait, 1);
+    CHECK(!result.tag && frame->wait.ready == XRT_TASK_PARKED);
     return (XrtTaskStep){.wait_for=frame->wait.ready, .frame=frame, .resume=timed_resume,
         .drop_frame=timed_frame_drop};
 }

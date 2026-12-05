@@ -71,21 +71,12 @@ typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
 } XrtChannelDeadlineState;
 
-/* Deadline operations attempt once on an already-due timer; bad clocks never
- * touch queued payloads. Pending waits park until an owner-domain event. */
-XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send,
-    const XrtValuePlan *, const void *message, XrtChannelWake, XrtChannelDeadlineState timer_state,
-    XrtChannelWait **empty);
 /* Take the outcome of a completed held operation and recycle its waiter in
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
-XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *, XrtManagedHeader **empty,
-    bool *ready, bool *sending, XrtChannelResult *);
 XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
-XR_FUNC XrtManagedStatus xrt_channel_wait_take_i64(XrtChannelWait *, int64_t *, bool *ready,
-    bool *sending, XrtChannelResult *);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
@@ -95,6 +86,14 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(bool sending, XrtChannelResu
 /* Take a parked operation's result and drop its token. A timed take reports
  * Timeout and Closed as regular outcomes. */
 XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtChannelI64Wait *, bool timed, uint32_t source_id);
+/* A timed operation whose try found it blocked: parks the running task, or
+ * the root, on its held waiter and arms the deadline on it. Returns the
+ * outcome of an attempt that completed instead, as a timed take reports it;
+ * a parked operation fills the empty token and returns zero. */
+XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtScheduler *, XrtManagedHeader *endpoint, bool sending,
+    int64_t value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
+XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtScheduler *, XrtManagedHeader *endpoint,
+    bool sending, XrtManagedHeader *value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 /* The native begin without its cancellation checkpoint, for the register VM,
  * which decides cancellation from its own mask before each operation. */
 XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
