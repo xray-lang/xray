@@ -16,6 +16,7 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
+#include "os/os_lock.h"
 
 /* FREE: a record resting in a cache, waiting for its next task. */
 typedef enum TaskState {
@@ -57,7 +58,7 @@ struct XrtTask {
      * the list; the completion empties it and wakes each waiter at the epoch
      * it parked with, wait_epoch. */
     XrtTask *waiting_first, *waiting_last, *wait_previous;
-    _Atomic(bool) waiters_locked;
+    xr_lock_t waiters_locked;
     uint64_t wait_epoch;
     /* Terminal tasks have left every ready and dependency queue. */
     union { XrtTask *next; uint32_t completion_order; };

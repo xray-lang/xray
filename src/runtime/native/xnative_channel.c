@@ -20,6 +20,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include "os/os_lock.h"
 
 typedef struct ChannelWaitList {
     XrtChannelWait *head, *tail;
@@ -29,7 +30,7 @@ typedef struct ChannelQueue {
     XrtBillingOwner *billing;
     XrtValuePlan *element;
     _Atomic(unsigned) ends;
-    _Atomic(bool) locked;
+    xr_lock_t locked;
     bool sender_closed, receiver_closed;
     ChannelWaitList senders, receivers, watchers;
     XrChannelBufferState ring;
@@ -72,12 +73,10 @@ static void wait_complete_all_locked(ChannelWaitList *, XrtChannelResult, XrtCha
 static void wait_notify(XrtChannelWait *);
 
 static void channel_lock(ChannelQueue *q) {
-    while (atomic_exchange_explicit(&q->locked, true, memory_order_acquire)) {
-        while (atomic_load_explicit(&q->locked, memory_order_relaxed)) {}
-    }
+    xr_lock_acquire(&q->locked);
 }
 static void channel_unlock(ChannelQueue *q) {
-    atomic_store_explicit(&q->locked, false, memory_order_release);
+    xr_lock_release(&q->locked);
 }
 static void *channel_slot(void *rows, size_t stride, uint32_t index) {
     return (unsigned char *)rows + stride * index;
@@ -241,7 +240,7 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
         .stride = stride, .alignment = shape.alignment, .bytes = bytes, .capacity = (uint32_t)capacity, .ring = {.capacity = (uint32_t)capacity},
         .origin = origin, .element_kind = shape.kind};
     atomic_init(&q->ends, 2);
-    atomic_init(&q->locked, false);
+    xr_lock_init(&q->locked);
     ChannelEndpoint *tx = (ChannelEndpoint *)pair.sender;
     ChannelEndpoint *rx = (ChannelEndpoint *)pair.receiver;
     tx->queue = q; tx->sender = true;

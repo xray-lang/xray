@@ -68,15 +68,6 @@ static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
     XR_DCHECK(handle->scheduler == s, "a task handle names a record of its own scheduler");
     return handle;
 }
-/* Guards a short list section: the free records or a task's waiters. */
-static void spin_lock(_Atomic(bool) *locked) {
-    while (atomic_exchange_explicit(locked, true, memory_order_acquire)) {
-        while (atomic_load_explicit(locked, memory_order_relaxed)) {}
-    }
-}
-static void spin_unlock(_Atomic(bool) *locked) {
-    atomic_store_explicit(locked, false, memory_order_release);
-}
 /* Starts a record afresh for its next task, leaving the state to the
  * caller: a walk of the slabs may read it meanwhile. */
 static void record_reset(XrtTask *t) {
@@ -706,7 +697,7 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
  * that its waiter left. */
 static bool dependency_revoke(void *context) {
     XrtTask *t=context, *dep=t->dependency;
-    spin_lock(&dep->waiters_locked);
+    xr_lock_acquire(&dep->waiters_locked);
     bool linked=atomic_load_explicit(&dep->state,memory_order_relaxed)!=TASK_DONE;
     if (linked) {
         if (t->wait_previous) t->wait_previous->next=t->next;
@@ -715,7 +706,7 @@ static bool dependency_revoke(void *context) {
         else dep->waiting_last=t->wait_previous;
         t->wait_previous=NULL;
     }
-    spin_unlock(&dep->waiters_locked);
+    xr_lock_release(&dep->waiters_locked);
     if (!linked) return false;
     if (dep->state==TASK_PROMISE && dep->registration.promise.revoke) {
         XrtTaskFrameDrop revoke=dep->registration.promise.revoke;
@@ -744,7 +735,7 @@ static XrtManagedStatus dependency_park(XrtScheduler *s,XrtTask *t,bool *ready) 
     t->park_context=t;
     t->wait_epoch=epoch;
     atomic_store_explicit(&t->park,xrt_park_word(epoch,XRT_PARK_ARMED),memory_order_release);
-    spin_lock(&dep->waiters_locked);
+    xr_lock_acquire(&dep->waiters_locked);
     *ready=atomic_load_explicit(&dep->state,memory_order_acquire)==TASK_DONE;
     if (!*ready) {
         t->next=NULL;
@@ -753,7 +744,7 @@ static XrtManagedStatus dependency_park(XrtScheduler *s,XrtTask *t,bool *ready) 
         else dep->waiting_first=t;
         dep->waiting_last=t;
     }
-    spin_unlock(&dep->waiters_locked);
+    xr_lock_release(&dep->waiters_locked);
     if (*ready) {
         /* Nothing can wake this epoch; a cancellation that marked it waits
          * for the next checkpoint. */
@@ -766,10 +757,10 @@ static XrtManagedStatus dependency_park(XrtScheduler *s,XrtTask *t,bool *ready) 
 /* After DONE: the waiters' links belong to the waker until each wakeup,
  * after which the waiter may run anywhere. */
 static void waiters_release(XrtScheduler *s,XrtTask *t) {
-    spin_lock(&t->waiters_locked);
+    xr_lock_acquire(&t->waiters_locked);
     XrtTask *waiter=t->waiting_first;
     t->waiting_first=t->waiting_last=NULL;
-    spin_unlock(&t->waiters_locked);
+    xr_lock_release(&t->waiters_locked);
     while (waiter) {
         XrtTask *next=waiter->next;
         uint64_t epoch=waiter->wait_epoch;
@@ -780,9 +771,9 @@ static void waiters_release(XrtScheduler *s,XrtTask *t) {
 }
 /* True while a task waits for t. */
 static bool waiters_present(XrtTask *t) {
-    spin_lock(&t->waiters_locked);
+    xr_lock_acquire(&t->waiters_locked);
     bool present=t->waiting_first!=NULL;
-    spin_unlock(&t->waiters_locked);
+    xr_lock_release(&t->waiters_locked);
     return present;
 }
 static void sched_finished(XrtScheduler *, const XrtTask *);
@@ -1289,11 +1280,11 @@ XRAY_API void xrt_native_task_frame_free(void *frame) {
     XrtTaskFrame *record=(XrtTaskFrame *)frame-1;
     XrtFrameList *list=record->info.list;
     XrtScheduler *owner=list->owner;
-    spin_lock(&list->locked);
+    xr_lock_acquire(&list->locked);
     if (record->info.previous) record->info.previous->info.next=record->info.next;
     else list->first=record->info.next;
     if (record->info.next) record->info.next->info.previous=record->info.previous;
-    spin_unlock(&list->locked);
+    xr_lock_release(&list->locked);
     xrt_sched_meta_free(owner,record,record->info.size);
 }
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, void **empty) {
@@ -1307,11 +1298,11 @@ XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, 
     memset(frame+1,0,size);
     XrtProc *p=record_proc(s);
     XrtFrameList *list=p ? &p->frames : &s->frames;
-    spin_lock(&list->locked);
+    xr_lock_acquire(&list->locked);
     *frame=(XrtTaskFrame){.info={.list=list,.next=list->first,.size=sizeof(XrtTaskFrame)+size}};
     if (list->first) list->first->info.previous=frame;
     list->first=frame;
-    spin_unlock(&list->locked);
+    xr_lock_release(&list->locked);
     *empty = frame + 1;
     return XRT_MANAGED_OK;
 }

@@ -27,7 +27,7 @@ enum { TIMER_LEVELS = 3, TIMER_WIDTH = 1024, TIMER_WORDS = TIMER_WIDTH / 64, TIM
 #define TIMER_TICK_NS UINT64_C(1000000)
 
 struct XrtTimerWheel {
-    _Atomic(bool) guard;
+    xr_lock_t guard;
     /* Written under the lock, read anywhere: the entries linked, the
      * earliest tick at which the wheel needs a run, which may come early
      * but never late, and the latest clock reading it accepted. */
@@ -174,7 +174,7 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
     if (status != XRT_MANAGED_OK) return status;
     w = block;
     memset(w, 0, sizeof(*w));
-    atomic_init(&w->guard, false);
+    xr_lock_init(&w->guard);
     atomic_init(&w->count, 0u);
     atomic_init(&w->due, UINT64_MAX);
     atomic_init(&w->last_ns, 0);
@@ -214,17 +214,17 @@ static XrtManagedStatus timer_arm(XrtScheduler *s, XrtTimerEntry *entry, int64_t
     if (status != XRT_MANAGED_OK) return status;
     /* Read under the lock, after every reading the wheel accepted, so two
      * threads that arm at once never see the clock step back. */
-    spin_lock(&w->guard);
+    xr_lock_acquire(&w->guard);
     uint64_t now = timer_clock_read(s);
     unsigned count = atomic_load_explicit(&w->count, memory_order_relaxed);
     if (!timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed))) {
-        spin_unlock(&w->guard);
+        xr_lock_release(&w->guard);
         *generation = ++entry->generation;
         notify(context, XRT_TIMER_CLOCK_FAILED);
         return XRT_MANAGED_OK;
     }
     if (count == UINT_MAX) {
-        spin_unlock(&w->guard);
+        xr_lock_release(&w->guard);
         return XRT_MANAGED_LIMIT;
     }
     if (!count) {
@@ -242,7 +242,7 @@ static XrtManagedStatus timer_arm(XrtScheduler *s, XrtTimerEntry *entry, int64_t
     atomic_store_explicit(&w->count, count + 1u, memory_order_relaxed);
     atomic_store_explicit(&entry->wheel, w, memory_order_release);
     wheel_publish(w);
-    spin_unlock(&w->guard);
+    xr_lock_release(&w->guard);
     return XRT_MANAGED_OK;
 }
 
@@ -260,7 +260,7 @@ XR_FUNC XrtManagedStatus xrt_sched_timer_arm_wake(XrtScheduler *s, XrtTimerEntry
 XR_FUNC bool xrt_sched_timer_cancel(XrtTimerEntry *entry, uint64_t generation) {
     XrtTimerWheel *w = entry ? atomic_load_explicit(&entry->wheel, memory_order_acquire) : NULL;
     if (!w) return false;
-    spin_lock(&w->guard);
+    xr_lock_acquire(&w->guard);
     bool linked = atomic_load_explicit(&entry->wheel, memory_order_relaxed) == w && entry->generation == generation;
     if (linked) {
         wheel_unlink(w, entry);
@@ -272,7 +272,7 @@ XR_FUNC bool xrt_sched_timer_cancel(XrtTimerEntry *entry, uint64_t generation) {
         /* A cancelled entry leaves the published due tick early at worst. */
         if (!count) atomic_store_explicit(&w->due, UINT64_MAX, memory_order_relaxed);
     }
-    spin_unlock(&w->guard);
+    xr_lock_release(&w->guard);
     return linked;
 }
 
@@ -282,7 +282,7 @@ XR_FUNC void xrt_sched_timer_refresh(XrtScheduler *s, XrtTimerEntry *entry) {
     if (!w) return;
     XrtTimerEntry *chain = NULL, **tail = &chain;
     XrtTimerEvent event = XRT_TIMER_DUE;
-    spin_lock(&w->guard);
+    xr_lock_acquire(&w->guard);
     if (atomic_load_explicit(&entry->wheel, memory_order_relaxed) == w) {
         uint64_t now = timer_clock_read(s);
         if (!timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed))) {
@@ -294,7 +294,7 @@ XR_FUNC void xrt_sched_timer_refresh(XrtScheduler *s, XrtTimerEntry *entry) {
         }
         wheel_publish(w);
     }
-    spin_unlock(&w->guard);
+    xr_lock_release(&w->guard);
     timer_deliver(chain, event);
 }
 
@@ -354,7 +354,7 @@ static bool wheel_run(XrtScheduler *s, XrtTimerWheel *w, bool clock_failed) {
         XrtTimerEntry *chain = NULL, **tail = &chain;
         XrtTimerEvent event = XRT_TIMER_DUE;
         bool needs_lock = false;
-        spin_lock(&w->guard);
+        xr_lock_acquire(&w->guard);
         uint64_t now = timer_clock_read(s);
         if (clock_failed || !timer_good_time(now, atomic_load_explicit(&w->last_ns, memory_order_relaxed))) {
             if (held || taken) {
@@ -366,7 +366,7 @@ static bool wheel_run(XrtScheduler *s, XrtTimerWheel *w, bool clock_failed) {
             wheel_advance(w, now / TIMER_TICK_NS, &tail, held || taken, &needs_lock);
         }
         wheel_publish(w);
-        spin_unlock(&w->guard);
+        xr_lock_release(&w->guard);
         notified |= chain != NULL;
         timer_deliver(chain, event);
         if (!needs_lock || held || taken) break;
@@ -450,10 +450,10 @@ XR_FUNC void xrt_sched_timer_dispose(XrtScheduler *s) {
         XrtTimerWheel *w = timer_wheel_at(s, at);
         if (!w) continue;
         XrtTimerEntry *chain = NULL, **tail = &chain;
-        spin_lock(&w->guard);
+        xr_lock_acquire(&w->guard);
         wheel_take_all(w, &tail);
         wheel_publish(w);
-        spin_unlock(&w->guard);
+        xr_lock_release(&w->guard);
         timer_deliver(chain, XRT_TIMER_SHUTDOWN);
         atomic_store_explicit(&s->core->wheels[at], NULL, memory_order_relaxed);
         xrt_managed_metadata_free(s->billing, w, sizeof(*w));

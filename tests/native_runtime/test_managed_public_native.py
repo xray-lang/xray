@@ -51,12 +51,16 @@ def main():
     def link_and_run(name, client, runtime_objects):
         product = work / (name + ('.exe' if os.name == 'nt' else ''))
         command = [args.compiler, '/nologo', client, *runtime_objects, '/Fe' + str(product)] if args.kind == 'msvc' else [
-            args.compiler, client, *runtime_objects, '-o', product]
+            args.compiler, client, *runtime_objects, '-pthread', '-o', product]
         run(command, work)
         return run([product], work)
 
     objects = [compile_file(source / 'src/runtime/native' / (name + '.c'), name, private=True)
                for name in runtime_sources]
+    # The owner lock waits through the POSIX thread primitives; Windows locks are inline.
+    platform_objects = [] if args.kind == 'msvc' else [
+        compile_file(source / 'src/os/unix/thread_unix.c', 'thread_unix', private=True)]
+    objects += platform_objects
     clients = {}
     for name, cpp in [('managed_public_client', False), ('managed_public_cpp', True)]:
         path = source / 'tests/native_runtime' / (name + ('.cpp' if cpp else '.c'))
@@ -68,7 +72,7 @@ def main():
         for name in runtime_sources), encoding='ascii')
     amalg_object = compile_file(amalg, 'managed_amalg', private=True)
     for name, (client, expected) in clients.items():
-        actual = link_and_run(name + '-amalgamated', client, [amalg_object])
+        actual = link_and_run(name + '-amalgamated', client, [amalg_object, *platform_objects])
         if actual != expected:
             raise AssertionError(f'{name}: separate and amalgamated client output differs: {expected!r} != {actual!r}')
     print('public-only C11 and opaque C++ clients match across separate and amalgamated implementations', flush=True)

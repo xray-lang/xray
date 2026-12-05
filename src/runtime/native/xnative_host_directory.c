@@ -22,11 +22,10 @@ struct XrtHostDirectory {
 };
 
 static void directories_lock(XrtHostDirectories *list) {
-    while (atomic_exchange_explicit(&list->lock, true, memory_order_acquire))
-        while (atomic_load_explicit(&list->lock, memory_order_relaxed)) XR_CPU_PAUSE();
+    xr_lock_acquire(&list->lock);
 }
 static void directories_unlock(XrtHostDirectories *list) {
-    atomic_store_explicit(&list->lock, false, memory_order_release);
+    xr_lock_release(&list->lock);
 }
 
 /* Marks the idle cursor named by token busy for its caller, who then owns

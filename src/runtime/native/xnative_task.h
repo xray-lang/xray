@@ -9,6 +9,7 @@
 #include "xnative_values.h"
 #include "xnative_timer.h"
 #include "xnative_managed.h"
+#include "os/os_lock.h"
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
@@ -60,7 +61,7 @@ typedef struct XrtBlockingLimits {
  * unowned. The thread that frees a frame unlinks it under its list's
  * guard, whichever thread made it. */
 typedef struct XrtFrameList {
-    _Atomic(bool) locked;
+    xr_lock_t locked;
     union XrtTaskFrame *first;
     struct XrtScheduler *owner;
 } XrtFrameList;
@@ -76,7 +77,7 @@ struct XrtScheduler {
      * serves the next task. records_locked guards adding a slab,
      * free_records and both counts. */
     struct XrtTaskSlab *_Atomic slabs;
-    _Atomic(bool) records_locked;
+    xr_lock_t records_locked;
     XrtTask *free_records;
     size_t record_count, free_count;
     XrtTask *first, *last, *unobserved;

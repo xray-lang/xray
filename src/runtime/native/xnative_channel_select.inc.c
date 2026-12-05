@@ -375,17 +375,17 @@ struct XrtChannelDeadline {
     XrtTimerEntry timer;
     uint64_t generation;
     _Atomic(unsigned) state;
-    _Atomic(bool) guard, done;
+    xr_lock_t guard;
+    _Atomic(bool) done;
     XrtChannelSelectWatch *subscriber;
     /* The owner's: no notification is still to come. */
     bool stopped;
 };
 static void deadline_lock(XrtChannelDeadline *d) {
-    while (atomic_exchange_explicit(&d->guard, true, memory_order_acquire))
-        while (atomic_load_explicit(&d->guard, memory_order_relaxed)) XR_CPU_PAUSE();
+    xr_lock_acquire(&d->guard);
 }
 static void deadline_unlock(XrtChannelDeadline *d) {
-    atomic_store_explicit(&d->guard, false, memory_order_release);
+    xr_lock_release(&d->guard);
 }
 static void deadline_notify(void *context, XrtTimerEvent event) {
     XrtChannelDeadline *d = context;
@@ -432,7 +432,7 @@ XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *s, int64_t ms, X
     XrtChannelDeadline *d = block;
     *d = (XrtChannelDeadline){.scheduler=s};
     atomic_init(&d->state, XRT_CHANNEL_DEADLINE_WAITING);
-    atomic_init(&d->guard, false);
+    xr_lock_init(&d->guard);
     atomic_init(&d->done, false);
     status = xrt_sched_timer_arm_wake(s, &d->timer, ms, deadline_notify, d, &d->generation);
     if (status != XRT_MANAGED_OK) {
