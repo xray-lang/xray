@@ -1613,12 +1613,12 @@ static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValu
     AstNode *argument = call->arguments[0];
     SourceValue input;
     if (!source_plan_expression(ctx, argument, parameter, &input)) return false;
-    if (input.type != XR_XIR_JSON_VALUE && !xr_xir_json_implicit_scalar(input.type))
-        return source_fail(ctx, argument, XR_XIR_UNSUPPORTED, "JSON.value encoding for this argument type is not implemented");
     XrHirConversion conversion;
     const SourceExpectedType result = {.present = true, .type = XR_XIR_JSON_VALUE};
-    if (!source_conversion_plan(ctx, argument, input.type, result, &conversion) ||
-        !source_conversion_emit(ctx, &conversion, &input)) return false;
+    const char *reason = NULL;
+    XrXirStatus status = source_conversion_check_bound(ctx, argument, input.type, result, false, true, &conversion, &reason);
+    if (status != XR_XIR_OK) return source_fail(ctx, argument, status, reason);
+    if (!source_conversion_emit(ctx, &conversion, &input)) return false;
     *value = input;
     return true;
 }
