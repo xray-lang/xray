@@ -681,7 +681,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             xr_lir_inline_array_ordinal(input, array.result_element)) ||
          (array.operation == XR_LIR_ARRAY_OP_PUSH && i->type == XR_LIR_UNIT && i->operand_count == 2 &&
             array.parameter_count == 2 && array.parameter_elements &&
-            xr_lir_class_array_push_element(input, array.parameter_elements[0])));
+            xr_lir_inline_array_push_element(input, array.parameter_elements[0])));
     bool typed_map = (i->op == XR_LIR_MAP_LITERAL_NEW && xr_lir_json_map_element(input,i->type)) ||
         rbc_lir_map_role(input,i);
     if (xr_lir_constructed_type_count(input) && !slice_operation && !inline_array_operation && !typed_map &&

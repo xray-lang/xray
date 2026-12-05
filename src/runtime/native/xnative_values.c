@@ -436,6 +436,31 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
+    const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
+    XrtValueRoot *owner = native_frame_execution(place.frame);
+    const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
+    if (!owner || !row || !element ||
+        !xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(place.frame, temporary, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+
+    uint64_t snapshot[2];
+    memcpy(snapshot, row, sizeof(snapshot));
+    XrtJsonArrayInputs input = {0};
+    XrtBoundInlineArray binding = {0};
+    status = xrt_array_json_inputs_pin(snapshot, 1, &input);
+    if (status == XRT_MANAGED_OK) status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    xrt_managed_domain_leave(guard);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_json_append_pinned(place, temporary, binding.ops, &input);
+    xrt_array_json_inputs_drop(&input);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, int64_t index, uint32_t source) {
     XrtBoundInlineArray binding = native_inline_array(image,type,source);

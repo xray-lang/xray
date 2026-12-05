@@ -28,7 +28,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
             const XrtValueImageType *element = &image->types[type->element - 1];
-            if (element->kind != XRT_VALUE_CLASS || element->class_storage) return false;
+            if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
+                !xrt_value_image_json_scalar_shape(image, type->element - 1)) return false;
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
@@ -290,7 +291,7 @@ static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcVal
         !event->forwarding_mode && !event->forwarding_drop && rbc_value_binding_forwarding_event_plain(&plain);
 }
 
-static bool rbc_value_inline_class_push_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+static bool rbc_value_inline_push_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access, const uint32_t *args) {
     if (access.result || access.count != 2 ||
         !rbc_value_binding_valid(module, code, function, args[0]) ||
@@ -355,7 +356,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             rbc_value_scalar(code,function,a.result,task);
     }
     if (kind == XRT_VALUE_ARRAY_INLINE) {
-        if (a.index == XR_LIR_ARRAY_OP_PUSH) return rbc_value_inline_class_push_valid(module, code, function, a, args);
+        if (a.index == XR_LIR_ARRAY_OP_PUSH) return rbc_value_inline_push_valid(module, code, function, a, args);
         if (a.other || a.window != UINT32_MAX || a.index > XR_LIR_ARRAY_OP_GET ||
             !rbc_value_array(module,code,array,create)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
