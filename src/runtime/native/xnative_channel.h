@@ -144,15 +144,35 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
  * cannot be lost. On an unbuffered channel, send and receive arms offer
  * a rendezvous to ordinary peers or another selection. Matching one offer
  * commits both participants and invalidates its siblings; a selection
- * cannot rendezvous with itself. The scheduler polls again after wake or
- * timer expiry to receive the winning tag.
+ * cannot rendezvous with itself. The owner polls again after the wake to
+ * receive the winning tag.
  * Dropping the watch revokes its registrations. A ready callback claimed
  * before revocation can run after drop returns and holds the wake lease. */
 typedef struct XrtChannelSelectWatch XrtChannelSelectWatch;
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChannelWake,
     XrtChannelSelectWatch **empty);
-XR_FUNC XrtManagedStatus xrt_channel_select_watch_after(XrtChannelSelection *, XrtChannelWake,
-    bool expired, XrtChannelSelectWatch **empty);
-XR_FUNC void xrt_channel_select_watch_wake(XrtChannelSelectWatch *);
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
+
+/* A select's deadline: one timer, armed without the scheduler lock when the
+ * select starts and kept across every wait of that select. Its notification
+ * records the outcome and wakes the watch waiting at that moment. Polling
+ * through it refreshes the timer first, and a decided poll stops it. */
+typedef struct XrtChannelDeadline XrtChannelDeadline;
+XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *, int64_t milliseconds,
+    XrtChannelDeadline **empty);
+XR_FUNC void xrt_channel_deadline_drop(XrtChannelDeadline *);
+XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *, XrtChannelDeadline *,
+    uint64_t entropy, XrtChannelWinner *);
+/* The running task, or the root, waits for a pending selection on its own
+ * wakeup, with no scheduler record: the watch unparks it when an arm may be
+ * ready, when the deadline falls due, or when a cancellation revokes the
+ * wait before a peer committed an arm. The caller's step returns
+ * XRT_TASK_PARKED and polls again when it resumes. The watch's blocks come
+ * from the scheduler's processor caches. */
+XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *, XrtChannelSelection *,
+    XrtChannelDeadline *, XrtChannelSelectWatch **empty);
+/* Once its watch is dropped: whether a peer committed an arm while the
+ * selection waited. Such an arm is a delivery the next poll must report;
+ * otherwise the wake only said an arm may be ready. */
+XR_FUNC bool xrt_channel_select_committed(XrtChannelSelection *);
 #endif

@@ -86,7 +86,8 @@ static void wait_release(XrtChannelWait *w) {
         alignment = wait_alignment(q);
     }
     if (w->wake.lease.drop) w->wake.lease.drop(w->wake.lease.context);
-    xrt_managed_metadata_free_aligned(q->billing, w, bytes, alignment);
+    if (w->cache) xrt_sched_meta_free(w->cache, w, bytes);
+    else xrt_managed_metadata_free_aligned(q->billing, w, bytes, alignment);
     xrt_managed_drop(&end->header);
 }
 

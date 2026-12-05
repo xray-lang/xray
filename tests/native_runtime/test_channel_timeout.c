@@ -3,7 +3,8 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-#include "runtime/native/xnative_channel_task.h"
+#include "runtime/native/xnative_channel.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_execution.h"
 #include "os/os_time.h"
 #include "xray_native_channel.h"
@@ -119,7 +120,7 @@ static void test_operations(Fixture *f) {
 typedef struct Selection {
     XrtChannelSelection *select;
     XrtChannelDeadline *deadline;
-    XrtChannelTaskWatch watch;
+    XrtChannelSelectWatch *watch;
 } Selection;
 static void select_new(Fixture *f, int64_t ms, Selection *s) {
     XrtChannelArm arm = {XRT_CHANNEL_ARM_RECEIVE, f->pair.receiver, f->element, NULL};
@@ -132,11 +133,16 @@ static void expect_choice(Selection *s, uint64_t entropy, XrtChannelChoice expec
     CHECK(winner.choice == expected);
     if (expected == XRT_CHANNEL_SELECTED) CHECK(winner.arm == 0 && winner.result == XRT_CHANNEL_VALUE);
 }
+/* The root parks on its own wakeup; it has one wait at a time. */
 static void watch(Fixture *f, Selection *s) {
-    OK(xrt_channel_task_watch_until(f->scheduler, s->select, s->deadline, &s->watch));
+    OK(xrt_channel_select_park(f->scheduler, s->select, s->deadline, &s->watch));
+}
+static void unwatch(Selection *s) {
+    xrt_channel_select_watch_drop(s->watch);
+    s->watch = NULL;
 }
 static void release_selection(Selection *s) {
-    xrt_channel_task_watch_drop(&s->watch);
+    xrt_channel_select_watch_drop(s->watch);
     xrt_channel_select_drop(s->select);
     xrt_channel_deadline_drop(s->deadline);
     *s = (Selection){0};
@@ -146,11 +152,11 @@ static void test_select(Fixture *f) {
     pair_new(f, 1);
     uint64_t start = f->now;
     select_new(f, 10, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
-    f->now += 7 * MS; expect_try_send(f, 42, XRT_CHANNEL_SENT); wait_ready(f, s.watch.ready);
+    f->now += 7 * MS; expect_try_send(f, 42, XRT_CHANNEL_SENT); wait_ready(f, XRT_TASK_PARKED);
     expect_try_recv(f, 42, XRT_CHANNEL_VALUE); /* another receiver wins before the continuation runs */
-    xrt_channel_task_watch_drop(&s.watch); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
+    unwatch(&s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
     unsigned sleeps = f->sleeps;
-    wait_ready(f, s.watch.ready); expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT);
+    wait_ready(f, XRT_TASK_PARKED); unwatch(&s); expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT);
     CHECK(f->sleeps == sleeps + 1 && f->now == start + 10 * MS);
     release_selection(&s);
 
@@ -164,16 +170,17 @@ static void test_select(Fixture *f) {
     pair_new(f, 0);
     select_new(f, 1, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
     expect_try_send(f, 51, XRT_CHANNEL_SENT); f->now += 2 * MS;
+    wait_ready(f, XRT_TASK_PARKED); unwatch(&s);
     expect_choice(&s, 1, XRT_CHANNEL_SELECTED); value = 0;
     OK(xrt_channel_select_take(s.select, f->element, &value)); CHECK(value == 51);
     release_selection(&s);
     select_new(f, 2, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
-    wait_ready(f, s.watch.ready); expect_try_send(f, 52, XRT_CHANNEL_FULL);
-    expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT); release_selection(&s);
+    wait_ready(f, XRT_TASK_PARKED); expect_try_send(f, 52, XRT_CHANNEL_FULL);
+    unwatch(&s); expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT); release_selection(&s);
     /* A deadline crossing between poll and registration cannot miss its wake or offer a rendezvous. */
     select_new(f, 1, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); f->now += 2 * MS;
-    watch(f, &s); expect_try_send(f, 53, XRT_CHANNEL_FULL); wait_ready(f, s.watch.ready);
-    expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT); release_selection(&s); pair_drop(f);
+    watch(f, &s); expect_try_send(f, 53, XRT_CHANNEL_FULL); wait_ready(f, XRT_TASK_PARKED);
+    unwatch(&s); expect_choice(&s, 0, XRT_CHANNEL_TIMEOUT); release_selection(&s); pair_drop(f);
 }
 
 static void facade_channel_timeout(Fixture *f) {
@@ -236,11 +243,13 @@ static void test_clock_failure(Fixture *f) {
     parked(f, false, 0, 9, &w); expect_outcome(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
     select_new(f, 9, &s); expect_choice(&s, 0, XRT_CHANNEL_CLOCK_FAILED);
     release_selection(&s);
+    /* A clock that steps back fails what waits on it. */
     f->now = good;
     parked(f, false, 0, 9, &w);
-    select_new(f, 9, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
     f->now -= MS; expect_outcome(f, &w, XRT_CHANNEL_BAD_CLOCK, 0);
-    wait_ready(f, s.watch.ready); expect_choice(&s, 0, XRT_CHANNEL_CLOCK_FAILED);
+    f->now = good + MS;
+    select_new(f, 9, &s); expect_choice(&s, 0, XRT_CHANNEL_PENDING); watch(f, &s);
+    f->now -= 2 * MS; wait_ready(f, XRT_TASK_PARKED); unwatch(&s); expect_choice(&s, 0, XRT_CHANNEL_CLOCK_FAILED);
     release_selection(&s); pair_drop(f);
 }
 static void check_stats(XrtBillingOwner *billing, XrtBillingStats before) {
@@ -262,13 +271,15 @@ static void test_reuse_and_shutdown(Fixture *f) {
     check_stats(f->scheduler->billing, scheduler);
     check_stats(f->types->billing, endpoint);
     /* Disposing the timers cancels what still waits on them. */
-    Selection selection = {0};
     parked(f, false, 0, 99, &w);
+    xrt_sched_timer_dispose(f->scheduler);
+    expect_outcome(f, &w, XRT_CHANNEL_CANCELLED, 0);
+    /* The wheels come back with the next timer. */
+    Selection selection = {0};
     select_new(f, 100, &selection);
     expect_choice(&selection, 0, XRT_CHANNEL_PENDING); watch(f, &selection);
     xrt_sched_timer_dispose(f->scheduler);
-    expect_outcome(f, &w, XRT_CHANNEL_CANCELLED, 0);
-    wait_ready(f, selection.watch.ready); expect_choice(&selection, 0, XRT_CHANNEL_STOPPED);
+    wait_ready(f, XRT_TASK_PARKED); unwatch(&selection); expect_choice(&selection, 0, XRT_CHANNEL_STOPPED);
     release_selection(&selection); pair_drop(f);
 }
 static void virtual_cases(void *context) {
