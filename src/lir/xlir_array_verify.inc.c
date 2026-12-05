@@ -20,7 +20,7 @@ static bool lir_array_function_shape(const XrLirModule *m, const XrLirFunctionDa
         if (value->type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, value->array_element))
             continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (value->type != XR_LIR_ARRAY_CELL || !xr_lir_class_array_push_element(m, value->array_element) ||
+        if (value->type != XR_LIR_ARRAY_CELL || !xr_lir_inline_array_push_element(m, value->array_element) ||
             value->parameter || !definition || definition->op != XR_LIR_CELL_NEW) return false;
     }
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {

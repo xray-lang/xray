@@ -419,15 +419,16 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *a
     return XRT_MANAGED_OK;
 }
 
-typedef struct InlineClassAppend {
+typedef struct InlineArrayAppend {
     const XrtRuntimeTypeSpec *layout;
-    XrtManagedHeader *item;
+    const void *row;
+    XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
     bool applied;
-} InlineClassAppend;
+} InlineArrayAppend;
 
-static XrtManagedStatus inline_class_append_try(XrtManagedHeader *owner, void *context) {
-    InlineClassAppend *edit = context;
+static XrtManagedStatus inline_array_append_try(XrtManagedHeader *owner, void *context) {
+    InlineArrayAppend *edit = context;
     const XrtRuntimeTypeSpec *layout = array_inline_spec(owner, edit->layout->code.context);
     if (!layout || layout->fixed_size != edit->layout->fixed_size ||
         layout->stride != edit->layout->stride) return XRT_MANAGED_ARGUMENT;
@@ -441,20 +442,20 @@ static XrtManagedStatus inline_class_append_try(XrtManagedHeader *owner, void *c
     int32_t references = xr_signed_rc_read(&owner->references);
     if ((references != 1 && references != -1) || array->length == array->capacity)
         return XRT_MANAGED_OK;
-    if (!xrt_managed_retain(edit->item)) return XRT_MANAGED_REFCOUNT;
+    if (edit->row_owner && !xrt_managed_retain(edit->row_owner)) return XRT_MANAGED_REFCOUNT;
     if (!xr_signed_rc_unique(&owner->references)) {
-        xrt_managed_drop(edit->item);
+        xrt_managed_drop(edit->row_owner);
         return XRT_MANAGED_OK;
     }
     unsigned char *tail = (unsigned char *)array + layout->fixed_size;
-    memcpy(tail + array->length * layout->stride, &edit->item, sizeof(edit->item));
+    memcpy(tail + array->length * layout->stride, edit->row, layout->stride);
     ++array->length;
     edit->applied = true;
     return XRT_MANAGED_OK;
 }
 
-static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *replacement,
-    XrtManagedOps *ops, const InlineClassAppend *edit) {
+static XrtManagedStatus inline_array_append_create(const XrtPlaceReplacement *replacement,
+    XrtManagedOps *ops, const InlineArrayAppend *edit) {
     const XrtRuntimeTypeSpec *layout = edit->layout;
     const XrtArrayBacking *source = edit->source;
     size_t length = source->length + 1, capacity = 0;
@@ -472,7 +473,7 @@ static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *re
     unsigned char *output = (unsigned char *)array + layout->fixed_size;
     for (size_t row = 0; row < length; ++row) {
         size_t offset = row * layout->stride;
-        const void *element = row < source->length ? input + offset : (const void *)&edit->item;
+        const void *element = row < source->length ? input + offset : edit->row;
         status = xrt_value_copy_empty(layout->code.context, element, output + offset);
         if (status != XRT_MANAGED_OK) return status;
         array->length = row + 1;
@@ -480,28 +481,44 @@ static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *re
     return xrt_managed_slot_reserved_commit(replacement);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
+static XrtManagedStatus inline_array_append(XrtPlace binding, size_t temporary,
+    XrtManagedOps *ops, InlineArrayAppend edit) {
     if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
         return XRT_MANAGED_ARGUMENT;
+    XrtPlaceReplacement replacement = {0};
+    XrtManagedStatus status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+    if (status != XRT_MANAGED_OK) return status;
+    status = xrt_managed_slot_reserved_apply(&replacement, inline_array_append_try, &edit);
+    if (status == XRT_MANAGED_OK && !edit.applied) {
+        status = inline_array_append_create(&replacement, ops, &edit);
+        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
+    }
+    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
+        "every inline Array append releases its real domains after cleanup");
+    return status;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &layout);
     if (status != XRT_MANAGED_OK) return status;
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
+    return inline_array_append(binding, temporary, ops,
+        (InlineArrayAppend){.layout=layout, .row=&item, .row_owner=item});
+}
 
-    XrtPlaceReplacement replacement = {0};
-    status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_append_pinned(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtJsonArrayInputs *input) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec element;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &element);
     if (status != XRT_MANAGED_OK) return status;
-    InlineClassAppend edit = {.layout=layout, .item=item};
-    status = xrt_managed_slot_reserved_apply(&replacement, inline_class_append_try, &edit);
-    if (status == XRT_MANAGED_OK && !edit.applied) {
-        status = inline_class_append_create(&replacement, ops, &edit);
-        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
-    }
-    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
-        "every inline Class append releases its real domains after cleanup");
-    return status;
+    if (!input || input->count != 1 || !element.json_scalar ||
+        !xrt_value_json_input_valid(layout->code.context, input->rows)) return XRT_MANAGED_ARGUMENT;
+    return inline_array_append(binding, temporary, ops, (InlineArrayAppend){
+        .layout=layout, .row=input->rows, .row_owner=json_array_row_owner(input->rows)});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(XrtManagedFrame *frame, size_t slot,

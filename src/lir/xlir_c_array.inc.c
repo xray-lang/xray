@@ -167,6 +167,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_PUSH) {
+        bool json = xr_lir_json_scalar_type(c->request->module, element);
         const XrLirHomeWorkspace *workspace = c_array_workspace(c);
         if (!workspace) return;
         c_values_ensure(c,source);
@@ -176,11 +177,12 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             workspace->first_owner < c->homes->frame.slot_count &&
             binding->first_owner < c->homes->frame.slot_count &&
             workspace->first_owner != binding->first_owner,
-            "verified local Class Array append has an exact distinct pending home");
-        c_text(c, "    xrt_native_array_inline_class_append(");
+            "verified local inline Array append has an exact distinct pending home");
+        c_text(c, json ? "    xrt_native_array_json_append(" : "    xrt_native_array_inline_class_append(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), (XrtManagedHeader *)",
+        c_format(c, ", %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
             workspace->first_owner, binding->type);
+        c_text(c, json ? "&" : "(XrtManagedHeader *)");
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;

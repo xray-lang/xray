@@ -165,15 +165,37 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     xrt_native_string_append_place(place,activation->frame,workspace->first_owner,suffix,source);
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, XrRbcStack *stack,
+static XrtManagedStatus rbc_value_inline_push(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
     const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
+    uint32_t element = activation->image->types[receiver->type - 1].element;
+    bool json = xrt_value_image_json_scalar(&activation->image->types[element - 1]);
+    uint64_t snapshot[2];
+    XrtJsonArrayInputs input = {0};
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (json) {
+        status = xrt_managed_slot_location(activation->frame, workspace->first_owner, &guard);
+        if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+        if (status != XRT_MANAGED_OK) return status;
+        status = rbc_value_inline_pack(module, stack, activation, args[1], element, (uint8_t *)snapshot);
+        if (status == XRT_MANAGED_OK) status = xrt_array_json_inputs_pin(snapshot, 1, &input);
+    }
+
     XrtBoundInlineArray array = {0};
-    XrtManagedStatus status = rbc_value_plan_set(module, stack);
+    if (status == XRT_MANAGED_OK) status = rbc_value_plan_set(module, stack);
     if (status == XRT_MANAGED_OK)
         status = stack->layout ? xrt_module_layout_inline_array(stack->layout, receiver->type, &array) :
             xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, receiver->type, &array);
+    XrtPlace binding = {.frame = activation->frame, .slot = receiver->first_owner, .nulls = XRT_PLACE_NONNULL};
+    if (json) {
+        xrt_managed_domain_leave(guard);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_array_backing_json_append_pinned(binding, workspace->first_owner, array.ops, &input);
+        xrt_array_json_inputs_drop(&input);
+        return status;
+    }
     if (status != XRT_MANAGED_OK) return status;
 
     RbcValueOrigin origin = rbc_value_origin(activation, args[1]);
@@ -182,7 +204,6 @@ static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, X
     status = rbc_value_borrow_header(origin, home, &item);
     if (status != XRT_MANAGED_OK) return status;
 
-    XrtPlace binding = {.frame = activation->frame, .slot = receiver->first_owner, .nulls = XRT_PLACE_NONNULL};
     return xrt_array_backing_inline_class_append(binding, workspace->first_owner, array.ops,
         array.element, (XrtManagedHeader *)item);
 }
@@ -429,7 +450,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH)
-            return rbc_value_inline_class_push(module, stack, activation, access, args);
+            return rbc_value_inline_push(module, stack, activation, access, args);
         return rbc_value_array_inline(module, stack, activation, access, args);
     }
     XrtBackingArrayKind kind=xrt_backing_array_kind_from_value(value_kind);
