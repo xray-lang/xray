@@ -337,7 +337,7 @@ def main() -> None:
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
         json_cases = [(original, original.with_suffix(".xr.expected"))]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection"):
+                     "public_inspection", "partial_global", "comptime_inspection", "scalar_callable"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"

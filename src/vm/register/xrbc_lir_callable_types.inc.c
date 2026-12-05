@@ -7,7 +7,7 @@
  * xrbc_lir_callable_types.inc.c - Receive exact invocation descriptors
  */
 static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirType type) {
-    if (xr_lir_atomic_handle(type)) return true;
+    if (xr_lir_atomic_handle(type) || xr_lir_json_scalar_type(input, type)) return true;
     XrLirTypeView shape = {0};
     while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(input, type, &shape) == XR_LIR_OK) {
         if (shape.kind == XR_LIR_TYPE_TUPLE ||
