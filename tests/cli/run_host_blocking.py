@@ -13,7 +13,13 @@ import time
 import uuid
 
 
-def wait_marker(child, marker, timeout=5):
+# The guest compiles its program before it can publish a marker; under a
+# sanitizer on a loaded host that alone can take several seconds. The limits
+# only bound a hang: what the cases check is the order of the events.
+WAIT_SECONDS = 60
+
+
+def wait_marker(child, marker, timeout=WAIT_SECONDS):
     deadline = time.monotonic() + timeout
     while not marker.exists():
         if child.poll() is not None:
@@ -110,7 +116,7 @@ def run_windows_read(command, directory, workers):
             try:
                 wait_marker(child, directory / "progress")
                 release()
-                stdout, stderr = child.communicate(timeout=5)
+                stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
                 assert (child.returncode, stdout, stderr) == (0, "65\n1\n", ""), (command, stdout, stderr)
             finally:
                 if child.poll() is None:
@@ -142,7 +148,7 @@ def run_case(command, directory, operation, workers):
                         assert chunk == b"Z" * len(chunk) and chunk
                         original -= len(chunk)
                 expected = "65\n1\n" if operation == "read" else "1\n1\n"
-                stdout, stderr = child.communicate(timeout=5)
+                stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
                 assert (child.returncode, stdout, stderr) == (0, expected, ""), (command, stdout, stderr)
                 if operation == "write":
                     assert os.read(reader, 1) == b"A"
@@ -170,7 +176,7 @@ def run_peer_latency(command, directory, limit_ns):
             try:
                 wait_marker(child, directory / "progress")
                 assert os.write(writer, b"A") == 1
-                stdout, stderr = child.communicate(timeout=5)
+                stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
                 assert (child.returncode, stdout, stderr) == (0, "1\n", ""), (command, stdout, stderr)
             finally:
                 if child.poll() is None:
@@ -231,7 +237,7 @@ def run_main_backpressure(command, directory):
     env = dict(os.environ, XRAY_WORKERS="1", XRAY_BLOCKING_THREADS="1",
                XRAY_BLOCKING_THREADS_MAX="1", NO_COLOR="1")
     try:
-        result = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, timeout=WAIT_SECONDS)
     except subprocess.TimeoutExpired as failure:
         raise AssertionError((command, "main task did not release blocked workers", failure.stdout, failure.stderr)) from failure
     assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n3\n3\n", ""), (
