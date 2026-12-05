@@ -1635,7 +1635,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP) return false;
+        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
         if (!xr_lir_invoke_edge_owner_type(m, type)) return false;
         bool received = false;

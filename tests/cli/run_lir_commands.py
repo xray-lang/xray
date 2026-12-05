@@ -345,7 +345,7 @@ def main() -> None:
                      "owned_string_aggregate", "recursive_container", "recursive_array_append", "recursive_map_local",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
-                     "borrow_register_pressure", "optional_business_error"):
+                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -404,6 +404,7 @@ def main() -> None:
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
+            (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

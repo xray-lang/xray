@@ -179,3 +179,4 @@ tests/fixtures/lir_cli/module_state_array_borrow.out text eol=lf
 tests/fixtures/named_arguments/*.xr text eol=lf
 tests/fixtures/named_arguments/*.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/optional_business_error.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/invoke_borrowed_array.out text eol=lf
