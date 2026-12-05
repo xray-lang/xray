@@ -13,7 +13,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
     if (flags & LIR_LIBRARY_MAP) {
-        entries = xr_malloc((sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + 5) * sizeof(*entries));
+        entries = xr_malloc((sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + 8) * sizeof(*entries));
         if (!entries) return lir_fail(m, XR_LIR_OUT_OF_MEMORY);
     }
     uint32_t count = 0;
@@ -76,6 +76,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         entries[count++] = (XrLirIntrinsic){library_id_base + 1 + string_count,
             range_parameters, 3, XR_LIR_UNIT, true, XR_LIR_RANGE_OP_CHECK};
     XrLirType json_map_parameters[2] = {0, XR_LIR_STRING};
+    XrLirType json_map_state_parameters[3] = {XR_LIR_STATE_REF, XR_LIR_STRING, 0};
     if (flags & LIR_LIBRARY_MAP) {
         uint32_t first = library_id_base + 2 + string_count;
         for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
@@ -101,7 +102,11 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 1, XR_LIR_I64, true, XR_LIR_MAP_OP_LEN};
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 2, optional, true, XR_LIR_MAP_OP_GET};
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 2, element, true, XR_LIR_MAP_OP_INDEX};
-            entries[count++] = (XrLirIntrinsic){id, json_map_parameters, 2, XR_LIR_I1, true, XR_LIR_MAP_OP_CONTAINS};
+            entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 2, XR_LIR_I1, true, XR_LIR_MAP_OP_CONTAINS};
+            json_map_state_parameters[2] = element;
+            entries[count++] = (XrLirIntrinsic){id++, json_map_state_parameters, 3, XR_LIR_UNIT, true, XR_LIR_MAP_OP_SET};
+            entries[count++] = (XrLirIntrinsic){id++, json_map_state_parameters, 2, XR_LIR_I1, true, XR_LIR_MAP_OP_REMOVE};
+            entries[count++] = (XrLirIntrinsic){id, json_map_state_parameters, 1, XR_LIR_UNIT, true, XR_LIR_MAP_OP_CLEAR};
             /* Only the uniquely marked JSON scalar shape can form this Map. */
             break;
         }

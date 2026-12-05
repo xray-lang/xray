@@ -1217,6 +1217,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                     }
                 } else if (!lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result) ||
                     !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
+                if (entry->parameter_count && entry->parameters[0] == XR_LIR_STATE_REF) {
+                    XrLirStateReference shape = f->values[v->operands[0] - 1].state_reference;
+                    XrLirType element = xr_lir_json_map_element(m,shape.payload);
+                    if (!shape.mutable || !element ||
+                        (entry->operation == XR_LIR_MAP_OP_SET && entry->parameters[2] != element)) goto invalid;
+                }
                 return XR_LIR_OK;
             }
             if (xr_lir_range_intrinsic_valid(entry)) {

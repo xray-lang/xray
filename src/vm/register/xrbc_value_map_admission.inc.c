@@ -80,7 +80,10 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     bool mutate=a.index==XR_LIR_MAP_OP_SET || a.index==XR_LIR_MAP_OP_REMOVE || a.index==XR_LIR_MAP_OP_CLEAR;
     if (mutate) {
         uint32_t count=a.index==XR_LIR_MAP_OP_SET ? 3u : a.index==XR_LIR_MAP_OP_REMOVE ? 2u : 1u;
-        if (a.count!=count || rbc_value_kind(module,code,args[0])!=XRT_VALUE_MAP_STRING_I64 ||
+        if (a.count!=count) return false;
+        XrtValueKind kind = rbc_value_kind(module,code,args[0]);
+        bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+        if ((!json && kind!=XRT_VALUE_MAP_STRING_I64) ||
             !rbc_value_binding_valid(module,code,function,args[0]) || a.window>=code->homes->workspace_count ||
             (a.index==XR_LIR_MAP_OP_REMOVE ? !rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : !!a.result)) return false;
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
@@ -91,11 +94,16 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
             return false;
         bool landing=binding->kind==XR_LIR_HOME_BINDING_LANDING;
         if (landing != (workspace->kind==XR_LIR_HOME_WORKSPACE_LANDING)) return false;
+        bool item_valid = count != 3;
+        if (count == 3 && json) {
+            const XrtValueImage *image = xr_rbc_module_value_image(module);
+            uint32_t element = image->types[binding->type - 1].element;
+            item_valid = rbc_value_inline(module,code,args[2],false) && rbc_value_home(code,args[2])->type == element;
+        } else if (count == 3) item_valid = rbc_value_scalar(code,function,args[2],XR_RBC_BITS);
         return workspace->type==binding->type && (landing ? workspace->first_owner==SIZE_MAX :
             workspace->first_owner<code->homes->frame.slot_count &&
             code->homes->frame.owned_offsets && code->homes->frame.owned_offsets[workspace->first_owner]==workspace->offset) &&
-            (count==1 || rbc_value_string_borrow_operand(module,code,args[1])) &&
-            (count!=3 || rbc_value_scalar(code,function,args[2],XR_RBC_BITS));
+            (count==1 || rbc_value_string_borrow_operand(module,code,args[1])) && item_valid;
     }
     bool read = xr_lir_map_reads_key(a.index);
     if ((!read && a.window!=UINT32_MAX) || !a.count || !rbc_value_map(module,code,args[0],false)) return false;

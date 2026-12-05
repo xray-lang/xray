@@ -235,15 +235,41 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (landing != (workspace->kind == XR_LIR_HOME_WORKSPACE_LANDING)) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its landing workspace"); return;
     }
+    bool state = c_value_type(c,v->operands[0]) == XR_LIR_STATE_REF;
+    if (state && (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW || binding->source != v->operands[0])) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its actual State binding"); return;
+    }
+    const char *operation = role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
+        role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
     if (!landing) c_values_ensure(c, source);
     c_text(c, "    { bool removed = false;\n    ");
+    if (state) {
+        c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
+        c_value(c,v->operands[0]);
+        c_text(c, ", 0, &binding);\n");
+        c_array_require(c,source);
+        c_format(c, "    xrt_native_map_json_update_place((XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, "
+            "xrl_frame, %zu, &(XrtNativeMapJsonUpdate){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32
+            "), .operation=%s", workspace->first_owner,binding->type,operation);
+        if (role != XR_LIR_MAP_OP_CLEAR) {
+            c_text(c, ", .key=(const XrtStringBacking *)");
+            c_value(c,v->operands[1]);
+        }
+        if (role == XR_LIR_MAP_OP_SET) {
+            c_text(c, ", .scalar=&");
+            c_value(c,v->operands[2]);
+        }
+        c_format(c, "}, &removed, UINT32_C(%" PRIu32 "));\n",source);
+        if (v->type != XR_LIR_UNIT) c_format(c, "    v%" PRIu32 " = removed;\n",v->result);
+        c_text(c, "    }\n");
+        return;
+    }
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);
     } else { c_text(c,"xrt_native_map_update_place("); c_value(c,v->operands[0]); }
     if (landing) c_text(c, ", xrl_result.frame, xrl_result.temporary_first_owner");
     else c_format(c, ", xrl_frame, %zu", workspace->first_owner);
-    c_format(c, ", &(XrtMapUpdate){%s, ",
-        role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" : role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR");
+    c_format(c, ", &(XrtMapUpdate){%s, ", operation);
     if (role == XR_LIR_MAP_OP_CLEAR) c_text(c, "NULL");
     else { c_text(c, "(const XrtStringBacking *)"); c_value(c, v->operands[1]); }
     c_text(c, ", ");

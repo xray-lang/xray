@@ -40,6 +40,17 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
     if (entry->operation == XR_LIR_MAP_OP_NEW)
         return !entry->parameter_count && xr_lir_json_map_element(m,entry->result);
     if (!entry->parameter_count) return false;
+    if (entry->parameters[0] == XR_LIR_STATE_REF) {
+        switch (entry->operation) {
+        case XR_LIR_MAP_OP_SET:
+            return entry->parameter_count == 3 && entry->parameters[1] == XR_LIR_STRING &&
+                xr_lir_json_scalar_type(m,entry->parameters[2]) && entry->result == XR_LIR_UNIT;
+        case XR_LIR_MAP_OP_REMOVE:
+            return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_STRING && entry->result == XR_LIR_I1;
+        case XR_LIR_MAP_OP_CLEAR: return entry->parameter_count == 1 && entry->result == XR_LIR_UNIT;
+        default: return false;
+        }
+    }
     XrLirType element = xr_lir_json_map_element(m,entry->parameters[0]);
     if (!element) return false;
     if (entry->operation == XR_LIR_MAP_OP_LEN)

@@ -108,7 +108,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     XrLirType family = lower_type(c, type);
     bool json = xr_lir_json_map_element(c->module, family) != XR_LIR_TYPE_INVALID;
     if (!xr_lir_map_value_type(c->module, family) ||
-        (json && (operation > XR_LIR_MAP_OP_CONTAINS || (construct && count))) ||
+        (json && ((!mutation && operation > XR_LIR_MAP_OP_CONTAINS) || (construct && count))) ||
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET && operation != XR_LIR_MAP_OP_LEN))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
@@ -124,7 +124,10 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         bool captured_cell = xr_lir_cell_type_view(c->module, receiver, &captured) == XR_LIR_OK &&
             captured.payload == XR_LIR_MAP_STRING_I64;
         if (!mutation) good = lower_map_read(f, block, args[0], &args[0]);
-        else if (receiver == XR_LIR_STATE_REF || captured_cell) good = lower_map_borrow(f, block, &args[0]);
+        else if (json) {
+            if (receiver != XR_LIR_STATE_REF)
+                good = lower_unsupported(c, "JSON Map mutation requires an admitted mutable binding");
+        } else if (receiver == XR_LIR_STATE_REF || captured_cell) good = lower_map_borrow(f, block, &args[0]);
         else if (receiver != XR_LIR_MAP_STRING_I64_CELL && receiver != XR_LIR_MAP_STRING_I64_REF)
             good = lower_unsupported(c, "Map mutation requires its actual mutable binding");
     }

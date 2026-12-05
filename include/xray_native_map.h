@@ -62,6 +62,14 @@ typedef struct XrtMapJsonValueInput {
     XrtMapLiteralSource source;
     uint64_t value[2];
 } XrtMapJsonValueInput;
+typedef struct XrtNativeMapJsonUpdate {
+    const XrtValueImage *image;
+    uint32_t type;
+    XrtMapUpdateKind operation;
+    const XrtStringBacking *key;
+    /* SET borrows 16 canonical scalar bytes aligned as uint64_t. */
+    const void *scalar;
+} XrtNativeMapJsonUpdate;
 typedef struct XrtMapLiteralDuplicate { size_t first, second; } XrtMapLiteralDuplicate;
 #ifndef __cplusplus
 struct XrtMapBackingRow {
@@ -107,6 +115,8 @@ XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapJsonValueInput *, uint32_t source_id);
 XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
+XRAY_API void xrt_native_map_json_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtNativeMapJsonUpdate *, bool *removed, uint32_t source_id);
 typedef struct XrtNativeMapStringGet {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

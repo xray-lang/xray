@@ -242,3 +242,12 @@ XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *image, uint32_t ty
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return found;
 }
+
+XRAY_API void xrt_native_map_json_update_place(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
+    const XrtNativeMapJsonUpdate *input, bool *removed, uint32_t source) {
+    if (!input) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeJsonMapResolve call = {input->image,input->type};
+    const XrtMapJsonUpdate update = {native_json_map_resolve,&call,input->operation,input->key,input->scalar};
+    XrtManagedStatus status = xrt_map_json_update_place(place,frame,workspace,&update,removed);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
