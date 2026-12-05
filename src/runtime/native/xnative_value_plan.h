@@ -195,6 +195,9 @@ XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payl
     XrtValueOwnerVisit, void *context);
 XR_FUNC XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *, void *payload,
     XrtManagedOwnerVisitor, void *context);
+/* Excludes the invariant slots already described by owned_offsets. */
+XR_FUNC XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValuePlan *, void *payload,
+    XrtManagedOwnerVisitor, void *context);
 XR_FUNC XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *, const void *,
     XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, XrtBillingOwner *);
@@ -202,6 +205,12 @@ XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, X
 XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
 /* A value about to outlive its execution: see xrt_managed_thaw. */
 XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
+
+/* Accumulate pins from complete, stable input rows. On failure the count
+ * also includes any retained prefix of the failing row. Release in row order
+ * until the count reaches zero, or transfer the pins with a byte copy. */
+XR_FUNC XrtManagedStatus xrt_value_pin_owners(const XrtValuePlan *, const void *, size_t *pinned);
+XR_FUNC void xrt_value_unpin_prefix(const XrtValuePlan *, const void *, size_t *pinned);
 
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned

@@ -604,6 +604,9 @@ XR_FUNCDEF XrtManagedLease xrt_value_plan_lease(XrtValuePlan *plan) {
 static size_t class_payload_offset(const XrtValuePlanSpec *row) {
     return (sizeof(XrtManagedHeader) + row->alignment - 1) & ~(row->alignment - 1);
 }
+static void class_dynamic_drop(XrtManagedHeader *box, void *context);
+static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor_context);
 static XrtManagedStatus inline_payload_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlanSpec *payload, size_t trailing, size_t *shifted_offsets, XrtManagedLease code, XrtManagedOps **empty) {
     if (!billing || !payload || !empty || *empty || !payload->alignment ||
@@ -619,14 +622,21 @@ static XrtManagedStatus inline_payload_backing_bind(XrtBillingOwner *billing,
         .capacity_offset=SIZE_MAX, .child_offsets=payload->owned_count ? shifted_offsets : NULL,
         .child_count=payload->owned_count, .code=code};
     XrtRuntimeTypePlan *received = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &physical, &received);
+    XrtManagedStatus status;
+    if (payload->dynamic_owners) {
+        physical.drop_payload = class_dynamic_drop;
+        status = xrt_runtime_type_plan_new_dynamic(billing, &physical, class_dynamic_owners, &received);
+    } else {
+        status = xrt_runtime_type_plan_new(billing, &physical, &received);
+    }
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, received, empty);
     xrt_runtime_type_plan_drop(received);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlanSpec *payload, size_t *shifted_offsets, XrtManagedLease code, XrtManagedOps **empty) {
-    if (!payload || !payload->alignment || sizeof(XrtManagedHeader) % payload->alignment) return XRT_MANAGED_ARGUMENT;
+    if (!payload || payload->dynamic_owners || !payload->alignment ||
+        sizeof(XrtManagedHeader) % payload->alignment) return XRT_MANAGED_ARGUMENT;
     return inline_payload_backing_bind(billing, payload, 0, shifted_offsets, code, empty);
 }
 static XrtManagedHeader *payload_child(const void *payload, size_t offset);
@@ -647,7 +657,7 @@ static void class_dynamic_drop(XrtManagedHeader *box, void *context) {
 static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *context,
     XrtManagedOwnerVisitor visit, void *visitor_context) {
     const XrtValuePlan *payload = ((const XrtValuePlan *)context)->view.element;
-    return xrt_value_owners_traverse(payload, (unsigned char *)box + class_payload_offset(&payload->view),
+    return xrt_value_additional_owners_traverse(payload, (unsigned char *)box + class_payload_offset(&payload->view),
         visit, visitor_context);
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
@@ -660,18 +670,6 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     size_t guards = 0;
     if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))
         return XRT_MANAGED_OVERFLOW;
-    if (payload->dynamic_owners) {
-        size_t size = class_payload_offset(payload);
-        if (!extent_add(&size, payload->size, 1) || !extent_add(&size, guards, 1)) return XRT_MANAGED_OVERFLOW;
-        XrtRuntimeTypeSpec spec = {.fixed_size=size,
-            .alignment=payload->alignment > alignof(XrtManagedHeader) ? payload->alignment : alignof(XrtManagedHeader),
-            .capacity_offset=SIZE_MAX, .drop_payload=class_dynamic_drop, .code=identity};
-        XrtRuntimeTypePlan *received = NULL;
-        XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(billing, &spec, class_dynamic_owners, &received);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, received, empty);
-        xrt_runtime_type_plan_drop(received);
-        return status;
-    }
     size_t local_offsets[8], *offsets = local_offsets;
     size_t bytes = 0;
     XrtManagedStatus status = XRT_MANAGED_OK;
@@ -690,42 +688,26 @@ typedef struct ClassConstruction {
     const XrtValuePlan *payload;
     const void *row;
     size_t pinned;
-    XrtManagedStatus status;
 } ClassConstruction;
 static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *context) {
-    const ClassConstruction *construction = context;
+    ClassConstruction *construction = context;
     const XrtValuePlanSpec *payload = &construction->payload->view;
     unsigned char *row = (unsigned char *)pending + class_payload_offset(payload);
     if (class_has_guards(payload)) {
         bool *guards = (bool *)(row + payload->size);
         for (size_t i = 0; i < payload->field_count; ++i) guards[i] = false;
     }
-    return xrt_value_copy_empty(construction->payload, construction->row, row);
-}
-static bool class_pin_input(void *context, XrtManagedHeader **slot) {
-    ClassConstruction *construction = context;
-    XrtManagedHeader *owner = NULL;
-    memcpy(&owner, slot, sizeof(owner));
-    if (!xrt_managed_retain(owner)) {
-        construction->status = XRT_MANAGED_REFCOUNT;
-        return false;
+    if (payload->dynamic_owners) {
+        memcpy(row, construction->row, payload->size);
+        construction->pinned = 0;
+        return XRT_MANAGED_OK;
     }
-    ++construction->pinned;
-    return true;
-}
-static bool class_release_input(void *context, XrtManagedHeader **slot) {
-    ClassConstruction *construction = context;
-    XrtManagedHeader *owner = NULL;
-    memcpy(&owner, slot, sizeof(owner));
-    --construction->pinned;
-    xrt_managed_drop(owner);
-    return construction->pinned != 0;
+    return xrt_value_copy_empty(construction->payload, construction->row, row);
 }
 static void class_finish(void *context) {
     ClassConstruction *construction = context;
-    if (construction->pinned)
-        XR_CHECK(xrt_value_owners_visit(construction->payload, (void *)construction->row, class_release_input,
-            construction) == XRT_MANAGED_OK && !construction->pinned, "class input pins retire exactly once");
+    xrt_value_unpin_prefix(construction->payload, construction->row, &construction->pinned);
+    XR_CHECK(!construction->pinned, "class input pins retire exactly once");
 }
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
@@ -852,11 +834,9 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
             aggregate_owners_match(field->type, bytes, true);
         if (!matched) return XRT_MANAGED_ARGUMENT;
     }
-    ClassConstruction context = {.payload=payload,.row=row,.status=XRT_MANAGED_OK};
-    if (payload->view.dynamic_owners) {
-        status = xrt_value_owners_visit(payload, (void *)row, class_pin_input, &context);
-        if (status == XRT_MANAGED_OK) status = context.status;
-    }
+    ClassConstruction context = {.payload=payload,.row=row};
+    if (payload->view.dynamic_owners)
+        status = xrt_value_pin_owners(payload, row, &context.pinned);
     const XrtManagedSlotConstruction construction = {class_initialize,class_finish,&context};
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_construct(frame, slot, ops, physical->fixed_size, &construction);
     class_finish(&context);
@@ -1125,8 +1105,12 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
         uint8_t present = payload[view->nullable.tag_offset];
-        return !present || (present == 1 &&
-            owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset, live));
+        if (present)
+            return present == 1 &&
+                owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset, live);
+        for (size_t i = 0; i < view->owned_count; ++i)
+            if (payload_child(payload, view->owned_offsets[i])) return false;
+        return true;
     }
     if (xrt_value_kind_has_fields(view->kind)) {
         for (size_t f = 0; f < view->field_count; ++f) {
@@ -1195,6 +1179,28 @@ XR_FUNCDEF XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *plan, 
         return XRT_MANAGED_ARGUMENT;
     ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
     owner_walk(plan, payload, managed_owner_traverse, &walk);
+    return walk.status;
+}
+static bool additional_owners_walk(const XrtValuePlan *plan, unsigned char *payload,
+    XrtValueOwnerVisit visit, void *context) {
+    const XrtValuePlanSpec *spec = &plan->view;
+    if (!spec->dynamic_owners) return true;
+    if (spec->kind == XRT_VALUE_NULLABLE)
+        return !payload[spec->nullable.tag_offset] ||
+            additional_owners_walk(spec->nullable.element, payload + spec->nullable.payload_offset, visit, context);
+    if (!xrt_value_kind_has_fields(spec->kind)) return owner_walk(plan, payload, visit, context);
+    for (size_t i = 0; i < spec->field_count; ++i) {
+        const XrtValueSlotSpec *field = &spec->fields[i];
+        if (!additional_owners_walk(field->type, payload + field->offset, visit, context)) return false;
+    }
+    return true;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValuePlan *plan, void *payload,
+    XrtManagedOwnerVisitor visit, void *context) {
+    if (!visit || !payload_valid(plan, payload) || !owner_tags_valid(plan, payload, true))
+        return XRT_MANAGED_ARGUMENT;
+    ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
+    additional_owners_walk(plan, payload, managed_owner_traverse, &walk);
     return walk.status;
 }
 static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
@@ -1266,6 +1272,21 @@ static bool owner_release_retained(void *context, XrtManagedHeader **owner) {
     if (count->done == count->limit) return false;
     xrt_managed_drop(payload_child(owner, 0));
     return ++count->done < count->limit;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_pin_owners(const XrtValuePlan *plan, const void *payload,
+    size_t *pinned) {
+    if (!pinned || !publication_payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    OwnerCount count = {*pinned, SIZE_MAX};
+    bool complete = owner_walk(plan, (unsigned char *)(uintptr_t)payload, owner_retain, &count);
+    *pinned = count.done;
+    return complete ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
+}
+
+XR_FUNCDEF void xrt_value_unpin_prefix(const XrtValuePlan *plan, const void *payload, size_t *pinned) {
+    if (!*pinned) return;
+    OwnerCount count = {0, *pinned};
+    owner_walk(plan, (unsigned char *)(uintptr_t)payload, owner_release_retained, &count);
+    *pinned -= count.done;
 }
 static bool owner_retire(void *context, XrtManagedHeader **owner) {
     (void)context;

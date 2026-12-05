@@ -168,7 +168,7 @@ static XrtManagedStatus array_inline_dynamic_owners(XrtManagedHeader *owner, voi
     size_t stride;
     unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
     for (size_t i = 0; i < array->length; ++i) {
-        XrtManagedStatus status = xrt_value_owners_traverse(plan, row + i * stride, visit, context);
+        XrtManagedStatus status = xrt_value_additional_owners_traverse(plan, row + i * stride, visit, context);
         if (status != XRT_MANAGED_OK) return status;
     }
     return XRT_MANAGED_OK;
@@ -278,6 +278,25 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_create_pinned(XrtManagedFrame
     return array_inline_json_create(frame, slot, ops, spec, capacity, inputs);
 }
 
+static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops,
+    const XrtRuntimeTypeSpec *spec, const unsigned char *rows, size_t count, size_t capacity, size_t bytes) {
+    const XrtValuePlan *plan = spec->code.context;
+    size_t pinned = 0;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (size_t row = 0; row < count && status == XRT_MANAGED_OK; ++row)
+        status = xrt_value_pin_owners(plan, rows + row * spec->stride, &pinned);
+    XrtManagedHeader *payload = NULL;
+    if (status == XRT_MANAGED_OK) status = array_prepare(frame, slot, ops, bytes, capacity, &payload);
+    if (status != XRT_MANAGED_OK) {
+        for (size_t row = 0; row < count && pinned; ++row)
+            xrt_value_unpin_prefix(plan, rows + row * spec->stride, &pinned);
+        XR_CHECK(!pinned, "Array input pins retire exactly once");
+        return status;
+    }
+    if (count) memcpy((unsigned char *)payload + spec->fixed_size, rows, count * spec->stride);
+    return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *rows, size_t count, size_t capacity) {
     const XrtRuntimeTypeSpec *spec = NULL;
@@ -287,7 +306,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     if (count > capacity || (count && (!rows || (uintptr_t)rows % element.alignment))) return XRT_MANAGED_ARGUMENT;
     size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
     if (!bytes) return XRT_MANAGED_OVERFLOW;
-    if (element.dynamic_owners) {
+    if (element.json_scalar && element.dynamic_owners) {
         XrtJsonArrayInputs inputs = {0};
         status = xrt_array_json_inputs_pin(rows, count, &inputs);
         if (status == XRT_MANAGED_OK)
@@ -295,6 +314,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
         xrt_array_json_inputs_drop(&inputs);
         return status;
     }
+    if (element.dynamic_owners)
+        return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
     if (element.kind == XRT_VALUE_CLASS) {
         /* Class rows own the same object under the Array's exact class plan. */
         for (size_t row = 0; row < count; ++row) {

@@ -36,5 +36,10 @@ fn observe() {
     print(child.label)
     print(child.last)
     print(mixed.0)
+    const other = via(tupleValue, 9)
+    const items: Array<(JSON.Value, string)> = [mixed, other]
+    print(items[0].1)
+    print(items[1].0)
+    print(items[1].1)
 }
 observe()
