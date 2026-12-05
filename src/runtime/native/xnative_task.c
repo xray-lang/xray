@@ -1486,12 +1486,6 @@ XRAY_API void xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKi
     else (void)task_take_managed(exec, result, frame, slot, source);
     xrt_exec_bridge(exec);
 }
-XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    xrt_native_task_take_managed(result, XRT_TASK_STRING, frame, slot, source);
-}
-XRAY_API void xrt_native_task_copy_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    xrt_native_task_copy_managed(result, XRT_TASK_STRING, frame, slot, source);
-}
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle id, uint32_t source) {
     bool ready = false;
     XrtTaskResult result = {0};

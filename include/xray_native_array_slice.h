@@ -68,10 +68,6 @@ XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, 
 XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *, int64_t *);
 XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
-/* The live Slice's real keeper protects its source through allocating setup
- * and copy callbacks. Destination is an ordinary true-empty Array slot. */
-XRAY_API void xrt_native_array_slice_copy(XrtManagedFrame *, size_t,
-    XrtBackingArrayKind, const XrtReadonlyArraySlice *, uint32_t source_id);
 /* Strict decoding uses an already admitted byte loan and the result's real
  * Nullable<String> owner places. Only invalid UTF-8 publishes absence. */
 XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *, size_t destination,

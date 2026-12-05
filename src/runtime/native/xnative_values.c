@@ -897,50 +897,17 @@ XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *fie
     XrtManagedStatus status=xrt_class_scalar_field_write(access.instance,access.plan,access.index,bytes,size);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-XRAY_API void xrt_native_class_string_field_copy(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t destination, size_t nullable_offset, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(frame) == root, "a field copy lands in the active root");
-    (void)root;
-    XrtClassFieldAccess access = native_class_field(field, source);
-    XrtManagedStatus status = xrt_class_string_field_copy(&access, frame, destination, nullable_offset);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-}
 XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *field,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
     XrtManagedStatus status = xrt_class_string_field_replace(&access, incoming, present, nullable);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_class_array_field_copy(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t destination, uint32_t source) {
-    XrtClassFieldAccess access=native_class_field(field,source);
-    XrtManagedStatus status=xrt_class_array_field_copy(&access,frame,destination);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-}
 XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *field,
     const XrtManagedHeader *incoming, uint32_t source) {
     XrtClassFieldAccess access=native_class_field(field,source);
     XrtManagedStatus status=xrt_class_array_field_replace(&access,incoming);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-}
-XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, int64_t item, uint32_t source) {
-    XrtClassFieldAccess access=native_class_field(field,source);
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source),&types);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push(&access,frame,workspace,types,item);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-}
-XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, const XrtStringBacking *item, uint32_t source) {
-    XrtClassFieldAccess access = native_class_field(field, source);
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push_string(&access, frame, workspace, types, item);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
     while (type && type->plan != plan) type = type->next;

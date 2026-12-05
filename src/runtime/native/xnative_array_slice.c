@@ -234,12 +234,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(XrtManagedFrame *frame, 
     if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
     return xrt_window_copy_create(frame, slot, types, kind, &window);
 }
-XRAY_API void xrt_native_array_slice_copy(XrtManagedFrame *frame, size_t slot,
-    XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice, uint32_t source_id) {
-    const XrtReadonlyWindow window = array_window(slice);
-    XRT_PROVEN(xrt_backing_array_matches(window.owner, kind), "an Array slice copy names the slice's element kind");
-    xrt_native_window_copy(frame, slot, kind, &window, source_id);
-}
 XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *frame, size_t destination,
     size_t temporary, size_t offset, size_t temporary_owner_offset,
     const XrtReadonlyArraySlice *bytes, uint32_t source) {
