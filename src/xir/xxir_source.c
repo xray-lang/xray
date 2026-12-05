@@ -1694,7 +1694,6 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
         syntax ? "JSON.isValid requires its exported string validator" : "JSON inspection requires its exported declaration");
     return NULL;
 }
-#include "xxir_source_json_encoding.inc.c"
 #include "xxir_source_json_record_parse.inc.c"
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (!source_json_value_arguments(ctx, node)) return false;
@@ -2999,6 +2998,7 @@ static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
         XR_XIR_UNIT, {0}, {0}, leaving ? target : 0, {0}}, NULL);
 }
 #include "xxir_source_iteration.inc.c"
+#include "xxir_source_json_encoding.inc.c"
 #include "xxir_source_catch.inc.c"
 static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);
 #include "xxir_source_statements.inc.c"

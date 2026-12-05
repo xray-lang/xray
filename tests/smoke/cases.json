@@ -114,7 +114,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:16: error: JSON.value encoding for this argument type is not implemented"
+        "first_diagnostic": "demos/02-collections/json_processing.xr:42:6: error: E0330: throwing call requires try or a try body"
       }
     },
     {
@@ -906,7 +906,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:16: error: JSON.value encoding for this argument type is not implemented"
+        "first_diagnostic": "demos/02-collections/json_processing.xr:42:6: error: E0330: throwing call requires try or a try body"
       }
     },
     {

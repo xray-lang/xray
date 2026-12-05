@@ -10,10 +10,36 @@ static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *
         source_fail(ctx, site, status, reason);
 }
 
+static bool source_json_encode_payload(SourceContext *, AstNode *, unsigned, SourceValue *);
+
+static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceValue input,
+    unsigned budget, SourceValue *output) {
+    XrXirType array, cell;
+    XrXirType element = xr_xir_array_element(&ctx->types, input.type);
+    if (!source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) ||
+        !source_cell_type(ctx, array, &cell) || !source_native_array_declaration(ctx)) return false;
+    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
+    SourceValue seed, store, place, zero, length;
+    SourceCounter counter;
+    if (!source_collection_construct(ctx, site, &literal, array, NULL, 0, 0, &seed) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=array,.args={store.id}}, &place) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={input.id}}, &length) ||
+        !source_counter_open(ctx, zero, length, false, &counter)) return false;
+
+    SourceValue item;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=element,
+            .args={input.id,counter.index.id}}, &item) &&
+        source_json_encode_payload(ctx, site, budget - 1, &item) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
+            .args={place.id,item.id}}, NULL) &&
+        source_counter_close(ctx, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
+}
+
 static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceValue input,
     unsigned budget, SourceValue *result) {
-    if (!budget)
-        return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, site, input.type, &shape, &info)) return false;
@@ -49,9 +75,7 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
         if (!source_collection_key_copy(ctx, key, &owned) ||
             !source_string_literal(ctx, site, owned.string.bytes, owned.string.length, &entry[0]) ||
             !source_hir_nominal_get(ctx, site, input, index, 0, &entry[1])) return false;
-        if (xr_xir_type_is_struct(&ctx->types, entry[1].type) &&
-            !source_json_encode_record(ctx, site, entry[1], budget - 1, &entry[1])) return false;
-        if (!source_json_carrier(ctx, site, &entry[1])) return false;
+        if (!source_json_encode_payload(ctx, site, budget - 1, &entry[1])) return false;
         entries[count] = (XrHirCollectionEntry){.key=XR_XIR_STRING,.value=XR_XIR_JSON_VALUE,.constant=owned};
         origins[count++] = (XrXirMapLiteralOrigin){0,(uint32_t)location.line,(uint32_t)location.column};
     }
@@ -67,8 +91,19 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
         source_collection_construct(ctx, site, &literal, object, operands, 2 * count, ordinal, result);
 }
 
-static bool source_json_encoding_operand(SourceContext *ctx, AstNode *site, SourceValue *input) {
-    if ((xr_xir_type_is_struct(&ctx->types, input->type) || xr_xir_type_is_class(&ctx->types, input->type)) &&
-        !source_json_encode_record(ctx, site, *input, 128, input)) return false;
+static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsigned budget, SourceValue *input) {
+    if (!budget)
+        return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
+    if (xr_xir_type_is_struct(&ctx->types, input->type) &&
+        !source_json_encode_record(ctx, site, *input, budget, input)) return false;
+    if (xr_xir_type_is_array(&ctx->types, input->type) &&
+        xr_xir_array_element(&ctx->types, input->type) != XR_XIR_JSON_VALUE &&
+        !source_json_encode_array(ctx, site, *input, budget, input)) return false;
     return source_json_carrier(ctx, site, input);
+}
+
+static bool source_json_encoding_operand(SourceContext *ctx, AstNode *site, SourceValue *input) {
+    if (xr_xir_type_is_class(&ctx->types, input->type) &&
+        !source_json_encode_record(ctx, site, *input, 128, input)) return false;
+    return source_json_encode_payload(ctx, site, 128, input);
 }
