@@ -18,7 +18,9 @@ fn recordKey(key: string, level: i64, latest: ref Map<string, i64>,
     return true
 }
 
-fn restoreKeys(mark: i64, latest: ref Map<string, i64>, keys: ref Array<string>, previous: ref Array<i64>) {
+fn restoreKeys(marks: ref Array<i64>, latest: ref Map<string, i64>,
+               keys: ref Array<string>, previous: ref Array<i64>) {
+    const mark = marks.pop()!
     while (len(keys) > mark) {
         const key = keys.pop()!
         const level = previous.pop()!
@@ -69,8 +71,7 @@ fn checkDocument(text: string) -> DynamicRoot {
                 return rootIsObject ? DynamicRoot.Object : DynamicRoot.Other
             }
             if (bytes[start] == 125) {
-                const mark = marks.pop()!
-                restoreKeys(mark, ref latest, ref keys, ref previous)
+                restoreKeys(ref marks, ref latest, ref keys, ref previous)
             }
             depth--
         } else if (command >= 16) {
