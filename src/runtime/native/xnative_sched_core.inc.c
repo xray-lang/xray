@@ -239,9 +239,10 @@ struct XrtSchedCore {
     _Atomic(bool) entry_kick, entry_sleeping, entry_quiet;
     /* SCHED_MONITOR_DEEP while the monitor sleeps long: a thread that
      * wants its processor back wakes it. SCHED_MONITOR_CALLS while its
-     * latest sample saw a call in flight: only then may a long call hold
-     * queued work up, and only then does a producer that finds every
-     * processor busy wake it. SCHED_MONITOR_PARKED, with DEEP, while it
+     * latest sample saw a call in flight or an eager call opened after it:
+     * only then may a call hold queued work up, and only then does a
+     * producer that finds every processor busy wake it.
+     * SCHED_MONITOR_PARKED, with DEEP, while it
      * sleeps without a timeout because no running thread holds a
      * processor: the first runner to leave idle or take a processor wakes
      * it, and nothing else does. */
