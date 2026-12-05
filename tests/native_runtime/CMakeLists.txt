@@ -426,6 +426,11 @@ else()
 endif()
 add_test(NAME native_sched_tasks COMMAND test_native_sched_tasks)
 set_tests_properties(native_sched_tasks PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+# The thread limit scaled down to 64, growing by 64 up to 256: one call past
+# the first limit stalls until the limit grows, without thousands of threads.
+add_test(NAME native_sched_blocking_scaled COMMAND test_native_sched_tasks --blocking-scaled-growth)
+set_tests_properties(native_sched_blocking_scaled PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency"
+    PASS_REGULAR_EXPRESSION "^scaled blocking growth: 65 blocked calls, 66 concurrent executor threads\n$")
 add_test(NAME native_sched_task_exit COMMAND "${XRAY_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_sched_task_exit.py"
     "$<TARGET_FILE:test_native_sched_tasks>")
 set_tests_properties(native_sched_task_exit PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
