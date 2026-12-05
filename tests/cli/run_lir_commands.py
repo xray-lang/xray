@@ -337,7 +337,7 @@ def main() -> None:
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
         json_cases = [(original, original.with_suffix(".xr.expected"))]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection"):
+                     "public_inspection", "partial_global", "comptime_inspection", "class_field"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -365,6 +365,7 @@ def main() -> None:
             (json_fixtures / "partial_string.xr",
              b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
             (json_fixtures / "checked_optional_layers.xr", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
+            (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

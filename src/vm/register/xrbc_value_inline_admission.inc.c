@@ -23,6 +23,7 @@ static bool rbc_value_inline_operand(const XrRbcModule *module,const XrRbcValueC
 }
 static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValueImageType *type) {
     return xrt_class_scalar_field_supported(type->kind) ||
+        (type->kind == XRT_VALUE_SUM && xrt_value_image_json_scalar_shape(image, (uint32_t)(type - image->types))) ||
         (type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) && !type->field_count &&
             !type->sum_tag && type->sum_payload == type->sum_tag_size &&
             xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment)) ||
