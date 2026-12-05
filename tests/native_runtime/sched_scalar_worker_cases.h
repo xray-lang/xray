@@ -93,7 +93,7 @@ static void scalar_scope_handoff(void *unused) {
     CHECK(xrt_sched_release(scheduler, cancelled) == XRT_MANAGED_OK);
     /* The last member's runner resolves the join before its own run ends. */
     CHECK(xrt_sched_drain(scheduler) == XRT_MANAGED_OK);
-    CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
+    CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !scheduler->scopes);
 }
 
 static atomic_bool scalar_started, scalar_continue, scalar_returned;
@@ -230,7 +230,7 @@ static void scalar_owned_rollback(void *unused) {
     XrtTaskHandle task=0;
     xrt_billing_owner_fail_after(s->billing,0);
     CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,NULL,0,NULL,&task)==XRT_MANAGED_OOM);
-    CHECK(!task && !s->frames && !xrt_sched_live(s) && !s->first && retired_activations==1);
+    CHECK(!task && !xrt_sched_frames_held(s) && !xrt_sched_live(s) && !s->first && retired_activations==1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskHandle pending=0;
     /* No runner claims the pending task before its cancellation. */
@@ -247,5 +247,5 @@ static void scalar_owned_rollback(void *unused) {
     CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK && xrt_sched_release(s,task)==XRT_MANAGED_OK);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK);
-    CHECK(!s->frames && !xrt_sched_live(s) && retired_activations==3);
+    CHECK(!xrt_sched_frames_held(s) && !xrt_sched_live(s) && retired_activations==3);
 }

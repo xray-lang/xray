@@ -195,6 +195,7 @@ static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
     static char issuer_storage;
     XrtTaskHandle issuer = (XrtTaskHandle)(void *)&issuer_storage;
     const XrtBillingStats before=xrt_billing_owner_stats(scheduler->billing);
+    const size_t cached=xrt_sched_meta_held(scheduler);
     XrtSleepWait token={0};
     XrtSleepFailure saved={0};
     XrtTaskResult result={0};
@@ -238,11 +239,12 @@ static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
     CHECK(result.kind==XRT_TASK_VALUE && result.value==42);
     OK(xrt_sched_release(scheduler,probe.task));
     const XrtBillingStats after=xrt_billing_owner_stats(scheduler->billing);
-    CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
+    CHECK(after.bytes-xrt_sched_meta_held(scheduler)==before.bytes-cached && after.blocks==before.blocks);
 }
 
 static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
+    size_t cached = xrt_sched_meta_held(scheduler);
     size_t live = xrt_sched_live(scheduler);
     XrtSleepWait token = {0};
     XrtSleepFailure saved = {0};
@@ -251,7 +253,10 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     xrt_native_sleep_park_begin(2, &token, 1);
     XrtBillingStats armed = xrt_billing_owner_stats(scheduler->billing);
     CHECK(token.ready == XRT_TASK_PARKED && xrt_sched_live(scheduler) == live);
-    CHECK(armed.allocations == before.allocations + 1 && armed.blocks == before.blocks + 1);
+    /* One sleep record, charged exactly or from a processor's metadata
+     * cache and billing credit. */
+    size_t charged = armed.bytes - xrt_sched_meta_held(scheduler) - (before.bytes - cached);
+    CHECK(charged > 0 && charged <= 256 && armed.blocks - before.blocks <= 1);
     OK(xrt_sched_await(scheduler, token.ready, &result));
     xrt_native_sleep_finish(&token, 1);
     CHECK(!token.ready && clock->now == start + 2 * MS);
@@ -272,7 +277,8 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     xrt_native_sleep_finish(&token, 1);
     CHECK(clock->now == start + 4 * MS);
     XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
-    CHECK(xrt_sched_live(scheduler) == live && after.bytes == before.bytes && after.blocks == before.blocks);
+    CHECK(xrt_sched_live(scheduler) == live && after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
+            after.blocks == before.blocks);
 }
 
 static void sleep_contract(void *context) {
@@ -291,6 +297,7 @@ static void sleep_contract(void *context) {
     CHECK(!token.ready && !xrt_sched_live(scheduler) && clock->now == start + 8 * MS);
 
     XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
+    size_t cached = xrt_sched_meta_held(scheduler);
     bool succeeded = false;
     for (size_t n = 0; n < 8 && !succeeded; ++n) {
         XrtExecutionFailure failure = {0};
@@ -306,7 +313,8 @@ static void sleep_contract(void *context) {
         xrt_execution_failure_drop(&failure);
         XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
         CHECK(!xrt_sched_live(scheduler) && !token.ready && !xrt_sched_timer_pending(scheduler));
-        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+        CHECK(after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
+            after.blocks == before.blocks);
     }
     CHECK(succeeded);
     guarded_sleep_outcomes(clock,scheduler);
@@ -479,7 +487,7 @@ static void timeout_contract(void *context) {
     xrt_billing_owner_fail_after(s->billing,0);
     CHECK(!xrt_execution_task_guard(timeout_start_fails,frame,&failed_start));
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(fresh_dropped && !s->frames && failed_start.kind == XRT_FAILURE_VALUE &&
+    CHECK(fresh_dropped && !xrt_sched_frames_held(s) && failed_start.kind == XRT_FAILURE_VALUE &&
         failed_start.detail.value.status == XR_XIR_VALUE_OOM && failed_start.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failed_start);
     OK(xrt_sched_await(s,task,&result));

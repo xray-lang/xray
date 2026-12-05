@@ -106,23 +106,75 @@ XRAY_API XrtBillingStats xrt_billing_owner_stats(const XrtBillingOwner *owner) {
         atomic_load(&owner->allocations), atomic_load(&owner->fail_after), atomic_load(&owner->closed)};
 }
 
+/* Held bytes grow only by compare-and-swap against the limit: credit is
+ * taken without the lock. */
+static XrtManagedStatus billing_charge(XrtBillingOwner *owner, size_t bytes) {
+    size_t held = atomic_load(&owner->bytes);
+    do {
+        if (held > owner->limit || bytes > owner->limit - held) return XRT_MANAGED_LIMIT;
+    } while (!atomic_compare_exchange_weak(&owner->bytes, &held, held + bytes));
+    return XRT_MANAGED_OK;
+}
 /* Only the reservation holds the index lock. Provider calls can reenter binding
  * or release independently owned metadata; in-flight reservations stay charged. */
 static XrtManagedStatus billing_reserve(XrtBillingOwner *owner, size_t bytes) {
     billing_lock(owner);
-    size_t held = atomic_load(&owner->bytes), budget = atomic_load(&owner->fail_after);
+    size_t budget = atomic_load(&owner->fail_after);
     XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
-        bytes > owner->limit - held || atomic_load(&owner->blocks) == SIZE_MAX ||
+        atomic_load(&owner->blocks) == SIZE_MAX ||
         atomic_load(&owner->allocations) == SIZE_MAX ? XRT_MANAGED_LIMIT :
-        !budget ? XRT_MANAGED_OOM : XRT_MANAGED_OK;
+        !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
     if (status == XRT_MANAGED_OK) {
-        atomic_fetch_add(&owner->bytes, bytes);
         atomic_fetch_add(&owner->blocks, 1);
         atomic_fetch_add(&owner->allocations, 1);
         if (budget != SIZE_MAX) atomic_store(&owner->fail_after, budget - 1);
     }
     billing_unlock(owner);
     return status;
+}
+/* Credit is held bytes that no block uses yet: a caller that allocates often
+ * takes it in batches and then allocates from the provider without the
+ * owner's counters. It counts as bytes, never as blocks. While an injected
+ * failure is armed every take is exact and spends one allocation of the
+ * budget, as an allocation would; a batch is taken only with room for
+ * many more, so a nearly full owner still fails where its blocks would. */
+XR_FUNC bool xrt_billing_credit_batched(const XrtBillingOwner *owner) {
+    return atomic_load_explicit(&owner->fail_after, memory_order_relaxed) == SIZE_MAX;
+}
+XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *owner, size_t bytes, size_t batch, size_t *taken) {
+    if (!owner || !bytes || !taken) return XRT_MANAGED_ARGUMENT;
+    if (batch > bytes && xrt_billing_credit_batched(owner)) {
+        size_t held = atomic_load_explicit(&owner->bytes, memory_order_relaxed);
+        while (!atomic_load_explicit(&owner->closed, memory_order_acquire) && held <= owner->limit &&
+            (owner->limit - held) / 64u >= batch) {
+            if (atomic_compare_exchange_weak_explicit(&owner->bytes, &held, held + batch, memory_order_relaxed,
+                    memory_order_relaxed)) {
+                *taken = batch;
+                return XRT_MANAGED_OK;
+            }
+        }
+    }
+    billing_lock(owner);
+    size_t budget = atomic_load(&owner->fail_after);
+    XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
+        !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
+    if (status == XRT_MANAGED_OK) {
+        if (budget != SIZE_MAX) atomic_store(&owner->fail_after, budget - 1);
+        *taken = bytes;
+    }
+    billing_unlock(owner);
+    return status;
+}
+XR_FUNC void xrt_billing_credit_return(XrtBillingOwner *owner, size_t bytes) {
+    if (!bytes) return;
+    size_t held = atomic_fetch_sub_explicit(&owner->bytes, bytes, memory_order_relaxed);
+    XR_CHECK(held >= bytes + sizeof(*owner), "credit returns to the owner that granted it");
+}
+XR_FUNC void *xrt_billing_block_allocate(XrtBillingOwner *owner, size_t bytes) {
+    return owner->allocator.allocate(owner->allocator.context, bytes);
+}
+XR_FUNC void xrt_billing_block_free(XrtBillingOwner *owner, void *block, size_t bytes) {
+    owner->allocator.deallocate(owner->allocator.context, block, bytes);
 }
 static void billing_refund(XrtBillingOwner *owner, size_t bytes) {
     size_t blocks = atomic_fetch_sub(&owner->blocks, 1);

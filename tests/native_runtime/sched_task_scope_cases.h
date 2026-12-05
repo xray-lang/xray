@@ -135,7 +135,7 @@ static void scope_finish_probe(void *context) {
 /* Deny all further allocations after the first accepted child. Both a
  * synchronous failure (no children) and a parked drain retain the same OOM. */
 static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
-    CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
+    CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !scheduler->scopes);
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
     const int64_t argument = 12;
     unsigned started = runs;
@@ -161,7 +161,7 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     CHECK(caught.kind == XRT_FAILURE_VALUE && caught.detail.value.source_id == 1 &&
         caught.detail.value.status == XR_XIR_VALUE_OOM);
     xrt_execution_failure_drop(&caught);
-    CHECK(runs == started && !xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
+    CHECK(runs == started && !xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !scheduler->scopes);
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }
 
@@ -179,7 +179,7 @@ static void scope_open_oom(XrtScheduler *scheduler) {
         CHECK(!xrt_execution_task_guard(scope_open_probe,NULL,&failure));
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
         xrt_execution_failure_drop(&failure);
-        CHECK(!xrt_sched_live(scheduler) && !scheduler->frames && !scheduler->scopes);
+        CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !scheduler->scopes);
     }
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }

@@ -40,7 +40,7 @@ XR_DATADEF XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
-        XrtScheduler *owner;
+        XrtFrameList *list;
         size_t size;
     } info;
     XrMaxAlignment alignment;
@@ -969,12 +969,11 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
         fault=XRT_MANAGED_ARGUMENT;
-    if (previous_drop || t->start.drop_context) {
-        xrt_sched_lock(s);
-        drop_start_context(&t->start);
-        if (previous_drop) previous_drop(previous_frame);
-        xrt_sched_unlock(s);
-    }
+    /* Each drop takes whatever lock its frame needs: a start context and a
+     * call chain own what they release, and a timeout's shared count is
+     * under the scheduler lock. */
+    drop_start_context(&t->start);
+    if (previous_drop) previous_drop(previous_frame);
     if (previous_dependency) xrt_sched_unpin(s,previous_dependency);
     if (fault!=XRT_MANAGED_OK) {}
     else if (ready) sched_ready(s,t);
@@ -1190,30 +1189,36 @@ XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *s) {
 XRAY_API void xrt_native_task_frame_free(void *frame) {
     if (!frame) return;
     XrtTaskFrame *record=(XrtTaskFrame *)frame-1;
-    XrtScheduler *owner=record->info.owner;
-    xrt_sched_lock(owner);
+    XrtFrameList *list=record->info.list;
+    XrtScheduler *owner=list->owner;
+    spin_lock(&list->locked);
     if (record->info.previous) record->info.previous->info.next=record->info.next;
-    else owner->frames=record->info.next;
+    else list->first=record->info.next;
     if (record->info.next) record->info.next->info.previous=record->info.previous;
-    xrt_sched_unlock(owner);
-    xrt_managed_metadata_free(owner->billing,record,record->info.size);
+    spin_unlock(&list->locked);
+    xrt_sched_meta_free(owner,record,record->info.size);
 }
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, void **empty) {
     if (!s || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=prepare(s);
     if (status==XRT_MANAGED_OK && (!size || size>SIZE_MAX-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
     void *block=NULL;
-    if (status==XRT_MANAGED_OK) status=xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskFrame)+size,&block);
+    if (status==XRT_MANAGED_OK) status=xrt_sched_meta_allocate(s,sizeof(XrtTaskFrame)+size,&block);
     if (status!=XRT_MANAGED_OK) return status;
     XrtTaskFrame *frame=block;
     memset(frame+1,0,size);
-    xrt_sched_lock(s);
-    *frame=(XrtTaskFrame){.info={.owner=s,.next=s->frames,.size=sizeof(XrtTaskFrame)+size}};
-    if (s->frames) s->frames->info.previous=frame;
-    s->frames=frame;
-    xrt_sched_unlock(s);
+    XrtProc *p=record_proc(s);
+    XrtFrameList *list=p ? &p->frames : &s->frames;
+    spin_lock(&list->locked);
+    *frame=(XrtTaskFrame){.info={.list=list,.next=list->first,.size=sizeof(XrtTaskFrame)+size}};
+    if (list->first) list->first->info.previous=frame;
+    list->first=frame;
+    spin_unlock(&list->locked);
     *empty = frame + 1;
     return XRT_MANAGED_OK;
+}
+XR_FUNC size_t xrt_sched_frame_bytes(const void *frame) {
+    return frame ? ((const XrtTaskFrame *)frame - 1)->info.size : 0;
 }
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty) {
     return xrt_sched_frame_allocate(xrt_execution_tasks(), size, empty);
@@ -1261,7 +1266,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     scope_dispose_all(s);
     xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
-    while (s->frames) xrt_native_task_frame_free(s->frames+1);
+    frames_free_all(s);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_dispose(s);
 #endif

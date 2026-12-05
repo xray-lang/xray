@@ -26,6 +26,15 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
     bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
+/* Billing credit: held bytes taken ahead of the blocks that use them. A
+ * batch is granted only while no injected failure is armed and the owner
+ * has room for many; otherwise exactly bytes. Blocks allocated from credit
+ * go to and from the provider without the owner's counters. */
+XR_FUNC bool xrt_billing_credit_batched(const XrtBillingOwner *);
+XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *, size_t bytes, size_t batch, size_t *taken);
+XR_FUNC void xrt_billing_credit_return(XrtBillingOwner *, size_t bytes);
+XR_FUNC void *xrt_billing_block_allocate(XrtBillingOwner *, size_t bytes);
+XR_FUNC void xrt_billing_block_free(XrtBillingOwner *, void *, size_t bytes);
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);

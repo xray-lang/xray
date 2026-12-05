@@ -73,7 +73,7 @@ static void basic(void *context) {
     CHECK(xrt_native_task_await(first,1).value==42 && runs==2);
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(xrt_sched_live(s)==0 && !xrt_sched_suspensions(s) && !s->frames);
+    CHECK(xrt_sched_live(s)==0 && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
     XrtTaskHandle failed=xrt_native_task_spawn(error,NULL,0,1,NULL,0);
     for (unsigned i=0;i<2;++i) {
         r=xrt_native_task_await(failed,1);
@@ -84,12 +84,12 @@ static void basic(void *context) {
     XrtTaskHandle root=xrt_native_task_spawn_step(chain,&depth,1,1,NULL,0);
     r=xrt_native_task_await(root,1);
     CHECK(r.kind==XRT_TASK_VALUE && r.value==depth+17 && drops==(unsigned)depth);
-    CHECK(xrt_sched_suspensions(s)==(uint64_t)depth && !s->frames);
+    CHECK(xrt_sched_suspensions(s)==(uint64_t)depth && !xrt_sched_frames_held(s));
     CHECK(xrt_native_task_await(root,1).value==depth+17 && xrt_sched_suspensions(s)==(uint64_t)depth);
     xrt_native_task_release(root,1);
     depth=5;
     CHECK(xrt_native_task_drive_step(chain(&depth,1),1).value==22);
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     /* A queued task keeps running when its last external owner goes away. */
     XrtTaskHandle detached=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     xrt_native_task_release(detached,1);
@@ -135,7 +135,7 @@ static void fanout(void *context) {
     shared.child=xrt_native_task_spawn(scalar,&value,1,1,NULL,0);
     CHECK(xrt_native_task_await(b,1).value==29);
     CHECK(xrt_native_task_await(a,1).value==29 && shared.visits==2);
-    CHECK(xrt_sched_suspensions(s)==2 && !s->frames);
+    CHECK(xrt_sched_suspensions(s)==2 && !xrt_sched_frames_held(s));
     xrt_native_task_release(a,1);
     xrt_native_task_release(b,1);
     xrt_native_task_release(shared.child,1);
@@ -180,7 +180,7 @@ static void promise_fanout(void *context) {
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
     xrt_native_task_release(signal,1);
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     /* Reuse charges the same budget as a fresh event. A released handle is
      * dead even when a new record occupies the same allocation. */
     XrtBillingStats idle = xrt_billing_owner_stats(s->billing);
@@ -538,7 +538,7 @@ static void ordinary_worker_resume(void *unused) {
     xrt_native_task_release(id,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     CHECK(xrt_managed_frame_leave(probe.root,entry) == XRT_MANAGED_OK);
 }
 
@@ -586,7 +586,7 @@ static void ordinary_frame_root_failure(void *context) {
     xrt_native_task_release(task,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     CHECK(xrt_managed_frame_leave(probe.entry,frame) == XRT_MANAGED_OK);
 }
 

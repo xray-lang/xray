@@ -81,7 +81,7 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     *token = (XrtSleepWait){0};
     if (!operation->locked) {
         sleep_cancel_wait(operation);
-        xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+        xrt_sched_meta_free(scheduler, operation, sizeof(*operation));
         return;
     }
     xrt_sched_lock(scheduler);
@@ -90,7 +90,7 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
         xrt_sched_close_wait(scheduler,operation->ready);
         (void)xrt_sched_release(scheduler,operation->ready);
     }
-    xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+    xrt_sched_meta_free(scheduler, operation, sizeof(*operation));
     xrt_sched_unlock(scheduler);
 }
 
@@ -116,14 +116,14 @@ XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
 static void sleep_task_begin(XrtScheduler *scheduler, int64_t ms, XrtSleepWait *empty, uint32_t source) {
     XR_DCHECK(scheduler->billing, "a running task's scheduler has its billing owner");
     void *storage = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(XrtSleepOperation), &storage);
+    XrtManagedStatus status = xrt_sched_meta_allocate(scheduler, sizeof(XrtSleepOperation), &storage);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     XrtSleepOperation *operation = storage;
     *operation = (XrtSleepOperation){.scheduler=scheduler, .ready=XRT_TASK_PARKED};
     atomic_init(&operation->delivered, false);
     status = xrt_sched_park_arm(scheduler, sleep_revoke, operation, &operation->park);
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+        xrt_sched_meta_free(scheduler, operation, sizeof(*operation));
         xrt_native_managed_failure(status, source);
     }
     *empty = (XrtSleepWait){.operation=operation, .ready=XRT_TASK_PARKED};
@@ -154,7 +154,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     else if (!scheduler->billing) status = xrt_native_values_prepare(scheduler->values, &scheduler->billing);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     void *storage = NULL;
-    status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(XrtSleepOperation), &storage);
+    status = xrt_sched_meta_allocate(scheduler, sizeof(XrtSleepOperation), &storage);
     if (status != XRT_MANAGED_OK) {
         if (!direct) (void)xrt_sched_unwind_release(scheduler, ready);
         xrt_native_managed_failure(status, source);
@@ -165,7 +165,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     if (direct) {
         status = xrt_sched_park(scheduler, sleep_revoke, operation, &operation->park);
         if (status != XRT_MANAGED_OK) {
-            xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+            xrt_sched_meta_free(scheduler, operation, sizeof(*operation));
             xrt_native_managed_failure(status, source);
         }
     }

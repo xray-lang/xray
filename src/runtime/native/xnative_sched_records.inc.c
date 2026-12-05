@@ -165,3 +165,140 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
         live -= atomic_load_explicit(&m->procs[at].record_count, memory_order_relaxed);
     return live;
 }
+
+/* Single-threaded, before the processors go: the scheduler's own list
+ * takes their frames. */
+static void frames_adopt(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    for (unsigned at = 0; at < m->proc_count; ++at) {
+        XrtFrameList *list = &m->procs[at].frames;
+        while (list->first) {
+            XrtTaskFrame *frame = list->first;
+            list->first = frame->info.next;
+            frame->info.list = &s->frames;
+            frame->info.previous = NULL;
+            frame->info.next = s->frames.first;
+            if (s->frames.first) s->frames.first->info.previous = frame;
+            s->frames.first = frame;
+        }
+    }
+}
+
+/* With no runner left: frees every frame that no task or scope released. */
+static void frames_free_all(XrtScheduler *s) {
+    frames_adopt(s);
+    while (s->frames.first) xrt_native_task_frame_free(s->frames.first + 1);
+}
+
+static bool frames_listed(XrtFrameList *list) {
+    spin_lock(&list->locked);
+    bool listed = list->first != NULL;
+    spin_unlock(&list->locked);
+    return listed;
+}
+
+XR_FUNC bool xrt_sched_frames_held(XrtScheduler *s) {
+    if (!s || !s->core) return false;
+    if (frames_listed(&s->frames)) return true;
+    for (unsigned at = 0; at < s->core->proc_count; ++at)
+        if (frames_listed(&s->core->procs[at].frames)) return true;
+    return false;
+}
+
+/* The class of a cached block, or SCHED_META_CLASSES when the size is not
+ * cached. */
+static unsigned meta_class(size_t size) {
+    if (!SCHED_META_CACHED || !size || size > (size_t)SCHED_META_CLASSES * SCHED_META_CLASS_BYTES)
+        return SCHED_META_CLASSES;
+    return (unsigned)((size - 1u) / SCHED_META_CLASS_BYTES);
+}
+
+/* A block of a cached class: from the processor's cache, else from the
+ * provider against the processor's billing credit. A thread holding no
+ * processor, or any thread while an injected failure is armed, charges
+ * each block exactly. */
+XR_FUNC XrtManagedStatus xrt_sched_meta_allocate(XrtScheduler *s, size_t size, void **empty) {
+    unsigned c = meta_class(size);
+    if (c == SCHED_META_CLASSES) return xrt_managed_metadata_allocate(s->billing, size, empty);
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
+    XrtProc *p = s->core && xrt_billing_credit_batched(s->billing) ? record_proc(s) : NULL;
+    if (p && p->meta[c]) {
+        void *block = p->meta[c];
+        p->meta[c] = *(void **)block;
+        --p->meta_count[c];
+        *empty = block;
+        return XRT_MANAGED_OK;
+    }
+    if (p && p->credit >= bytes) p->credit -= bytes;
+    else {
+        size_t taken = 0;
+        XrtManagedStatus status = xrt_billing_credit_take(s->billing, bytes, p ? SCHED_META_CREDIT : bytes, &taken);
+        if (status != XRT_MANAGED_OK) return status;
+        if (p) p->credit += taken - bytes;
+    }
+    void *block = xrt_billing_block_allocate(s->billing, bytes);
+    if (!block) {
+        if (p) p->credit += bytes;
+        else xrt_billing_credit_return(s->billing, bytes);
+        return XRT_MANAGED_OOM;
+    }
+    *empty = block;
+    return XRT_MANAGED_OK;
+}
+
+/* Back to the processor's cache, or to the provider with its bytes kept
+ * as credit up to a bound. While an injected failure is armed nothing is
+ * kept, so each allocation is charged again. */
+XR_FUNC void xrt_sched_meta_free(XrtScheduler *s, void *block, size_t size) {
+    unsigned c = meta_class(size);
+    if (c == SCHED_META_CLASSES) {
+        xrt_managed_metadata_free(s->billing, block, size);
+        return;
+    }
+    size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
+    XrtProc *p = s->core && xrt_billing_credit_batched(s->billing) ? record_proc(s) : NULL;
+    if (p && p->meta_count[c] < SCHED_META_CACHE_LIMIT) {
+        *(void **)block = p->meta[c];
+        p->meta[c] = block;
+        ++p->meta_count[c];
+        return;
+    }
+    xrt_billing_block_free(s->billing, block, bytes);
+    if (p && p->credit < SCHED_META_CREDIT) p->credit += bytes;
+    else xrt_billing_credit_return(s->billing, bytes);
+}
+
+/* Single-threaded, before the processors go: cached blocks go back to the
+ * billing owner. */
+static void meta_drain(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    for (unsigned at = 0; at < m->proc_count; ++at) {
+        XrtProc *p = &m->procs[at];
+        for (unsigned c = 0; c < SCHED_META_CLASSES; ++c) {
+            size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
+            while (p->meta[c]) {
+                void *block = p->meta[c];
+                p->meta[c] = *(void **)block;
+                xrt_billing_block_free(s->billing, block, bytes);
+                xrt_billing_credit_return(s->billing, bytes);
+            }
+            p->meta_count[c] = 0;
+        }
+        xrt_billing_credit_return(s->billing, p->credit);
+        p->credit = 0;
+    }
+}
+
+XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *s) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    if (!m) return 0;
+    size_t held = 0;
+    for (unsigned at = 0; at < m->proc_count; ++at) {
+        const XrtProc *p = &m->procs[at];
+        held += p->credit;
+        for (unsigned c = 0; c < SCHED_META_CLASSES; ++c)
+            held += (size_t)p->meta_count[c] * ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
+    }
+    return held;
+}

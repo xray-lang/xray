@@ -83,7 +83,7 @@ static void direct_calls(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(xrt_sched_live(s) == 1 && !resumes && !released);
     CHECK(xrt_native_task_drive_step(step, 1).value == 18 + (int64_t)depth);
-    CHECK(resumes == depth && released == depth && xrt_sched_suspensions(s) == 1 && !s->frames && !xrt_sched_live(s));
+    CHECK(resumes == depth && released == depth && xrt_sched_suspensions(s) == 1 && !xrt_sched_frames_held(s) && !xrt_sched_live(s));
     for (unsigned pass = 0; pass < 2; ++pass) {
         NestedCalls calls = {.throws=pass != 0};
         XrtTaskHandle task = 0;
@@ -99,12 +99,12 @@ static void direct_calls(void *context) {
             CHECK(calls.resumes == 3 && calls.released == 3);
         }
         xrt_native_task_release(task, 1);
-        CHECK(!s->frames && !xrt_sched_live(s));
+        CHECK(!xrt_sched_frames_held(s) && !xrt_sched_live(s));
     }
     resumes = released = 0;
     step = save_call(wait_leaf(cancelled), handle_cancelled, 0, &resumes, &released);
     CHECK(xrt_native_task_drive_step(step, 1).value == 92);
-    CHECK(resumes == 1 && released == 1 && !s->frames && !xrt_sched_live(s));
+    CHECK(resumes == 1 && released == 1 && !xrt_sched_frames_held(s) && !xrt_sched_live(s));
     for (unsigned pass = 0; pass < 2; ++pass) {
         resumes = released = 0;
         step = wait_leaf(leaf_value);
@@ -114,7 +114,7 @@ static void direct_calls(void *context) {
         CHECK(!xrt_execution_task_guard(exhaust_spill, &denied, &failure));
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1);
         xrt_execution_failure_drop(&failure);
-        CHECK(!resumes && released == pass && !s->frames);
+        CHECK(!resumes && released == pass && !xrt_sched_frames_held(s));
     }
     /* If control never returns to these activations, dispose every captured
      * owner once, without executing the normal post-call continuation. */
@@ -123,7 +123,7 @@ static void direct_calls(void *context) {
     for (unsigned i = 0; i < 20; ++i)
         step = save_call(step, return_through_caller, i, &resumes, &released);
     step.drop_frame(step.frame);
-    CHECK(!resumes && released == 20 && !s->frames);
+    CHECK(!resumes && released == 20 && !xrt_sched_frames_held(s));
 }
 
 /* A private registration and a cancellation that claims it after its event
@@ -194,7 +194,7 @@ static void park_cancel_after_completion(void *context) {
         xrt_native_task_release(probe.controller, 1);
         xrt_native_task_release(probe.task, 1);
     }
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 }
 
 /* A task parked on a dependency races its cancellation against the
@@ -267,5 +267,5 @@ static void dependency_cancel_races(void *context) {
         xrt_native_task_release(probe.task, 1);
         xrt_native_task_release(probe.promise, 1);
     }
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 }

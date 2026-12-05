@@ -71,7 +71,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     xrt_native_task_release(publisher,1);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(!xrt_sched_live(s) && !s->frames);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     CHECK(xrt_managed_frame_leave(entry,frame) == XRT_MANAGED_OK);
 }
 
