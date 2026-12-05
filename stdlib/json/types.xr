@@ -18,3 +18,9 @@ export enum UnknownFields {
 export enum EncodeError {
     NonFiniteNumber
 }
+
+// Typed fields and the preserved unknown top-level entries of one document.
+export struct WithRest<T> {
+    value: T
+    rest: JSON.Object
+}
