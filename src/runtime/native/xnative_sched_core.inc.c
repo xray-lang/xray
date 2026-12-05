@@ -123,8 +123,9 @@ typedef struct XrtProc {
      * only the holder takes and returns them. */
     void *meta[SCHED_META_CLASSES];
     uint8_t meta_count[SCHED_META_CLASSES];
-    /* Billing credit for new blocks, charged to the owner already. */
-    size_t credit;
+    /* Billing on this processor: credit for new blocks, charged to the
+     * owner already, and the counts and references not yet added to it. */
+    XrtBillingLedger ledger;
     uint8_t proc_end[XRT_LINE_BYTES];
     /* Frames made while a thread held this processor; another thread
      * that frees one takes the guard, so the list has a line of its own. */
@@ -140,6 +141,9 @@ typedef struct XrtRunner {
      * gives away the processor of a call it retakes; the runner drops its
      * stale pointer when the call returns. */
     XrtProc *proc;
+    /* The ledger of proc while this thread runs with it outside a foreign
+     * call, else none; the thread's billing source names this field. */
+    XrtBillingLedger *ledger;
     _Atomic(uint32_t) calls;
     /* The foreign call in flight on this thread, for the exhaustion report. */
     const char *_Atomic call_operation;

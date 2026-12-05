@@ -63,7 +63,7 @@ static bool main_callback_acquire(XrtScheduler *s) {
     bool detached = host && !m->entry.proc;
     if (detached) {
         XR_CHECK(!host->detaching && !host->draining, "the owner enters from its installed host loop");
-        runner_self = &m->entry;
+        runner_self_set(&m->entry);
         (void)sched_reclaim_proc(s, &m->entry);
         host->draining = true;
     }

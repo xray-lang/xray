@@ -39,6 +39,7 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed);
         XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
         atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
+        runner_ledger_sync(self);
         return;
     }
     call->eager = true;
@@ -73,6 +74,7 @@ XR_FUNC void xrt_blocking_leave(void *context) {
         }
         xrt_core_unlock(m);
     }
+    if (self) runner_ledger_sync(self);
     call->core = NULL;
     call->runner = NULL;
     call->eager = false;

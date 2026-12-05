@@ -65,6 +65,28 @@ static bool metadata_last(_Atomic(int32_t) *references) {
     XR_CHECK(release != XR_SIGNED_RC_INVALID, "metadata reference count underflow");
     return release == XR_SIGNED_RC_LAST;
 }
+/* A ledger takes credit in batches and keeps at most two; a block of a
+ * batch or more is charged exactly. Descriptor and owner references are
+ * taken ahead in batches as well. */
+enum { LEDGER_BATCH = 16384, LEDGER_KEEP = 2 * LEDGER_BATCH, STOCK_BATCH = 64, STOCK_KEEP = 2 * STOCK_BATCH };
+static XR_THREAD_LOCAL XrtBillingLedger **ledger_source;
+XR_FUNCDEF XrtBillingLedger **xrt_billing_ledger_source(XrtBillingLedger **source) {
+    XrtBillingLedger **previous = ledger_source;
+    ledger_source = source;
+    return previous;
+}
+/* The ledger through which this thread bills owner, if any. An execution
+ * makes its owner on first use, before any other runner can bill it, so the
+ * home slot is stable by the time a holder reads it. */
+static XrtBillingLedger *ledger_for(const XrtBillingOwner *owner) {
+    XrtBillingLedger **source = ledger_source;
+    XrtBillingLedger *ledger = source ? *source : NULL;
+    if (!ledger || !owner) return NULL;
+    if (XR_LIKELY(ledger->owner == owner)) return ledger;
+    if (ledger->owner || !ledger->home || *ledger->home != owner) return NULL;
+    ledger->owner = *ledger->home;
+    return ledger;
+}
 static void *default_allocate(void *context, size_t bytes) { (void)context; return xr_malloc(bytes); }
 static void default_deallocate(void *context, void *memory, size_t bytes) {
     (void)context; (void)bytes; xr_free(memory);
@@ -113,7 +135,11 @@ XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *owner, size_t count)
     atomic_store_explicit(&owner->fail_after, count, memory_order_relaxed);
     billing_unlock(owner);
 }
-XRAY_API XrtBillingStats xrt_billing_owner_stats(const XrtBillingOwner *owner) {
+/* The caller's own ledger settles first, so counts are exact for work
+ * done on this thread; other runners' ledgers settle when they retire. */
+XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
+    XrtBillingLedger *ledger = ledger_for(owner);
+    if (ledger) xrt_billing_ledger_settle(ledger);
     return (XrtBillingStats){atomic_load(&owner->bytes), atomic_load(&owner->blocks),
         atomic_load(&owner->allocations), atomic_load(&owner->fail_after), atomic_load(&owner->closed)};
 }
@@ -129,22 +155,27 @@ static XrtManagedStatus billing_charge(XrtBillingOwner *owner, size_t bytes) {
 }
 /* Without an armed failure budget a reservation only updates counters; an
  * armed budget takes the lock so that each allocation spends exactly one.
+ * Live blocks never outnumber allocations, so the allocation count alone
+ * guards both: the owner's block count adds up with the ledgers' deltas and
+ * may wrap until they settle.
  * Only the reservation holds the index lock. Provider calls can reenter binding
  * or release independently owned metadata; in-flight reservations stay charged. */
+static XrtManagedStatus ledger_reserve(XrtBillingLedger *ledger, size_t bytes);
 static XrtManagedStatus billing_reserve(XrtBillingOwner *owner, size_t bytes) {
     if (XR_LIKELY(atomic_load_explicit(&owner->fail_after, memory_order_relaxed) == SIZE_MAX)) {
         if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
+        XrtBillingLedger *ledger = bytes < LEDGER_BATCH ? ledger_for(owner) : NULL;
+        if (XR_LIKELY(ledger != NULL)) return ledger_reserve(ledger, bytes);
         XrtManagedStatus status = billing_charge(owner, bytes);
         if (status != XRT_MANAGED_OK) return status;
-        size_t blocks = atomic_fetch_add_explicit(&owner->blocks, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&owner->blocks, 1, memory_order_relaxed);
         size_t allocations = atomic_fetch_add_explicit(&owner->allocations, 1, memory_order_relaxed);
-        XR_CHECK(blocks < SIZE_MAX - 1 && allocations < SIZE_MAX - 1, "billing counts stay representable");
+        XR_CHECK(allocations < SIZE_MAX - 1, "billing counts stay representable");
         return XRT_MANAGED_OK;
     }
     billing_lock(owner);
     size_t budget = atomic_load(&owner->fail_after);
     XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
-        atomic_load(&owner->blocks) == SIZE_MAX ||
         atomic_load(&owner->allocations) == SIZE_MAX ? XRT_MANAGED_LIMIT :
         !budget ? XRT_MANAGED_OOM : billing_charge(owner, bytes);
     if (status == XRT_MANAGED_OK) {
@@ -193,18 +224,61 @@ XR_FUNC void xrt_billing_credit_return(XrtBillingOwner *owner, size_t bytes) {
     size_t held = atomic_fetch_sub_explicit(&owner->bytes, bytes, memory_order_relaxed);
     XR_CHECK(held >= bytes + sizeof(*owner), "credit returns to the owner that granted it");
 }
+/* The counts go to the ledger; its credit grows in batches. */
+static XrtManagedStatus ledger_reserve(XrtBillingLedger *ledger, size_t bytes) {
+    if (ledger->credit < bytes) {
+        size_t taken = 0;
+        XrtManagedStatus status = xrt_billing_credit_take(ledger->owner, bytes, LEDGER_BATCH, &taken);
+        if (status != XRT_MANAGED_OK) return status;
+        ledger->credit += taken;
+    }
+    ledger->credit -= bytes;
+    ++ledger->blocks;
+    ++ledger->allocations;
+    return XRT_MANAGED_OK;
+}
+/* The ledger a release or a failed reservation goes back through: the
+ * same rule a reservation used, minus the closed check, which only gates
+ * new charges. An armed failure budget makes every charge exact. */
+static XrtBillingLedger *ledger_back(XrtBillingOwner *owner, size_t bytes) {
+    return bytes < LEDGER_BATCH && xrt_billing_credit_batched(owner) ? ledger_for(owner) : NULL;
+}
+static void ledger_keep(XrtBillingLedger *ledger, size_t bytes) {
+    ledger->credit += bytes;
+    if (ledger->credit > LEDGER_KEEP) {
+        size_t back = ledger->credit - LEDGER_BATCH;
+        ledger->credit = LEDGER_BATCH;
+        xrt_billing_credit_return(ledger->owner, back);
+    }
+}
 XR_FUNC void *xrt_billing_block_allocate(XrtBillingOwner *owner, size_t bytes) {
     return owner->allocator.allocate(owner->allocator.context, bytes);
 }
 XR_FUNC void xrt_billing_block_free(XrtBillingOwner *owner, void *block, size_t bytes) {
     owner->allocator.deallocate(owner->allocator.context, block, bytes);
 }
+/* Block counts are exact only once every ledger is settled: a block made
+ * through one ledger may be released through another or exactly. Held
+ * bytes include every ledger's credit, so they bound each release. */
 static void billing_refund(XrtBillingOwner *owner, size_t bytes) {
-    size_t blocks = atomic_fetch_sub(&owner->blocks, 1);
+    XrtBillingLedger *ledger = ledger_back(owner, bytes);
+    if (ledger) {
+        --ledger->blocks;
+        ledger_keep(ledger, bytes);
+        return;
+    }
+    atomic_fetch_sub_explicit(&owner->blocks, 1, memory_order_relaxed);
     size_t held = atomic_fetch_sub(&owner->bytes, bytes);
-    XR_CHECK(blocks > 1 && held >= bytes + sizeof(*owner), "every allocation refunds its original billing owner");
+    XR_CHECK(held >= bytes + sizeof(*owner), "every allocation refunds its original billing owner");
 }
 static void billing_failed_allocation(XrtBillingOwner *owner, size_t bytes) {
+    XrtBillingLedger *ledger = ledger_back(owner, bytes);
+    if (ledger) {
+        --ledger->blocks;
+        --ledger->allocations;
+        ledger->credit += bytes;
+        return;
+    }
     atomic_fetch_sub(&owner->bytes, bytes);
     atomic_fetch_sub(&owner->blocks, 1);
     atomic_fetch_sub(&owner->allocations, 1);
@@ -481,6 +555,90 @@ XRAY_API void xrt_managed_ops_drop(XrtManagedOps *ops) {
     billing_unlock(owner);
     if (last) ops_dispose(ops);
 }
+/* A ledger's stock for ops, if it has or can claim one. Claiming for a new
+ * descriptor may give back the stock of another. */
+static void stock_return(XrtLedgerStock *stock) {
+    if (stock->held > 1)
+        XR_CHECK(xr_signed_rc_release_many(&stock->ops->references, (int32_t)stock->held - 1),
+            "a ledger's descriptor stock is part of the descriptor's count");
+    XrtManagedOps *ops = stock->ops;
+    bool held = stock->held != 0;
+    *stock = (XrtLedgerStock){0};
+    if (held) xrt_managed_ops_drop(ops);
+}
+static XrtLedgerStock *ledger_stock(XrtBillingLedger *ledger, XrtManagedOps *ops, bool claim) {
+    XrtLedgerStock *empty = NULL;
+    for (unsigned at = 0; at < XRT_LEDGER_STOCKS; ++at) {
+        XrtLedgerStock *stock = &ledger->stocks[at];
+        if (stock->ops == ops) return stock;
+        if (!stock->ops && !empty) empty = stock;
+    }
+    if (!empty && claim) {
+        empty = &ledger->stocks[ledger->next_stock++ % XRT_LEDGER_STOCKS];
+        stock_return(empty);
+    }
+    if (empty) empty->ops = ops;
+    return empty;
+}
+/* An object holds its descriptor, which holds the owner. An owner kind's
+ * descriptor is the owner's own and holds nothing, so objects of a kind
+ * hold the owner. A thread with a ledger for the owner takes either
+ * reference from the ledger's stock, which it refills in batches. */
+static bool object_refs_take(XrtManagedOps *ops) {
+    XrtBillingOwner *owner = ops->billing;
+    XrtBillingLedger *ledger = ledger_for(owner);
+    if (xr_signed_rc_immortal(&ops->references)) {
+        if (!ledger) return xrt_billing_owner_retain(owner);
+        if (!ledger->owner_refs) {
+            if (!xr_signed_rc_retain_many(&owner->references, STOCK_BATCH)) return false;
+            ledger->owner_refs = STOCK_BATCH;
+        }
+        --ledger->owner_refs;
+        return true;
+    }
+    XrtLedgerStock *stock = ledger ? ledger_stock(ledger, ops, true) : NULL;
+    if (!stock) return xrt_managed_ops_retain(ops);
+    if (!stock->held) {
+        if (!xr_signed_rc_retain_many(&ops->references, STOCK_BATCH)) return false;
+        stock->held = STOCK_BATCH;
+    }
+    --stock->held;
+    return true;
+}
+static void object_refs_drop(XrtManagedOps *ops) {
+    XrtBillingOwner *owner = ops->billing;
+    XrtBillingLedger *ledger = ledger_for(owner);
+    if (xr_signed_rc_immortal(&ops->references)) {
+        if (!ledger) { xrt_billing_owner_drop(owner); return; }
+        if (ledger->owner_refs >= STOCK_KEEP) {
+            XR_CHECK(xr_signed_rc_release_many(&owner->references, STOCK_BATCH),
+                "a ledger's owner stock is part of the owner's count");
+            ledger->owner_refs -= STOCK_BATCH;
+        }
+        ++ledger->owner_refs;
+        return;
+    }
+    XrtLedgerStock *stock = ledger ? ledger_stock(ledger, ops, false) : NULL;
+    if (!stock) { xrt_managed_ops_drop(ops); return; }
+    if (stock->held >= STOCK_KEEP) {
+        XR_CHECK(xr_signed_rc_release_many(&ops->references, STOCK_BATCH),
+            "a ledger's descriptor stock is part of the descriptor's count");
+        stock->held -= STOCK_BATCH;
+    }
+    ++stock->held;
+}
+XR_FUNCDEF void xrt_billing_ledger_settle(XrtBillingLedger *ledger) {
+    XrtBillingOwner *owner = ledger->owner;
+    if (!owner) return;
+    for (unsigned at = 0; at < XRT_LEDGER_STOCKS; ++at) stock_return(&ledger->stocks[at]);
+    if (ledger->owner_refs)
+        XR_CHECK(xr_signed_rc_release_many(&owner->references, (int32_t)ledger->owner_refs),
+            "a ledger settles while its owner has another holder");
+    if (ledger->credit) xrt_billing_credit_return(owner, ledger->credit);
+    atomic_fetch_add_explicit(&owner->blocks, ledger->blocks, memory_order_relaxed);
+    atomic_fetch_add_explicit(&owner->allocations, ledger->allocations, memory_order_relaxed);
+    *ledger = (XrtBillingLedger){.owner=owner, .home=ledger->home};
+}
 XR_FUNCDEF XrtManagedStatus xrt_managed_producer_borrow(const XrtManagedHeader *owner,
     bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty) {
     return xrt_managed_ops_producer_borrow(owner ? owner->ops : NULL, retain, drop, empty);
@@ -674,8 +832,7 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
     }
     if (plan->spec.drop_payload) plan->spec.drop_payload(value, plan->spec.code.context);
     billing_free_aligned(owner, value, bytes, plan->spec.alignment);
-    xrt_managed_ops_drop(ops);
-    xrt_billing_owner_drop(owner);
+    object_refs_drop(ops);
     return parent;
 }
 static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes) {
@@ -710,12 +867,12 @@ static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool c
         clear_tail = false;
         children = spec->child_count;
     }
-    if (!xrt_managed_ops_retain(ops)) return XRT_MANAGED_REFCOUNT;
-    if (!xrt_billing_owner_retain(ops->billing)) { xrt_managed_ops_drop(ops); return XRT_MANAGED_REFCOUNT; }
+    if (!object_refs_take(ops)) return XRT_MANAGED_REFCOUNT;
     void *memory = NULL;
     XrtManagedStatus status = billing_allocate_aligned(ops->billing, bytes, spec->alignment, &memory);
     if (status != XRT_MANAGED_OK) {
-        xrt_billing_owner_drop(ops->billing); xrt_managed_ops_drop(ops); return status;
+        object_refs_drop(ops);
+        return status;
     }
     memset(memory, 0, clear_tail ? bytes : spec->fixed_size);
     XrtManagedHeader *value = memory;
@@ -796,8 +953,7 @@ XR_FUNCDEF void xrt_managed_parked_free(XrtManagedHeader *value, size_t bytes) {
         memory = ((void **)value)[-1];
     }
     owner->allocator.deallocate(owner->allocator.context, memory, physical);
-    xrt_managed_ops_drop(ops);
-    xrt_billing_owner_drop(owner);
+    object_refs_drop(ops);
 }
 XRAY_API XrtManagedStatus xrt_managed_prepare(XrtManagedOps *ops, size_t bytes, XrtManagedPending *pending) {
     return managed_prepare(ops, bytes, true, pending);

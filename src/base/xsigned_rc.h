@@ -122,6 +122,35 @@ static inline bool xr_signed_rc_release_unless_last(_Atomic(int32_t) *references
     }
 }
 
+/* Takes count references on a shared count at once, for a holder that hands
+ * them out one by one; an immortal count takes none. */
+static inline bool xr_signed_rc_retain_many(_Atomic(int32_t) *references, int32_t count) {
+    int32_t held = xr_signed_rc_read(references);
+    for (;;) {
+        if (held == XR_SIGNED_RC_IMMORTAL)
+            return true;
+        if (held >= 0 || count <= 0 || held < -INT32_MAX + count)
+            return false;
+        if (atomic_compare_exchange_weak_explicit(references, &held, held - count,
+                memory_order_relaxed, memory_order_relaxed))
+            return true;
+    }
+}
+/* Gives back count references of a shared count that keeps at least one
+ * more; the caller releases a possibly last one on its own path. */
+static inline bool xr_signed_rc_release_many(_Atomic(int32_t) *references, int32_t count) {
+    int32_t held = xr_signed_rc_read(references);
+    for (;;) {
+        if (held == XR_SIGNED_RC_IMMORTAL)
+            return true;
+        if (held >= 0 || count <= 0 || held >= -count)
+            return false;
+        if (atomic_compare_exchange_weak_explicit(references, &held, held + count,
+                memory_order_release, memory_order_relaxed))
+            return true;
+    }
+}
+
 /* Only value storage with separately established mutation authority uses this.
  * A publisher must finish the reachable graph before exposing a negative band. */
 static inline bool xr_signed_rc_unique(_Atomic(int32_t) *references) {
