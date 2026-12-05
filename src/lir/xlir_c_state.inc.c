@@ -123,7 +123,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
                 c_values_replace_begin(c, v->result, source); c_text(c, "borrowed"); c_values_replace_end(c, source);
             } else c_format(c, "    memcpy(&v%" PRIu32 ", borrowed, sizeof(v%" PRIu32 "));\n", v->result, v->result);
             c_text(c, "    }\n");
-        } else if (c_managed_leaf(shape.payload)) {
+        } else if (c_managed_leaf(shape.payload) || xr_lir_json_map_element(c->request->module,shape.payload)) {
             c_values_ensure(c, source);
             c_text(c, "    { XrtExternalOwner binding;\n    xrt_module_require(xrt_module_external_owner(");
             c_value(c, reference); c_text(c, ", 0, &binding)"); c_state_require_end(c, source);

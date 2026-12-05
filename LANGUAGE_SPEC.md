@@ -788,7 +788,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Object` | resolver built-in |
 | `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
-| `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
 | `JSON.Value` | resolver built-in |
 | `JSON.WithRest<T>` | resolver built-in |

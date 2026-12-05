@@ -1,0 +1,127 @@
+/* Copyright (c) 2026 Xinglei Xu. MIT License.
+ * Boxed scalar JSON values keep Map rows on the existing key/order layout.
+ */
+typedef struct MapJsonBoxInput {
+    const XrtValuePlan *plan;
+    uint64_t bytes[2];
+} MapJsonBoxInput;
+
+static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
+    return spec->capacity_offset == SIZE_MAX &&
+        spec->fixed_size == sizeof(XrtManagedHeader) + sizeof(((MapJsonBoxInput *)0)->bytes) && !spec->child_count;
+}
+
+static bool map_json_box_ops_match(const XrtManagedOps *ops, const XrtValuePlan *plan) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_ops_producer_borrow(ops, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_json_is_box(spec) && spec->code.context == plan;
+}
+static bool map_json_box_matches(const XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_producer_borrow(owner, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_json_is_box(spec) && spec->code.context == plan;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
+    const XrtValuePlan *plan, XrtManagedOps **output) {
+    XrtValuePlanSpec value;
+    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !value.json_scalar)
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedLease identity = {(void *)plan, xrt_map_json_plan_retain, xrt_map_json_plan_drop};
+    return xrt_inline_payload_backing_bind(billing, &value, NULL, identity, output);
+}
+
+static XrtManagedStatus map_json_box_initialize(XrtManagedHeader *pending, void *context) {
+    const MapJsonBoxInput *input = context;
+    return xrt_value_copy_empty(input->plan, input->bytes, pending + 1);
+}
+
+static void map_json_box_finish(void *context) {
+    (void)context;
+}
+
+static const XrtRuntimeTypeSpec *map_json_box_input(XrtManagedOps *ops, const void *bytes,
+    MapJsonBoxInput *input) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    if (xrt_managed_ops_producer_borrow(ops, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) != XRT_MANAGED_OK ||
+        !map_json_is_box(spec)) return NULL;
+    XrtValuePlanSpec value;
+    const XrtValuePlan *plan = spec->code.context;
+    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !bytes || (uintptr_t)bytes % value.alignment ||
+        value.size != sizeof(input->bytes) || value.alignment > _Alignof(uint64_t)) return NULL;
+    input->plan = plan;
+    memcpy(input->bytes, bytes, value.size);
+    const uint8_t *snapshot = (const uint8_t *)input->bytes;
+    uint32_t tag = xrt_value_sum_tag(&value, snapshot);
+    if (tag >= value.sum.variant_count || (tag == XR_XIR_JSON_BOOL_ARM && snapshot[value.fields[0].offset] > 1))
+        return NULL;
+    return spec;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_box_create(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const void *bytes) {
+    MapJsonBoxInput input;
+    const XrtRuntimeTypeSpec *spec = map_json_box_input(ops, bytes, &input);
+    if (!spec) return XRT_MANAGED_ARGUMENT;
+    const XrtManagedSlotConstruction construction = {map_json_box_initialize, map_json_box_finish, &input};
+    return xrt_managed_slot_construct(frame, slot, ops, spec->fixed_size, &construction);
+}
+
+/* The pending Map's slot already holds the Root's construction guard. */
+static XrtManagedStatus map_json_box_owned(XrtManagedOps *ops, const void *bytes, XrtManagedHeader **empty) {
+    MapJsonBoxInput input;
+    const XrtRuntimeTypeSpec *spec = map_json_box_input(ops, bytes, &input);
+    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(ops, spec->fixed_size, &pending);
+    if (status == XRT_MANAGED_OK) status = map_json_box_initialize(pending.value, &input);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
+    return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_json_get(const XrtMapBacking *map, const XrtValuePlan *plan,
+    const XrtStringBacking *key, void *output, bool *found) {
+    if (!xrt_map_json_value_matches((const XrtManagedHeader *)map, plan) || !map_shape(map) ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)key) || !found)
+        return XRT_MANAGED_ARGUMENT;
+
+    const XrtMapBackingRow *match = NULL;
+    XrtManagedStatus status = map_find(map, key, NULL, &match);
+    if (status == XRT_MANAGED_OK && match) {
+        if (!map_json_box_matches(match->value_owner, plan)) return XRT_MANAGED_ARGUMENT;
+        if (output) status = xrt_value_copy_empty(plan, match->value_owner + 1, output);
+    }
+    if (status == XRT_MANAGED_OK) *found = match != NULL;
+    return status;
+}
+
+typedef struct MapJsonValues {
+    const XrtMapBacking *map;
+    const XrtValuePlan *element;
+    size_t order;
+} MapJsonValues;
+
+static XrtManagedStatus map_json_next_value(void *context, const void **row) {
+    MapJsonValues *values = context;
+    while (values->order < values->map->order_count) {
+        size_t order = values->order++;
+        size_t ordinal = values->map->rows[order].order;
+        if (!ordinal) continue;
+        if (ordinal > values->map->length) return XRT_MANAGED_ARGUMENT;
+        const XrtMapBackingRow *entry = &values->map->rows[ordinal - 1];
+        if (!entry->key || entry->entry_order != order || !map_json_box_matches(entry->value_owner,values->element))
+            return XRT_MANAGED_ARGUMENT;
+        *row = entry->value_owner + 1;
+        return XRT_MANAGED_OK;
+    }
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *frame, size_t slot,
+    const XrtMapBacking *map, const XrtBoundInlineArray *array) {
+    if (!array || !xrt_map_json_value_matches((const XrtManagedHeader *)map,array->element) || !map_shape(map))
+        return XRT_MANAGED_ARGUMENT;
+    MapJsonValues values = {.map=map,.element=array->element};
+    const XrtJsonArrayProjection input = {array->ops,array->element,map->length,map_json_next_value,&values};
+    return xrt_array_backing_json_project(frame,slot,&input);
+}

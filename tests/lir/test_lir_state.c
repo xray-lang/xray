@@ -26,12 +26,20 @@ typedef struct StateFixture {
     XrLirValue state, reference;
 } StateFixture;
 
-static StateFixture state_fixture(bool mutable) {
+static StateFixture state_fixture(bool mutable, bool json_payload, bool json_catalog) {
     StateFixture f = {0};
     OK(xr_lir_module_create(NULL, &f.module));
+    XrLirType map = XR_LIR_TYPE_INVALID;
+    if (json_catalog) {
+        XrLirType scalar;
+        OK(xr_lir_internal_json_scalar_type(f.module,&scalar));
+        OK(xr_lir_json_map_type(f.module,scalar,&map));
+        OK(xr_lir_map_catalog_install(f.module,false,false,false,false,false));
+    }
     XrLirStateModule modules[] = {{0, 0}, {0, 1}};
     uint32_t dependencies[] = {0};
-    XrLirStateSlot slot = {.module=1, .payload=XR_LIR_I64, .mutable=mutable, .size=8, .alignment=8};
+    XrLirStateSlot slot = {.module=1, .payload=json_payload ? map : XR_LIR_I64,
+        .mutable=mutable, .size=8, .alignment=8};
     XrLirStateLayout layout = {.modules=modules, .module_count=2, .dependencies=dependencies,
         .dependency_count=1, .slots=&slot, .slot_count=1, .payload_size=8, .payload_alignment=8};
     OK(xr_lir_set_state_layout(f.module, &layout));
@@ -63,7 +71,7 @@ static void state_finish(StateFixture *f) {
 }
 
 static void state_ownership(void) {
-    StateFixture f = state_fixture(true);
+    StateFixture f = state_fixture(true,false,false);
     state_finish(&f);
     XrLirModule *copies[3] = {0};
     OK(xr_lir_rebuild(f.module, &copies[0]));
@@ -86,7 +94,7 @@ static void state_ownership(void) {
 
 static void state_rejections(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
-        StateFixture f = state_fixture(scenario != 1);
+        StateFixture f = state_fixture(scenario != 1,false,false);
         XrLirInstruction instruction = {.op=XR_LIR_STATE_READ, .type=XR_LIR_STRING,
             .operands=&f.reference, .operand_count=1};
         XrLirValue out = {0}, operands[] = {f.reference, f.state};
@@ -104,15 +112,29 @@ static void state_rejections(void) {
         CHECK(xr_lir_module_finish(f.module, NULL) == XR_LIR_VERIFY_ERROR);
         xr_lir_module_destroy(f.module);
     }
-    StateFixture f = state_fixture(true);
+    StateFixture f = state_fixture(true,false,false);
     state_finish(&f);
     f.module->functions[0].values[1].state_reference.payload = XR_LIR_STRING;
     CHECK(xr_lir_verify(f.module, NULL) == XR_LIR_VERIFY_ERROR);
     xr_lir_module_destroy(f.module);
 }
 
+static void state_json_map_rejections(void) {
+    for (unsigned scenario = 0; scenario < 2; ++scenario) {
+        bool json_payload = scenario == 0;
+        StateFixture f = state_fixture(!json_payload,json_payload,true);
+        uint32_t id;
+        OK(xr_lir_map_operation(f.module,XR_LIR_MAP_OP_CLEAR,XR_LIR_STATE_REF,&id));
+        XrLirInstruction clear = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,.intrinsic=id,
+            .operands=&f.reference,.operand_count=1};
+        CHECK(xr_lir_emit_effect(f.module,f.entry,&clear) == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(f.module);
+    }
+}
+
 int main(void) {
     state_ownership(); state_rejections();
+    state_json_map_rejections();
     puts("State layout ownership and capability rejection passed");
     return 0;
 }

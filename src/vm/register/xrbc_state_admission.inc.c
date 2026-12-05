@@ -24,7 +24,7 @@ static bool rbc_state_register_kind(uint32_t kind, XrRbcRegisterKind *payload) {
 static bool xr_rbc_state_payload_kind(uint32_t kind) {
     XrRbcRegisterKind payload;
     return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
-        kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
+        kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
         xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) ||
         rbc_state_register_kind(kind,&payload);
 }
@@ -46,7 +46,7 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
         !rbc_state_vector(image->names,image->name_bytes,1)) return false;
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
-        if ((uint32_t)type->kind > XRT_VALUE_ERASED_ERROR || !rbc_state_alignment(type->alignment) ||
+        if ((uint32_t)type->kind > XRT_VALUE_MAP_STRING_JSON_SCALAR || !rbc_state_alignment(type->alignment) ||
             type->size % type->alignment ||
             !rbc_state_span(type->first_owned,type->owned_count,image->owned_count) ||
             !rbc_state_span(type->first_field,type->field_count,image->slot_count) ||
@@ -56,12 +56,11 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
-        if (type->kind == XRT_VALUE_ARRAY_INLINE) {
-            if (!type->element) return false;
-            const XrtValueImageType *element = &image->types[type->element - 1];
-            if (!xrt_value_inline_array_element_supported(element->kind, element->class_storage)) return false;
-        }
-        if ((type->kind == XRT_VALUE_MAP_STRING_STRING || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
+        if (type->kind == XRT_VALUE_ARRAY_INLINE &&
+            (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
+        if (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+            !xrt_value_image_json_scalar_map_shape(image,i)) return false;
+        if ((type->kind == XRT_VALUE_MAP_STRING_STRING || type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
              xrt_value_kind_is_task_array(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
              type->owned_count != 1 || image->owned_offsets[type->first_owned])) return false;

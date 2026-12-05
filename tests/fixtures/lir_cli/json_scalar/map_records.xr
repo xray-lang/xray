@@ -1,0 +1,38 @@
+struct Payload {
+    code: i64
+}
+
+struct Packet {
+    parts: JSON.WithRest<Payload>
+    integers: Map<string, i64>
+    strings: Map<string, string>
+}
+
+fn more(input: JSON.WithRest<Payload>) -> JSON.WithRest<Payload> {
+    return input
+}
+
+fn packet() -> Packet {
+    const extras: JSON.Object = {"old": null, "ключ": 9007199254740993}
+    const numbers: Map<string, i64> = {"score": 42}
+    const words: Map<string, string> = {"name": "Ada"}
+    const result = JSON.WithRest<Payload>{value: Payload{code: 4}, rest: extras}
+    return Packet{parts: more(result), integers: numbers, strings: words}
+}
+
+fn observe() {
+    const result = packet()
+    print(result.parts.value.code)
+    print(result.parts.rest["ключ"])
+    print(JSON.isNull(result.parts.rest["old"]))
+    print(result.integers["score"])
+    print(result.strings.get("name")!)
+}
+observe()
+
+struct StringBox {
+    words: Map<string, string>
+}
+
+const shared = StringBox{words: {"name": "public"}}
+print(shared.words.get("name")!)

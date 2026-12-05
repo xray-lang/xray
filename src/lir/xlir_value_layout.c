@@ -145,6 +145,9 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             XrLirType element = xr_lir_nullable_array_element(module, type);
             XrLirValueLayoutStatus status = need_shaped_type(set, shape.element, element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+        } else if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP) {
+            XrLirValueLayoutStatus status = need_type(set, shape.element, type);
+            if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_CLASS) {
             XrLirValueLayoutStatus status = need_type(set, shape.element, type);
             XrLirType parent = xr_lir_class_parent(module, type);
@@ -290,6 +293,11 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
     XrLirTypeView shape;
     if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     *spec = (XrtValuePlanSpec){0};
+    if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP) {
+        *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_MAP_STRING_JSON_SCALAR,.size=sizeof(void *),
+            .alignment=alignof(void *),.owned_count=1,.element=dependency(set,shape.element)};
+        return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    }
     if (shape.kind == XR_LIR_TYPE_CLASS) {
         XrLirType parent = xr_lir_class_parent(module, type);
         *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
@@ -434,7 +442,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
 static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *set, XrLirType type,
     XrtValuePlanSpec *spec, void *scratch) {
     size_t *owned;
-    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS) {
+    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS || spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
         owned = scratch; *owned = 0; spec->owned_offsets = owned;
         return;
     }
@@ -605,7 +613,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         XrtValuePlanSpec spec;
         status = memory_status(xrt_value_plan_view(set->values[i].plan, &spec));
         if (status == XR_LIR_VALUE_LAYOUT_OK && (xrt_value_kind_has_fields(spec.kind) || spec.kind == XRT_VALUE_NULLABLE ||
-            spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM)) {
+            spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM ||
+            spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)) {
             XR_CHECK(set->type_count < set->constructed, "each ownership fact belongs to one generated constructed plan");
             set->types[set->type_count++] = (XrLirOwnershipTypeFact){(XrLirType)i, !xrt_value_spec_owner_free(&spec)};
         }

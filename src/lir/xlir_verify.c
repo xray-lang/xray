@@ -245,7 +245,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
     XrLirType b = v->operand_count > 1 ? f->values[v->operands[1] - 1].type : XR_LIR_TYPE_INVALID;
     switch (v->op) {
         case XR_LIR_MAP_LITERAL_NEW: {
-            XrLirType element = xr_lir_map_element(v->type);
+            XrLirType element = xr_lir_map_value_type(m, v->type);
             if (!element || !v->bits || v->bits > m->map_literal_count) return false;
             const XrLirMapLiteral *literal=&m->map_literals[v->bits-1];uint32_t operand=0;
             for(uint32_t n=0;n<literal->count;++n) {
@@ -1228,13 +1228,20 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 continue;
             if (xr_lir_map_intrinsic_valid(m, entry)) {
                 if (entry->operation == XR_LIR_MAP_OP_NEW) {
-                    if (v->type != XR_LIR_MAP_STRING_I64 || v->operand_count % 2) goto invalid;
+                    if (entry->result != v->type || v->operand_count % 2 ||
+                        (xr_lir_json_map_element(m,v->type) && v->operand_count)) goto invalid;
                     for (uint32_t p = 0; p < v->operand_count; ++p) {
                         XrLirType expected = p % 2 ? XR_LIR_I64 : XR_LIR_STRING;
                         if (f->values[v->operands[p] - 1].type != expected) goto invalid;
                     }
                 } else if (!lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result) ||
                     !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
+                if (entry->parameter_count && entry->parameters[0] == XR_LIR_STATE_REF) {
+                    XrLirStateReference shape = f->values[v->operands[0] - 1].state_reference;
+                    XrLirType element = xr_lir_json_map_element(m,shape.payload);
+                    if (!shape.mutable || !element ||
+                        (entry->operation == XR_LIR_MAP_OP_SET && entry->parameters[2] != element)) goto invalid;
+                }
                 return XR_LIR_OK;
             }
             if (xr_lir_range_intrinsic_valid(entry)) {

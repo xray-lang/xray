@@ -144,7 +144,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     const XrtValuePlan *element, XrtManagedOps **empty) {
     XrtValuePlanSpec shape;
     if (!billing || !empty || *empty || xrt_value_plan_view(element, &shape) != XRT_MANAGED_OK ||
-        !xrt_value_inline_array_element_supported(shape.kind, shape.class_storage) || !shape.size)
+        !xrt_value_plan_inline_array_element(&shape) || !shape.size)
         return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {
@@ -188,6 +188,56 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
         status = xrt_value_copy_empty(spec->code.context, (const unsigned char *)rows + offset, (unsigned char *)array + spec->fixed_size + offset);
     }
     return array_finish(frame, slot, array, count, status);
+}
+
+typedef struct JsonArrayConstruction {
+    XrtJsonArrayProjection projection;
+    const XrtRuntimeTypeSpec *layout;
+} JsonArrayConstruction;
+
+static XrtManagedStatus array_json_project_initialize(XrtManagedHeader *pending, void *context) {
+    const JsonArrayConstruction *construction = context;
+    const XrtJsonArrayProjection *projection = &construction->projection;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending;
+    XR_CHECK(array->capacity == projection->count, "the pending JSON Array has its exact projection capacity");
+    const XrtRuntimeTypeSpec *layout = construction->layout;
+    for (size_t i = 0; i < projection->count; ++i) {
+        const void *row = NULL;
+        XrtManagedStatus status = projection->next(projection->context,&row);
+        if (status != XRT_MANAGED_OK) return status;
+        if (!row) return XRT_MANAGED_ARGUMENT;
+        status = xrt_value_copy_empty(projection->element,row,
+            (unsigned char *)array + layout->fixed_size + i * layout->stride);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const void *row = NULL;
+    XrtManagedStatus status = projection->next(projection->context,&row);
+    if (status != XRT_MANAGED_OK) return status;
+    if (row) return XRT_MANAGED_ARGUMENT;
+    array->length = projection->count;
+    return XRT_MANAGED_OK;
+}
+
+static void array_json_project_finish(void *context) {
+    (void)context;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_project(XrtManagedFrame *frame, size_t slot,
+    const XrtJsonArrayProjection *projection) {
+    XrtValuePlanSpec element;
+    if (!projection || !projection->next ||
+        xrt_value_plan_view(projection->element,&element) != XRT_MANAGED_OK ||
+        !element.json_scalar || element.owned_count) return XRT_MANAGED_ARGUMENT;
+    const XrtRuntimeTypeSpec *spec = NULL;
+    XrtManagedStatus status = xrt_managed_ops_producer_borrow(projection->ops,
+        array_element_retain,array_element_drop,&spec);
+    if (status != XRT_MANAGED_OK) return status;
+    if (spec->code.context != projection->element) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(spec->fixed_size,spec->stride,projection->count);
+    if (!bytes) return XRT_MANAGED_OVERFLOW;
+    JsonArrayConstruction state = {*projection,spec};
+    const XrtManagedSlotConstruction construction = {array_json_project_initialize,array_json_project_finish,&state};
+    return xrt_managed_slot_construct(frame,slot,projection->ops,bytes,&construction);
 }
 
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
