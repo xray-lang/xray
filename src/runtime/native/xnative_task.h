@@ -34,6 +34,8 @@ typedef struct XrtTaskDispatch {
     /* The frame chain this thread makes values in between task steps: its
      * runner's own, or NULL for the root's. */
     struct XrtManagedRoot **idle_frames;
+    /* This thread's frame-chain binding, found at the first task step. */
+    struct XrtManagedRoot ***frame_slot;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtScheduler *s) {

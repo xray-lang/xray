@@ -493,12 +493,15 @@ static void multi_finished(XrtScheduler *s, const XrtTask *t) {
     if (m->entry_until == t) multi_kick_entry(m);
 }
 
-/* The runner on this thread. The entry thread may have lost its record to a
- * nested execution on the same thread; it is found by thread then. */
+/* The runner on this thread. Solo, only the entry thread reaches the
+ * runtime, so the runner is the entry without a thread-local lookup. The
+ * entry thread may have lost its record to a nested execution on the same
+ * thread; it is found by thread then. */
 static XrtMultiWorker *multi_runner(XrtScheduler *s) {
+    XrtMultiRuntime *m = s->multi;
+    if (XR_LIKELY(m->hold.solo)) return &m->entry;
     XrtMultiWorker *self = multi_self;
     if (XR_LIKELY(self && self->scheduler == s)) return self;
-    XrtMultiRuntime *m = s->multi;
     if (m->entry_thread != xr_thread_current_id()) return NULL;
     if (!self) multi_self = &m->entry;
     return &m->entry;

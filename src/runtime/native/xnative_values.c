@@ -95,6 +95,7 @@ XR_FUNC XrtManagedRoot **xrt_value_frame_root_bind(XrtManagedRoot **frames) {
     value_binding.frames = frames;
     return previous;
 }
+XR_FUNC XrtManagedRoot ***xrt_value_frame_root_slot(void) { return &value_binding.frames; }
 XR_FUNC XrtValueRoot *xrt_value_root_active(void) { return value_binding.root; }
 XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id) {
     XR_CHECK(value_binding.root && source_id <= value_binding.sources,
