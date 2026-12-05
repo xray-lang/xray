@@ -6,13 +6,17 @@
  * xnative_sched_monitor.inc.c - Foreign calls, the monitor and the exhaustion report
  */
 
-/* A foreign call keeps its thread and its task, and its serial turn, if
- * any, passes on. A call that may block costs its runner two stores of its
- * own counter; the monitor gives the runner's processor to another thread
- * only once the call has lasted. A call declared to block gives it up at
- * once. Either way the runner takes a processor back before it returns to
- * guest code. A thread that holds no processor of this execution, inside
- * a call or not, runs no guest code of it meanwhile. */
+/* A foreign call keeps its thread, its task and its processor, and costs
+ * its runner two stores of its own counter; its serial turn, if any, passes
+ * on. The monitor gives the processor to another thread once the call has
+ * lasted a sample while something waits for it: a thread returning for a
+ * processor, or work while every runner is busy. The monitor may sleep
+ * through a call that may block. For an eager call it looks within its
+ * shortest period once something waits: woken here if something waits
+ * already, and by the producer that finds every runner busy later. The
+ * runner takes a processor back before it returns to guest code. A thread
+ * that holds no processor of this execution, inside a call or not, runs no
+ * guest code of it meanwhile. */
 XR_FUNC void xrt_blocking_enter(void *context) {
     XrtBlockingCall *call = context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -28,25 +32,35 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     atomic_store_explicit(&self->call_source, call->source_id, memory_order_relaxed);
     atomic_store_explicit(&self->call_operation, call->operation ? call->operation : "host call",
         memory_order_release);
-    /* A call with nothing else to run needs no monitor yet. */
-    if (XR_UNLIKELY(!m->monitor_started) && m->loaned &&
-        (!queue_empty(&self->proc->queue) || sched_work_visible(s) || xrt_sched_timer_pending(s))) {
+    bool eager = call->policy == XRT_BLOCKING_EAGER;
+    /* A call that may block with nothing else to run needs no monitor yet;
+     * an eager one needs it for whatever comes to wait during the call. */
+    if (XR_UNLIKELY(!m->monitor_started) && m->loaned && (eager || !queue_empty(&self->proc->queue) ||
+            sched_work_visible(s) || xrt_sched_timer_pending(s))) {
         xrt_core_lock(m);
         sched_ensure_monitor(s);
         xrt_core_unlock(m);
     }
-    if (call->policy != XRT_BLOCKING_EAGER) {
-        uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed);
-        XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
-        atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
-        runner_ledger_sync(self);
-        return;
-    }
-    call->eager = true;
-    xrt_core_lock(m);
-    ++m->calls_out;
-    (void)sched_give_proc(s, self);
-    xrt_core_unlock(m);
+    uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed);
+    XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
+    atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
+    runner_ledger_sync(self);
+    if (!eager) return;
+    /* Pairs with the fence of a producer that finds every runner busy:
+     * either this sees its work or it sees SCHED_MONITOR_CALLS, which a
+     * monitor that sampled before the call opened did not set. Work in this
+     * queue while a runner idles or spins only needs that runner to come
+     * for it. */
+    atomic_thread_fence(memory_order_seq_cst);
+    if (!(atomic_load_explicit(&m->monitor_sleep, memory_order_relaxed) & SCHED_MONITOR_CALLS))
+        atomic_fetch_or_explicit(&m->monitor_sleep, SCHED_MONITOR_CALLS, memory_order_relaxed);
+    bool queued = !queue_empty(&self->proc->queue);
+    bool busy = !atomic_load_explicit(&m->idle, memory_order_relaxed) &&
+        !atomic_load_explicit(&m->spinning, memory_order_relaxed);
+    if (sched_proc_wanted(m) || (busy && (queued || sched_work_visible(s))))
+        sched_wake_monitor(m, SCHED_MONITOR_DEEP);
+    else if (queued)
+        sched_wakep(s);
 }
 
 XR_FUNC void xrt_blocking_leave(void *context) {
@@ -54,13 +68,11 @@ XR_FUNC void xrt_blocking_leave(void *context) {
     XrtSchedCore *m = call->core;
     if (!m) return;
     XrtRunner *self = call->runner;
-    bool lost = call->eager;
+    bool lost = false;
     if (self) {
-        if (!lost) {
-            uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed) & ~SCHED_CALL_RETAKEN;
-            uint32_t next = (calls + 1u) & ~SCHED_CALL_RETAKEN;
-            lost = (atomic_exchange_explicit(&self->calls, next, memory_order_acq_rel) & SCHED_CALL_RETAKEN) != 0;
-        }
+        uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed) & ~SCHED_CALL_RETAKEN;
+        uint32_t next = (calls + 1u) & ~SCHED_CALL_RETAKEN;
+        lost = (atomic_exchange_explicit(&self->calls, next, memory_order_acq_rel) & SCHED_CALL_RETAKEN) != 0;
         atomic_store_explicit(&self->call_operation, NULL, memory_order_release);
     }
     if (XR_UNLIKELY(lost || atomic_load_explicit(&m->terminating, memory_order_acquire))) {
@@ -77,7 +89,6 @@ XR_FUNC void xrt_blocking_leave(void *context) {
     if (self) runner_ledger_sync(self);
     call->core = NULL;
     call->runner = NULL;
-    call->eager = false;
     if (call->serial) {
         call->serial = false;
         sched_acquire_serial(m);
@@ -371,13 +382,14 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
  * host loop is owed, which the ordinary wait sends. */
 static bool sched_monitor_park(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    atomic_store_explicit(&m->monitor_sleep, SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP, memory_order_seq_cst);
+    atomic_fetch_or_explicit(&m->monitor_sleep, SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP, memory_order_seq_cst);
     unsigned idle = atomic_load_explicit(&m->idle, memory_order_seq_cst);
     unsigned vacant = atomic_load_explicit(&m->free_count, memory_order_seq_cst);
     if (idle + vacant != atomic_load_explicit(&m->proc_live, memory_order_seq_cst) ||
         atomic_load_explicit(&m->wanted, memory_order_seq_cst) ||
         m->hold.post_owed) {
-        atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_relaxed);
+        atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~(SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP),
+            memory_order_relaxed);
         return false;
     }
     XR_CHECK(m->hold.depth == 1, "the monitor parks at its outermost scheduler hold");
@@ -404,6 +416,10 @@ static void *sched_monitor(void *context) {
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
+        /* An eager call that opens after this sample missed it sets
+         * SCHED_MONITOR_CALLS itself, which the sleep below keeps. */
+        atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_seq_cst);
+        atomic_thread_fence(memory_order_seq_cst);
         uint64_t hint = 0;
         bool open = false;
         bool hot = sched_monitor_tick(s, &hint, &open);
@@ -422,7 +438,7 @@ static void *sched_monitor(void *context) {
         m->monitor_sleep_ns = hot ? SCHED_MONITOR_MIN_NS :
             sleep >= SCHED_MONITOR_MAX_NS / 2 ? SCHED_MONITOR_MAX_NS : sleep * 2;
         uint64_t wait = hint && hint < m->monitor_sleep_ns ? hint : m->monitor_sleep_ns;
-        atomic_store_explicit(&m->monitor_sleep, (wait > 4 * SCHED_MONITOR_MIN_NS ? SCHED_MONITOR_DEEP : 0u) |
+        atomic_fetch_or_explicit(&m->monitor_sleep, (wait > 4 * SCHED_MONITOR_MIN_NS ? SCHED_MONITOR_DEEP : 0u) |
             (open ? SCHED_MONITOR_CALLS : 0u), memory_order_relaxed);
         sched_wait(m, &m->monitor, wait);
     }

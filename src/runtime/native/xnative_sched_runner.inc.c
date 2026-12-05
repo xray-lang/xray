@@ -369,20 +369,42 @@ static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
     xrt_core_unlock(m);
 }
 
+/* Under the outermost hold, without sleeping: waits up to SCHED_SPIN_NS
+ * for a processor to come free. */
+static void sched_reclaim_spin(XrtSchedCore *m) {
+    XR_CHECK(m->hold.depth == 1, "a runner waits only at its outermost scheduler hold");
+    xrt_core_unlock(m);
+    uint64_t start = xr_time_monotonic_ns(), pause = 100;
+    while (!atomic_load_explicit(&m->free_count, memory_order_relaxed) &&
+            !atomic_load_explicit(&m->closing, memory_order_relaxed) &&
+            xr_time_monotonic_ns() - start < SCHED_SPIN_NS) {
+        sched_pause_ns(pause);
+        if (pause < SCHED_SPIN_BACKOFF_NS) pause *= 2;
+    }
+    xrt_core_lock(m);
+}
+
 /* Under the outermost hold: takes a processor for this thread, waiting for
  * one to come free. A running runner hands its processor over at its next
- * scheduling point and a sleeping one once woken. Fails only once the
- * execution closes. */
+ * scheduling point and a sleeping one once woken. The thread looks for a
+ * while before it sleeps: a processor handed to a sleeper stays idle until
+ * the sleeper is up. Fails only once the execution closes. */
 static bool sched_reclaim_proc(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     XR_CHECK(!self->proc, "a runner takes one processor at a time");
     if (!m->free_procs) {
         atomic_fetch_add_explicit(&m->wanted, 1u, memory_order_seq_cst);
+        bool looked = false;
         while (!m->free_procs && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
             atomic_fetch_add_explicit(&m->spinning, 1u, memory_order_seq_cst);
             if (!sched_wake_idle(m)) atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
             if (!m->monitor_started) sched_ensure_monitor(s);
             else sched_wake_monitor(m, SCHED_MONITOR_DEEP);
+            if (!looked && !m->hold.solo) {
+                looked = true;
+                sched_reclaim_spin(m);
+                continue;
+            }
             sched_wait(m, &m->returning, 0);
         }
         atomic_fetch_sub_explicit(&m->wanted, 1u, memory_order_seq_cst);
