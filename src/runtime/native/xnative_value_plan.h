@@ -145,12 +145,8 @@ static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind
     return first == XRT_VALUE_I64 && second == XRT_VALUE_STRING;
 }
 
-/* The admitted sums have an exact active-arm owner plan. */
-static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
-    if (xrt_value_inline_array_element_supported(shape->kind, shape->class_storage)) return true;
-    if (shape->kind != XRT_VALUE_SUM) return false;
-    if (shape->json_scalar) return true;
-    if (shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
+static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
+    if (shape->kind != XRT_VALUE_SUM || shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
         !shape->sum.variants || shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
     XrtValuePlanSpec types[2];
     for (size_t i = 0; i < 2; ++i) {
@@ -160,6 +156,12 @@ static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *s
             return false;
     }
     return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
+}
+
+/* The admitted sums have an exact active-arm owner plan. */
+static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
+    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
+        (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape)));
 }
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
