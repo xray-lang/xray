@@ -49,8 +49,8 @@ XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *,
 XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *, int64_t *);
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
-XRAY_API void xrt_native_window_copy(XrtManagedFrame *, size_t,
-    XrtBackingArrayKind, const XrtReadonlyWindow *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind, const XrtReadonlyWindow *,
+    uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *, size_t destination,
     size_t temporary, size_t offset, size_t temporary_owner_offset,
     const XrtReadonlyWindow *, uint32_t source_id);

@@ -287,8 +287,9 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             c_error(c, XR_LIR_C_INVALID_LIR, "Slice copy has no true Array result staging"); return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_window_copy(xrl_frame, %zu, %s, &", result->temporary_first_owner, c_array_kind(shape.element));
-        c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_frame_home_store(c, result->temporary_first_owner);
+        c_format(c, "xrt_native_window_copy(%s, &", c_array_kind(shape.element));
+        c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         c_values_publish_leaf(c, v->result, source); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LEN) {

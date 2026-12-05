@@ -447,9 +447,10 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
             XrRbcRegister *capacity=rbc_value_register(stack,activation,args[0]);
             if (!capacity) return XRT_MANAGED_ARGUMENT;
             int64_t rows; memcpy(&rows,&capacity->bits,sizeof(rows));
-            xrt_native_array_with_capacity(activation->frame,result->temporary_first_owner,kind,rows,source);
+            status=rbc_value_store_owner(activation,result->temporary_first_owner,XRT_MANAGED_OK,
+                xrt_native_array_with_capacity(kind,rows,source));
             activation->backings_ready=true;
-            return rbc_value_publish_leaf(activation,access.result);
+            return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
         } else {
             XrRbcRegister *length=rbc_value_register(stack,activation,args[0]); XrtArrayItem item;
             if (!length) return XRT_MANAGED_ARGUMENT;
@@ -507,9 +508,10 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (!index) return XRT_MANAGED_ARGUMENT;
     int64_t at; memcpy(&at,&index->bits,sizeof(at));
     if (access.index==XR_LIR_ARRAY_OP_RESERVE) {
-        xrt_native_array_reserve(activation->frame,result->temporary_first_owner,header,kind,at,source);
+        status=rbc_value_store_owner(activation,result->temporary_first_owner,XRT_MANAGED_OK,
+            xrt_native_array_reserve(header,kind,at,source));
         activation->backings_ready=true;
-        return rbc_value_publish_leaf(activation,access.result);
+        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     status=xrt_array_backing_get(array,kind,at,&item);
     if (status!=XRT_MANAGED_OK) return status;

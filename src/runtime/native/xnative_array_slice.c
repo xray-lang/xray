@@ -131,16 +131,16 @@ XR_FUNCDEF XrtManagedStatus xrt_window_copy_create(
     return xrt_array_backing_i64_create(types,
         (const int64_t *)(const void *)data, slice->count, slice->count, empty);
 }
-XRAY_API void xrt_native_window_copy(XrtManagedFrame *frame, size_t slot,
-    XrtBackingArrayKind kind, const XrtReadonlyWindow *slice, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind kind, const XrtReadonlyWindow *slice,
+    uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = slice_span(slice, kind, NULL);
     if (status == XRT_MANAGED_OK)
         status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_window_copy_create(types, kind, slice, &made);
-    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return made;
 }
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *frame, size_t destination,
     size_t temporary, size_t offset, size_t temporary_owner_offset,

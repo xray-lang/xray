@@ -458,7 +458,7 @@ static void host_file_root(void *context) {
         if (call->mode == HOST_FILE_INVALID_LENGTH) {
             const uint8_t byte = 0xff;
             const XrtArrayInput input = {XRT_BACKING_ARRAY_U8,&byte,1};
-            xrt_native_array_create(frame, 3, &input, 1);
+            slot_keep(frame, 3, xrt_native_array_create(&input, 1));
             data = NULL;
             managed_require(xrt_managed_slot_borrow(frame, 3, &data));
             XrtArrayBacking *array = (XrtArrayBacking *)data;

@@ -78,16 +78,15 @@ extern "C" {
 /* These receivers consume compiler-admitted live borrows of the exact kind.
  * They neither validate arbitrary C pointers nor grant mutation authority.
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
- * Sources and RHS borrows remain live until return. Construction destinations
- * are true-empty stable frame slots owned by the active execution. Failures
- * leave the kernel guard before entering the execution's nonlocal recovery. */
-XRAY_API void xrt_native_array_create(XrtManagedFrame *, size_t slot,
-    const XrtArrayInput *, uint32_t source_id);
+ * Sources and RHS borrows remain live until return. Constructors return the
+ * new owner for the caller to store; a failure records its status on the
+ * execution and returns NULL after retiring the pending construction. */
+XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32_t source_id);
 /* Generated callers provide the same one-based Array type id used by their
  * receiving homes. Row bytes and owners stay live until construction returns.
  * A successful read borrows the row while the caller keeps the Array live. */
-XRAY_API void xrt_native_array_inline_create(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type, const void *rows, size_t count, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *, uint32_t type,
+    const void *rows, size_t count, uint32_t source_id);
 /* Allocate the actual zero-capacity backing in a private empty slot of the
  * active execution. An error leaves the destination unchanged and does not
  * transfer control. Inline arrays use the receiver's exact image binding. */
@@ -100,20 +99,18 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
-XRAY_API void xrt_native_array_repeat(XrtManagedFrame *, size_t slot,
-    const XrtArrayItem *, int64_t length, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t length, uint32_t source_id);
 /* Construct an empty Array whose allocated tail holds `capacity` rows. The
  * receiver keeps every capacity row initialized, so no element owner exists
  * before the first append. A negative or oversized capacity is a failure, not
  * an empty Array. */
-XRAY_API void xrt_native_array_with_capacity(XrtManagedFrame *, size_t slot,
-    XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
-XRAY_API void xrt_native_string_copy_bytes(XrtManagedFrame *, size_t slot, const XrtStringBacking *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *, uint32_t source_id);
 XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
-/* Fill an empty temporary owner. The caller publishes to the checked place
- * only after receiving the complete candidate. */
-XRAY_API void xrt_native_array_reserve(XrtManagedFrame *, size_t slot, const XrtManagedHeader *,
-    XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+/* Return the complete candidate. The caller publishes it to the checked place
+ * only after receiving it. */
+XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, XrtBackingArrayKind,
+    int64_t capacity, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,
@@ -121,10 +118,10 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 /* String GET returns a synchronous borrow, not a new owner. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
-/* Keep the Array live while its String is borrowed and retained. Publish the
- * new owner in the caller's temporary slot, preserving the slot on failure. */
-XRAY_API void xrt_native_array_string_read_copy(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, int64_t index, uint32_t source_id);
+/* Keep the Array live while its String is borrowed and retained. Return the
+ * new reference for the caller to store. */
+XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,
+    uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
     uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.

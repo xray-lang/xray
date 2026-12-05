@@ -91,7 +91,7 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
     }
     return status;
 }
-static void observed_array(XrtManagedFrame *frame, size_t slot, const XrtArrayInput *input, uint32_t source) {
+static XrtManagedHeader *observed_array(const XrtArrayInput *input, uint32_t source) {
     if (probe.fault==ARRAY_ALLOCATE && !probe.injected) {
         /* Warm only real immutable type setup; the next actual Array backing
          * allocation fails, rather than an unrelated type-plan reservation. */
@@ -99,7 +99,7 @@ static void observed_array(XrtManagedFrame *frame, size_t slot, const XrtArrayIn
         REQUIRE(xrt_native_values_backings(xrt_value_root_active(),&types)==XRT_MANAGED_OK && types);
         ++probe.injected; xrt_billing_owner_fail_after(probe.billing,0);
     }
-    xrt_native_array_create(frame,slot,input,source);
+    return xrt_native_array_create(input,source);
 }
 static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
     const XrtInlineValueSpec *spec, const void *source) {

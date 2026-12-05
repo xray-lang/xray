@@ -265,7 +265,7 @@ static void array_result_promise(void *context) {
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
     int64_t input[] = {17, 31};
-    xrt_native_array_create(frame, 0, &(XrtArrayInput){XRT_BACKING_ARRAY_I64, input, 2}, 1);
+    slot_keep(frame, 0, xrt_native_array_create(&(XrtArrayInput){XRT_BACKING_ARRAY_I64, input, 2}, 1));
     XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64};
     CHECK(xrt_managed_slot_take(frame, 0, &result.managed) == XRT_MANAGED_OK);
     XrtTaskHandle promise = 0;
