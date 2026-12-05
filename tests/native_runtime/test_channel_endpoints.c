@@ -172,6 +172,7 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     XrtChannelPair pair = make_pair(f, plan, 1);
     XrtValueRoot values = {0};
     XrtScheduler scheduler = {.values=&values};
+    OK(xrt_sched_init(&scheduler));
     XrtChannelI64Wait wait = {0};
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
 
@@ -187,6 +188,7 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
     check_usage(f, before);
     drop_pair(pair);
+    xrt_sched_dispose(&scheduler);
 }
 
 static void count_select_wake(void *context) {

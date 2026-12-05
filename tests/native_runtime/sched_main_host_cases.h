@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * single_main_host_cases.h - A loop drives actual main-domain continuations
+ * sched_main_host_cases.h - A loop drives actual main-domain continuations
  */
 
 enum { MAIN_HOST_WAITERS = 1000 };

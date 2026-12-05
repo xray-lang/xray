@@ -468,6 +468,7 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
                                        bool cancel) {
     XrtValueRoot values={0};
     XrtScheduler scheduler={.values=&values,.billing=billing};
+    OK(xrt_sched_init(&scheduler));
     SuspendedBindingProbe probe={.binding={&scheduler,key,box}};
     const int32_t key_owners=xr_signed_rc_read(&key->references);
     const int32_t box_owners=xr_signed_rc_read(&box->references);
@@ -497,6 +498,7 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
                                    XrtManagedHeader *foreign) {
     XrtValueRoot values={0};
     XrtScheduler scheduler={.values=&values,.billing=billing};
+    OK(xrt_sched_init(&scheduler));
     const XrtBillingStats before=xrt_billing_owner_stats(billing);
     const int32_t key_owners=xr_signed_rc_read(&key->references);
     const int32_t outer_owners=xr_signed_rc_read(&outer->references);

@@ -293,7 +293,7 @@ jobs:
         run: >-
           python scripts/ci_build_log.py --log current-evidence/coroutine-tests.log --
           ctest --test-dir build --output-on-failure --no-tests=error
-          -R "^(register_vm|register_vm_alloc|native_atomic_f64|test_lir_cli_atomic_i64|test_lir_cli_task_scope|test_lir_cli_task_await|test_lir_cli_defer_task_exit|test_lir_cli_channel_local|test_lir_cli_channel_blocking|test_lir_cli_channel_select|test_lir_cli_host_blocking|test_lir_cli_channel_timeout|test_lir_cli_time_sleep|test_lir_cli_module_state|test_lir_cli_readme_tasks|test_lir_cli_main_affinity(_rejected)?|test_native_task_frame_counts|test_native_task_frame_memory|test_native_channel_ready_frames|test_native_channel_pending_frames|test_native_task_string_ownership|test_native_sleep_capture_rollback|test_native_sleep_reused_rollback|test_native_checked_channel_(frame|allocation|projection)|native_channel_endpoints|native_single_tasks|native_single_task_exit|test_cli_channel_endpoint_types|test_xir_channel_endpoints|test_xir_select_arm_types)$"
+          -R "^(register_vm|register_vm_alloc|native_atomic_f64|test_lir_cli_atomic_i64|test_lir_cli_task_scope|test_lir_cli_task_await|test_lir_cli_defer_task_exit|test_lir_cli_channel_local|test_lir_cli_channel_blocking|test_lir_cli_channel_select|test_lir_cli_host_blocking|test_lir_cli_channel_timeout|test_lir_cli_time_sleep|test_lir_cli_module_state|test_lir_cli_readme_tasks|test_lir_cli_main_affinity(_rejected)?|test_native_task_frame_counts|test_native_task_frame_memory|test_native_channel_ready_frames|test_native_channel_pending_frames|test_native_task_string_ownership|test_native_sleep_capture_rollback|test_native_sleep_reused_rollback|test_native_checked_channel_(frame|allocation|projection)|native_channel_endpoints|native_sched_tasks|native_sched_task_exit|test_cli_channel_endpoint_types|test_xir_channel_endpoints|test_xir_select_arm_types)$"
       - name: Build Windows all without exclusions
         if: runner.os == 'Windows'
         shell: cmd
@@ -869,7 +869,7 @@ jobs:
         id: current
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence
       - name: Check native callback and worker retirement
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_single_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_sched_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
       - name: Run the concurrency and native-runtime labels
         if: always() && steps.current.outcome != 'cancelled'
         run: >-
@@ -931,7 +931,7 @@ jobs:
       - name: Run thread kernels
         run: |
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^(test_lir_cli_(channel_blocking|host_blocking|main_affinity|time_sleep)|test_lir_host_loop)$'
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_single_tasks$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_sched_tasks$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_values$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_signed_object_rc$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^native_managed_kernel$'

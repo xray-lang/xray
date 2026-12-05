@@ -488,6 +488,7 @@ int main(void) {
     XrtBillingStats initial = xrt_billing_owner_stats(billing);
     XrtValueRoot values = {0};
     XrtScheduler scheduler = {.values=&values, .billing=billing};
+    OK(xrt_sched_init(&scheduler));
     Clock clock = {.now=123*MS+421};
     OK(xrt_sched_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
     XrtTimerEntry empty = {0};
@@ -501,6 +502,7 @@ int main(void) {
     bounds_and_budget(&scheduler, &clock);
     failures_and_shutdown(&scheduler, &clock);
     scheduler = (XrtScheduler){.values=&values, .billing=billing};
+    OK(xrt_sched_init(&scheduler));
     OK(xrt_sched_timer_clock(&scheduler, (XrtTimerClock){read_time, sleep_time, &clock}));
     due_after_cascade(&scheduler,&clock);
     XrtTaskHandle input = 0, pending = 0;
