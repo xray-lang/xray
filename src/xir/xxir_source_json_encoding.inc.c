@@ -38,6 +38,27 @@ static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceVa
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
 }
 
+static bool source_json_encode_tuple(SourceContext *ctx, AstNode *site, SourceValue input,
+    unsigned budget, SourceValue *output) {
+    XrHirTupleShape shape = {0};
+    XrHirTupleInfo info = {0};
+    XrXirType array;
+    if (!source_tuple_shape(ctx, site, input.type, &shape, &info) ||
+        !source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) || !source_native_array_declaration(ctx))
+        return false;
+    SourceValue *values = source_alloc(ctx, info.count, sizeof(*values));
+    XrHirCollectionEntry *entries = source_alloc(ctx, info.count, sizeof(*entries));
+    if (!values || !entries) return false;
+    for (uint32_t i = 0; i < info.count; ++i) {
+        if (!source_request_poll(ctx, site) || !source_tuple_projection(ctx, site, input, i, &values[i]) ||
+            !source_json_encode_payload(ctx, site, budget - 1, &values[i])) return false;
+        entries[i] = (XrHirCollectionEntry){.value=XR_XIR_JSON_VALUE};
+    }
+    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true,
+        .entries=entries,.count=info.count};
+    return source_collection_construct(ctx, site, &literal, array, values, info.count, 0, output);
+}
+
 static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceValue input,
     unsigned budget, SourceValue *result) {
     XrHirNominalShape shape = {0};
@@ -99,6 +120,8 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     if (xr_xir_type_is_array(&ctx->types, input->type) &&
         xr_xir_array_element(&ctx->types, input->type) != XR_XIR_JSON_VALUE &&
         !source_json_encode_array(ctx, site, *input, budget, input)) return false;
+    if (xr_hir_tuple_kind(&ctx->types, input->type) == XR_HIR_TUPLE_ORDERED &&
+        !source_json_encode_tuple(ctx, site, *input, budget, input)) return false;
     return source_json_carrier(ctx, site, input);
 }
 

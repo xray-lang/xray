@@ -513,6 +513,7 @@ def run_cold_json_encoding(args, work):
         ("public_dynamic_stringify", "public-json-encode-cold"),
         ("public_record_stringify", "public-json-record-encode-cold"),
         ("public_typed_array_encode", "public-json-typed-array-encode-cold"),
+        ("public_tuple_encode", "public-json-tuple-encode-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -567,6 +568,7 @@ def main():
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
+    run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
