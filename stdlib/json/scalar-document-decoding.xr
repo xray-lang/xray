@@ -1,6 +1,7 @@
 import {jsonInteger, jsonNumberEnd} from "./number-decoding"
 import {jsonParseFloatToken} from "./float-decoding"
 import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
+import {jsonObjectFieldTokens} from "./object-field-decoding"
 import {jsonUnquote} from "./string-decoding"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
@@ -106,4 +107,12 @@ export fn jsonParseStringArrayDocument(text: string) throws(JSON.ParseError) -> 
         start = jsonWhitespaceEnd(bytes, delimiter + 1)
     }
     return output
+}
+
+export fn jsonParseRecordTokens(text: string, fields: Array<string>, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> Array<string> {
+    var tokens: Array<string> = []
+    const error = jsonObjectFieldTokens(text, fields, unknown, ref tokens)
+    if (error != null) { throw error! }
+    return tokens
 }

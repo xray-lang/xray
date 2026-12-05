@@ -15,6 +15,19 @@ typedef struct CatalogPath {
     const char *logical;
 } CatalogPath;
 
+static const CatalogPath parse_paths[] = {
+    {"time", "time/catalog_count.xr"},
+    {"json", "json/scalar-document-decoding.xr"},
+    {"json", "json/object-field-decoding.xr"},
+    {"json", "json/number-decoding.xr"},
+    {"json", "json/float-decoding.xr"},
+    {"json", "json/string-decoding.xr"},
+    {"json", "json/syntax.xr"},
+    {"json", "json/lexical-string.xr"},
+    {"json", "json/types.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
+
 static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirModule *module,
     const CatalogPath *paths, size_t count, const char *physical, const char *bound,
     XrXirLibraryModuleInput *bindings) {
@@ -50,17 +63,6 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
     static const CatalogPath time_paths[] = {
         {"time", "time/catalog_count.xr"},
         {"time", "time/catalog_leaf.xr"},
-    };
-    static const CatalogPath parse_paths[] = {
-        {"time", "time/catalog_count.xr"},
-        {"json", "json/scalar-document-decoding.xr"},
-        {"json", "json/number-decoding.xr"},
-        {"json", "json/float-decoding.xr"},
-        {"json", "json/string-decoding.xr"},
-        {"json", "json/syntax.xr"},
-        {"json", "json/lexical-string.xr"},
-        {"json", "json/types.xr"},
-        {"prelude", "prelude/builtin_symbols.def"},
     };
     const CatalogPath *paths = json_parse ? parse_paths : time_paths;
     const size_t parse_count = sizeof(parse_paths) / sizeof(*parse_paths);
@@ -220,21 +222,27 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
-    const bool produce = produce_object || produce_dynamic || !strcmp(argv[1], "cold-produce") || !strcmp(argv[1], "cold-produce-encode");
+    const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
+    const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
+    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse ||
+        !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
     const bool encode = !strcmp(argv[1], "cold-encode");
-    const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
-    const bool json = object || dynamic || encode || produce_object || produce_dynamic || produce_encode;
+    const bool parse = !strcmp(argv[1], "cold-parse");
+    const bool json = object || dynamic || encode || parse || produce_object || produce_dynamic ||
+        produce_encode || produce_parse;
+    /* The cold parse packet contains only the JSON provider and its dependencies. */
     const CatalogPath *paths = object || produce_object ? cold_object_paths :
-        encode || produce_encode ? cold_encode_paths : cold_dynamic_paths;
+        encode || produce_encode ? cold_encode_paths : parse || produce_parse ? parse_paths + 1 : cold_dynamic_paths;
     const size_t module_count = object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
+        parse || produce_parse ? sizeof(parse_paths) / sizeof(*parse_paths) - 1 :
         json ? sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || map;
+    const bool plain = format || object || dynamic || encode || parse || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
@@ -259,7 +267,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     else CHECK(status == XR_XIR_OK && checked);
     const char *logical = format ? "time/plain_scalar_format.xr" : (map || reject_map) ?
         "time/plain_map.xr" : assertion_module;
-    XrXirLibraryModuleInput bindings[sizeof(cold_object_paths) / sizeof(*cold_object_paths)] = {0};
+    XrXirLibraryModuleInput bindings[sizeof(parse_paths) / sizeof(*parse_paths)] = {0};
     if (json) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
         const XrXirModule *module = xr_xir_compile_artifact_module(checked);

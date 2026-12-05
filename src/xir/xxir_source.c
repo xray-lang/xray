@@ -1507,6 +1507,7 @@ static SourceName *source_builtin_value(SourceContext *ctx, AstNode *node, const
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value);
 #include "xxir_source_rune.inc.c"
+static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
     uint32_t promises = ctx->identities[target->index].promises;
@@ -1541,6 +1542,12 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     XrXirInstruction call_op={kind,prepared.result,{0},{0},target->index,{0}};
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
+    if (node->type == AST_CALL_EXPR && ctx->json_parse_module && target->index == ctx->json_parse.caller &&
+        xr_xir_type_is_struct(&ctx->types, prepared.result) && source_json_member(ctx, reference, "parse")) {
+        return source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
+            source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
+            source_json_parse_record(ctx, node, &prepared, value);
+    }
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&call_op) &&
         source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
         source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
@@ -1688,6 +1695,7 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     return NULL;
 }
 #include "xxir_source_json_encoding.inc.c"
+#include "xxir_source_json_record_parse.inc.c"
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (!source_json_value_arguments(ctx, node)) return false;
     const CallExprNode *call = &node->as.call_expr;

@@ -352,6 +352,20 @@ static bool source_json_discover(SourceContext *ctx) {
             (int)(ctx->json_parse_module - 1), (int)(ctx->json_types_module - 1));
         if (status != XR_MODULE_OK)
             return source_module_fail(ctx, NULL, status, "JSON scalar reader requires its enum declarations");
+        const XrModuleSpec *parser = &ctx->graph->specs[ctx->json_parse_module - 1];
+        for (int i = 0; i < parser->dep_count; ++i) {
+            if (!source_request_poll(ctx, NULL)) return false;
+            int index = parser->dep_indices[i];
+            const XrModuleSpec *dependency = &ctx->graph->specs[index];
+            if (source_owned_checked(dependency) || dependency->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
+                !source_text_same(ctx, NULL, dependency->authority.namespace_id, "json") ||
+                !source_text_same(ctx, NULL, dependency->logical_path, "json/object-field-decoding.xr")) continue;
+            /* The parser loads its dependencies after the implicit namespace scan. */
+            status = xr_compile_module_graph_add_dependency(ctx->graph, index, (int)(ctx->json_types_module - 1));
+            if (status != XR_MODULE_OK)
+                return source_module_fail(ctx, NULL, status, "JSON record scanner requires its enum declarations");
+            break;
+        }
     }
     if (ctx->json_dynamic_module) {
         XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
