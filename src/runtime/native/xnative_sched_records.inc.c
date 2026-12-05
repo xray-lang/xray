@@ -213,6 +213,13 @@ static unsigned meta_class(size_t size) {
     return (unsigned)((size - 1u) / SCHED_META_CLASS_BYTES);
 }
 
+/* The processor whose ledger keeps this thread's metadata credit, bound to
+ * the execution's owner on first use; none while a failure is armed. */
+static XrtProc *meta_proc(XrtScheduler *s) {
+    XrtProc *p = s->core && xrt_billing_credit_batched(s->billing) ? record_proc(s) : NULL;
+    if (p && !p->ledger.owner) p->ledger.owner = s->billing;
+    return p;
+}
 /* A block of a cached class: from the processor's cache, else from the
  * provider against the processor's billing credit. A thread holding no
  * processor, or any thread while an injected failure is armed, charges
@@ -222,7 +229,7 @@ XR_FUNC XrtManagedStatus xrt_sched_meta_allocate(XrtScheduler *s, size_t size, v
     if (c == SCHED_META_CLASSES) return xrt_managed_metadata_allocate(s->billing, size, empty);
     if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
     size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
-    XrtProc *p = s->core && xrt_billing_credit_batched(s->billing) ? record_proc(s) : NULL;
+    XrtProc *p = meta_proc(s);
     if (p && p->meta[c]) {
         void *block = p->meta[c];
         p->meta[c] = *(void **)block;
@@ -230,16 +237,16 @@ XR_FUNC XrtManagedStatus xrt_sched_meta_allocate(XrtScheduler *s, size_t size, v
         *empty = block;
         return XRT_MANAGED_OK;
     }
-    if (p && p->credit >= bytes) p->credit -= bytes;
+    if (p && p->ledger.credit >= bytes) p->ledger.credit -= bytes;
     else {
         size_t taken = 0;
         XrtManagedStatus status = xrt_billing_credit_take(s->billing, bytes, p ? SCHED_META_CREDIT : bytes, &taken);
         if (status != XRT_MANAGED_OK) return status;
-        if (p) p->credit += taken - bytes;
+        if (p) p->ledger.credit += taken - bytes;
     }
     void *block = xrt_billing_block_allocate(s->billing, bytes);
     if (!block) {
-        if (p) p->credit += bytes;
+        if (p) p->ledger.credit += bytes;
         else xrt_billing_credit_return(s->billing, bytes);
         return XRT_MANAGED_OOM;
     }
@@ -257,7 +264,7 @@ XR_FUNC void xrt_sched_meta_free(XrtScheduler *s, void *block, size_t size) {
         return;
     }
     size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
-    XrtProc *p = s->core && xrt_billing_credit_batched(s->billing) ? record_proc(s) : NULL;
+    XrtProc *p = meta_proc(s);
     if (p && p->meta_count[c] < SCHED_META_CACHE_LIMIT) {
         *(void **)block = p->meta[c];
         p->meta[c] = block;
@@ -265,12 +272,13 @@ XR_FUNC void xrt_sched_meta_free(XrtScheduler *s, void *block, size_t size) {
         return;
     }
     xrt_billing_block_free(s->billing, block, bytes);
-    if (p && p->credit < SCHED_META_CREDIT) p->credit += bytes;
+    if (p && p->ledger.credit < SCHED_META_CREDIT) p->ledger.credit += bytes;
     else xrt_billing_credit_return(s->billing, bytes);
 }
 
-/* Single-threaded, before the processors go: cached blocks go back to the
- * billing owner. */
+/* Single-threaded, before the processors go and with no ledger bound to
+ * this thread: cached blocks go back to the billing owner and each
+ * processor's ledger settles. */
 static void meta_drain(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     for (unsigned at = 0; at < m->proc_total; ++at) {
@@ -285,8 +293,7 @@ static void meta_drain(XrtScheduler *s) {
             }
             p->meta_count[c] = 0;
         }
-        xrt_billing_credit_return(s->billing, p->credit);
-        p->credit = 0;
+        xrt_billing_ledger_settle(&p->ledger);
     }
 }
 
@@ -296,7 +303,7 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *s) {
     size_t held = 0;
     for (unsigned at = 0; at < m->proc_total; ++at) {
         const XrtProc *p = &m->procs[at];
-        held += p->credit;
+        held += p->ledger.credit;
         for (unsigned c = 0; c < SCHED_META_CLASSES; ++c)
             held += (size_t)p->meta_count[c] * ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
     }

@@ -44,6 +44,37 @@ XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *, size_t bytes
 XR_FUNC void xrt_billing_credit_return(XrtBillingOwner *, size_t bytes);
 XR_FUNC void *xrt_billing_block_allocate(XrtBillingOwner *, size_t bytes);
 XR_FUNC void xrt_billing_block_free(XrtBillingOwner *, void *, size_t bytes);
+/* A processor's share of one billing owner, so that threads making and
+ * freeing objects in parallel do not count on the owner's shared lines:
+ * credit already charged to the owner, block and allocation counts not
+ * yet added to it (wrapping deltas), and references to a few descriptors
+ * taken ahead for the objects made here. Only the thread that runs with
+ * the processor uses it; the owner's counts are exact once every ledger
+ * is settled. */
+enum { XRT_LEDGER_STOCKS = 8 };
+typedef struct XrtLedgerStock {
+    XrtManagedOps *ops;
+    uint32_t held;
+} XrtLedgerStock;
+typedef struct XrtBillingLedger {
+    XrtBillingOwner *owner;
+    /* Where the owner appears once it is made: the holder binds the ledger
+     * the first time it bills that owner. */
+    XrtBillingOwner *const *home;
+    size_t credit, blocks, allocations;
+    /* Owner references taken ahead for objects of the owner's kinds. */
+    uint32_t owner_refs;
+    unsigned next_stock;
+    XrtLedgerStock stocks[XRT_LEDGER_STOCKS];
+} XrtBillingLedger;
+/* The ledger this thread bills through is the one its source names at the
+ * time, or none; the scheduler keeps the source current as the thread's
+ * processor changes. Returns the previous source. */
+XR_FUNC XrtBillingLedger **xrt_billing_ledger_source(XrtBillingLedger **);
+/* Single-threaded, or by the thread that bills through it: returns the
+ * credit, adds the counts and gives back the descriptor references. The
+ * ledger stays bound. */
+XR_FUNC void xrt_billing_ledger_settle(XrtBillingLedger *);
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);

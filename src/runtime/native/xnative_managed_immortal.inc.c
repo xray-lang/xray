@@ -96,8 +96,7 @@ XR_FUNCDEF void xrt_managed_immortal_release(XrtManagedHeader *const *nodes, siz
         size_t bytes;
         XR_CHECK(allocation_extent(ops->plan, value, &bytes), "a marked extent stays representable");
         billing_free_aligned(owner, value, bytes, ops->plan->spec.alignment);
-        xrt_managed_ops_drop(ops);
-        xrt_billing_owner_drop(owner);
+        object_refs_drop(ops);
     }
 }
 
