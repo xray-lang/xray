@@ -1141,6 +1141,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
         bool checked = xr_lir_internal_value_definition(function,group)->bits == XR_LIR_SCOPE_CHECKED;
         const char *affinity = (v->bits & XR_LIR_GO_MAIN) ? "_main" : "";
+        /* The scheduler reads a pinned member's mark from its source. */
+        const char *mark = (v->bits & XR_LIR_GO_PINNED) ? " | XRT_TASK_SITE_PINNED" : "";
         XrLirInstructionView worker = *v;
         ++worker.operands;
         --worker.operand_count;
@@ -1148,7 +1150,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         if (worker.operand_count == 1 && xr_lir_channel_endpoint(target->parameter_types[0])) {
             c_format(c,"    v%u = xrt_native_scope_submit%s_endpoint(v%u, xrl_owned_start%u, ",v->result,affinity,group,v->callee);
             c_value(c,worker.operands[0]);
-            c_format(c,", %u);\n",site);
+            c_format(c,", %u%s);\n",site,mark);
             if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
             return;
         }
@@ -1156,7 +1158,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
                 v->result,affinity,group,v->callee);
             c_task_mixed_arguments(c,&worker,target->parameter_types);
-            c_format(c,", %u, %u);\n",worker.operand_count,site);
+            c_format(c,", %u, %u%s);\n",worker.operand_count,site,mark);
             if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
             return;
         }
@@ -1169,7 +1171,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
         }
         c_task_arguments(c, &worker);
-        c_format(c, ", %u, %u);\n", worker.operand_count,site);
+        c_format(c, ", %u, %u%s);\n", worker.operand_count,site,mark);
         if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
         return;
     }
@@ -1460,8 +1462,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_GO) {
         bool main = (v->bits & XR_LIR_GO_MAIN) != 0;
         const char *affinity = main ? "_main" : "";
-        /* The scheduler reads a background spawn's mark from its source. */
-        const char *mark = (v->bits & XR_LIR_GO_BACKGROUND) ? " | XRT_TASK_SITE_BACKGROUND" : "";
+        /* The scheduler reads a background or pinned spawn's marks from its
+         * source. */
+        bool pinned = (v->bits & XR_LIR_GO_PINNED) != 0;
+        const char *mark = (v->bits & XR_LIR_GO_BACKGROUND) ?
+            (pinned ? " | XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED" : " | XRT_TASK_SITE_BACKGROUND") :
+            pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
             const char *route = v->bits == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
@@ -1486,7 +1492,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
         bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
-        const char *kind = step ? "_step" : !main && c_scalar_worker(worker,false) ? "_scalar" : "";
+        const char *kind = step ? "_step" : !main && !pinned && c_scalar_worker(worker,false) ? "_scalar" : "";
         c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
             affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);

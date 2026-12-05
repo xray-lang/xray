@@ -167,8 +167,9 @@ typedef struct XrRbcValueAccess {
      * operands. Scope exit and RELEASE never read retired natural bytes. */
     /* HOST_FILE_WRITE takes the byte offset from one ordinary argument row. */
     /* TASK_OWNER_SPAWN retains the managed values in the ordered argument span.
-     * Its window holds XR_RBC_SPAWN_MAIN for main affinity and
-     * XR_RBC_SPAWN_BACKGROUND for a background task. */
+     * Its window holds XR_RBC_SPAWN_MAIN for main affinity,
+     * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED
+     * for a task on a thread of its own. */
     /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
@@ -176,7 +177,7 @@ typedef struct XrRbcValueAccess {
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
-enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2 };
+enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4 };
 
 static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD;

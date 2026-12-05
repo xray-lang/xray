@@ -1,0 +1,30 @@
+{
+  "basic": {
+    "exit": 0,
+    "stdout": "10\n3\n12\n1\n",
+    "stderr": ""
+  },
+  "callable_required": {
+    "source_error": ":15:7: error: GO target needs a pinned thread: `work` -> `call` calls a pinned callable; start the task with go(pinned)"
+  },
+  "cfn_callback": {
+    "source_error": ":2:16: error: CFn callbacks cannot require a pinned thread"
+  },
+  "duplicate_option": {
+    "source_error": ":3:22: error: duplicate pinned option on go"
+  },
+  "main_pinned": {
+    "source_error": ":3:26: error: go(main) already runs on the main thread; drop pinned"
+  },
+  "pinned_callable": {
+    "exit": 0,
+    "stdout": "3\n4\n6\n",
+    "stderr": ""
+  },
+  "root_state": {
+    "source_error": ":9:7: error: GO target requires the current instance root execution"
+  },
+  "weaken": {
+    "source_error": ":7:12: error: a pinned function value requires a pinned or main function type"
+  }
+}

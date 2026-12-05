@@ -497,7 +497,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         uint32_t prior = function->code[pc - 1];
         XrRbcOp spawn = xr_rbc_word_op(prior);
         /* A scope member is never spelled background. */
-        if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN) return ((prior >> 8) & 255u) == b;
+        if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_PINNED)
+            return ((prior >> 8) & 255u) == b;
         if (xr_rbc_word_op(prior) != XR_RBC_VALUE_ACCESS) return false;
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)(function - module->functions));
         uint32_t site = prior >> 16;
@@ -508,7 +509,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             code->locations[access.result].kind == XR_RBC_VALUE_REGISTER && code->locations[access.result].index == b;
     }
     case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN:
-    case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND: {
+    case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND:
+    case XR_RBC_TASK_SPAWN_PINNED: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND: {
         if (index >= module->function_count || a >= registers || !function->register_kinds ||
             !xr_rbc_task_kind(function->register_kinds[a])) return false;
         const XrRbcFunction *worker = &module->functions[index];
@@ -921,7 +923,9 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     if (main)
         return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
             source,name,function->task_name_length,scope,output);
-    if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar)
+    /* A pinned task waits on its own thread, which the scalar route has not. */
+    if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar ||
+        (source & XRT_TASK_SITE_PINNED))
         return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
             source,name,function->task_name_length,scope,output);
     if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
@@ -1559,8 +1563,9 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     }
     const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
     const char *name = callee->task_name_length ? callee->task_name : NULL;
-    /* The scheduler reads a background spawn's mark from its source. */
-    uint32_t site = source | ((access.window & XR_RBC_SPAWN_BACKGROUND) ? XRT_TASK_SITE_BACKGROUND : 0u);
+    /* The scheduler reads a background or pinned spawn's marks from its source. */
+    uint32_t site = source | ((access.window & XR_RBC_SPAWN_BACKGROUND) ? XRT_TASK_SITE_BACKGROUND : 0u) |
+        ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u);
     return (access.window & XR_RBC_SPAWN_MAIN) ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
         args, rbc_task_args_drop, access.index, site, name, callee->task_name_length, scope, empty) :
         xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,

@@ -903,6 +903,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CALL:
         case XR_XIR_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_SCOPE_BEGIN:
         case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
+        case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
         case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
         case XR_XIR_ATOMIC_TOGGLE: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
@@ -2755,6 +2756,7 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
             .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
             .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
+            .package_pinned = (promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED) != 0,
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
@@ -4093,7 +4095,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
         .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
             (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
-            (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) : 0,
+            (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
+            (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,

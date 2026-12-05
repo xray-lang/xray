@@ -1152,9 +1152,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
-            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND))) goto invalid;
+            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))) goto invalid;
         /* A scope waits for its members, so none is ever background. */
         if (prefix && (v->bits & XR_LIR_GO_BACKGROUND)) goto invalid;
+        if ((v->bits & XR_LIR_GO_MAIN) && (v->bits & XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         /* A worker's business error reaches its observer, or its group's
@@ -2046,8 +2047,9 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
-    if ((f->package_main_only || f->package_blocks) &&
+    if ((f->package_main_only || f->package_pinned || f->package_blocks) &&
         (f->kind != XR_LIR_FUNCTION_EXTERNAL || f->extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64)) return false;
+    if (f->package_main_only && f->package_pinned) return false;
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
         if (f->defined || f->block_count || f->entry) return false;
         if (f->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)

@@ -1,0 +1,10 @@
+// A pinned thread is not the root: module state stays out of reach.
+var counter: i64 = 1
+
+fn work() -> i64 {
+    counter = counter + 1
+    return counter
+}
+
+const t = go(pinned) work()
+print(await t)

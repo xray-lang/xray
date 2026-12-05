@@ -17,16 +17,19 @@
 
 /* Classification is not permission or publication evidence. */
 static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {
-    return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
+    return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN || op == XR_XIR_SCOPED_GO_PINNED;
+}
+static inline bool xr_xir_op_is_pinned_spawn(XrXirOp op) {
+    return op == XR_XIR_GO_PINNED || op == XR_XIR_SCOPED_GO_PINNED || op == XR_XIR_GO_PINNED_BACKGROUND;
 }
 static inline bool xr_xir_op_is_main_spawn(XrXirOp op) {
     return op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO_MAIN || op == XR_XIR_GO_MAIN_BACKGROUND;
 }
 static inline bool xr_xir_op_is_background_spawn(XrXirOp op) {
-    return op == XR_XIR_GO_BACKGROUND || op == XR_XIR_GO_MAIN_BACKGROUND;
+    return op == XR_XIR_GO_BACKGROUND || op == XR_XIR_GO_MAIN_BACKGROUND || op == XR_XIR_GO_PINNED_BACKGROUND;
 }
 static inline bool xr_xir_op_is_spawn(XrXirOp op) {
-    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || xr_xir_op_is_background_spawn(op) ||
+    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_GO_PINNED || xr_xir_op_is_background_spawn(op) ||
         xr_xir_op_is_scoped_spawn(op);
 }
 static inline bool xr_xir_slot_is_unit(const XrXirSlot *slots, uint32_t count,

@@ -1,0 +1,23 @@
+[project]
+name = "pinned-threads"
+main = "main.xr"
+
+[native]
+name = "thread-token"
+version = "1.0.0"
+license = "MIT"
+source = "local"
+audit_mode = "exploratory"
+vm = "unsupported"
+
+[[native.unit]]
+name = "fixture"
+kind = "c"
+sources = ["fixture.c"]
+source_hashes = ["d16e45a52723ada3ee90ad10cb80c1cfdc757b470ad755f4865ac807dc600073"]
+c_standard = "c11"
+optimization = "release"
+visibility = "default"
+warnings = "strict"
+output = "fixture.obj"
+purpose = "pinned thread identity fixture"

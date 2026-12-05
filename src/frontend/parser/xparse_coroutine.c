@@ -23,6 +23,7 @@
  * go fn() { block }()                - Inline closure call
  * go(name: "xxx") fn()              - Named coroutine
  * go(main) fn()                     - Main-domain coroutine
+ * go(pinned) fn()                   - Coroutine on a thread of its own
  */
 /*
  * Internal: parse go expression body with explicit link_mode.
@@ -35,6 +36,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     char *name = NULL;                 // Coroutine name (optional, owned heap)
     bool main_domain = false;
     bool background = false;
+    bool pinned = false;
 
     // Check if has option parameters go(name: "xxx")
     if (xr_parser_check(parser, TK_LPAREN)) {
@@ -47,7 +49,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         do {
             if (!xr_parser_check(parser, TK_NAME)) {
                 do {
-                    xr_parser_error_expected_name(parser, "expected go option (name, main or background)");
+                    xr_parser_error_expected_name(parser, "expected go option (name, main, pinned or background)");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -61,6 +63,14 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                     return NULL;
                 }
                 main_domain = true;
+                xr_parser_advance(parser);
+                if (!xr_parser_healthy(parser)) return NULL;
+            } else if (opt_name.length == 6 && xr_parser_compare_bytes(parser, opt_name.start, "pinned", 6) == 0) {
+                if (pinned) {
+                    xr_parser_error_at_current(parser, "duplicate pinned option on go");
+                    return NULL;
+                }
+                pinned = true;
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 10 && xr_parser_compare_bytes(parser, opt_name.start, "background", 10) == 0) {
@@ -132,7 +142,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 name = str_copy;
             } else {
                 do {
-                    xr_parser_error(parser, "go(...) only supports name:, main and background options");
+                    xr_parser_error(parser, "go(...) only supports name:, main, pinned and background options");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -145,6 +155,11 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
             goto fail;
+        }
+        /* The main thread is the one thread main tasks share. */
+        if (main_domain && pinned) {
+            xr_parser_error_at_previous(parser, "go(main) already runs on the main thread; drop pinned");
+            return NULL;
         }
     }
 
@@ -183,6 +198,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     if (go) {
         go->as.go_expr.main_domain = main_domain;
         go->as.go_expr.background = background;
+        go->as.go_expr.pinned = pinned;
     }
     return go;
 

@@ -44,7 +44,7 @@ static XrXirStatus effect_root_slot(const EffectRootSeedRecord *request,XrXirRoo
 
 struct XrXirRootCauseTrace {
     XrXirRootEffects facts;
-    uint32_t counts[2];
+    uint32_t counts[3];
 };
 _Static_assert(sizeof(XrXirRootCauseTrace) % _Alignof(XrXirRootCauseStep) == 0,
     "Trailing owned cause records must remain aligned");
@@ -55,10 +55,12 @@ XR_FUNC const XrXirRootEffects *xr_xir_root_cause_trace_facts(const XrXirRootCau
     return trace ? &trace->facts : NULL;
 }
 XR_FUNC const XrXirRootCauseStep *xr_xir_root_cause_trace_steps(
-    const XrXirRootCauseTrace *trace, bool unresolved, uint32_t *count) {
-    if (!trace || !count) return NULL;
-    *count = trace->counts[unresolved ? 1 : 0];
-    return *count ? (const XrXirRootCauseStep *)(trace + 1) + (unresolved ? trace->counts[0] : 0) : NULL;
+    const XrXirRootCauseTrace *trace, XrXirRootChain chain, uint32_t *count) {
+    if (!trace || !count || (uint32_t)chain > XR_XIR_ROOT_CHAIN_PINNED) return NULL;
+    uint32_t before = 0;
+    for (uint32_t c = 0; c < (uint32_t)chain; ++c) before += trace->counts[c];
+    *count = trace->counts[chain];
+    return *count ? (const XrXirRootCauseStep *)(trace + 1) + before : NULL;
 }
 XR_FUNC void xr_xir_compile_root_cause_trace_free(XrXirRootCauseTrace *trace) {
     xr_compile_resources_free(trace);
@@ -68,7 +70,7 @@ XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(const XrXirCompileConte
     return effect_checked_trace_copy(context,effects,function,output);
 }
 static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved) {
+    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned) {
 
     const XirMetadataDomain *module=request->domain;
     uint32_t i=request->ordinal;
@@ -94,6 +96,10 @@ static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXi
     if (signature->flags & XR_XIR_CALLABLE_ROOT_UNRESOLVED) {
         (*facts).unresolved = true;
         effect_root_terminal(unresolved, cause, i, UINT32_MAX);
+    }
+    if (signature->flags & XR_XIR_CALLABLE_ROOT_PINNED) {
+        (*facts).requires_pinned = true;
+        effect_root_terminal(pinned, cause, i, UINT32_MAX);
     }
     return XR_XIR_OK;
 }
@@ -169,6 +175,8 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
     case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_BACKGROUND: case XR_XIR_GENERATOR_NEW:
+    /* Any task may start a pinned one; the runtime creates its thread. */
+    case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
     case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_RANGE_CHECK: case XR_XIR_INDEX_CHECK: case XR_XIR_ARRAY_CAPACITY:
     case XR_XIR_ARRAY_WITH_CAPACITY: case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_RESERVE:
@@ -180,9 +188,9 @@ static bool effect_root_seed_local(XrXirOp opcode) {
 /* Explicit classification makes a newly executing opcode fail closed until its
  * authority rule is recorded, even when control effects already know it. */
 static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,
+    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned,
     const XrXirCompileContext *work,XirReadScratch *memory) {
-    if (!request || !request->domain || !request->instruction || !facts || !required || !unresolved ||
+    if (!request || !request->domain || !request->instruction || !facts || !required || !unresolved || !pinned ||
         request->function>=request->domain->function_count)
         return XR_XIR_BAD_STRUCTURE;
     uint32_t i=request->ordinal;
@@ -203,7 +211,7 @@ static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,X
         return XR_XIR_OK;
     }
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
-        return effect_root_callable(request,facts,required,unresolved);
+        return effect_root_callable(request,facts,required,unresolved,pinned);
     default: return XR_XIR_BAD_STRUCTURE;
     }
 }

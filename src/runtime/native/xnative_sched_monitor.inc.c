@@ -137,7 +137,7 @@ static void *sched_reporter(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    size_t capacity = m->started;
+    size_t capacity = m->started + m->pinned_threads;
     XrtBlockingReportRow *rows = xr_malloc(capacity * sizeof(*rows));
     if (!rows) xr_proc_self_abort(EXIT_FAILURE);
     const XrtSourceMap *map = m->loaned ? &m->loan.map : NULL;
@@ -380,7 +380,7 @@ static bool sched_monitor_park(XrtScheduler *s) {
     unsigned vacant = atomic_load_explicit(&m->free_count, memory_order_seq_cst);
     if (idle + vacant != atomic_load_explicit(&m->proc_live, memory_order_seq_cst) ||
         atomic_load_explicit(&m->wanted, memory_order_seq_cst) ||
-        m->hold.post_owed) {
+        m->hold.post_owed || sched_monitor_owed(m)) {
         atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~(SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP),
             memory_order_relaxed);
         return false;
@@ -424,6 +424,7 @@ static void *sched_monitor(void *context) {
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
+        if (sched_monitor_owed(m)) sched_monitor_pinned(s);
         if (s->cpu_limit && m->proc_count >= 2) sched_monitor_quota(s);
         /* An eager call that opens after this sample missed it sets
          * SCHED_MONITOR_CALLS itself, which the sleep below keeps. */
@@ -449,6 +450,8 @@ static void *sched_monitor(void *context) {
         uint64_t wait = hint && hint < m->monitor_sleep_ns ? hint : m->monitor_sleep_ns;
         atomic_fetch_or_explicit(&m->monitor_sleep, (wait > 4 * SCHED_MONITOR_MIN_NS ? SCHED_MONITOR_DEEP : 0u) |
             (open ? SCHED_MONITOR_CALLS : 0u), memory_order_relaxed);
+        /* A request made while the lock was let go above is done first. */
+        if (sched_monitor_owed(m)) continue;
         sched_wait(m, &m->monitor, wait);
     }
     xrt_core_unlock(m);

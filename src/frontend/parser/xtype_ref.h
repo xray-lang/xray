@@ -70,7 +70,8 @@ typedef struct XrTypeNameSpan {
 typedef enum XrCallableRootSyntax {
     XR_CALLABLE_ROOT_OMITTED,
     XR_CALLABLE_ROOT_MAIN,
-    XR_CALLABLE_ROOT_SENDABLE
+    XR_CALLABLE_ROOT_SENDABLE,
+    XR_CALLABLE_ROOT_PINNED
 } XrCallableRootSyntax;
 
 typedef struct XrTypeRef {

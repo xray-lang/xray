@@ -281,6 +281,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
             .package_main_only = v->package_main_only,
+            .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,

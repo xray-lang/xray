@@ -94,6 +94,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
             .package_main_only = view.package_main_only,
+            .package_pinned = view.package_pinned,
             .package_blocks = view.package_blocks,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
             .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,

@@ -20,22 +20,35 @@
 #include "xir_callable_root_packet.h"
 _Static_assert(XR_XIR_CALLABLE_NO_SUSPEND==1 && XR_XIR_CALLABLE_ROOT_NONE==2 &&
     XR_XIR_CALLABLE_ROOT_REQUIRED==4 && XR_XIR_CALLABLE_ROOT_UNRESOLVED==8 &&
-    XR_XIR_CALLABLE_ROOT_MASK==14,"The closed bound bit assignments are one contract");
+    XR_XIR_CALLABLE_ROOT_PINNED==64 && XR_XIR_CALLABLE_ROOT_MASK==78,
+    "The closed bound bit assignments are one contract");
 
 static void bound_matrix(void) {
-    static const bool admitted[16]={false,false,true,true,true,true,false,false,true,true,false,false,true,true,false,false};
-    static const uint32_t root[]={2,4,8,12};
-    static const bool compatible[4][4]={{true,true,true,true},{false,true,true,true},{false,false,true,true},{false,false,true,true}};
-    static const uint32_t joins[4][4]={{2,4,8,12},{4,4,12,12},{8,12,8,12},{12,12,12,12}};
+    /* Root bounds in the order none, root, unresolved, root and unresolved,
+     * pinned, pinned and unresolved. A receiver accepts anything once it is
+     * unresolved, and otherwise a known bound whose thread requirement is no
+     * higher than its own: none, then a pinned thread, then the root. */
+    static const uint32_t admitted_flags[]={2,3,4,5,8,9,12,13,64,65,72,73};
+    static const uint32_t root[]={2,4,8,12,64,72};
+    static const bool compatible[6][6]={
+        {true,true,true,true,true,true},{false,true,true,true,false,true},
+        {false,false,true,true,false,true},{false,false,true,true,false,true},
+        {false,true,true,true,true,true},{false,false,true,true,false,true}};
+    static const uint32_t joins[6][6]={
+        {2,4,8,12,64,72},{4,4,12,12,4,12},{8,12,8,12,72,72},
+        {12,12,12,12,12,12},{64,4,72,12,64,72},{72,12,72,12,72,72}};
     uint32_t accepted=0, rejected=0;
     XrXirCompileContext context=bound_owner(bound_caps());
-    for(uint32_t flags=0;flags<16;++flags) {
+    for(uint32_t flags=0;flags<128;++flags) {
+        if (flags & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) continue;
+        bool admitted=false;
+        for (size_t i=0;i<sizeof(admitted_flags)/sizeof(admitted_flags[0]);++i) admitted|=admitted_flags[i]==flags;
         XrXirTypeNode node={.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=flags};
         XrXirTypes types={&node,1,NULL,NULL};
-        CHECK(xr_xir_callable_flags_valid(flags)==admitted[flags]);
-        CHECK(xr_xir_compile_types_structure_verify(&context,&types)==(admitted[flags]?XR_XIR_OK:XR_XIR_BAD_TYPE));
+        CHECK(xr_xir_callable_flags_valid(flags)==admitted);
+        CHECK(xr_xir_compile_types_structure_verify(&context,&types)==(admitted?XR_XIR_OK:XR_XIR_BAD_TYPE));
     }
-    for(uint32_t a=0;a<4;++a)for(uint32_t b=0;b<4;++b)for(uint32_t sn=0;sn<2;++sn)for(uint32_t tn=0;tn<2;++tn) {
+    for(uint32_t a=0;a<6;++a)for(uint32_t b=0;b<6;++b)for(uint32_t sn=0;sn<2;++sn)for(uint32_t tn=0;tn<2;++tn) {
         uint32_t source=root[a]|sn,target=root[b]|tn;
         bool allowed=compatible[a][b] && (!tn || sn);
         CHECK(xr_xir_callable_flags_compatible(source,target)==allowed);
@@ -50,9 +63,10 @@ static void bound_matrix(void) {
         uint32_t joined=UINT32_MAX;
         CHECK(xr_xir_callable_flags_join(source,target,&joined));
         CHECK(joined==(joins[a][b]|(sn&tn)));
-        CHECK(xr_xir_callable_root_accepts(a==1 || a==3,a==2 || a==3,target)==compatible[a][b]);
+        CHECK(xr_xir_callable_root_accepts(a==1 || a==3,a==2 || a==3 || a==5,a==4 || a==5,target)==
+            compatible[a][b]);
     }
-    CHECK(accepted==33 && rejected==31);
+    CHECK(accepted==72 && rejected==72);
     uint32_t untouched=71;
     CHECK(!xr_xir_callable_flags_valid(34));
     CHECK(!xr_xir_callable_flags_join(0,2,&untouched) && untouched==71);
@@ -97,8 +111,9 @@ static void bound_c_callable_types(void) {
     CHECK(!xr_xir_type_is_c_callable(&types, XR_XIR_I64));
     CHECK(!xr_xir_callable_flags_compatible(ordinary, callback));
     CHECK(!xr_xir_callable_flags_compatible(callback, ordinary));
-    CHECK(xr_xir_callable_root_accepts(false, false, callback));
-    CHECK(!xr_xir_callable_root_accepts(true, false, callback));
+    CHECK(xr_xir_callable_root_accepts(false, false, false, callback));
+    CHECK(!xr_xir_callable_root_accepts(true, false, false, callback));
+    CHECK(!xr_xir_callable_root_accepts(false, false, true, callback));
     uint32_t joined = 71;
     CHECK(!xr_xir_callable_flags_join(ordinary, callback, &joined) && joined == 71);
     CHECK(xr_xir_callable_flags_join(callback, callback, &joined) && joined == callback);

@@ -47,6 +47,8 @@ typedef struct TaskStart {
     /* The end of the program cancels a background task instead of waiting
      * for it. Spelled go(background), or inherited from the spawning task. */
     bool background;
+    /* Every step runs on one thread of its own. Spelled go(pinned). */
+    bool pinned;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes

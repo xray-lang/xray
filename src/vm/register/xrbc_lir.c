@@ -822,7 +822,8 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
             break;
         mapping[declaration.id - 1] = RBC_LIR_PACKAGE_BASE + (uint32_t)index;
         entries[index] = (XrRbcPackageI64Entry){
-            .bridge=symbol->bridge, .main_only=view.package_main_only, .blocks=view.package_blocks};
+            .bridge=symbol->bridge, .main_only=view.package_main_only, .pinned_only=view.package_pinned,
+            .blocks=view.package_blocks};
     }
     if (index == provider->symbol_count)
         bound = xr_rbc_package_i64_bindings_new(entries, index, provider->lease, &program->package_i64);
@@ -1597,10 +1598,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_GO: {
         bool main = (i->bits & XR_LIR_GO_MAIN) != 0;
         bool background = (i->bits & XR_LIR_GO_BACKGROUND) != 0;
+        bool pinned = (i->bits & XR_LIR_GO_PINNED) != 0;
         if (rbc_lir_owned_spawn(c, i)) {
             XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
                 .result=i->result, .index=c->functions[i->callee-1]-1,
-                .window=(main ? XR_RBC_SPAWN_MAIN : 0u) | (background ? XR_RBC_SPAWN_BACKGROUND : 0u)};
+                .window=(main ? XR_RBC_SPAWN_MAIN : 0u) | (background ? XR_RBC_SPAWN_BACKGROUND : 0u) |
+                    (pinned ? XR_RBC_SPAWN_PINNED : 0u)};
             return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
         }
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
@@ -1609,7 +1612,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         for (uint32_t a = 0; a < i->operand_count; ++a) {
             if (!rbc_lir_emit(c, XR_RBC_MOV, first + a, c->slots[i->operands[a]], 0, 0)) return false;
         }
-        XrRbcOp spawn = background ? (main ? XR_RBC_TASK_SPAWN_MAIN_BACKGROUND : XR_RBC_TASK_SPAWN_BACKGROUND) :
+        XrRbcOp spawn = pinned ? (background ? XR_RBC_TASK_SPAWN_PINNED_BACKGROUND : XR_RBC_TASK_SPAWN_PINNED) :
+            background ? (main ? XR_RBC_TASK_SPAWN_MAIN_BACKGROUND : XR_RBC_TASK_SPAWN_BACKGROUND) :
             main ? XR_RBC_TASK_SPAWN_MAIN : XR_RBC_TASK_SPAWN;
         return rbc_lir_emit(c, spawn, result, 0, 0, c->functions[i->callee - 1] - 1);
     }

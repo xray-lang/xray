@@ -452,10 +452,54 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
     }
 }
 
+/* Names the calls from an unpinned GO target down to the pinned function
+ * that needs a thread of its own, so the reader sees which call to move. */
+static void source_pinned_explain(SourceContext *ctx, const XrXirModule *module,
+    const XrXirEffects *effects, const XrXirDiagnostic *location) {
+    const XrXirFunction *site = &module->functions[location->function];
+    if (location->instruction >= site->instruction_count) return;
+    uint64_t target = (uint64_t)site->instructions[location->instruction].immediate;
+    if (target >= module->function_count) return;
+    XrXirRootCauseTrace *trace = NULL;
+    if (xr_xir_compile_root_cause_trace_copy(&ctx->compile, effects, (uint32_t)target, &trace) != XR_XIR_OK) return;
+    uint32_t count = 0;
+    const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count);
+    char message[512];
+    size_t used = 0;
+    bool fits = steps && count &&
+        source_format(ctx, message, sizeof(message), "GO target needs a pinned thread: ") == XR_DIAG_OK;
+    if (fits) used = strlen(message);
+    uint32_t previous = UINT32_MAX;
+    for (uint32_t s = 0; fits && s < count; ++s) {
+        uint32_t f = steps[s].function;
+        if (f == previous) continue;
+        if (f >= module->function_count) { fits = false; break; }
+        const XrXirFunction *step = &module->functions[f];
+        fits = source_format(ctx, message + used, sizeof(message) - used, "%s`%.*s`",
+            previous == UINT32_MAX ? "" : " -> ", (int)step->name_length, step->name) == XR_DIAG_OK;
+        if (fits) used += strlen(message + used);
+        previous = f;
+    }
+    bool native = fits && steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE;
+    if (fits)
+        fits = source_format(ctx, message + used, sizeof(message) - used, native ?
+            " is a pinned foreign function; start the task with go(pinned)" :
+            " calls a pinned callable; start the task with go(pinned)") == XR_DIAG_OK;
+    xr_xir_compile_root_cause_trace_free(trace);
+    if (!fits) return;
+    ctx->module = ctx->bodies[location->function].module;
+    source_fail(ctx, ctx->bodies[location->function].node, XR_XIR_BAD_TYPE, message);
+}
+
 /* Diagnostic text is copied before the immutable numeric owner is released. */
 static void source_effect_explain(void *context, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     SourceContext *ctx = context;
+    if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED &&
+        location->function < module->function_count) {
+        source_pinned_explain(ctx, module, effects, location);
+        return;
+    }
     if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW &&
         location->function < module->function_count) {
         source_field_borrow_explain(ctx, module, effects, location);
@@ -569,6 +613,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target requires the current instance root execution" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
         "GO target lacks proof for worker execution" :
+        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ?
+        "GO target needs a pinned thread; start the task with go(pinned)" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
         "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
@@ -608,6 +654,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason==XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE;
     bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
+        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;

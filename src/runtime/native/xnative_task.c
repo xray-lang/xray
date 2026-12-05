@@ -25,6 +25,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert((XRT_TASK_SITE_MARKS & (XRT_TASK_SITE_LIMIT - 1u)) == 0 &&
+    (XRT_TASK_SITE_MARKS & XRT_TASK_SITE_LIMIT) != 0, "Task site marks sit just above every source ID");
+
 #if XR_SCHEDULER_TRACE
 #include "xnative_scheduler_trace.inc.c"
 #endif
@@ -101,11 +104,19 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
     const XrtTask *t = xrt_task_current(s);
     return t ? t->affinity_main || t->root_continuation : xrt_execution_root_driver(s);
 }
+XRAY_API uint8_t xrt_native_task_is_pinned(void) {
+    const XrtScheduler *s = xrt_execution_tasks();
+    const XrtTask *t = s ? xrt_task_current(s) : NULL;
+    return t && t->start.pinned;
+}
 
 /* Creates and queues the record; the caller holds the scheduler lock for a
  * promise, a scoped or a main child. */
 static XrtManagedStatus submit_record(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
-    XrtTaskHandle *, TaskRoute, uint64_t, XrtTaskScope *, XrtTask *current);
+    XrtTaskHandle *, TaskRoute, uint64_t, XrtTaskScope *, XrtTask *current, struct XrtRunner *pinned);
+static XrtManagedStatus sched_pinned_open(XrtScheduler *, struct XrtRunner **);
+static void sched_pinned_bind(XrtScheduler *, struct XrtRunner *, XrtTask *);
+static void sched_pinned_abandon(XrtScheduler *, struct XrtRunner *);
 static void request_cancel(XrtScheduler *, XrtTask *, uint32_t source, XrtTaskHandle issuer);
 /* A scoped child is its scope's member from birth: no runner can claim it,
  * or finish it unwatched, before the scope watches it. */
@@ -122,9 +133,14 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     /* A scope waits for its members, so background is never spelled on
      * one; a member of a background task's scope inherits it. */
     bool marked = (start.source_id & XRT_TASK_SITE_BACKGROUND) != 0;
-    if ((marked && (scope || event)) || start.background) return XRT_MANAGED_ARGUMENT;
-    start.source_id &= ~XRT_TASK_SITE_BACKGROUND;
+    /* Only an ordinary task is pinned: main-domain tasks share the entry
+     * thread, and scalar and atomic workers never wait. */
+    bool pinned = (start.source_id & XRT_TASK_SITE_PINNED) != 0;
+    if ((marked && (scope || event)) || (pinned && (event || route != TASK_ROUTE_WORKER)) ||
+        start.background || start.pinned) return XRT_MANAGED_ARGUMENT;
+    start.source_id &= ~XRT_TASK_SITE_MARKS;
     start.background = !event && (marked || (current && current->start.background));
+    start.pinned = pinned;
     uint64_t main_thread = 0;
     if (route == TASK_ROUTE_MAIN) {
         /* A root that may roam belongs to a program that never reaches go(main). */
@@ -140,12 +156,17 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
      * background child, a promise, and every submission while tracing take
      * the lock. */
 #if !XR_SCHEDULER_TRACE
-    if (!scope && !main_thread && !event && !start.background)
-        return submit_record(s,start,arguments,count,empty,route,0,NULL,current);
+    if (!scope && !main_thread && !event && !start.background && !start.pinned)
+        return submit_record(s,start,arguments,count,empty,route,0,NULL,current,NULL);
 #endif
     xrt_sched_lock(s);
-    status = scope && !scope_admits(s,scope) ? XRT_MANAGED_ARGUMENT :
-        submit_record(s,start,arguments,count,empty,route,main_thread,scope,current);
+    /* The runner exists before the record: once queued, the task is its. */
+    struct XrtRunner *runner = NULL;
+    if (start.pinned) status = sched_pinned_open(s,&runner);
+    if (status == XRT_MANAGED_OK)
+        status = scope && !scope_admits(s,scope) ? XRT_MANAGED_ARGUMENT :
+            submit_record(s,start,arguments,count,empty,route,main_thread,scope,current,runner);
+    if (runner && status != XRT_MANAGED_OK) sched_pinned_abandon(s,runner);
     /* Under the lock that the end of the program takes to cancel the
      * background tasks: one started after it is cancelled at birth. */
     if (status == XRT_MANAGED_OK && start.background) {
@@ -157,7 +178,7 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
 }
 static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const int64_t *arguments,
     uint32_t count, XrtTaskHandle *empty, TaskRoute route, uint64_t main_thread, XrtTaskScope *scope,
-    XrtTask *current) {
+    XrtTask *current, struct XrtRunner *pinned) {
     XrtTask *t=NULL;
     XrtManagedStatus status=record_take(s,&t);
     if (status!=XRT_MANAGED_OK) return status;
@@ -194,6 +215,7 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     if (!event) scheduler_trace_submit(s, t);
 #endif
     *empty=t;
+    if (pinned) sched_pinned_bind(s,pinned,t);
     if (!event) {
         if (scope) scope_admit(s,scope,t);
         sched_submit(s,t);
@@ -1722,9 +1744,9 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
 static void check_status(XrtManagedStatus status,uint32_t source) {
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-/* A spawn's failures report its source without the background mark. */
+/* A spawn's failures report its source without the scheduler's marks. */
 static uint32_t site_source(uint32_t site) {
-    return site & ~XRT_TASK_SITE_BACKGROUND;
+    return site & ~XRT_TASK_SITE_MARKS;
 }
 static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t site,TaskRoute route) {
     XrtTaskHandle id=0;

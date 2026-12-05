@@ -150,6 +150,11 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
             case XR_XIR_CALLABLE_ROOT_NONE:hover_text(b," [root: NONE]");break;
             case XR_XIR_CALLABLE_ROOT_REQUIRED:hover_text(b," [root: REQUIRED]");break;
             case XR_XIR_CALLABLE_ROOT_UNRESOLVED:hover_text(b," [root: UNRESOLVED]");break;
+            case XR_XIR_CALLABLE_ROOT_PINNED:hover_text(b," [root: PINNED]");break;
+            case XR_XIR_CALLABLE_ROOT_REQUIRED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
+                hover_text(b," [root: REQUIRED, UNRESOLVED]");break;
+            case XR_XIR_CALLABLE_ROOT_PINNED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
+                hover_text(b," [root: PINNED, UNRESOLVED]");break;
             default:b->status=XR_XIR_BAD_TYPE;break;
             }
             --count;continue;

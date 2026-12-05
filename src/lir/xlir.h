@@ -151,8 +151,9 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * representation. */
 /* GO publishes independent Checked suspension, affinity and lifetime facts
  * in bits. XR_LIR_GO_BACKGROUND marks an unscoped spawn that the program's
- * end cancels instead of waiting for. */
-enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2, XR_LIR_GO_BACKGROUND = 4 };
+ * end cancels instead of waiting for. XR_LIR_GO_PINNED runs the task on a
+ * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN. */
+enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2, XR_LIR_GO_BACKGROUND = 4, XR_LIR_GO_PINNED = 8 };
 enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
@@ -272,7 +273,9 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
-    bool package_main_only, package_blocks;
+    /* A package C function bound to the root thread, to its caller's
+     * pinned thread, or that may block its thread. */
+    bool package_main_only, package_pinned, package_blocks;
 } XrLirFunctionView;
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)

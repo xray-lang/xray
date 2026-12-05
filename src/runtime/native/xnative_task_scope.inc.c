@@ -363,7 +363,7 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     XrtManagedStatus status = (!!leaf != !!step) ?
         submit(scope->scheduler,start,arguments,count,&child,route,scope) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) return child;
-    ScopeSubmitFailure reason = {status, source};
+    ScopeSubmitFailure reason = {status, source & ~XRT_TASK_SITE_MARKS};
     bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);
     XR_CHECK(!returned, "failed scope submission must produce a native failure");
     return 0;

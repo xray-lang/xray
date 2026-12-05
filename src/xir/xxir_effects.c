@@ -60,7 +60,7 @@ typedef struct EffectFinalOutcomes {
     XrXirStatus *go_safe;
     XrXirEffect *task_creation;
     XrXirRootEffects *root;
-    XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses;
+    XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses, *pinned_witnesses;
     XrXirFunctionEffectContract *contracts;
 } EffectFinalOutcomes;
 
@@ -83,6 +83,7 @@ static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) 
     xr_compile_resources_free(outcomes->go_safe);
     xr_compile_resources_free(outcomes->root);xr_compile_resources_free(outcomes->root_witnesses);
     xr_compile_resources_free(outcomes->unresolved_witnesses);
+    xr_compile_resources_free(outcomes->pinned_witnesses);
     *outcomes=(EffectFinalOutcomes){0};
 }
 
@@ -179,7 +180,8 @@ XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_
     if (!final || function>=final->count) return read;
     read.status=XR_XIR_OK;read.control=final->functions[function];read.root=final->root[function];
     read.suspend_witness=final->witnesses[function];read.root_witness=final->root_witnesses[function];
-    read.unresolved_witness=final->unresolved_witnesses[function];return read;
+    read.unresolved_witness=final->unresolved_witnesses[function];
+    read.pinned_witness=final->pinned_witnesses[function];return read;
 }
 /* Source refinement reads only its genuine unpublished constructor. This
  * capability cannot recover provisional values through a public query. */
@@ -215,6 +217,7 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     /* Lifecycle drain performs scheduler work without a language suspension. */
     case XR_XIR_ITERATOR_CLOSE: case XR_XIR_GO: case XR_XIR_SCOPED_GO:
     case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
+    case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
     case XR_XIR_GENERATOR_NEW: return EFFECT_SEED_LOCAL;
     case XR_XIR_THROW: case XR_XIR_CLEANUP_REGISTER:
     case XR_XIR_CLEANUP_LEAVE: case XR_XIR_CLEANUP_ERROR: return EFFECT_SEED_LOCAL;

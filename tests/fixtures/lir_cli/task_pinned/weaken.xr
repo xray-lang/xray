@@ -1,0 +1,10 @@
+// A pinned function value cannot be weakened to an ordinary function type.
+nosuspend fn three() -> i64 {
+    return 3
+}
+
+fn take(cb: pinned fn() -> i64) -> fn() -> i64 {
+    return cb
+}
+
+print(take(three)())

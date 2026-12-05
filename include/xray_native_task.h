@@ -169,8 +169,14 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t 
  * it has none; the task carries it from submission on. The source_id of an
  * unscoped spawn may carry XRT_TASK_SITE_BACKGROUND: the task is a
  * background task, which the end of the program cancels instead of waiting
- * for, and so is every task it starts. */
+ * for, and so is every task it starts. The source_id of an ordinary spawn,
+ * scoped or not, may carry XRT_TASK_SITE_PINNED: the task runs every step on
+ * one thread of its own, which ends with it. */
 #define XRT_TASK_SITE_BACKGROUND 0x80000000u
+#define XRT_TASK_SITE_PINNED 0x40000000u
+#define XRT_TASK_SITE_MARKS (XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED)
+/* Every source ID is below the marks, so a location table holds fewer. */
+#define XRT_TASK_SITE_LIMIT 0x40000000u
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
     const char *name, uint32_t name_length);
 /* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
@@ -186,6 +192,8 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void
     XrtTaskFrameDrop, uint32_t source_id, const char *name, uint32_t name_length);
 /* Main-domain submissions keep the same ownership as the ordinary forms. */
 XRAY_API uint8_t xrt_native_task_is_main(void);
+/* True inside a pinned task, whose steps all run on one thread. */
+XRAY_API uint8_t xrt_native_task_is_pinned(void);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
     const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id,

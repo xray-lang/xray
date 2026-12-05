@@ -25,7 +25,10 @@
  *   thread. With one processor and no
  *   foreign loop the entry runs every task; otherwise it runs only the root
  *   and main-domain tasks and lends its processor out whenever it has none
- *   of those to run.
+ *   of those to run. A pinned task has a thread of its own, which takes a
+ *   processor for its steps and gives it back while the task waits. No
+ *   thread starts on a pinned thread, whose foreign code may have changed
+ *   what a new thread inherits: the monitor starts it instead.
  */
 
 enum { SCHED_TIMER_POLL_NS = 1000000 };
@@ -185,6 +188,13 @@ typedef struct XrtRunner {
      * uses the root's. */
     XrtManagedRoot *frames;
     XrOsFileMetadataOwner metadata;
+    /* A pinned runner runs only its own task, which it keeps a reference
+     * to, and ends with it. Under the lock: its task, whether that task is
+     * ready, and whether the thread has ended and waits for the monitor to
+     * join it; while it has its task, the next such runner. */
+    bool pinned, pinned_ready, pinned_ended;
+    XrtTask *pinned_task;
+    struct XrtRunner *pinned_next;
 } XrtRunner;
 
 struct XrtMainHost;
@@ -287,6 +297,13 @@ struct XrtSchedCore {
      * where they look for a free one before they wait. */
     unsigned started, calls_out, spares, spare_wakes, parking, limit;
     bool loaned, failed, monitor_started;
+    /* Pinned runners, under the lock: their threads, which the thread limit
+     * does not count; how many have a ready task; those whose thread the
+     * monitor still has to start; how many ended and await its join; and
+     * worker starts that a pinned thread left to it. The runners that have
+     * a task are listed apart, so a task record needs no room for one. */
+    unsigned pinned_threads, pinned_ready, pinned_ended, starts_owed;
+    XrtRunner *pinned_starting, *pinned_live;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
 

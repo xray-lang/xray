@@ -524,7 +524,9 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
 XR_RBC_CASE(TASK_SPAWN)
 XR_RBC_CASE(TASK_SPAWN_MAIN)
 XR_RBC_CASE(TASK_SPAWN_BACKGROUND)
-XR_RBC_CASE(TASK_SPAWN_MAIN_BACKGROUND) {
+XR_RBC_CASE(TASK_SPAWN_MAIN_BACKGROUND)
+XR_RBC_CASE(TASK_SPAWN_PINNED)
+XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     uint32_t worker = instruction >> 16;
     uint32_t count = rbc_worker_arguments(&module->functions[worker]);
     int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
@@ -538,9 +540,11 @@ XR_RBC_CASE(TASK_SPAWN_MAIN_BACKGROUND) {
     XrtManagedStatus status = rbc_value_publish_worker_plans(module,stack);
     XrRbcOp spawn = xr_rbc_word_op(instruction);
     bool main = spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
-    bool background = spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
-    /* The scheduler reads a background spawn's mark from its source. */
-    uint32_t site = source | (background ? XRT_TASK_SITE_BACKGROUND : 0u);
+    bool background = spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND ||
+        spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND;
+    bool pinned = spawn == XR_RBC_TASK_SPAWN_PINNED || spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND;
+    /* The scheduler reads a background or pinned spawn's marks from its source. */
+    uint32_t site = source | (background ? XRT_TASK_SITE_BACKGROUND : 0u) | (pinned ? XRT_TASK_SITE_PINNED : 0u);
     if (status == XRT_MANAGED_OK)
         status = rbc_submit_scalar_task(module,stack,worker,arguments,count,site,group ? group->handle : NULL,&id,main);
     rbc_scope_submit_status(group,status,source);
@@ -826,7 +830,8 @@ XR_RBC_CASE(CALLN) {
 }
 XR_RBC_CASE(PACKAGE_CALL_I64) {
     const XrRbcPackageI64Entry *binding = xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), instruction >> 16);
-    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()))) return XR_RBC_INVALID;
+    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()) ||
+        (binding->pinned_only && !xrt_native_task_is_main() && !xrt_native_task_is_pinned()))) return XR_RBC_INVALID;
     uint32_t slot = XR_RBC_A();
     int64_t input = xr_rbc_signed(XR_RBC_REG(slot));
     XR_RBC_REG(slot) = (uint64_t)(binding->blocks ?

@@ -355,7 +355,8 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_EMPTY;
             return rbc_string_exit(s);
         case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN:
-        case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND: {
+        case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND:
+        case XR_RBC_TASK_SPAWN_PINNED: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND: {
             if (s->state[v.a] != RBC_EMPTY) return false;
             const XrRbcFunction *worker = &s->module->functions[v.immediate];
             for (uint32_t r = f->register_count - rbc_worker_arguments(worker); r < f->register_count; ++r) {

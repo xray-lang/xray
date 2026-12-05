@@ -716,6 +716,7 @@ static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags)
         if (prefix) {
             if (xr_parser_check_name(parser, "safe")) bit = XR_EXTERN_SAFE;
             else if (xr_parser_check_name(parser, "main")) bit = XR_EXTERN_MAIN;
+            else if (xr_parser_check_name(parser, "pinned")) bit = XR_EXTERN_PINNED;
         } else if (parser->current.line == parser->previous.line && parser->previous.type != TK_SEMICOLON) {
             if (xr_parser_check_name(parser, "blocks")) bit = XR_EXTERN_BLOCKS;
             else if (xr_parser_check_name(parser, "reenters")) bit = XR_EXTERN_REENTERS;
@@ -723,6 +724,11 @@ static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags)
         if (!bit) return true;
         if (*flags & bit) {
             xr_parser_error_at_current(parser, "a foreign function qualifier may be written only once");
+            return false;
+        }
+        /* The main thread is one pinned thread, so main already says pinned. */
+        if ((bit | *flags) & XR_EXTERN_MAIN && (bit | *flags) & XR_EXTERN_PINNED) {
+            xr_parser_error_at_current(parser, "a foreign function is main or pinned, not both");
             return false;
         }
         *flags |= bit;

@@ -808,6 +808,8 @@ static bool source_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *
     if (ref->callable_root == XR_CALLABLE_ROOT_SENDABLE)
         qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
             XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND;
+    if (ref->callable_root == XR_CALLABLE_ROOT_PINNED)
+        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_PINNED;
     return source_intern_type(ctx, qualified, type);
 }
 static bool source_c_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
@@ -822,6 +824,9 @@ static bool source_c_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType
         return source_fail_feature(ctx, NULL, XR_XIR_BAD_TYPE, "variadic C callback type");
     if (found->flags & XR_XIR_CALLABLE_ROOT_REQUIRED)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require the main execution domain");
+    /* C may call back on any thread, so nothing pins the callback's thread. */
+    if (found->flags & XR_XIR_CALLABLE_ROOT_PINNED)
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require a pinned thread");
     XrXirTypeNode signature = *found;
     signature.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
@@ -2782,6 +2787,7 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     identity->promises |= XR_XIR_FUNCTION_PACKAGE_C;
     if (decl->extern_flags & XR_EXTERN_SAFE) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_SAFE;
     if (decl->extern_flags & XR_EXTERN_MAIN) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_MAIN;
+    if (decl->extern_flags & XR_EXTERN_PINNED) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_PINNED;
     if (decl->extern_flags & XR_EXTERN_BLOCKS) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_BLOCKS;
     return true;
 }

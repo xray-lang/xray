@@ -223,10 +223,11 @@ static void write_interface_functions(FILE *file, const CheckedMathInterface *vi
         write_interface_name(file, (XrXirLiteral){function->name, function->name_length});
         if (function->parameter_count) fprintf(file, ", parameters_%u", i);
         else fputs(", NULL", file);
-        fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u}, {%u, %u}},\n", function->parameter_count,
+        fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u}, {%u, %u, %u}},\n", function->parameter_count,
             (unsigned)function->result, (unsigned)function->error_type, identity->promises,
             (unsigned)facts.control.suspend, (unsigned)facts.control.throws,
-            facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u);
+            facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
+            facts.root.requires_pinned ? 1u : 0u);
     }
     fputs("};\n", file);
 }

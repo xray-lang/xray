@@ -164,7 +164,7 @@ OpenGL 与 CUDA 的当前上下文、Linux 网络命名空间、Windows COM 单�
 
   ```xray
   unsafe extern "C" {
-      safe pinned fn glClear(mask: u32)
+      pinned safe fn glClear(mask: u32)
       pinned fn setns(fd: i32, nstype: i32) -> i32
   }
   var r = go(pinned) render(win, frames)   // 独占一条 OS 线程
@@ -178,6 +178,15 @@ OpenGL 与 CUDA 的当前上下文、Linux 网络命名空间、Windows COM 单�
 - **令牌句柄**：绑定库用不可 Sendable 的令牌句柄表示线程状态，例如 `gl.makeCurrent(win)` 返回 `CurrentContext`，GL 调用都要拿着它。令牌离不开创建它的任务，任务又钉在线程上，"状态已在本线程建立"由类型保证（Task341 §7.2）。
 - **成本**：每个被钉住的任务一条线程（栈 8 MiB 虚拟预留，§6.11），通常只有几个；跨线程唤醒同主执行器；未钉住的代码只是把 MAIN 位的判断换成"是否钉住"。
 - freestanding 没有可钉住的线程，`pinned` 来源在 Checked 阶段拒绝。
+- **实现（2026-12-06）**：
+  - 写法只开放给 extern 函数与函数类型（`pinned fn() -> T`），与 `main` 一致；普通函数的线程要求由推导得出。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型；`CFn` 回调不能要求钉住的线程；`go(main, pinned)` 与 extern 上同写 `main`、`pinned` 都是编译错误。`go(pinned)` 的目标若要求根执行流，按根执行流规则拒绝。
+  - 诊断给出原因链，例如 `` `work` -> `call` calls a pinned callable ``，末端是 extern 时写 `is a pinned foreign function`。
+  - 每个被钉住的任务提交时就建立自己的执行器，由该执行器在自己的线程上运行这一个任务；线程不计入 §6.2 的 worker 上限，单独计数。执行器跑一步时向调度器取一个处理器，任务挂起时交还，所以钉住线程的任务与普通 worker 共享同一并行度上限，代价是每次等待一次交还。唤醒把任务交给它的执行器并发信号，不进入共享队列。
+  - 监视线程像看 worker 一样看这个执行器：阻塞调用时线程本身直接阻塞、不补线程，但它占着的处理器会交给别的 worker。
+  - 钉住线程上需要创建线程时（在钉住任务里再 `go(pinned)`，或补 worker），交给监视线程创建，运行时从不在钉住线程上创建线程。线程随任务结束退出，由监视线程回收。线程建不出来时执行以 LIMIT 失败结束，不退化为普通任务。
+  - 根任务：入口可达 `pinned` 来源时根任务留在主线程，与 `main` 共用同一判定；判定目前按整个模块扫描，偏保守。
+  - VM 的包 C 调用在调用时再检查一次线程：`pinned` 函数要求当前在主线程或钉住线程上。`Task.isMain()` 在钉住线程的任务中为 false；C 侧可用 `xrt_native_task_is_pinned()` 查询。
+  - 未实现：freestanding 的 Checked 阶段拒绝（`main` 来源同样还没有）；需要消息泵的宿主循环适配器（随 Task341）。
 
 ### 6.14 任务局部值（C16）
 

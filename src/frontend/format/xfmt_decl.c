@@ -212,6 +212,7 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_write_str(ctx, "export ");
 
     if (fn->extern_flags & XR_EXTERN_MAIN) xfmt_write_str(ctx, "main ");
+    if (fn->extern_flags & XR_EXTERN_PINNED) xfmt_write_str(ctx, "pinned ");
     if (fn->extern_flags & XR_EXTERN_SAFE) xfmt_write_str(ctx, "safe ");
     if (fn->nosuspend.span.line) xfmt_emit_nosuspend(ctx, fn->nosuspend);
     else xfmt_write_str(ctx, "fn ");

@@ -219,10 +219,10 @@ static XrXirStatus effect_relocation_allocate(const XrXirCompileContext *memory,
         nodes += expressions;
     }
     if (nodes > SIZE_MAX / sizeof(*relocation->nodes) ||
-        nodes > SIZE_MAX / sizeof(*relocation->terminals) / 2) return XR_XIR_OVERFLOW;
+        nodes > SIZE_MAX / sizeof(*relocation->terminals) / EFFECT_ROOT_FACTS) return XR_XIR_OVERFLOW;
     relocation->count = (uint32_t)nodes;
     relocation->nodes = xir_compile_alloc(memory, (size_t)nodes * sizeof(*relocation->nodes), &relocation->status);
-    relocation->terminals = xir_compile_calloc(memory, (size_t)nodes, 2 * sizeof(*relocation->terminals),
+    relocation->terminals = xir_compile_calloc(memory, (size_t)nodes, EFFECT_ROOT_FACTS * sizeof(*relocation->terminals),
         &relocation->status);
     return relocation->status;
 }
@@ -241,15 +241,17 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
             node.cleanup_parent = effect_relocation_frontier(relocation, f, node.cleanup_parent);
             node.cleanup_panic_frontier = effect_relocation_frontier(relocation, f, node.cleanup_panic_frontier);
             for (uint32_t bit = 0; bit < 2; ++bit) {
-                node.reason[bit] = effect_relocation_node(relocation, node.reason[bit]);
                 node.suspend_reason[bit] = effect_relocation_node(relocation, node.suspend_reason[bit]);
                 node.suspend_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_instruction[bit]);
                 node.suspend_order[bit] = effect_relocation_instruction(relocation, f, node.suspend_order[bit]);
                 node.suspend_seed_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_seed_instruction[bit]);
-                XrXirRootEffectWitness witness = roots->terminals[(size_t)n * 2 + bit];
+            }
+            for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
+                node.reason[bit] = effect_relocation_node(relocation, node.reason[bit]);
+                XrXirRootEffectWitness witness = roots->terminals[(size_t)n * EFFECT_ROOT_FACTS + bit];
                 if (witness.cause && (witness.instruction != 0 || old.values != old.parameters))
                     witness.instruction = effect_relocation_instruction(relocation, f, witness.instruction);
-                relocation->terminals[(size_t)target * 2 + bit] = witness;
+                relocation->terminals[(size_t)target * EFFECT_ROOT_FACTS + bit] = witness;
             }
             relocation->nodes[target] = node;
             memcpy(next.bits + (size_t)(target - next.first) * next.words,

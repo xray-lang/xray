@@ -660,6 +660,26 @@ add_test(NAME test_lir_cli_task_background
 set_tests_properties(test_lir_cli_task_background PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Pinned tasks: each runs on a thread of its own and keeps it; pinned
+# callables are reachable only from such a task or the main thread.
+add_test(NAME test_lir_cli_task_pinned
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_pinned --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-pinned)
+set_tests_properties(test_lir_cli_task_pinned PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# The thread identity fixture is a C function built on POSIX thread keys.
+if(NOT WIN32)
+    add_test(NAME test_lir_cli_pinned_threads
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_pinned_threads.py
+            $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/pinned_threads
+            "${CMAKE_C_COMPILER}")
+    set_tests_properties(test_lir_cli_pinned_threads PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+        LABELS "cli;lir;native;concurrency;packages")
+endif()
+
 # SIGINT has no portable sender on Windows, whose console delivers Ctrl-C to
 # every process attached to it.
 if(NOT WIN32)

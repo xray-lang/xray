@@ -251,11 +251,12 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
             if (!xr_xir_op_is_main_spawn(op->op))
-                status = xir_effects_spawn_read(remaining, facts, f, i, &root);
+                status = xir_effects_spawn_read(remaining, facts, f, i, xr_xir_op_is_pinned_spawn(op->op), &root);
             XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
             if (status == XR_XIR_BAD_TYPE) {
                 if (root.requires_root) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED;
                 else if (root.unresolved) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED;
+                else if (root.requires_pinned) reason = XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED;
             }
             if (status == XR_XIR_OK) status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
             if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};

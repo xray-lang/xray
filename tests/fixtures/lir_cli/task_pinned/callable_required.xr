@@ -1,0 +1,16 @@
+// An ordinary task cannot reach a pinned callable; the diagnostic names
+// the chain that needs the pinned thread.
+nosuspend fn three() -> i64 {
+    return 3
+}
+
+fn call(cb: pinned fn() -> i64) -> i64 {
+    return cb()
+}
+
+fn work() -> i64 {
+    return call(three) + 1
+}
+
+const t = go work()
+print(await t)

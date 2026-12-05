@@ -191,7 +191,12 @@ static inline bool xr_xir_function_parameter_escaping(const XrXirFunction *funct
 #define XR_XIR_CALLABLE_ROOT_NONE 2u
 #define XR_XIR_CALLABLE_ROOT_REQUIRED 4u
 #define XR_XIR_CALLABLE_ROOT_UNRESOLVED 8u
-#define XR_XIR_CALLABLE_ROOT_MASK 14u
+/* Needs a thread of its own: a pinned task, the root or a main task. The
+ * root execution implies it, so REQUIRED never carries it as well. */
+#define XR_XIR_CALLABLE_ROOT_PINNED 64u
+#define XR_XIR_CALLABLE_ROOT_MASK 78u
+/* The facts a body publishes, without the explicit NONE marker. */
+#define XR_XIR_CALLABLE_ROOT_FACTS 76u
 typedef enum XrXirTypeKind {
     XR_XIR_TYPE_CALLABLE = 1,
     XR_XIR_TYPE_ARRAY = 2,
@@ -297,7 +302,8 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED,
     XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH,
     XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND,
-    XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND
+    XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND,
+    XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {

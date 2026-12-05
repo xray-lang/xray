@@ -34,7 +34,7 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             XrXirStatus status=xir_effects_reference_root_input(remaining,effects,check->input,f,i,&mask);
             if (status!=XR_XIR_OK) return status;
             if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
-                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),signature->flags)) {
+                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED),signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND};
                 return XR_XIR_BAD_TYPE;
             }
@@ -56,7 +56,8 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             XrXirEffectFacts actual_read=xir_effects_declaration_read(remaining,effects,binding->function,NULL);
             const XrXirRootEffects *actual=(actual_read.status==XR_XIR_OK?&actual_read.root:NULL);
             if (!signature || !actual) return XR_XIR_BAD_STRUCTURE;
-            if (!xr_xir_callable_root_accepts(actual->requires_root, actual->unresolved, signature->flags)) {
+            if (!xr_xir_callable_root_accepts(actual->requires_root, actual->unresolved, actual->requires_pinned,
+                    signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, binding->function, UINT32_MAX, UINT32_MAX,
                     XR_XIR_DIAGNOSTIC_NONE};
                 return XR_XIR_BAD_TYPE;

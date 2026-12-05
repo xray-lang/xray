@@ -166,7 +166,10 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
             "Task result type must satisfy Sendable" : "Task result Sendable proof did not complete");
     bool main_domain = node->as.go_expr.main_domain;
     bool background = node->as.go_expr.background;
-    XrXirOp spawn = background ? (main_domain ? XR_XIR_GO_MAIN_BACKGROUND : XR_XIR_GO_BACKGROUND) :
+    bool pinned = node->as.go_expr.pinned;
+    /* The parser refuses main together with pinned. */
+    XrXirOp spawn = pinned ? (background ? XR_XIR_GO_PINNED_BACKGROUND : XR_XIR_GO_PINNED) :
+        background ? (main_domain ? XR_XIR_GO_MAIN_BACKGROUND : XR_XIR_GO_BACKGROUND) :
         main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO;
     XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {0}, function, {0}};
     if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
@@ -183,7 +186,8 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
         SourceValue *arguments=source_alloc(ctx,(size_t)prepared.count+1,sizeof(*arguments));if(!arguments)return false;
         arguments[0]=ctx->task_scope->group;
         if(!source_copy_bytes(ctx,node,arguments+1,prepared.values,(size_t)prepared.count*sizeof(*arguments)))return false;
-        prepared.values=arguments;op.op=main_domain ? XR_XIR_SCOPED_GO_MAIN : XR_XIR_SCOPED_GO;
+        prepared.values=arguments;
+        op.op=pinned ? XR_XIR_SCOPED_GO_PINNED : main_domain ? XR_XIR_SCOPED_GO_MAIN : XR_XIR_SCOPED_GO;
     }
     return source_task_type(ctx, call, prepared.result, error, &op.type) &&
         source_type_arguments(ctx, call, prepared.substitution.types, prepared.substitution.count, &op) &&
