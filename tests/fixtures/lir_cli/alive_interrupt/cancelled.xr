@@ -1,0 +1,12 @@
+// A background loop without a cancellation check keeps the program running
+// after the end of the program cancelled it. SIGINT lists it, then ends the
+// program the way SIGINT would have.
+fn busy(ready: Sender<i64>) {
+    ready.send(1)
+    var n: i64 = 0
+    while (true) { n = n + 1 }
+}
+const (ready, started) = Channel<i64>(1)
+go(background) busy(ready)
+started.recv()
+print("root done")

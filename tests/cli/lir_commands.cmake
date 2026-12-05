@@ -649,6 +649,28 @@ add_test(NAME test_lir_cli_task_handles
 set_tests_properties(test_lir_cli_task_handles PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# go(background): the end of the program waits for the ordinary tasks, then
+# cancels the background ones and runs their cleanup; a background task's
+# children are background too, and a scope member cannot be one.
+add_test(NAME test_lir_cli_task_background
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_background --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-background)
+set_tests_properties(test_lir_cli_task_background PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# SIGINT has no portable sender on Windows, whose console delivers Ctrl-C to
+# every process attached to it.
+if(NOT WIN32)
+    add_test(NAME test_lir_cli_alive_interrupt
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_alive_interrupt.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-alive-interrupt)
+    set_tests_properties(test_lir_cli_alive_interrupt PROPERTIES TIMEOUT 300 COST 40 PROCESSORS 2
+        LABELS "cli;lir;native;coroutine;concurrency")
+endif()
+
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

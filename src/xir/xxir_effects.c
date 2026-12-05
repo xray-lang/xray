@@ -214,7 +214,8 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
         effect->suspend = XR_XIR_EFFECT_MAY; return EFFECT_SEED_LOCAL;
     /* Lifecycle drain performs scheduler work without a language suspension. */
     case XR_XIR_ITERATOR_CLOSE: case XR_XIR_GO: case XR_XIR_SCOPED_GO:
-    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GENERATOR_NEW: return EFFECT_SEED_LOCAL;
+    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
+    case XR_XIR_GENERATOR_NEW: return EFFECT_SEED_LOCAL;
     case XR_XIR_THROW: case XR_XIR_CLEANUP_REGISTER:
     case XR_XIR_CLEANUP_LEAVE: case XR_XIR_CLEANUP_ERROR: return EFFECT_SEED_LOCAL;
     case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT:

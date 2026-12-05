@@ -1057,9 +1057,9 @@ static void c_task_name_arguments(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", %" PRIu32, worker->task_name_length);
 }
 
-/* Both background entry kinds use a closed body and a private C stack. Only
- * atomic entries may access shared objects, through their retained formals. */
-static bool c_background_worker(const XrLirFunctionData *f, bool atomic) {
+/* Scalar and atomic workers both use a closed body and a private C stack.
+ * Only atomic ones may access shared objects, through their retained formals. */
+static bool c_scalar_worker(const XrLirFunctionData *f, bool atomic) {
     if (f->kind==XR_LIR_FUNCTION_EXTERNAL || f->result!=XR_LIR_I64 || f->has_cleanups || f->error) return false;
     bool has_atomic = false;
     for (uint32_t p=0;p<f->parameter_count;++p) {
@@ -1160,7 +1160,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             if (!checked) c_format(c,"    if (!v%u) goto xrl_scope_abort%u;\n",v->result,group);
             return;
         }
-        if (v->bits == XR_LIR_GO_SYNC && c_background_worker(target,false)) {
+        if (v->bits == XR_LIR_GO_SYNC && c_scalar_worker(target,false)) {
             c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
                 v->result, group, v->callee);
         } else {
@@ -1460,13 +1460,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_GO) {
         bool main = (v->bits & XR_LIR_GO_MAIN) != 0;
         const char *affinity = main ? "_main" : "";
+        /* The scheduler reads a background spawn's mark from its source. */
+        const char *mark = (v->bits & XR_LIR_GO_BACKGROUND) ? " | XRT_TASK_SITE_BACKGROUND" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
-            const char *route = v->bits == XR_LIR_GO_SYNC && c_background_worker(worker,true) ? "_atomic" : affinity;
+            const char *route = v->bits == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
             c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments(xrl_mixed_start%" PRIu32 ", ",
                 v->result, route, v->callee);
             c_task_mixed_arguments(c, v, worker->parameter_types);
-            c_format(c, ", %" PRIu32 ", %" PRIu32, v->operand_count, site);
+            c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
             c_task_name_arguments(c, v);
             c_text(c, ");\n");
             return;
@@ -1477,17 +1479,18 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_format(c, ";\n      if (!xrt_managed_retain(argument)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
                 "      v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
-                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32, site, v->result, affinity, v->callee, site);
+                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "%s", site, v->result, affinity, v->callee,
+                site, mark);
             c_task_name_arguments(c, v);
             c_text(c, "); }\n");
             return;
         }
         bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
-        const char *kind = step ? "_step" : !main && c_background_worker(worker,false) ? "_scalar" : "";
+        const char *kind = step ? "_step" : !main && c_scalar_worker(worker,false) ? "_scalar" : "";
         c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
             affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
         c_task_arguments(c, v);
-        c_format(c, ", %" PRIu32 ", %" PRIu32, v->operand_count, site);
+        c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
         c_task_name_arguments(c, v);
         c_text(c, ");\n");
         return;

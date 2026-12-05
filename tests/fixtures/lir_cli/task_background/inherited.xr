@@ -1,0 +1,17 @@
+// A task that a background task starts is a background task too: neither
+// keeps the program alive.
+import time
+fn spin(ready: Sender<i64>) {
+    defer { print("child cleanup") }
+    ready.send(1)
+    while (true) { time.sleep(1) }
+}
+fn parent(ready: Sender<i64>, gate: Receiver<i64>) {
+    go spin(ready)
+    gate.recv()
+}
+const (ready, started) = Channel<i64>(1)
+const (tx, rx) = Channel<i64>(1)
+go(background) parent(ready, rx)
+started.recv()
+print("root done")

@@ -269,7 +269,8 @@ static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcV
 static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
     const XrRbcFunction *function, XrRbcValueAccess a) {
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) ||
-        a.window > 1 || a.source || a.other || (a.count && !caller->arguments) ||
+        (a.window & ~(uint32_t)(XR_RBC_SPAWN_MAIN | XR_RBC_SPAWN_BACKGROUND)) || a.source || a.other ||
+        (a.count && !caller->arguments) ||
         a.first > caller->argument_count || a.count > caller->argument_count - a.first) return false;
     const XrRbcFunction *worker = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);

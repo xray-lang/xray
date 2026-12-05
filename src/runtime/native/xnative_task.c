@@ -15,6 +15,7 @@
 #include "xnative_blocking.h"
 #include "xray_native_values.h"
 #include "os/os_process_exit.h"
+#include "os/os_signal.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -104,7 +105,8 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
 /* Creates and queues the record; the caller holds the scheduler lock for a
  * promise, a scoped or a main child. */
 static XrtManagedStatus submit_record(XrtScheduler *, TaskStart, const int64_t *, uint32_t,
-    XrtTaskHandle *, TaskRoute, uint64_t, XrtTaskScope *);
+    XrtTaskHandle *, TaskRoute, uint64_t, XrtTaskScope *, XrtTask *current);
+static void request_cancel(XrtScheduler *, XrtTask *, uint32_t source, XrtTaskHandle issuer);
 /* A scoped child is its scope's member from birth: no runner can claim it,
  * or finish it unwatched, before the scope watches it. */
 static bool scope_admits(const XrtScheduler *, const XrtTaskScope *);
@@ -115,10 +117,17 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
         return XRT_MANAGED_ARGUMENT;
     if (count && sizeof(int64_t)>(SIZE_MAX-sizeof(XrtTask))/count)
         return XRT_MANAGED_OVERFLOW;
+    bool event = !start.worker && !start.leaf && !start.native && !start.owned;
+    XrtTask *current = xrt_task_current(s);
+    /* A scope waits for its members, so background is never spelled on
+     * one; a member of a background task's scope inherits it. */
+    bool marked = (start.source_id & XRT_TASK_SITE_BACKGROUND) != 0;
+    if ((marked && (scope || event)) || start.background) return XRT_MANAGED_ARGUMENT;
+    start.source_id &= ~XRT_TASK_SITE_BACKGROUND;
+    start.background = !event && (marked || (current && current->start.background));
     uint64_t main_thread = 0;
     if (route == TASK_ROUTE_MAIN) {
         /* A root that may roam belongs to a program that never reaches go(main). */
-        const XrtTask *current = xrt_task_current(s);
         if (xrt_execution_tasks() != s || !xrt_native_task_is_main() || (current && current->root_continuation))
             return XRT_MANAGED_ARGUMENT;
         main_thread = xr_thread_current_id();
@@ -127,20 +136,28 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     XrtManagedStatus status=prepare(s);
     if (status!=XRT_MANAGED_OK) return status;
     /* An ordinary child needs no scheduler lock: its record, number, live
-     * shard, bindings and run queue each have their own. A scoped or main
-     * child, a promise, and every submission while tracing take the lock. */
+     * shard, bindings and run queue each have their own. A scoped, main or
+     * background child, a promise, and every submission while tracing take
+     * the lock. */
 #if !XR_SCHEDULER_TRACE
-    bool event = !start.worker && !start.leaf && !start.native && !start.owned;
-    if (!scope && !main_thread && !event) return submit_record(s,start,arguments,count,empty,route,0,NULL);
+    if (!scope && !main_thread && !event && !start.background)
+        return submit_record(s,start,arguments,count,empty,route,0,NULL,current);
 #endif
     xrt_sched_lock(s);
     status = scope && !scope_admits(s,scope) ? XRT_MANAGED_ARGUMENT :
-        submit_record(s,start,arguments,count,empty,route,main_thread,scope);
+        submit_record(s,start,arguments,count,empty,route,main_thread,scope,current);
+    /* Under the lock that the end of the program takes to cancel the
+     * background tasks: one started after it is cancelled at birth. */
+    if (status == XRT_MANAGED_OK && start.background) {
+        s->background_started = true;
+        if (s->closing_background) request_cancel(s,*empty,0,0);
+    }
     xrt_sched_unlock(s);
     return status;
 }
 static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const int64_t *arguments,
-    uint32_t count, XrtTaskHandle *empty, TaskRoute route, uint64_t main_thread, XrtTaskScope *scope) {
+    uint32_t count, XrtTaskHandle *empty, TaskRoute route, uint64_t main_thread, XrtTaskScope *scope,
+    XrtTask *current) {
     XrtTask *t=NULL;
     XrtManagedStatus status=record_take(s,&t);
     if (status!=XRT_MANAGED_OK) return status;
@@ -167,7 +184,10 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     t->parallel_atomic=route==TASK_ROUTE_ATOMIC;
     atomic_store_explicit(&t->state,event ? TASK_PROMISE : TASK_QUEUED,memory_order_relaxed);
     if (main_thread) s->main_thread = main_thread;
-    if (!event) t->bindings=binding_retain(*binding_head(s,xrt_task_current(s)));
+    if (!event) t->bindings=binding_retain(*binding_head(s,current));
+    /* Counted before the task can run, and so before it can finish. */
+    t->foreground=!event && !start.background;
+    if (t->foreground) atomic_fetch_add_explicit(&s->foreground_started,1u,memory_order_seq_cst);
     if (count) memcpy(t->arguments,arguments,(size_t)count*sizeof(*arguments));
 #if XR_SCHEDULER_TRACE
     if (t->id == 1) scheduler_trace_prepare(s);
@@ -333,30 +353,30 @@ XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *s) {
 /* Deadlock reports are taken under the scheduler lock while the execution
  * is still: nothing runs, is queued or is timed, so every record holds
  * steady while it is read. */
-static bool deadlock_before(const XrtDeadlockTask *a, const XrtDeadlockTask *b) {
+static bool deadlock_before(const XrtTaskRow *a, const XrtTaskRow *b) {
     return a->top_level != b->top_level ? a->top_level : a->id < b->id;
 }
-static void deadlock_add(XrtDeadlockReport *r, const XrtDeadlockTask *row) {
+static void deadlock_add(XrtDeadlockReport *r, const XrtTaskRow *row) {
     ++r->waiting;
     uint32_t at = r->listed;
-    if (at == XRT_DEADLOCK_LISTED) {
+    if (at == XRT_TASK_ROWS) {
         if (!deadlock_before(row, &r->tasks[at - 1])) return;
         --at;
     } else ++r->listed;
     for (; at && deadlock_before(row, &r->tasks[at - 1]); --at) r->tasks[at] = r->tasks[at - 1];
     r->tasks[at] = *row;
 }
-static XrtDeadlockWait deadlock_wait(const XrtTask *dependency, XrtParkRevoke revoke, const void *context,
-    XrtDeadlockTask *row) {
+static XrtTaskWait deadlock_wait(const XrtTask *dependency, XrtParkRevoke revoke, const void *context,
+    XrtTaskRow *row) {
     if (!dependency) {
         uint32_t origin = 0;
-        XrtDeadlockWait wait = xrt_channel_park_wait(revoke, context, &origin);
+        XrtTaskWait wait = xrt_channel_park_wait(revoke, context, &origin);
         row->object = xrt_execution_location(origin);
         return wait;
     }
     row->awaiting = dependency->id;
     return atomic_load_explicit(&dependency->state, memory_order_relaxed) == TASK_PROMISE ?
-        XRT_DEADLOCK_EVENT : XRT_DEADLOCK_AWAIT;
+        XRT_WAIT_EVENT : XRT_WAIT_AWAIT;
 }
 static bool deadlock_waits(const XrtTask *t) {
     TaskState state = atomic_load_explicit(&t->state, memory_order_relaxed);
@@ -365,13 +385,13 @@ static bool deadlock_waits(const XrtTask *t) {
 static void deadlock_visit(XrtScheduler *s, XrtTask *t, void *context) {
     (void)s;
     if (!deadlock_waits(t)) return;
-    XrtDeadlockTask row = {.id=t->id, .top_level=t->root_continuation,
+    XrtTaskRow row = {.id=t->id, .top_level=t->root_continuation,
         .at=xrt_execution_location(t->step.wait_source)};
     row.wait = deadlock_wait(t->dependency, t->park_revoke, t->park_context, &row);
     if (!row.top_level) {
         row.start = xrt_execution_location(t->start.source_id);
         size_t length = t->start.name ? t->start.name_length : 0;
-        if (length > XRT_DEADLOCK_NAME) length = XRT_DEADLOCK_NAME;
+        if (length > XRT_TASK_ROW_NAME) length = XRT_TASK_ROW_NAME;
         if (length) memcpy(row.name, t->start.name, length);
         row.name_length = (uint8_t)length;
     }
@@ -385,7 +405,7 @@ static void deadlock_take(XrtScheduler *s, const XrtTask *until, bool root, bool
     s->deadlock = r;
     if (!r) return;
     *r = (XrtDeadlockReport){.ended=ended};
-    XrtDeadlockTask top = {.top_level=true, .at=xrt_execution_location(s->root_wait_source)};
+    XrtTaskRow top = {.top_level=true, .at=xrt_execution_location(s->root_wait_source)};
     if (root) {
         top.wait = deadlock_wait(NULL, s->root_revoke, s->root_revoke_context, &top);
         deadlock_add(r, &top);
@@ -786,6 +806,16 @@ static bool waiters_present(XrtTask *t) {
     return present;
 }
 static void sched_finished(XrtScheduler *, const XrtTask *);
+static void sched_foreground_finished(XrtScheduler *);
+/* Every non-background task has finished. A task is counted as started
+ * before it can finish, and before the task that started it finishes.
+ * Reading the finishes first, equal counts mean that none was running
+ * between the two reads, and once the root has ended only a running one
+ * could start another. */
+static bool foreground_done(const XrtScheduler *s) {
+    uint64_t finished=atomic_load_explicit(&s->foreground_finished,memory_order_seq_cst);
+    return atomic_load_explicit(&s->foreground_started,memory_order_seq_cst)==finished;
+}
 /* The part of a completion that touches only the task and its waiters: it
  * publishes DONE after the result, then wakes the waiters. */
 static void finish_task(XrtScheduler *s,XrtTask *t) {
@@ -793,6 +823,11 @@ static void finish_task(XrtScheduler *s,XrtTask *t) {
     t->completion_order=atomic_fetch_add_explicit(&s->completions,1u,memory_order_relaxed)+1u;
     atomic_store_explicit(&t->state,TASK_DONE,memory_order_seq_cst);
     waiters_release(s,t);
+    if (t->foreground) {
+        atomic_fetch_add_explicit(&s->foreground_finished,1u,memory_order_seq_cst);
+        if (atomic_load_explicit(&s->awaiting_foreground,memory_order_seq_cst) && foreground_done(s))
+            sched_foreground_finished(s);
+    }
 }
 /* The rest, under the scheduler lock: watchers, groups and retirement. The
  * run keeps the record alive until DONE reaches the life word at the end,
@@ -1278,9 +1313,13 @@ static bool guarded_drive_callback(XrtScheduler *s, XrtSynchronousRoot body, voi
 }
 #include "xnative_main_host.inc.c"
 #include "xnative_main_callback.inc.c"
-/* With root set, drive until the parked root is woken instead of a task. */
+/* With root set, drive until the parked root is woken instead of a task;
+ * with neither, until the tasks stop, or until the non-background tasks
+ * finish while the end of the program waits for them. */
 static bool drive_done(const XrtScheduler *s,const XrtTask *until,bool root) {
-    return root ? s->root_woken : until && until->state==TASK_DONE;
+    if (root) return s->root_woken;
+    if (until) return until->state==TASK_DONE;
+    return atomic_load_explicit(&s->awaiting_foreground,memory_order_relaxed) && foreground_done(s);
 }
 /* Kept out of the driving loop, whose common turn has no unobserved panic. */
 static XR_NOINLINE bool bound_here(const XrtScheduler *s) {
@@ -1363,6 +1402,235 @@ XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *s,XrtTaskHandle id,XrtTas
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *s) {
     return drive(s,NULL,false);
 }
+/* Under the lock. A task that is not done keeps its record until its
+ * completion takes the lock, so its start can be read. */
+static void cancel_background(XrtScheduler *s, XrtTask *t, void *context) {
+    (void)context;
+    TaskState state = atomic_load_explicit(&t->state, memory_order_acquire);
+    if (state == TASK_DONE || state == TASK_PROMISE || state == TASK_RESOLVING || t->private_event ||
+        !t->start.background) return;
+    request_cancel(s,t,0,0);
+}
+
+/* The program-alive watch. While the end of a program waits for its tasks,
+ * a thread of its own takes SIGINT and keeps the report deadline: the entry
+ * thread may be running one of those tasks itself, and a SIGINT the mailbox
+ * holds must not wait for it. */
+#define ALIVE_POLL_NS UINT64_C(50000000)
+/* How long a report leaves runners that tested the halt just before it was
+ * set to take their task, before it reads the queued and parked ones. */
+#define ALIVE_GRACE_NS UINT64_C(10000000)
+typedef struct XrtAliveWatch {
+    XrtScheduler *scheduler;
+    xr_thread_t thread;
+    xr_mutex_t lock;
+    xr_cond_t wake;
+    /* Under lock: the end of the program no longer waits. */
+    bool stop;
+    /* The watch thread's own once it runs: interrupting while the SIGINT
+     * mailbox is open, reported once the timed report came. */
+    bool interrupting, reported;
+    uint64_t since;
+    XrOsSignalOwner interrupt;
+} XrtAliveWatch;
+
+static const XrtSourceLocation *alive_location(const XrtScheduler *s, uint32_t source) {
+    return s->sources && source && source <= s->sources->count ? &s->sources->locations[source - 1] : NULL;
+}
+static void alive_name(XrtTaskRow *row, const char *name, size_t length) {
+    if (!name) return;
+    if (length > XRT_TASK_ROW_NAME) length = XRT_TASK_ROW_NAME;
+    memcpy(row->name, name, length);
+    row->name_length = (uint8_t)length;
+}
+/* Keeps the lowest task numbers, each once. */
+static void alive_add(XrtAliveReport *r, const XrtTaskRow *row) {
+    for (uint32_t i = 0; i < r->listed; ++i)
+        if (r->tasks[i].id == row->id) return;
+    ++r->alive;
+    uint32_t at = r->listed;
+    if (at == XRT_TASK_ROWS) {
+        if (row->id >= r->tasks[at - 1].id) return;
+        --at;
+    } else ++r->listed;
+    for (; at && row->id < r->tasks[at - 1].id; --at) r->tasks[at] = r->tasks[at - 1];
+    r->tasks[at] = *row;
+}
+/* Under the lock and the halt. A task that is not done keeps its record
+ * until its completion takes the lock, so its start can be read; and no
+ * runner takes a queued or parked task during the halt, so where it waits
+ * holds still. Only the waiting place is read: what the task waits on may
+ * go away with the task that would wake it. */
+static void alive_visit(XrtScheduler *s, XrtTask *t, void *context) {
+    XrtAliveReport *r = context;
+    TaskState state = atomic_load_explicit(&t->state, memory_order_acquire);
+    if ((state != TASK_QUEUED && state != TASK_PARKED) || t->private_event || (!r->cancelled && !t->foreground))
+        return;
+    XrtTaskRow row = {.id=t->id, .start=alive_location(s, t->start.source_id),
+        .wait=state == TASK_QUEUED ? XRT_WAIT_READY : XRT_WAIT_PARKED};
+    if (state == TASK_PARKED) row.at = alive_location(s, t->step.wait_source);
+    alive_name(&row, t->start.name, t->start.name_length);
+    alive_add(r, &row);
+}
+/* Under the lock and the halt: the tasks in a step, from what each runner
+ * wrote as it named its task. A runner that changes task meanwhile is left
+ * out. */
+static void alive_runners(XrtScheduler *s, XrtAliveReport *r) {
+    XrtSchedCore *m = s->core;
+    for (XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
+        uint32_t id = atomic_load_explicit(&w->task_id, memory_order_acquire);
+        if (!id || !(atomic_load_explicit(&w->steps, memory_order_acquire) & 1u)) continue;
+        const char *name = atomic_load_explicit(&w->task_name, memory_order_relaxed);
+        uint64_t label = atomic_load_explicit(&w->task_label, memory_order_relaxed);
+        const char *operation = atomic_load_explicit(&w->call_operation, memory_order_acquire);
+        uint32_t call = atomic_load_explicit(&w->call_source, memory_order_relaxed);
+        if (atomic_load_explicit(&w->task_id, memory_order_acquire) != id ||
+            (!r->cancelled && !(label & RUNNER_TASK_FOREGROUND))) continue;
+        XrtTaskRow row = {.id=id, .start=alive_location(s, (uint32_t)label), .operation=operation,
+            .wait=operation ? XRT_WAIT_CALLING : XRT_WAIT_RUNNING};
+        if (operation) row.at = alive_location(s, call);
+        alive_name(&row, name, (size_t)((label >> 32) & 0x7fffffffu));
+        alive_add(r, &row);
+    }
+}
+/* Stops runners from taking queued tasks while it reads the tasks that keep
+ * the program running, then lets them go on. */
+static void alive_take(XrtScheduler *s, XrtAliveReport *r) {
+    XrtSchedCore *m = s->core;
+    xrt_core_lock(m);
+    s->alive_halt = true;
+    sched_halt_update(s);
+    xrt_core_unlock(m);
+    xr_time_sleep_ns(ALIVE_GRACE_NS);
+    xrt_core_lock(m);
+    r->cancelled = s->closing_background;
+    live_each(s, alive_visit, r);
+    alive_runners(s, r);
+    s->alive_halt = false;
+    sched_halt_update(s);
+    xrt_core_unlock(m);
+}
+/* A SIGINT is reported and then given its own action, which normally ends
+ * the process. When that action ignores it the program goes on waiting
+ * without the mailbox. */
+static void alive_interrupt(XrtAliveWatch *w) {
+    bool pending = false;
+    if (xr_os_io_signal_take(&w->interrupt, &pending) == XR_OS_IO_OK && !pending) return;
+    if (pending) {
+        XrtAliveReport r = {.interrupted=true};
+        alive_take(w->scheduler, &r);
+        (void)xrt_alive_report(&r);
+    }
+    if (xr_os_io_signal_close(&w->interrupt) != XR_OS_IO_OK) return;
+    w->interrupting = false;
+    if (pending) (void)xr_os_io_signal_deliver(2);
+}
+static void *alive_watch_run(void *context) {
+    XrtAliveWatch *w = context;
+    XrtScheduler *s = w->scheduler;
+    uint64_t after = (uint64_t)s->alive_report_ms * UINT64_C(1000000);
+    xr_mutex_lock(&w->lock);
+    while (!w->stop) {
+        uint64_t wait = w->interrupting ? ALIVE_POLL_NS : 0;
+        if (after && !w->reported) {
+            uint64_t now = xr_time_monotonic_ns();
+            uint64_t left = now - w->since >= after ? 0 : after - (now - w->since);
+            if (!left) {
+                w->reported = true;
+                xr_mutex_unlock(&w->lock);
+                XrtAliveReport r = {.after_ms=s->alive_report_ms};
+                alive_take(s, &r);
+                if (r.alive) (void)xrt_alive_report(&r);
+                xr_mutex_lock(&w->lock);
+                continue;
+            }
+            if (!wait || left < wait) wait = left;
+        }
+        if (!wait) xr_cond_wait(&w->wake, &w->lock);
+        else (void)xr_cond_wait_for_ns(&w->wake, &w->lock, wait);
+        if (w->stop || !w->interrupting) continue;
+        xr_mutex_unlock(&w->lock);
+        alive_interrupt(w);
+        xr_mutex_lock(&w->lock);
+    }
+    xr_mutex_unlock(&w->lock);
+    return NULL;
+}
+/* On the entry thread, once the end of the program has to wait. A program
+ * that owns its process gets the watch; without the mailbox, a deadline, a
+ * thread or memory, it waits without one. */
+static void alive_watch_start(XrtScheduler *s) {
+    if (s->alive || !s->owns_process) return;
+    XrtAliveWatch *w = xr_malloc(sizeof(*w));
+    if (!w) return;
+    *w = (XrtAliveWatch){.scheduler=s, .since=xr_time_monotonic_ns()};
+    /* A process that ignores SIGINT keeps ignoring it. */
+    bool ignored = true, installed = false;
+    w->interrupting = xr_os_io_signal_ignored(2, &ignored) == XR_OS_IO_OK && !ignored &&
+        xr_os_io_signal_open(2, &w->interrupt, &installed) == XR_OS_IO_OK && installed;
+    if (w->interrupting || s->alive_report_ms) {
+        xr_mutex_init(&w->lock);
+        xr_cond_init(&w->wake);
+        /* The watch reaches the scheduler from a thread of its own. */
+        xrt_core_lock(s->core);
+        sched_leave_solo(s->core);
+        xrt_core_unlock(s->core);
+        if (xr_thread_create(&w->thread, alive_watch_run, w)) {
+            s->alive = w;
+            return;
+        }
+        xr_cond_destroy(&w->wake);
+        xr_mutex_destroy(&w->lock);
+    }
+    if (w->interrupting) (void)xr_os_io_signal_close(&w->interrupt);
+    xr_free(w);
+}
+/* On the entry thread when the end of the program stops waiting, or when
+ * the execution is disposed of after a failure left the wait. A SIGINT the
+ * mailbox took since the watch last looked gets its own action. */
+static void alive_watch_stop(XrtScheduler *s) {
+    XrtAliveWatch *w = s->alive;
+    if (!w) return;
+    s->alive = NULL;
+    xr_mutex_lock(&w->lock);
+    w->stop = true;
+    xr_cond_signal(&w->wake);
+    xr_mutex_unlock(&w->lock);
+    XR_CHECK(xr_thread_join(w->thread, NULL) == 0, "the program-alive watch ends before its execution");
+    bool pending = false;
+    if (w->interrupting) {
+        (void)xr_os_io_signal_take(&w->interrupt, &pending);
+        if (xr_os_io_signal_close(&w->interrupt) != XR_OS_IO_OK) pending = false;
+    }
+    xr_cond_destroy(&w->wake);
+    xr_mutex_destroy(&w->lock);
+    xr_free(w);
+    if (pending) (void)xr_os_io_signal_deliver(2);
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *s) {
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    atomic_store_explicit(&s->awaiting_foreground,true,memory_order_seq_cst);
+    if (!foreground_done(s) && xrt_sched_has_runnable(s)) {
+        alive_watch_start(s);
+        status = drive(s,NULL,false);
+    }
+    atomic_store_explicit(&s->awaiting_foreground,false,memory_order_seq_cst);
+    /* Unfinished ordinary tasks that can no longer run are a deadlock,
+     * which the caller reports with the background tasks still waiting. */
+    if (status == XRT_MANAGED_OK && foreground_done(s)) {
+        xrt_sched_lock(s);
+        s->closing_background = true;
+        if (s->background_started) live_each(s,cancel_background,NULL);
+        xrt_sched_unlock(s);
+        if (xrt_sched_has_runnable(s)) {
+            alive_watch_start(s);
+            status = drive(s,NULL,false);
+        }
+    }
+    alive_watch_stop(s);
+    return status;
+}
 XRAY_API void xrt_native_task_frame_free(void *frame) {
     if (!frame) return;
     XrtTaskFrame *record=(XrtTaskFrame *)frame-1;
@@ -1423,6 +1691,7 @@ static void dispose_record(XrtScheduler *s, XrtTask *t, void *context) {
 /* A scheduler never initialized, or already disposed, holds nothing. */
 XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     if (!s || s->disposing || !s->core) return;
+    alive_watch_stop(s);
     sched_retire(s);
     s->disposing=true;
     task_array_detach(s);
@@ -1453,10 +1722,14 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
 static void check_status(XrtManagedStatus status,uint32_t source) {
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source,TaskRoute route) {
+/* A spawn's failures report its source without the background mark. */
+static uint32_t site_source(uint32_t site) {
+    return site & ~XRT_TASK_SITE_BACKGROUND;
+}
+static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t site,TaskRoute route) {
     XrtTaskHandle id=0;
-    if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    check_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),source);
+    if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,site_source(site));
+    check_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),site_source(site));
     return id;
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
@@ -1478,7 +1751,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worke
     XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length) {
     XrtTaskHandle id=0;
     check_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,NULL,&id),
-        source);
+        site_source(source));
     return id;
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
@@ -1495,7 +1768,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart 
     XrtTaskFrameDrop drop,uint32_t source,const char *name,uint32_t name_length) {
     XrtTaskHandle id=0;
     check_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,
-        NULL,&id),source);
+        NULL,&id),site_source(source));
     return id;
 }
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle id,uint32_t source) {

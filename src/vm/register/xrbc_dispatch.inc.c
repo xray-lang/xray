@@ -522,7 +522,9 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
     xrt_native_scope_raise_drained(rbc_scope_take(stack), source);
 }
 XR_RBC_CASE(TASK_SPAWN)
-XR_RBC_CASE(TASK_SPAWN_MAIN) {
+XR_RBC_CASE(TASK_SPAWN_MAIN)
+XR_RBC_CASE(TASK_SPAWN_BACKGROUND)
+XR_RBC_CASE(TASK_SPAWN_MAIN_BACKGROUND) {
     uint32_t worker = instruction >> 16;
     uint32_t count = rbc_worker_arguments(&module->functions[worker]);
     int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
@@ -534,9 +536,13 @@ XR_RBC_CASE(TASK_SPAWN_MAIN) {
     RbcTaskGroup *group = NULL;
     if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
     XrtManagedStatus status = rbc_value_publish_worker_plans(module,stack);
-    bool main = xr_rbc_word_op(instruction) == XR_RBC_TASK_SPAWN_MAIN;
+    XrRbcOp spawn = xr_rbc_word_op(instruction);
+    bool main = spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
+    bool background = spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
+    /* The scheduler reads a background spawn's mark from its source. */
+    uint32_t site = source | (background ? XRT_TASK_SITE_BACKGROUND : 0u);
     if (status == XRT_MANAGED_OK)
-        status = rbc_submit_scalar_task(module,stack,worker,arguments,count,source,group ? group->handle : NULL,&id,main);
+        status = rbc_submit_scalar_task(module,stack,worker,arguments,count,site,group ? group->handle : NULL,&id,main);
     rbc_scope_submit_status(group,status,source);
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_task_bits(id);
     if (group) ++pc;

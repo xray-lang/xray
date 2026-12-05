@@ -1030,7 +1030,8 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     if (op->op == XR_XIR_LOCAL_UNINIT) return true;
     bool callable = effect_check_callable_result(build->module->types, op->type);
     switch (op->op) {
-    case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: {
+    case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
+    case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND: {
         if (op->immediate < 0 || (uint64_t)op->immediate >= build->roots->templates) return false;
         build->roots->node[value].spawn = true;
         bool main_domain = xr_xir_op_is_main_spawn(op->op);

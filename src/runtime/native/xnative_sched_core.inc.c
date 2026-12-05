@@ -158,6 +158,11 @@ typedef struct XrtRunner {
     _Atomic(uint32_t) steps;
     /* The id of the task whose step runs, 0 between steps. */
     _Atomic(uint32_t) task_id;
+    /* What the program-alive report shows of the latest task this runner
+     * ran, written as it names the task: its name, and its start source with
+     * the name's length above bit 32 and RUNNER_TASK_FOREGROUND above that. */
+    const char *_Atomic task_name;
+    _Atomic(uint64_t) task_label;
     uint32_t steps_seen;
     uint64_t steps_since;
     bool long_counted;

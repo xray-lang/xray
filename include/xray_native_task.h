@@ -166,7 +166,11 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t 
 /* Spawn returns one owned reference. Arguments are copied at submission.
  * Every additional language owner retains and releases its own reference.
  * name is the worker's static name for diagnostics, NULL with length 0 when
- * it has none; the task carries it from submission on. */
+ * it has none; the task carries it from submission on. The source_id of an
+ * unscoped spawn may carry XRT_TASK_SITE_BACKGROUND: the task is a
+ * background task, which the end of the program cancels instead of waiting
+ * for, and so is every task it starts. */
+#define XRT_TASK_SITE_BACKGROUND 0x80000000u
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
     const char *name, uint32_t name_length);
 /* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.

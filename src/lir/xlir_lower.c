@@ -902,6 +902,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONVERT_NUMBER:
         case XR_XIR_CALL:
         case XR_XIR_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_SCOPE_BEGIN:
+        case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
         case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
         case XR_XIR_ATOMIC_TOGGLE: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
@@ -4091,7 +4092,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
         .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
-            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) : 0,
+            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
+            (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,

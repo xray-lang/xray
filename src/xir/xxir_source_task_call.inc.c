@@ -165,9 +165,15 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
         return source_fail(ctx,call,status,status==XR_XIR_BAD_TYPE ?
             "Task result type must satisfy Sendable" : "Task result Sendable proof did not complete");
     bool main_domain = node->as.go_expr.main_domain;
-    XrXirInstruction op = {main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO, XR_XIR_UNIT, {0}, {0}, function, {0}};
+    bool background = node->as.go_expr.background;
+    XrXirOp spawn = background ? (main_domain ? XR_XIR_GO_MAIN_BACKGROUND : XR_XIR_GO_BACKGROUND) :
+        main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO;
+    XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {0}, function, {0}};
     if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
         SourceTaskScope *scope=ctx->task_scope;
+        if (background)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+                "go(background) has no effect in a task scope, which waits for every member");
         if(error!=XR_XIR_NEVER&&scope->mode==XR_SOURCE_SCOPE_ISOLATED)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"isolated scope child error aggregation is not yet admitted");
         XrXirCallableParameter errors[2]={{scope->child_error,XR_PARAM_READ,0},{error,XR_PARAM_READ,0}};

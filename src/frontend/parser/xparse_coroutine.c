@@ -34,6 +34,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     int line = parser->previous.line;  // go keyword already consumed
     char *name = NULL;                 // Coroutine name (optional, owned heap)
     bool main_domain = false;
+    bool background = false;
 
     // Check if has option parameters go(name: "xxx")
     if (xr_parser_check(parser, TK_LPAREN)) {
@@ -46,7 +47,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         do {
             if (!xr_parser_check(parser, TK_NAME)) {
                 do {
-                    xr_parser_error_expected_name(parser, "expected go option (name or main)");
+                    xr_parser_error_expected_name(parser, "expected go option (name, main or background)");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -62,7 +63,19 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 main_domain = true;
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
+            } else if (opt_name.length == 10 && xr_parser_compare_bytes(parser, opt_name.start, "background", 10) == 0) {
+                if (background) {
+                    xr_parser_error_at_current(parser, "duplicate background option on go");
+                    return NULL;
+                }
+                background = true;
+                xr_parser_advance(parser);
+                if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "name", 4) == 0) {
+                if (name) {
+                    xr_parser_error_at_current(parser, "duplicate name option on go");
+                    return NULL;
+                }
                 do {
                     xr_parser_advance(parser);
                     if (!xr_parser_healthy(parser)) return NULL;
@@ -119,7 +132,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 name = str_copy;
             } else {
                 do {
-                    xr_parser_error(parser, "go(...) only supports name: and main options");
+                    xr_parser_error(parser, "go(...) only supports name:, main and background options");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -167,7 +180,10 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     }
 
     AstNode *go = xr_ast_go_expr(parser->compiler_session, expr, name, link_mode, line);
-    if (go) go->as.go_expr.main_domain = main_domain;
+    if (go) {
+        go->as.go_expr.main_domain = main_domain;
+        go->as.go_expr.background = background;
+    }
     return go;
 
 fail:

@@ -1,0 +1,7 @@
+// An ordinary task that can never finish is still a deadlock, reported with
+// the background task that waits beside it.
+fn waiter(gate: Receiver<i64>) { gate.recv() }
+const (tx, rx) = Channel<i64>(1)
+go(background) waiter(rx)
+go waiter(rx)
+print("root done")

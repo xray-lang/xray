@@ -253,6 +253,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
     switch (result.op) {
     case XR_XIR_CALL: case XR_XIR_INVOKE:
     case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
+    case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF: case XR_XIR_GENERATOR_NEW:
         if (result.immediate < 0 || (uint64_t)result.immediate >= map->function_count ||
             map->functions[(uint32_t)result.immediate] == UINT32_MAX)

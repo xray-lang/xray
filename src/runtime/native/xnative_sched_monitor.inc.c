@@ -213,7 +213,7 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
         while (sched_work_visible(s) && sched_start_proc(s)) {}
         return SCHED_MONITOR_MIN_NS;
     }
-    if (!s->exit_on_blocking_exhaustion) return 0;
+    if (!s->owns_process) return 0;
     if (elapsed >= limits.exhausted_ns) sched_exhausted(s);
     return limits.exhausted_ns - elapsed;
 }

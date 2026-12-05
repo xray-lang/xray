@@ -27,7 +27,8 @@ static void drop_channel_worker_arguments(void *context) {
 }
 
 XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart worker,
-    const XrtTaskEndpointI64Args *borrowed, uint32_t source) {
+    const XrtTaskEndpointI64Args *borrowed, uint32_t site) {
+    uint32_t source = site & ~XRT_TASK_SITE_BACKGROUND;
     if (!worker || !borrowed || (!xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_RECEIVER_I64) &&
         !xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_SENDER_I64)))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -51,7 +52,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
             xrt_native_managed_failure(status, source);
         }
     }
-    return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, source,NULL,0);
+    return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, site,NULL,0);
 }
 
 typedef struct ChannelTaskArguments {
@@ -126,9 +127,12 @@ static bool task_managed_argument_matches(XrtTaskArgument value) {
     }
 }
 typedef enum ArgumentTaskRoute { ARGUMENT_WORKER, ARGUMENT_MAIN, ARGUMENT_ATOMIC } ArgumentTaskRoute;
+/* site is the spawn's source, which may carry the background mark that
+ * only the scheduler reads. */
 static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTaskArgument *borrowed,
-    uint32_t count, uint32_t source, const char *name, uint32_t name_length, ArgumentTaskRoute route,
+    uint32_t count, uint32_t site, const char *name, uint32_t name_length, ArgumentTaskRoute route,
     XrtTaskScope *scope) {
+    uint32_t source = site & ~XRT_TASK_SITE_BACKGROUND;
     if (!worker || !count || !borrowed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     size_t overhead = sizeof(ChannelTaskArguments) + (route == ARGUMENT_ATOMIC ? sizeof(AtomicTaskArguments) : 0);
     if (sizeof(XrtTaskArgument) > (SIZE_MAX - overhead) / count)
@@ -178,7 +182,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
          * with this one leave the local band before it can. */
         if (s->requested_workers > 1) xrt_atomic_task_publish_arguments(values);
         XrtTaskHandle task = 0;
-        status = xrt_sched_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,source,name,name_length,
+        status = xrt_sched_spawn_atomic_owned(s,enter_atomic_task,values,drop_task_arguments,site,name,name_length,
             &task);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         return task;
@@ -196,8 +200,8 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     }
     XrtTaskHandle task = 0;
     status = route == ARGUMENT_MAIN ?
-        xrt_sched_spawn_main_owned(s,worker,values,drop_task_arguments,0,source,name,name_length,scope,&task) :
-        xrt_sched_spawn_owned(s,worker,values,drop_task_arguments,0,source,name,name_length,scope,&task);
+        xrt_sched_spawn_main_owned(s,worker,values,drop_task_arguments,0,site,name,name_length,scope,&task) :
+        xrt_sched_spawn_owned(s,worker,values,drop_task_arguments,0,site,name,name_length,scope,&task);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return task;
 }

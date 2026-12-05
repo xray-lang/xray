@@ -1596,9 +1596,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     case XR_LIR_GO: {
         bool main = (i->bits & XR_LIR_GO_MAIN) != 0;
+        bool background = (i->bits & XR_LIR_GO_BACKGROUND) != 0;
         if (rbc_lir_owned_spawn(c, i)) {
             XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
-                .result=i->result, .index=c->functions[i->callee-1]-1, .window=main};
+                .result=i->result, .index=c->functions[i->callee-1]-1,
+                .window=(main ? XR_RBC_SPAWN_MAIN : 0u) | (background ? XR_RBC_SPAWN_BACKGROUND : 0u)};
             return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
         }
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
@@ -1607,8 +1609,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         for (uint32_t a = 0; a < i->operand_count; ++a) {
             if (!rbc_lir_emit(c, XR_RBC_MOV, first + a, c->slots[i->operands[a]], 0, 0)) return false;
         }
-        return rbc_lir_emit(c, main ? XR_RBC_TASK_SPAWN_MAIN : XR_RBC_TASK_SPAWN,
-            result, 0, 0, c->functions[i->callee - 1] - 1);
+        XrRbcOp spawn = background ? (main ? XR_RBC_TASK_SPAWN_MAIN_BACKGROUND : XR_RBC_TASK_SPAWN_BACKGROUND) :
+            main ? XR_RBC_TASK_SPAWN_MAIN : XR_RBC_TASK_SPAWN;
+        return rbc_lir_emit(c, spawn, result, 0, 0, c->functions[i->callee - 1] - 1);
     }
     case XR_LIR_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SLEEP, c->slots[i->operands[0]], 0, 0, 0);

@@ -1152,7 +1152,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
-            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN))) goto invalid;
+            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND))) goto invalid;
+        /* A scope waits for its members, so none is ever background. */
+        if (prefix && (v->bits & XR_LIR_GO_BACKGROUND)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         /* A worker's business error reaches its observer, or its group's

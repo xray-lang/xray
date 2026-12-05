@@ -692,7 +692,7 @@ typedef struct XrtExecutionHooks {
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
     XrtRootResultGuard *result_guard;
-    bool exit_on_blocking_exhaustion;
+    bool owns_process;
 } XrtExecutionHooks;
 
 static void drop_guarded_result(const XrtExecutionHooks *hooks) {
@@ -718,10 +718,8 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
         root(context);
         xrt_sched_require_host_uninstalled(tasks);
-        if (xrt_sched_has_runnable(tasks)) {
-            XrtManagedStatus drained=xrt_sched_drain(tasks);
-            if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
-        }
+        XrtManagedStatus settled=xrt_sched_settle(tasks);
+        if (settled!=XRT_MANAGED_OK) xrt_native_managed_failure(settled,0);
         if (xrt_sched_live(tasks)) {
             xrt_sched_report_shutdown(tasks);
             xrt_sched_require_finished(tasks);
@@ -824,9 +822,10 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
     XrtScheduler tasks = {.values=strings,.sources=map,
         .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
+        .alive_report_ms=environment_unsigned("XRAY_ALIVE_REPORT_MS"),
         .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),
             .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},
-        .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
+        .owns_process=hooks.owns_process};
     configure_workers(&tasks);
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
@@ -859,7 +858,7 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .exit_on_blocking_exhaustion=true};
+        .owns_process=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
     /* A completed run owns no rollback obligation. */
@@ -872,7 +871,7 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .exit_on_blocking_exhaustion=true};
+        .owns_process=true};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -912,7 +911,7 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .exit_on_blocking_exhaustion=true};
+        .owns_process=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -943,7 +942,7 @@ XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, X
     XrtStateInvocation invocation = {root, context, state};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .exit_on_blocking_exhaustion=true};
+        .owns_process=true};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -979,7 +978,7 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locatio
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtTempFailure *receiver) {
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
-        .exit_on_blocking_exhaustion=true};
+        .owns_process=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 

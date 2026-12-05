@@ -36,6 +36,12 @@ static void sched_finished(XrtScheduler *s, const XrtTask *t) {
     if (m->entry_until == t) sched_kick_entry(m);
 }
 
+/* The last non-background task finished while the end of the program
+ * waits for them. */
+static void sched_foreground_finished(XrtScheduler *s) {
+    sched_kick_entry(s->core);
+}
+
 /* The runner on this thread. Solo, only the entry thread reaches the
  * runtime, so the runner is the entry without a thread-local lookup. The
  * entry thread may have lost its record to a nested execution on the same
@@ -488,7 +494,7 @@ static bool sched_reclaim_proc(XrtScheduler *s, XrtRunner *self) {
  * handed the root's execution back. */
 static void sched_halt_update(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    bool halt = m->failed ||
+    bool halt = m->failed || s->alive_halt ||
         (s->unobserved && !atomic_load_explicit(&s->root_recall, memory_order_relaxed));
     atomic_store_explicit(&m->halt, halt, memory_order_release);
     if (!halt && sched_work_visible(s)) sched_wakep(s);
@@ -746,10 +752,19 @@ static XR_AINLINE void sched_step_end(XrtScheduler *s, XrtRunner *self) {
     if (XR_UNLIKELY(atomic_load_explicit(&self->long_held, memory_order_relaxed))) sched_long_ended(s, self);
 }
 
+#define RUNNER_TASK_FOREGROUND (UINT64_C(1) << 63)
+/* The runner names the task whose step it is about to run. */
+static XR_AINLINE void runner_task_set(XrtRunner *self, const XrtTask *t) {
+    atomic_store_explicit(&self->task_name, t->start.name, memory_order_relaxed);
+    atomic_store_explicit(&self->task_label, t->start.source_id | (uint64_t)t->start.name_length << 32 |
+        (t->foreground ? RUNNER_TASK_FOREGROUND : 0u), memory_order_relaxed);
+    atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+}
+
 static void sched_run(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
     t->state = TASK_RUNNING;
     atomic_store_explicit(&t->started, true, memory_order_relaxed);
-    atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+    runner_task_set(self, t);
     sched_step_mark(self);
     run_one(s, t);
     atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
@@ -1244,7 +1259,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             if (!self->proc && !sched_reclaim_proc(s, self)) break;
             XrtTask *t = claim_ready(&s->main_first, &s->main_last);
             xrt_core_unlock(m);
-            atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+            runner_task_set(self, t);
             sched_step_mark(self);
             run_one(s, t);
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);

@@ -149,8 +149,10 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * STRING_REF borrows the actual String binding under the same synchronous
  * lifetime. Neither reference has a return, edge, storage or external-argument
  * representation. */
-/* GO publishes independent Checked suspension and affinity facts in bits. */
-enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2 };
+/* GO publishes independent Checked suspension, affinity and lifetime facts
+ * in bits. XR_LIR_GO_BACKGROUND marks an unscoped spawn that the program's
+ * end cancels instead of waiting for. */
+enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2, XR_LIR_GO_BACKGROUND = 4 };
 enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };

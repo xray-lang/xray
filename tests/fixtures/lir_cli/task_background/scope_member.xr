@@ -1,0 +1,8 @@
+// A scope waits for its members, so background is refused on one.
+fn child() {}
+fn owner() {
+    scope {
+        go(background) child()
+    }
+}
+owner()

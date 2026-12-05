@@ -50,6 +50,7 @@ DEFAULT_FIXTURES = (
     "invoke_try_assert",
     "main_affinity",
     "task_await",
+    "task_background",
     "task_check_cancelled",
     "task_errors",
     "task_handles",

@@ -44,6 +44,9 @@ typedef struct TaskStart {
      * is set before the task is published and never changes. */
     const char *name;
     uint32_t worker_id, source_id, name_length;
+    /* The end of the program cancels a background task instead of waiting
+     * for it. Spelled go(background), or inherited from the spawning task. */
+    bool background;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
@@ -75,6 +78,8 @@ struct XrtTask {
     /* Set by whoever takes the result, possibly on another runner. */
     _Atomic(bool) observed;
     bool cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    /* Counted in foreground_started at its spawn, so its finish counts too. */
+    bool foreground;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     bool native_cancel_mask;
@@ -159,7 +164,7 @@ XR_FUNC void xrt_sched_unpin(XrtScheduler *, XrtTask *);
 XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);
 /* What a parked registration waits for, for a deadlock report: a channel
  * operation or a select, by the revocation that armed it. */
-XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke, const void *context, uint32_t *origin);
+XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke, const void *context, uint32_t *origin);
 
 /* A ready task joins the run queue of the processor this thread holds, or
  * the shared queue elsewhere; next puts it in the processor's slot. */

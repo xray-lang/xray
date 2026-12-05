@@ -81,6 +81,7 @@ var task = go fn(x: i64) -> i64 {
 - 每个 `go` 表达式都返回一个 `Task<T, E>`，其中 `T` 是被调函数的返回类型，`E` 是其声明的错误类型，默认 `Never`。返回 Unit 的任务仍保留 Unit 成功值，不把它映射成 `null`。
 - 协程由运行时调度，可能与启动它的代码并行运行（§10.1）。
 - `go(name: ...)` 只设置调试名称，不影响调度顺序。
+- `go(background)` 启动后台任务：根任务与全部非后台任务到达终态后，运行时向仍在运行的后台任务发出取消请求，等它们执行完 `defer` 到达终态，再结束程序（§10.12）。后台任务启动的任务，包括 `go(main)` 任务与 `scope` 成员，都是后台任务。`background` 可以与 `main`、`name:` 组合，决定的是程序结束时是否等待该任务，与在哪条线程上运行无关。`scope` 体中的 `go(background)` 是编译错误：scope 结束前本来就等待全部成员。同一选项写两次是语法错误。
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
 - 普通外层 `var` 禁止被 `go` 闭包捕获，读和写都一样；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
@@ -475,8 +476,9 @@ for (i in 0..1000) {
 
 - 普通（非根）函数结束时不等待它用 `go` 启动的任务；`scope` 的结构化等待按 §10.7。
 - 丢弃最后一个 `Task` 句柄不取消、不阻塞该任务，任务照常运行到终态。
-- 根任务的正文结束后，程序先把所有已经启动的任务运行到终态，再对外报告完成；普通子任务的失败不改写根任务的结果。
-- 剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。
+- 根任务的正文结束后，程序先把所有已经启动的非后台任务运行到终态，然后取消仍在运行的后台任务（§10.2）并等它们到达终态，再对外报告完成；普通子任务的失败不改写根任务的结果。因退出而取消的后台任务不算没有观察的失败。
+- 仍有非后台任务未到达终态，而剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。只剩后台任务在等待时按上一条结束，不是错误。
+- 根任务结束后程序仍在等待任务时，收到 SIGINT（Ctrl-C）会先列出让程序继续运行的任务（编号、名字、启动处，以及挂起处或正在运行），再按 SIGINT 原有的处置结束；继承了忽略 SIGINT 的进程照旧忽略。环境变量 `XRAY_ALIVE_REPORT_MS` 为正数时，等待达到该毫秒数也列出一次，程序继续运行。
 - 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`；`PanicInfo` 的完整可达图同样须可复制且 Sendable。
 - `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
 
@@ -563,6 +565,7 @@ var task = go fn(x: i64) -> i64 {
 - Every `go` yields `Task<T, E>` where `T` is the return type and `E` is the declared error type, defaulting to `Never`. A Unit result stays Unit, not `null`.
 - The runtime schedules the coroutine; it may run in parallel with the code that started it (§10.1).
 - `go(name: ...)` only sets the debugging name and does not affect scheduling order.
+- `go(background)` starts a background task: once the root task and every non-background task have reached a terminal state, the runtime requests cancellation of the background tasks still running, waits for them to run their `defer` and reach a terminal state, and then ends the program (§10.12). Every task a background task starts, including `go(main)` tasks and `scope` members, is a background task. `background` combines with `main` and `name:`; it decides whether the end of the program waits for the task, not which thread runs it. `go(background)` directly in a `scope` body is a compile error, because the scope already waits for all its members. Writing the same option twice is a syntax error.
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
 - An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
@@ -957,8 +960,9 @@ A program has one logical root task: the top-level code of its entry module. A f
 
 - An ordinary (non-root) function does not wait for the tasks it started with `go` when it returns; structured waiting in `scope` follows §10.7.
 - Dropping the last `Task` handle neither cancels nor blocks the task; it runs to its terminal state.
-- After the root task's body ends, the program runs every task already started to its terminal state before it reports completion; an ordinary child failure does not replace the root outcome.
-- When every remaining task is waiting and no external event can wake any of them, the program ends with an error instead of hanging.
+- After the root task's body ends, the program runs every non-background task already started to its terminal state, then cancels the background tasks still running (§10.2) and waits for them to reach a terminal state, and only then reports completion; an ordinary child failure does not replace the root outcome. A background task cancelled because the program ends is not an unobserved failure.
+- While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
+- While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
 - The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition; and the entire reachable `PanicInfo` graph must be copyable and Sendable.
 - A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 

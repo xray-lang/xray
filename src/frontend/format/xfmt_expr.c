@@ -911,11 +911,15 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
             if (go->link_mode == XR_LINK_LINKED)
                 xfmt_write_str(ctx, "linked ");
             xfmt_write_str(ctx, "go");
-            if (go->main_domain || go->name) {
+            if (go->main_domain || go->background || go->name) {
                 xfmt_write_char(ctx, '(');
                 if (go->main_domain) xfmt_write_str(ctx, "main");
-                if (go->name) {
+                if (go->background) {
                     if (go->main_domain) xfmt_write_str(ctx, ", ");
+                    xfmt_write_str(ctx, "background");
+                }
+                if (go->name) {
+                    if (go->main_domain || go->background) xfmt_write_str(ctx, ", ");
                     xfmt_write_str(ctx, "name: \"");
                     xfmt_write_str(ctx, go->name);
                     xfmt_write_char(ctx, '"');

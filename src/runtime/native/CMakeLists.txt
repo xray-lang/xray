@@ -23,6 +23,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/directory_owned_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/proc_self_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/random_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/signal_${native_filesystem_platform}.c"
     "${native_output_platform}" "${native_clock_platform}")
 add_dependencies(xray_native_runtime_objects gen-native-type-defs gen-target-query-registry)
 target_include_directories(xray_native_runtime_objects PUBLIC "${PROJECT_SOURCE_DIR}/include"

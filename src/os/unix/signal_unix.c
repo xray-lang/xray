@@ -135,3 +135,14 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_close(XrOsSignalOwner *owner) {
     (void)pthread_mutex_unlock(&signal_owner_lock);
     return status;
 }
+XR_FUNC XrOsIoStatus xr_os_io_signal_ignored(int64_t signal, bool *ignored) {
+    if ((signal != 2 && signal != 15) || !ignored) return XR_OS_IO_BAD_ARGUMENT;
+    struct sigaction actual;
+    if (sigaction(signal == 2 ? SIGINT : SIGTERM, NULL, &actual) != 0) return signal_unix_error(errno);
+    *ignored = !(actual.sa_flags & SA_SIGINFO) && actual.sa_handler == SIG_IGN;
+    return XR_OS_IO_OK;
+}
+XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal) {
+    if (signal != 2 && signal != 15) return XR_OS_IO_BAD_ARGUMENT;
+    return raise(signal == 2 ? SIGINT : SIGTERM) == 0 ? XR_OS_IO_OK : signal_unix_error(errno);
+}

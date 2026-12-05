@@ -151,6 +151,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
+            if (v->bits & XR_LIR_GO_BACKGROUND) lir_print_text(p, " background");
             if (v->bits & XR_LIR_GO_MAY_SUSPEND) lir_print_text(p, " may_suspend");
         }
         lir_print_text(p, " ");

@@ -1,0 +1,18 @@
+// The top-level code ends while a task waits on a channel that a background
+// task fills later. With a report deadline set, the report lists the waiting
+// task and leaves the background one out; then the program ends normally.
+import time
+fn waiter(ready: Sender<i64>, values: Receiver<i64>) {
+    ready.send(1)
+    print(match (values.recv()) { Recv.Value { value: n } => n, _ => 0 })
+}
+fn feeder(values: Sender<i64>) {
+    time.sleep(3000)
+    values.send(7)
+}
+const (ready, started) = Channel<i64>(1)
+const (values, received) = Channel<i64>(1)
+go waiter(ready, received)
+go(background) feeder(values)
+started.recv()
+print("root done")

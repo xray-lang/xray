@@ -96,12 +96,24 @@ struct XrtScheduler {
     _Atomic(XrtManagedStatus) fault;
     /* Every finishing runner advances completions and every spawner
      * advances last_id, while the fields around them are read on each
-     * spawn and each step: each counter keeps cache lines of its own. */
+     * spawn and each step: each counter keeps cache lines of its own. The
+     * non-background tasks started and finished share those lines, which
+     * the same operations already hold. */
     uint8_t completions_line[XRT_LINE_BYTES];
     _Atomic(uint32_t) completions;
+    _Atomic(uint64_t) foreground_finished;
     uint8_t last_id_line[XRT_LINE_BYTES];
     _Atomic(uint32_t) last_id;
+    _Atomic(uint64_t) foreground_started;
     uint8_t counters_end[XRT_LINE_BYTES];
+    /* Set by the entry thread while the end of the program waits for the
+     * non-background tasks: the last of them to finish wakes it. */
+    _Atomic(bool) awaiting_foreground;
+    /* Set under the scheduler lock: background_started by the first
+     * background task, closing_background once the end of the program has
+     * asked the background tasks to cancel, after which a new one is
+     * cancelled at birth. */
+    bool background_started, closing_background;
     uint64_t root_epoch;
     /* Suspensions counted where no processor is held; each processor counts
      * its own. xrt_sched_suspensions adds them up. */
@@ -137,7 +149,19 @@ struct XrtScheduler {
     struct XrtDeadlockReport *deadlock;
     /* Where the entry thread's own wait is, while it drives the root's. */
     uint32_t root_wait_source;
-    bool exit_on_blocking_exhaustion;
+    /* The execution is the program: it ends the process when blocking calls
+     * exhaust their threads, and while the end of the program waits for its
+     * tasks it takes SIGINT to report them first. Embedding hosts keep both
+     * the process and its signals. */
+    bool owns_process;
+    /* Set under the lock while the program-alive report reads the tasks:
+     * like a failure, it stops runners from taking queued tasks. */
+    bool alive_halt;
+    /* The program-alive report also comes once the end of the program has
+     * waited this long for its tasks; 0 for never. */
+    uint32_t alive_report_ms;
+    /* The entry thread's watch while the end of the program waits. */
+    struct XrtAliveWatch *alive;
     /* Set by the first task whose temporary-path rollback fails, which the
      * execution's receiver takes. Rollbacks that fail after it wait in
      * temp_orphans, under the scheduler lock, until the execution ends. */
@@ -361,6 +385,11 @@ XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
+/* Ends the program's tasks once its root ended: runs every non-background
+ * task to its end, then cancels the background tasks and runs them to
+ * theirs. A wait that can never complete stops it early. */
+XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
+/* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC void xrt_sched_checkpoint(XrtScheduler *, uint32_t source_id);

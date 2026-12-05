@@ -68,25 +68,30 @@ typedef struct XrtValueFailure {
     struct XrtTask *cancel_scope;
     uint64_t directory_primary, directory_secondary;
 } XrtValueFailure;
-/* What a task left waiting was waiting for when the execution stopped. */
-typedef enum XrtDeadlockWait {
-    XRT_DEADLOCK_PARKED, XRT_DEADLOCK_AWAIT, XRT_DEADLOCK_EVENT,
-    XRT_DEADLOCK_SEND, XRT_DEADLOCK_RECEIVE, XRT_DEADLOCK_SELECT
-} XrtDeadlockWait;
-#define XRT_DEADLOCK_LISTED 16u
-#define XRT_DEADLOCK_NAME 48u
-typedef struct XrtDeadlockTask {
+/* What a listed task was doing: waiting in one of the first six ways, queued
+ * to run, running guest code, or inside a foreign call. A deadlock lists
+ * waits only. */
+typedef enum XrtTaskWait {
+    XRT_WAIT_PARKED, XRT_WAIT_AWAIT, XRT_WAIT_EVENT,
+    XRT_WAIT_SEND, XRT_WAIT_RECEIVE, XRT_WAIT_SELECT,
+    XRT_WAIT_READY, XRT_WAIT_RUNNING, XRT_WAIT_CALLING
+} XrtTaskWait;
+#define XRT_TASK_ROWS 16u
+#define XRT_TASK_ROW_NAME 48u
+typedef struct XrtTaskRow {
     /* NULL for the top-level code, which has no task number either. */
     const XrtSourceLocation *start;
-    /* Where it waits, and where the channel it waits on was made; NULL when
-     * unknown. */
+    /* Where it waits or calls, and where the channel it waits on was made;
+     * NULL when unknown. */
     const XrtSourceLocation *at, *object;
+    /* The foreign call's name, for XRT_WAIT_CALLING. */
+    const char *operation;
     uint32_t id, awaiting;
-    XrtDeadlockWait wait;
+    XrtTaskWait wait;
     bool top_level;
     uint8_t name_length;
-    char name[XRT_DEADLOCK_NAME];
-} XrtDeadlockTask;
+    char name[XRT_TASK_ROW_NAME];
+} XrtTaskRow;
 /* Every task left waits and nothing can wake any of them: no task runs or
  * is queued, no timer is pending and no foreign call is in flight. The
  * entry thread takes it under the scheduler lock when it finds the
@@ -96,8 +101,17 @@ typedef struct XrtDeadlockReport {
     /* The top-level code had ended and only tasks were left. */
     bool ended;
     uint32_t waiting, listed;
-    XrtDeadlockTask tasks[XRT_DEADLOCK_LISTED];
+    XrtTaskRow tasks[XRT_TASK_ROWS];
 } XrtDeadlockReport;
+/* The tasks that keep a program running after its top-level code ended,
+ * taken on an interrupt or once the program has waited after_ms for them.
+ * cancelled: the end of the program already cancelled them, which leaves
+ * the background tasks. Rows come lowest task number first. */
+typedef struct XrtAliveReport {
+    bool interrupted, cancelled;
+    uint32_t after_ms, alive, listed;
+    XrtTaskRow tasks[XRT_TASK_ROWS];
+} XrtAliveReport;
 typedef struct XrtExecutionFailure {
     /* Present for XRT_FAILURE_TEMP: the leaf that could not roll back. */
     uint32_t temp_source;
@@ -317,4 +331,6 @@ XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned);
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);
+XR_FUNC bool xrt_alive_format(const XrtAliveReport *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_alive_report(const XrtAliveReport *);
 #endif // XNATIVE_EXECUTION_H
