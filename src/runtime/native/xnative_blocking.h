@@ -9,8 +9,8 @@
 #define XNATIVE_BLOCKING_H
 #include "xnative_managed_root.h"
 
-struct XrtMultiRuntime;
-struct XrtMultiWorker;
+struct XrtSchedCore;
+struct XrtRunner;
 
 typedef enum XrtBlockingPolicy {
     XRT_BLOCKING_HOST,
@@ -28,8 +28,8 @@ typedef struct XrtBlockingCall {
     /* The runtime and runner this call counts against, whether it gave its
      * processor at once, and whether it passed on a serial interpreter turn
      * that it takes back on return. */
-    struct XrtMultiRuntime *multi;
-    struct XrtMultiWorker *worker;
+    struct XrtSchedCore *core;
+    struct XrtRunner *runner;
     bool serial, eager;
 } XrtBlockingCall;
 

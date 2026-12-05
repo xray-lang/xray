@@ -30,7 +30,7 @@ static XR_NORET void main_callback_abort(const char *name, const char *message) 
 /* The entry thread runs guest code of s: it holds a processor and is not
  * inside a foreign call. */
 static bool main_callback_running(const XrtScheduler *s) {
-    const XrtMultiRuntime *m = s->multi;
+    const XrtSchedCore *m = s->core;
     return m && m->entry_thread == xr_thread_current_id() && m->entry.proc &&
         !atomic_load_explicit(&m->entry.call_operation, memory_order_relaxed);
 }
@@ -56,30 +56,30 @@ XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *con
 /* An event from the installed loop, outside any drain, takes the entry's
  * processor back for the callback; a returning thread may go first. */
 static bool main_callback_acquire(XrtScheduler *s) {
-    XrtMultiRuntime *m = s->multi;
+    XrtSchedCore *m = s->core;
     if (!m) return false;
-    xrt_multi_lock(m);
+    xrt_core_lock(m);
     XrtMainHost *host = m->host;
     bool detached = host && !m->entry.proc;
     if (detached) {
         XR_CHECK(!host->detaching && !host->draining, "the owner enters from its installed host loop");
-        multi_self = &m->entry;
-        (void)multi_reclaim_proc(s, &m->entry);
+        runner_self = &m->entry;
+        (void)sched_reclaim_proc(s, &m->entry);
         host->draining = true;
     }
-    xrt_multi_unlock(m);
-    if (detached && multi_serial(s)) multi_acquire_serial(m);
+    xrt_core_unlock(m);
+    if (detached && sched_serial(s)) sched_acquire_serial(m);
     return detached;
 }
 
 static void main_callback_release(XrtScheduler *s) {
-    XrtMultiRuntime *m = s->multi;
-    multi_release_serial(m);
-    xrt_multi_lock(m);
-    if (m->entry.proc) (void)multi_give_proc(s, &m->entry);
+    XrtSchedCore *m = s->core;
+    sched_release_serial(m);
+    xrt_core_lock(m);
+    if (m->entry.proc) (void)sched_give_proc(s, &m->entry);
     m->host->draining = false;
     main_host_offer(s);
-    xrt_multi_unlock(m);
+    xrt_core_unlock(m);
 }
 
 static bool main_callback_body(XrtScheduler *s, XrtMainFailure *pending,
@@ -105,7 +105,7 @@ XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, v
         main_callback_abort(name, " called outside its main thread\n");
     if (!body || main_host_callback) main_callback_abort(name, " has an invalid thunk or caller\n");
     bool acquired = main_callback_acquire(s);
-    XrtMainHost *host = s->multi ? s->multi->host : NULL;
+    XrtMainHost *host = s->core->host;
     const XrtMainForeignCall *scope = main_foreign_call;
     /* A guest call has a safe return point even during a host drain. */
     XrtMainFailure *pending = scope && scope->scheduler == s ? scope->failure :
@@ -113,7 +113,7 @@ XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, v
     if (!pending || !main_callback_running(s) || !xrt_native_task_is_main())
         main_callback_abort(name, " has no reentrant main-domain caller\n");
     bool completed = false;
-    if (!pending->pending && (!host || (!host->failure.pending && !s->multi->failed &&
+    if (!pending->pending && (!host || (!host->failure.pending && !s->core->failed &&
         !s->unobserved && s->fault == XRT_MANAGED_OK)))
         completed = main_callback_body(s, pending, body, context);
     if (acquired) main_callback_release(s);

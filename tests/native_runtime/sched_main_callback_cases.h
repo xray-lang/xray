@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * single_main_callback_cases.h - Reentrant calls into the main execution
+ * sched_main_callback_cases.h - Reentrant calls into the main execution
  */
 
 typedef struct FakeEvent {

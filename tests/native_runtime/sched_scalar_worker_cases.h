@@ -1,4 +1,4 @@
-/* Isolated scalar tasks under MULTI: overlap, cancellation and release prior to settlement.
+/* Isolated scalar tasks on several workers: overlap, cancellation and release prior to settlement.
  * The two party handshake distinguishes actual overlapping execution from
  * sequential completion on a single thread. */
 #include "os/os_time.h"
@@ -29,7 +29,7 @@ static void scalar_handoff(void *unused) {
     (void)unused;
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     int64_t zero=0,one=1;
     for (unsigned round=0;round<8;++round) {
         atomic_store(&scalar_arrivals,0);
@@ -62,7 +62,7 @@ static void scalar_scope_handoff(void *unused) {
     (void)unused;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
-    CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t), 1);
     int64_t zero = 0, one = 1, cancelled_index = 0;
     atomic_store(&scalar_arrivals, 0);
@@ -120,7 +120,7 @@ static XrtTaskResult scalar_observe_start(const int64_t *args,uint32_t count) {
 static void scalar_cancel_inflight(void *detach) {
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     int64_t argument=17;
     atomic_store(&scalar_started,false);
     atomic_store(&scalar_continue,false);
@@ -158,7 +158,7 @@ static void scalar_handoff_group(void *context) {
     unsigned lanes=*(unsigned *)context;
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=(uint8_t)lanes;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtTaskHandle ids[8];
     for (unsigned round=0;round<5;++round) {
         atomic_store(&scalar_lane_bits,0);
@@ -185,7 +185,7 @@ static void scalar_cancel_published(void *unused) {
     (void)unused;
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_sched_start(s)==XRT_MANAGED_OK && s->multi);
+    CHECK(xrt_sched_init(s)==XRT_MANAGED_OK && s->core);
     int64_t number=13;
     atomic_store(&scalar_unclaimed_runs,0);
     /* Holding the scheduler lock keeps every runner from claiming the task
@@ -224,7 +224,7 @@ static void scalar_owned_rollback(void *unused) {
     (void)unused;
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     unsigned retired_activations=0;
     ScalarOwnedFixture *f=scalar_owned_prepare(s,&retired_activations,17);
     XrtTaskHandle task=0;

@@ -219,7 +219,7 @@ static void cancel_task(void *context) {
     (void)xrt_native_task_await(id,1);
     CHECK(0);
 }
-#include "single_task_array_cases.h"
+#include "sched_task_array_cases.h"
 static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
     (void)args; CHECK(!count);
     XrtManagedRoot *root = xrt_native_managed_root(1);
@@ -234,7 +234,7 @@ static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
 static void array_result_promise(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = context ? 2 : 1;
-    CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
@@ -263,7 +263,7 @@ static void all_result_publication(void *context) {
     (void)context;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
-    CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
@@ -421,16 +421,17 @@ static void submit_argument(void *context) {
 }
 static void discard_queue(void *context) {
     XrtScheduler queue={.values=xrt_execution_tasks()->values};
+    CHECK(xrt_sched_init(&queue)==XRT_MANAGED_OK);
     XrtTaskHandle task=0;
     CHECK(xrt_sched_spawn_owned(&queue,start_argument,context,drop_argument,0,1,NULL,0,NULL,&task)==XRT_MANAGED_OK);
     xrt_sched_dispose(&queue);
 }
 
-#include "single_scalar_worker_cases.h"
-#include "single_blocking_cases.h"
-#include "single_atomic_worker_cases.h"
-#include "single_task_call_cases.h"
-#include "single_task_scope_cases.h"
+#include "sched_scalar_worker_cases.h"
+#include "sched_blocking_cases.h"
+#include "sched_atomic_worker_cases.h"
+#include "sched_task_call_cases.h"
+#include "sched_task_scope_cases.h"
 
 static void deny_alloc(void *context) {
     (void)context;
@@ -448,8 +449,8 @@ static bool watched(XrtScheduler *s) {
         }
     return false;
 }
-#include "single_task_first_cases.h"
-#include "single_task_all_cases.h"
+#include "sched_task_first_cases.h"
+#include "sched_task_all_cases.h"
 
 typedef struct MainTaskProbe {
     uint64_t owner;
@@ -513,7 +514,7 @@ static void ordinary_worker_resume(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     OrdinaryDriveProbe probe = {.entry=xr_thread_current_id(),.root=xrt_native_managed_root(1)};
     XrtManagedFrame *entry = NULL;
     CHECK(xrt_managed_frame_enter(probe.root,1,&entry) == XRT_MANAGED_OK);
@@ -563,7 +564,7 @@ static XrtTaskStep worker_frame_failure(void *context, uint32_t role, const int6
 static void ordinary_frame_root_failure(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     FrameRootFailureProbe probe = {.entry=xrt_native_managed_root(1),.deny=context && *(const bool *)context};
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(probe.entry,1,&frame) == XRT_MANAGED_OK);
@@ -676,7 +677,7 @@ static void ordinary_worker_allocation_failure(void *context) {
     OrdinaryAllocationProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK && s->multi);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
     CHECK(!s->billing && xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
     /* The spawn writes the record; the worker that would follow it is
      * refused. */
@@ -750,7 +751,7 @@ static XrtTaskStep main_pressure_worker(void *context, uint32_t role, const int6
         probe->entered = true;
         xrt_billing_owner_fail_after(probe->waiting.scheduler->billing,0);
         xrt_blocking_enter(&call);
-        CHECK(call.multi);
+        CHECK(call.core);
         blocking_probe_wait(&probe->waiting,BLOCKING_FIRST,thread);
         xrt_blocking_leave(&call);
         CHECK(xr_thread_current_id() == thread);
@@ -795,8 +796,8 @@ static void main_task_worker_allocation_failure(void *context) {
     xr_mutex_destroy(&probe.waiting.lock);
 }
 
-#include "single_main_host_cases.h"
-#include "single_main_callback_cases.h"
+#include "sched_main_host_cases.h"
+#include "sched_main_callback_cases.h"
 
 typedef struct MaskLanding {
     XrtTask task;

@@ -143,15 +143,15 @@ XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);
 
 /* A ready task joins the run queue of the processor this thread holds, or
  * the shared queue elsewhere; next puts it in the processor's slot. */
-XR_FUNC void xrt_multi_enqueue(XrtScheduler *, XrtTask *, bool next);
+XR_FUNC void xrt_sched_put(XrtScheduler *, XrtTask *, bool next);
 /* Wakes the entry thread for the root's own wakeup or an unobserved panic. */
-XR_FUNC void xrt_multi_wake_root(XrtScheduler *);
+XR_FUNC void xrt_sched_wake_root(XrtScheduler *);
 static inline void xrt_sched_enqueue(XrtScheduler *s, XrtTask *t) {
-    xrt_multi_enqueue(s, t, false);
+    xrt_sched_put(s, t, false);
 }
 /* A woken task runs next on the runner that woke it. */
 static inline void xrt_sched_wake(XrtScheduler *s, XrtTask *t) {
-    xrt_multi_enqueue(s, t, true);
+    xrt_sched_put(s, t, true);
 }
 /* True when the running task has an undelivered, unmasked cancellation, which
  * xrt_sched_checkpoint then delivers. */
