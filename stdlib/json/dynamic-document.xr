@@ -215,3 +215,20 @@ export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.O
     if (result != DynamicRoot.Object) { throw documentError(result) }
     return JSON.asObject(materializeDocument(bytes))!
 }
+
+export fn jsonContainsPath(root: JSON.Value, path: JSON.Path) -> bool {
+    var current = root
+    for (var step = 0; step < len(path); step++) {
+        const segment = path[step]
+        if (segment is string) {
+            const object = JSON.asObject(current)
+            if (object == null || !object!.containsKey(segment)) { return false }
+            current = object![segment]
+        } else {
+            const array = JSON.asArray(current)
+            if (array == null || segment < 0 || segment >= len(array!)) { return false }
+            current = array![segment]
+        }
+    }
+    return true
+}

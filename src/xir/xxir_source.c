@@ -1364,6 +1364,7 @@ static bool source_instantiation(SourceContext *ctx, AstNode *node, XrXirDeclara
 #include "xxir_source_inference_result.inc.c"
 #include "xxir_source_tuple.inc.c"
 static bool source_json_encoding_operand(SourceContext *, AstNode *, SourceValue *);
+static bool source_json_carrier(SourceContext *, AstNode *, SourceValue *);
 #include "xxir_source_call_plan.inc.c"
 #include "xxir_source_rest_arguments.inc.c"
 #include "xxir_source_direct_arguments.inc.c"
@@ -1527,7 +1528,11 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     const bool encoding = node->type == AST_CALL_EXPR && ctx->json_encode_module &&
         ctx->identities[target->index].module + 1 == ctx->json_encode_module &&
         source_json_member(ctx, node->as.call_expr.callee, "stringify");
-    SourceDirectRequest direct={.function=target->index,.expected_result=result_context,.json_encoding=encoding};
+    const bool path_root = node->type == AST_CALL_EXPR && ctx->json_dynamic_module &&
+        ctx->identities[target->index].module + 1 == ctx->json_dynamic_module &&
+        source_json_member(ctx, node->as.call_expr.callee, "containsPath");
+    SourceDirectRequest direct={.function=target->index,.expected_result=result_context,
+        .json_encoding=encoding,.json_path_root=path_root};
     SourceDirectArguments prepared={0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(ctx->identities[target->index].promises & XR_XIR_FUNCTION_GENERATOR) ?
@@ -1589,12 +1594,41 @@ static SourceName *source_json_encoder(SourceContext *ctx, AstNode *member) {
     return NULL;
 }
 
+static SourceName *source_json_contains_path(SourceContext *ctx, AstNode *member) {
+    SourceName *target = source_json_declaration(ctx, ctx->json_dynamic_module, "jsonContainsPath");
+    XrXirType path;
+    if (!source_json_path_type(ctx, &path)) return NULL;
+    if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
+        const uint32_t index = target->index;
+        const XrXirFunction *function = &ctx->functions[index];
+        if (function->parameter_count == 2 && function->parameters[0] == XR_XIR_JSON_VALUE &&
+            function->parameters[1] == path && function->result == XR_XIR_BOOL &&
+            function->error_type == XR_XIR_NEVER && !function->consume_parameter_count &&
+            !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
+            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+            const XrXirDefaultBinding *root = NULL, *segments = NULL;
+            if (!source_default_binding_get(ctx, member, index, 0, &root) ||
+                !source_default_binding_get(ctx, member, index, 1, &segments)) return NULL;
+            XrHirSignatureInput signature = {.family=XR_HIR_CALL_FUNCTION,.function=index,.count=2};
+            XrHirCallDeclarationNames names = {0};
+            XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
+            if (status == XR_XIR_OK && !root && !segments && names.count == 2 && names.parameters &&
+                names.parameters[0].length == 4 && names.parameters[1].length == 4 &&
+                source_span_same(ctx, member, names.parameters[0].bytes, "root", 4) &&
+                source_span_same(ctx, member, names.parameters[1].bytes, "path", 4)) return target;
+        }
+    }
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.containsPath requires its exported path reader");
+    return NULL;
+}
+
 static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     if (!member || member->type!=AST_MEMBER_ACCESS) return NULL;
     const MemberAccessNode *access=&member->as.member_access;
     if (!access->object || access->object->type!=AST_VARIABLE ||
         !source_text_same(ctx, member, access->object->as.variable.name, "JSON")) return NULL;
     if (source_json_member(ctx, member, "stringify")) return source_json_encoder(ctx, member);
+    if (source_json_member(ctx, member, "containsPath")) return source_json_contains_path(ctx, member);
     if (source_text_same(ctx, member, access->name, "parse")) {
         if (!source_json_namespace_available(ctx)) return NULL;
         SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseScalarDocument");

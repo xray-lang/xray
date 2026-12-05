@@ -433,38 +433,38 @@ def run_cold_json_objects(args, work):
 def run_cold_json_dynamic_document(args, work):
     case = work / "cold-json-dynamic-document"
     root = case / "stdlib"
-    namespace = root / "json"
-    nested = namespace / "json"
-    shutil.copytree(args.source_root / "stdlib/json", nested)
-    # The error type keeps its canonical identity when the relative imports move.
-    types = namespace / "types.xr"
-    shutil.copyfile(nested / types.name, types)
-    packet, digest = produce_cold_packet(args, case, root, nested / "dynamic-document.xr",
-                                         mode="cold-produce-dynamic")
-    nested.rename(case / "removed-json")
-    types.rename(case / "removed-types.xr")
-    require(not nested.exists() and not types.exists(), namespace)
+    owners = ("json", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    provider = root / "json" / "dynamic-document.xr"
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-dynamic", env=env)
+    for name in owners:
+        (root / name).rename(case / f"removed-{name}")
+    require(all(not (root / name).exists() for name in owners), root)
 
+    namespace = root / "json"
+    namespace.mkdir()
     fixtures = args.source_root / "tests/unit/xir/json_dynamic_document"
     for name in ("valid", "invalid"):
-        consumer = namespace / f"{name}.xr"
-        shutil.copyfile(fixtures / consumer.name, consumer)
-        expected = (fixtures / f"{name}.out").read_bytes().replace(b"\r\n", b"\n")
-        run_cold_pair(args, case / name, "cold-dynamic", root, packet, digest, consumer, expected)
-        require(not nested.exists() and not types.exists(), namespace)
+        fixture = fixtures / f"{name}.xr"
+        consumer = namespace / fixture.name
+        source = fixture.read_text(encoding="utf-8").replace('from "./json/', 'from "./')
+        consumer.write_text(source, encoding="utf-8")
+        expected = fixture.with_suffix(".out").read_bytes().replace(b"\r\n", b"\n")
+        run_cold_pair(args, case / name, "cold-dynamic", root, packet, digest, consumer, expected, env=env)
 
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.xr"
-    consumer = namespace / "materialize.xr"
-    body = fixture.read_text(encoding="utf-8")
-    body = body.replace("JSON.parseValue(", "jsonParseDynamicValue(")
-    body = body.replace("JSON.parseObject(", "jsonParseDynamicObject(")
-    consumer.write_text(
-        'import {jsonParseDynamicValue, jsonParseDynamicObject} from "./json/dynamic-document"\n' + body,
-        encoding="utf-8",
-    )
-    expected = fixture.with_suffix(".out").read_bytes()
-    run_cold_pair(args, case / "materialize", "cold-dynamic", root, packet, digest, consumer, expected)
-    require(not nested.exists() and not types.exists(), namespace)
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    for fixture_stem, evidence in (
+        ("public_dynamic_parse", case / "materialize"),
+        ("public_contains_path", work / "public-json-path-cold"),
+    ):
+        fixture = fixtures / f"{fixture_stem}.xr"
+        consumer = namespace / fixture.name
+        shutil.copyfile(fixture, consumer)
+        expected = fixture.with_suffix(".out").read_bytes()
+        run_cold_pair(args, evidence, "cold-dynamic", root, packet, digest, consumer, expected, env=env)
+    require(not provider.exists() and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_encoding(args, work):
@@ -542,6 +542,7 @@ def main():
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
+    run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 

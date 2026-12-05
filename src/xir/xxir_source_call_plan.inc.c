@@ -95,7 +95,7 @@ typedef struct SourceCallPlan {
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
-    bool named_arguments, json_encoding;
+    bool named_arguments, json_encoding, json_path_root;
     SourceExpectedType json_input;
     SourceValue *ordered_values;
     XrHirCallBinding binding;
@@ -398,7 +398,8 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         }
     }
     bool encode = plan->json_encoding && parameter == 0;
-    if (encode) {
+    bool path_root = plan->json_path_root && parameter == 0;
+    if (encode || path_root) {
         expected = plan->json_input;
         if (!expected.present && !source_json_encoding_hint(ctx, argument->syntax, &expected)) return false;
     }
@@ -431,6 +432,11 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
     if (encode && !source_json_encoding_operand(ctx, argument->syntax, value)) return false;
+    if (path_root) {
+        if (value->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, value->type))
+            return source_fail(ctx, argument->syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
+        if (!source_json_carrier(ctx, argument->syntax, value)) return false;
+    }
     XrHirBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
         (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
