@@ -588,7 +588,6 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     m->free_procs = count > 1 ? &procs[1] : NULL;
     atomic_store_explicit(&m->free_count, count - 1u, memory_order_relaxed);
     xr_mutex_init(&m->events);
-    xr_mutex_init(&m->serial);
     xr_mutex_init(&m->idle_lock);
     xr_cond_init(&m->spare);
     xr_cond_init(&m->returning);
@@ -597,31 +596,6 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     runner_self_set(&m->entry);
     s->core = m;
     return XRT_MANAGED_OK;
-}
-
-static void sched_release_serial(XrtSchedCore *m) {
-    if (!serial_held) return;
-    serial_held = false;
-    xr_mutex_unlock(&m->serial);
-}
-
-static void sched_acquire_serial(XrtSchedCore *m) {
-    XR_CHECK(!serial_held && !xrt_core_lock_held(m), "the serial turn precedes the scheduler lock");
-    xr_mutex_lock(&m->serial);
-    serial_held = true;
-}
-
-/* One processor is already a serial turn. */
-static bool sched_serial(const XrtScheduler *s) {
-    return s->serial_tasks && s->core->proc_count > 1;
-}
-
-/* The root of a serialized execution runs guest code under the serial turn
- * and gives it up only while it waits. */
-XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *s) {
-    if (!s) return;
-    s->serial_tasks = true;
-    if (sched_serial(s) && !serial_held) sched_acquire_serial(s->core);
 }
 
 static void sched_retire(XrtScheduler *s);
@@ -644,22 +618,18 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     unsigned count = s->requested_workers ? s->requested_workers : 1u;
     if (m->proc_count == count) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");
-    bool serial = serial_held;
     sched_retire(s);
     record_caches_drain(s);
     xrt_sched_timer_dispose(s);
     core_free(s);
-    XrtManagedStatus status = core_create(s);
-    if (status == XRT_MANAGED_OK && serial && sched_serial(s)) sched_acquire_serial(s->core);
-    return status;
+    return core_create(s);
 }
 
-/* Settle a failed step. The failure left guest code, so neither lock is held
- * unless a runtime operation unwound through one, which is a defect. */
+/* Settle a failed step. The failure left guest code, so the scheduler lock
+ * is not held unless a runtime operation unwound through it, a defect. */
 static bool sched_task_caught(XrtScheduler *s, XrtExecutionFailure *failure) {
     XrtSchedCore *m = s->core;
     XR_CHECK(!xrt_core_lock_held(m), "a failure never unwinds through the scheduler lock");
-    sched_release_serial(m);
     xrt_core_lock(m);
     bool caught = task_caught(s, failure);
     xrt_core_unlock(m);
@@ -1065,13 +1035,6 @@ static bool sched_entry_sleep(XrtScheduler *s, XrtRunner *self) {
     return still;
 }
 
-/* The root takes back the serial turn it gave up for the drive. */
-static void sched_entry_serial(XrtSchedCore *m) {
-    m->entry_serial = false;
-    sched_release_serial(m);
-    sched_acquire_serial(m);
-}
-
 /* Under the lock: the entry gives its processor to ordinary work. When no
  * thread can take that work it keeps the processor and returns false. */
 static bool sched_lend_proc(XrtScheduler *s, XrtRunner *self) {
@@ -1122,10 +1085,6 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     if (runner_self != self) {
         XR_CHECK(m->entry_thread == xr_thread_current_id(), "only the entry thread drives its execution");
         runner_self_set(self);
-    }
-    if (s->serial_tasks && serial_held) {
-        m->entry_serial = true;
-        sched_release_serial(m);
     }
     /* The root's code stops here until the wait completes. */
     sched_step_end(s, self);
@@ -1206,13 +1165,12 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     bool failed = m->failed && m->failure.kind;
     xrt_core_unlock(m);
     sched_step_mark(self);
-    if (m->entry_serial) sched_entry_serial(m);
     if (failed) sched_rethrow(s);
     return status;
 }
 
 /* A failure leaves the drive for the root's landing: the root keeps its
- * processor and its serial turn, and stops watching. */
+ * processor and stops watching. */
 static void sched_entry_leave(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = &m->entry;
@@ -1227,7 +1185,6 @@ static void sched_entry_leave(XrtScheduler *s) {
     /* The root's code runs again, whether the failure left a task's step or
      * the drive itself. */
     if (!(atomic_load_explicit(&self->steps, memory_order_relaxed) & 1u)) sched_step_mark(self);
-    if (m->entry_serial) sched_entry_serial(m);
 }
 
 XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *s) {
@@ -1264,7 +1221,6 @@ static bool sched_has_runnable(XrtScheduler *s) {
  * The entry thread is then the only one left, and the lock only counts. */
 static void sched_retire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    sched_release_serial(m);
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
     sched_signal(m, &m->spare, true);
@@ -1303,7 +1259,6 @@ static void core_free(XrtScheduler *s) {
     xr_cond_destroy(&m->returning);
     xr_cond_destroy(&m->spare);
     xr_mutex_destroy(&m->idle_lock);
-    xr_mutex_destroy(&m->serial);
     xr_mutex_destroy(&m->events);
     if (runner_self == &m->entry) runner_self_set(NULL);
     frames_adopt(s);

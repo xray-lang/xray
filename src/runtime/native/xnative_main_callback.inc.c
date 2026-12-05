@@ -68,13 +68,11 @@ static bool main_callback_acquire(XrtScheduler *s) {
         host->draining = true;
     }
     xrt_core_unlock(m);
-    if (detached && sched_serial(s)) sched_acquire_serial(m);
     return detached;
 }
 
 static void main_callback_release(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    sched_release_serial(m);
     xrt_core_lock(m);
     if (m->entry.proc) (void)sched_give_proc(s, &m->entry);
     m->host->draining = false;

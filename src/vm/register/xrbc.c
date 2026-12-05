@@ -175,7 +175,10 @@ struct XrRbcExecution {
     XrtValueRoot values;
     XrtModuleLayout *layout;
     XrtModuleState *state;
-    XrRbcExecution *retired_tasks, *retired_next;
+    /* Children whose close failed, pushed by whichever worker dropped them
+     * and drained when the execution itself is freed. */
+    _Atomic(XrRbcExecution *) retired_tasks;
+    XrRbcExecution *retired_next;
     struct RbcTaskArguments *task_arguments;
     XrtExecutionFailure scope_failure;
     XrtModuleState *task_state; /* Borrow from the owner of this invocation. */
@@ -1276,9 +1279,6 @@ static XrtManagedHeader **rbc_root_result(XrRbcExecution *execution) {
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
     execution->stack.task_owner = execution;
-    /* Every ordinary task of this execution shares the root's interpreter
-     * owner, so under MULTI their steps and the root take turns. */
-    xrt_sched_serialize_tasks(xrt_execution_tasks());
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
     XrtManagedHeader **result = rbc_root_result(execution);
@@ -1303,8 +1303,10 @@ static void rbc_task_drop(void *frame) {
     if (xr_rbc_execution_free(&child) != XR_OS_IO_OK) {
         /* A failed close leaves the retired value root owned for another
          * attempt at execution teardown. Its guest code cannot restart. */
-        child->retired_next = owner->retired_tasks;
-        owner->retired_tasks = child;
+        XrRbcExecution *head = atomic_load_explicit(&owner->retired_tasks, memory_order_relaxed);
+        do child->retired_next = head;
+        while (!atomic_compare_exchange_weak_explicit(&owner->retired_tasks, &head, child,
+            memory_order_release, memory_order_relaxed));
     }
 }
 
@@ -1379,20 +1381,24 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     return done;
 }
 
+/* A task start runs on whichever runner took the task. It reads the
+ * scheduler of the execution that runner serves, never the owner's stack,
+ * which the owner's own thread keeps writing. */
 static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64_t *arguments, uint32_t count) {
     XrRbcExecution *owner = context, *child = NULL;
+    XrtScheduler *scheduler = xrt_execution_tasks();
     uint64_t bits[XR_RBC_REGISTER_PARAMETER_MAX];
     for (uint32_t a = 0; a < count; ++a) memcpy(&bits[a], &arguments[a], sizeof(bits[a]));
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
         .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
-        .literals=xrt_native_values_literals(owner->stack.scheduler->values)};
+        .literals=xrt_native_values_literals(scheduler->values)};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
     child->stack.task_owner = owner;
-    child->stack.scheduler = owner->stack.scheduler;
+    child->stack.scheduler = scheduler;
     return rbc_worker_step(child, NULL);
 }
 
@@ -1408,17 +1414,18 @@ static void rbc_task_args_drop(void *context) {
 static XrtTaskStep rbc_start_owned_worker(void *context) {
     RbcTaskArguments *args = context;
     XrRbcExecution *root = args->root, *child = NULL;
+    XrtScheduler *scheduler = xrt_execution_tasks();
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state),
-        .literals=xrt_native_values_literals(root->stack.scheduler->values)};
+        .literals=xrt_native_values_literals(scheduler->values)};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
     ++args->references;
     child->task_arguments = args;
     child->stack.task_owner = root;
-    child->stack.scheduler = root->stack.scheduler;
+    child->stack.scheduler = scheduler;
     return rbc_worker_step(child, NULL);
 }
 
@@ -1638,12 +1645,11 @@ XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *execution) {
 static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCloser close_metadata) {
     if (!execution || !*execution) return XR_OS_IO_OK;
     XrRbcExecution *owned = *execution;
-    while (owned->retired_tasks) {
-        XrRbcExecution *child = owned->retired_tasks;
+    for (XrRbcExecution *child; (child = atomic_load_explicit(&owned->retired_tasks, memory_order_acquire));) {
         XrRbcExecution *next = child->retired_next;
         XrOsIoStatus status = rbc_execution_free(&child, close_metadata);
         if (status != XR_OS_IO_OK) return status;
-        owned->retired_tasks = next;
+        atomic_store_explicit(&owned->retired_tasks, next, memory_order_relaxed);
     }
     owned->consumed = true;
     xr_rbc_stack_free(&owned->stack);

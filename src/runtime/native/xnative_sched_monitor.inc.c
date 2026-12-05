@@ -7,16 +7,16 @@
  */
 
 /* A foreign call keeps its thread, its task and its processor, and costs
- * its runner two stores of its own counter; its serial turn, if any, passes
- * on. The monitor gives the processor to another thread once the call has
- * lasted a sample while something waits for it: a thread returning for a
- * processor, or work while every runner is busy. The monitor may sleep
- * through a call that may block. For an eager call it looks within its
- * shortest period once something waits: woken here if something waits
- * already, and by the producer that finds every runner busy later. The
- * runner takes a processor back before it returns to guest code. A thread
- * that holds no processor of this execution, inside a call or not, runs no
- * guest code of it meanwhile. */
+ * its runner two stores of its own counter. The monitor gives the
+ * processor to another thread once the call has lasted a sample while
+ * something waits for it: a thread returning for a processor, or work while
+ * every runner is busy. The monitor may sleep through a call that may
+ * block. For an eager call it looks within its shortest period once
+ * something waits: woken here if something waits already, and by the
+ * producer that finds every runner busy later. The runner takes a
+ * processor back before it returns to guest code. A thread that holds no
+ * processor of this execution, inside a call or not, runs no guest code of
+ * it meanwhile. */
 XR_FUNC void xrt_blocking_enter(void *context) {
     XrtBlockingCall *call = context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -25,8 +25,6 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = sched_runner(s);
     call->core = m;
-    call->serial = serial_held;
-    sched_release_serial(m);
     if (!self || !self->proc) return;
     call->runner = self;
     atomic_store_explicit(&self->call_source, call->source_id, memory_order_relaxed);
@@ -89,10 +87,6 @@ XR_FUNC void xrt_blocking_leave(void *context) {
     if (self) runner_ledger_sync(self);
     call->core = NULL;
     call->runner = NULL;
-    if (call->serial) {
-        call->serial = false;
-        sched_acquire_serial(m);
-    }
 }
 
 /* ---- the monitor --------------------------------------------------- */
@@ -273,9 +267,9 @@ static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *r
  * computation. With an idle runner about, that one is woken to take the
  * queue the step holds up. Otherwise, while work waits and no processor is
  * free, one more processor circulates until the step ends, at most one per
- * base processor; a serialized execution only counts it. A step's start is
- * the first sample that saw it, so a waiting task starts within the
- * threshold and one monitor period. Returns how soon to look again, or 0. */
+ * base processor. A step's start is the first sample that saw it, so a
+ * waiting task starts within the threshold and one monitor period. Returns
+ * how soon to look again, or 0. */
 static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
     XrtSchedCore *m = s->core;
     uint64_t now = 0, next = 0;
@@ -317,7 +311,7 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
         bool waiting = queued || sched_work_visible(s) || sched_proc_wanted(m);
         if (!waiting || atomic_load_explicit(&m->spinning, memory_order_relaxed) || !m->overflow_spare ||
             atomic_load_explicit(&m->free_count, memory_order_relaxed) >
-                atomic_load_explicit(&m->wanted, memory_order_relaxed) || s->serial_tasks) continue;
+                atomic_load_explicit(&m->wanted, memory_order_relaxed)) continue;
         sched_overflow_add(s, w);
     }
     return next;

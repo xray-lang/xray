@@ -45,6 +45,13 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
         XR_CHECK(release_owner(domain->scheduler,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
     }
 }
+/* An aggregate keeps its input array until a row finishes or the wait is
+ * cancelled, and either can happen on another runner. Its reference is
+ * therefore shared: a local count belongs to the thread that holds it. The
+ * rows are handles, so the array is a leaf and needs no graph publication. */
+static bool task_array_retain_shared(XrtManagedHeader *owner) {
+    return xr_signed_rc_retain_published_leaf(&owner->references);
+}
 static XrtManagedStatus task_array_create(XrtScheduler *, XrtValueKind, unsigned, XrtTaskArrayDomain **);
 static XrtManagedStatus task_array_setup(XrtScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
     if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;

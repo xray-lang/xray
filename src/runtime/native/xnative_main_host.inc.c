@@ -26,7 +26,7 @@ typedef struct XrtMainHost {
     /* Signalled under the runtime's events mutex when a post returns. */
     xr_cond_t change;
     unsigned posts;
-    bool posted, draining, quitting, detaching, serial;
+    bool posted, draining, quitting, detaching;
 } XrtMainHost;
 
 static XR_THREAD_LOCAL bool main_host_callback;
@@ -86,9 +86,8 @@ XRAY_API void xrt_main_install(const XrtHostLoop *loop) {
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing, sizeof(XrtMainHost), &memory);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
     XrtMainHost *host = memory;
-    *host = (XrtMainHost){.loop=*loop, .serial=serial_held};
+    *host = (XrtMainHost){.loop=*loop};
     xr_cond_init(&host->change);
-    sched_release_serial(m);
     xrt_core_lock(m);
     s->main_thread = thread;
     m->host = host;
@@ -178,7 +177,6 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
         main_park_failure(&host->failure, &failure);
     XR_CHECK(!dispatch.task, "the host drain retires its last task activation");
     xrt_task_dispatch = previous_dispatch;
-    sched_release_serial(m);
 
     xrt_core_lock(m);
     bool completed = !host->failure.pending;
@@ -212,11 +210,9 @@ XRAY_API void xrt_main_uninstall(void) {
     runner_self_set(&m->entry);
     if (!m->entry.proc) (void)sched_reclaim_proc(s, &m->entry);
     xrt_core_unlock(m);
-    bool serial = host->serial;
     XrtMainFailure failure = host->failure;
     xr_cond_destroy(&host->change);
     xrt_managed_metadata_free(s->billing, host, sizeof(*host));
-    if (serial && sched_serial(s)) sched_acquire_serial(m);
     if (failure.pending) xrt_execution_rethrow_take(&failure.error);
     main_host_raise(s);
 }
