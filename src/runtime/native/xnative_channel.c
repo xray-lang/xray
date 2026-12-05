@@ -8,6 +8,7 @@
 #include "xnative_task_record.h"
 #include "xnative_managed_frame.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "xnative_value.h"
 #include "xray_native_runtime.h"
 #include "xray_native_values.h"

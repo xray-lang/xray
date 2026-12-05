@@ -201,11 +201,16 @@ static inline bool xrt_sched_cancel_due(const XrtScheduler *s) {
  * depends on the schedule; the report does not. The canceller publishes the
  * source and issuer before the request flag. Without a request the
  * operation's own source stands. */
-static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s, uint32_t source) {
+static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtScheduler *s, uint32_t source) {
     const XrtTask *t = s ? xrt_task_current(s) : NULL;
     bool requested = t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire) && t->cancel_source;
-    xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+    return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
         .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
+}
+static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_sched_fail_wait_cancelled(exec, s, source);
+    xrt_exec_raise(exec);
 }
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for

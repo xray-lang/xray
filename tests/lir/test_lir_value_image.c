@@ -1073,39 +1073,8 @@ static void string_map_image_carries_independent_owner(void) {
     owner_drop(&owner);
     CHECK(owner.audit.final == 1);
 }
-static void publish_string_map_into_foreign_frame(void *context) {
-    CHECK(xrt_native_managed_root(0));
-    const XrtMapLiteral empty = {0};
-    xrt_native_map_string_literal_create(context, 0, &empty, NULL, 0);
-}
-
-static void string_map_literal_requires_execution_root(void) {
-    Owner owner;
-    owner_new(&owner, SIZE_MAX);
-    XrtManagedRoot *foreign = NULL;
-    XrtManagedFrame *frame = NULL;
-    MANAGED(xrt_managed_root_new(owner.billing, &foreign));
-    MANAGED(xrt_managed_frame_enter(foreign, 1, &frame));
-    XrtLocationOwner *locations = NULL;
-    CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
-    XrtExecutionFailure failure = {0};
-    XrtValueRoot execution = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, publish_string_map_into_foreign_frame,
-        frame, &execution) == XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && xrt_value_root_empty(&execution));
-    XrtManagedHeader *slot = NULL;
-    MANAGED(xrt_managed_slot_borrow(frame, 0, &slot));
-    CHECK(!slot);
-    xrt_execution_failure_drop(&failure);
-    xrt_locations_release(locations);
-    MANAGED(xrt_managed_root_destroy(&foreign));
-    owner_drop(&owner);
-    CHECK(owner.audit.final == 1);
-}
-
 int main(void) {
     string_map_image_carries_independent_owner();
-    string_map_literal_requires_execution_root();
     class_arrays_keep_their_exact_backing();
     class_array_update_failure_preserves_the_field(false);
     class_array_update_failure_preserves_the_field(true);

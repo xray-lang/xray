@@ -120,6 +120,9 @@ XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
  * holds no pending failure. Cold, allocates nothing and never jumps. */
 XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
 XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
+static inline XrtStatus xrt_fail_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
+    return xrt_fail_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
+}
 /* Transitional: a caller that cannot yet return the status leaves to the
  * landing pad of the context, which already holds the record. Value roots
  * also serve hosts with no execution; recording a failure there stops the
@@ -134,6 +137,8 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
+/* Move an owned failure, such as a child task's, into the context's record. */
+XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
 /* Task-local landing pad. It shares the current execution's values and source
  * map; its recovery target expires when this synchronous step returns. */
@@ -244,8 +249,8 @@ XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtT
 XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwner *,
     XrtExecutionFailure *, XrtSynchronousRoot, void *context, XrtValueRoot *, XrtTempFailure *receiver);
 /* The receiving binding is required before any host effect. If rollback stays
- * pending, transfer the actual owner to the outer failure before leaving. */
-XR_FUNC XrtHostTempResult xrt_execution_temp_result(const XrtHostNullableSlots *,
+ * pending, the actual owner moves into the context's failure record. */
+XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *, const XrtHostNullableSlots *,
     const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
     uint32_t source_id);
 /* The same receiving binding carries both kinds of textual leaf. */
@@ -259,8 +264,6 @@ XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned);
 
 // I/O helpers have already restored their OS state before this transfer.
 XR_FUNC XrtStatus xrt_fail_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
-XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
-    XrtOutputOperation operation, uint32_t source_id);
 /* A parallel host may serialize stdout records on this thread. The context
  * must remain live until the binding is cleared. The guard is always released
  * before publishing a write failure into the execution boundary. */
@@ -293,6 +296,8 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const 
     XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
+/* The monotonic clock a timer needs could not be read. */
+XR_FUNC XrtStatus xrt_fail_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);

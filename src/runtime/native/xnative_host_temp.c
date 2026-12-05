@@ -156,7 +156,7 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtHostNullableSlots *outp
     return result;
 }
 
-XR_FUNC XrtHostTempResult xrt_execution_temp_result(const XrtHostNullableSlots *output,
+XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *exec, const XrtHostNullableSlots *output,
     const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
     uint32_t source_id) {
     XrtHostTempResult result = xrt_execution_receiving_admission(source_id);
@@ -164,6 +164,6 @@ XR_FUNC XrtHostTempResult xrt_execution_temp_result(const XrtHostNullableSlots *
     XrtTempFailure failure = {.source_id=source_id};
     failure.result = xrt_host_temp_publish(output, root, directory, current, context, source_id,
         &failure.owner);
-    if (failure.owner) xrt_execution_temp_failure_take(&failure);
+    if (failure.owner) (void)xrt_fail_temp_take(exec, &failure);
     return failure.result;
 }

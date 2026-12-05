@@ -451,7 +451,8 @@ XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNative
     XrtExec *exec = xrt_exec_current();
     XrtBoundClass binding = native_class(exec, call->image, call->type, source);
     xrt_exec_bridge(exec);
-    xrt_host_file_open_publish(&call->output, binding, call->path, call->append, source);
+    (void)xrt_host_file_open_publish(exec, &call->output, binding, call->path, call->append, source);
+    xrt_exec_bridge(exec);
 }
 
 static XrtBoundClass native_file_class(XrtExec *exec, const XrtValueImage *image, uint32_t type, uint32_t source) {
@@ -589,7 +590,8 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
      * optional; the receiving binding is still required, so nothing is
      * published before it exists. */
     if (!xr_os_io_temp_available()) return;
-    XrtHostTempResult result = xrt_execution_temp_result(&output, call->operand, directory, NULL, NULL, source);
+    XrtHostTempResult result = xrt_execution_temp_result(exec, &output, call->operand, directory, NULL, NULL, source);
+    xrt_exec_bridge(exec);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,

@@ -50,7 +50,7 @@ XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget, XrtBoundClas
  * refusals leave the slot and its current owner unchanged. */
 XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget, XrtBoundClass,
     const XrtManagedHeader *file, const XrtBackingTypes *, int64_t max_bytes);
-XR_FUNC void xrt_host_file_open_publish(const XrtNativeFileResult *, XrtBoundClass,
+XR_FUNC XrtStatus xrt_host_file_open_publish(XrtExec *, const XrtNativeFileResult *, XrtBoundClass,
     const XrtStringBacking *, bool append, uint32_t source_id);
 /* The caller admits the nominal image type. The bridge preflights the current
  * frame and the exact staged owner byte offset before touching the host.

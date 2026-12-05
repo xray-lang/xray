@@ -1745,8 +1745,10 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
     const bool directory = access.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
     /* A platform without the primitive leaves the validated empty optional. */
     if (!xr_os_io_temp_available()) return XRT_MANAGED_OK;
-    XrtHostTempResult result = xrt_execution_temp_result(&output, (const XrtManagedHeader *)operand,
+    XrtExec *exec = xrt_exec_current();
+    XrtHostTempResult result = xrt_execution_temp_result(exec, &output, (const XrtManagedHeader *)operand,
         directory, NULL, NULL, source);
+    xrt_exec_bridge(exec);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,
      * so only an ordinary host refusal is the null result. */
@@ -2009,7 +2011,9 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
         if (!append || append->bits > 1) return XRT_MANAGED_ARGUMENT;
         if (status == XRT_MANAGED_OK) {
             XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-            xrt_host_file_open_publish(&output, binding, path, append->bits != 0, source);
+            XrtExec *exec = xrt_exec_current();
+            (void)xrt_host_file_open_publish(exec, &output, binding, path, append->bits != 0, source);
+            xrt_exec_bridge(exec);
         }
     } else {
         const XrtManagedHeader *file = NULL;
@@ -2153,7 +2157,9 @@ static bool rbc_channel_string_block(XrRbcStack *stack, XrtManagedHeader *endpoi
     XrtManagedHeader *value, XrtChannelStringResult *answer, uint32_t source) {
     if (stack->channel_wait.ready) *answer=xrt_native_channel_string_finish(&stack->channel_wait,source);
     else {
-        *answer=xrt_channel_string_begin(xrt_execution_tasks(),endpoint,send,value,&stack->channel_wait,source);
+        XrtExec *exec=xrt_exec_current();
+        *answer=xrt_channel_string_begin(exec,xrt_execution_tasks(),endpoint,send,value,&stack->channel_wait,source);
+        xrt_exec_bridge(exec);
         if (stack->channel_wait.ready) {
             stack->scheduler=xrt_execution_tasks();
             stack->task_wait=stack->channel_wait.ready;

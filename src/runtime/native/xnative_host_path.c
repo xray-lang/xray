@@ -8,6 +8,7 @@
  */
 #include "xnative_values.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "xnative_host_io.h"
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
@@ -80,19 +81,23 @@ static bool host_path_request_current(void *context) {
     return request->control->current(request->control->context);
 }
 
-static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
+/* False with the failure recorded in exec when the host refuses the request. */
+static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBacking *text,
     const XrtStringBacking *destination, uint32_t source_id) {
     XrtValueRoot *root = xrt_value_root_current(source_id);
     bool remove = callable == XR_NATIVE_CALLABLE_IO_REMOVE;
     bool deletion = remove || callable == XR_NATIVE_CALLABLE_IO_RMDIR;
-    if (!text || xr_native_blocking_path_count(callable) != (destination ? 2u : 1u) ||
-        (deletion && !xrt_backing_string_matches((const XrtManagedHeader *)text)))
-        xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
+    XRT_PROVEN(text && xr_native_blocking_path_count(callable) == (destination ? 2u : 1u) &&
+        (!deletion || xrt_backing_string_matches((const XrtManagedHeader *)text)),
+        "the compiler pairs a path query with its callable and String operands");
     XrtBillingOwner *billing = NULL;
     XrOsFileMetadataOwner *owner = NULL;
     XrtManagedStatus prepared = remove ? xrt_native_values_stat_prepare(root, &billing, &owner) :
         xrt_native_values_prepare(root, &billing);
-    if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source_id);
+    if (prepared != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(exec, prepared, source_id);
+        return false;
+    }
     const XrtHostExecutionControl *control = deletion ? xrt_execution_host_control() : NULL;
     HostPathRequest request = {xrt_host_io_policy(billing), control};
     XrOsIoPolicy policy = control ?
@@ -136,14 +141,28 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
 #undef XR_NATIVE_BLOCKING_ENV_GET
     default: status = XR_OS_IO_BAD_ARGUMENT; break;
     }
-    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source_id);
+    if (status != XR_OS_IO_OK) {
+        (void)xrt_fail_status(exec, xrt_host_io_failure(status), source_id);
+        return false;
+    }
     XR_CHECK(!owner || !owner->handle, "host deletion must close before reporting success");
-    if (current && !current(policy.context)) xrt_value_failure(XR_XIR_VALUE_CANCELLED, source_id);
+    if (current && !current(policy.context)) {
+        (void)xrt_fail_status(exec, XR_XIR_VALUE_CANCELLED, source_id);
+        return false;
+    }
+    return result;
+}
+
+static bool host_path_bool_entry(uint32_t callable, const XrtStringBacking *text,
+    const XrtStringBacking *destination, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
+    bool result = host_path_bool(exec, callable, text, destination, source_id);
+    xrt_exec_bridge(exec);
     return result;
 }
 
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *text, uint32_t source_id) {
-    return host_path_bool(callable, text, NULL, source_id);
+    return host_path_bool_entry(callable, text, NULL, source_id);
 }
 
 XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *text,
@@ -151,5 +170,5 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
     if (!xrt_backing_string_matches((const XrtManagedHeader *)text) ||
         !xrt_backing_string_matches((const XrtManagedHeader *)destination))
         xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
-    return host_path_bool(callable, text, destination, source_id);
+    return host_path_bool_entry(callable, text, destination, source_id);
 }

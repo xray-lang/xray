@@ -7,6 +7,7 @@
  * xnative_host_file_publish.c - Stable owner and presence publication
  */
 #include "xnative_host_file.h"
+#include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_managed_root.h"
 #include "xnative_values.h"
@@ -20,22 +21,22 @@ static XrtManagedStatus host_file_places(const XrtNativeFileResult *output, XrtM
     return xrt_host_nullable_prepare(&slots, root, places);
 }
 
-XR_FUNC void xrt_host_file_open_publish(const XrtNativeFileResult *output, XrtBoundClass binding,
-    const XrtStringBacking *text, bool append, uint32_t source_id) {
+XR_FUNC XrtStatus xrt_host_file_open_publish(XrtExec *exec, const XrtNativeFileResult *output,
+    XrtBoundClass binding, const XrtStringBacking *text, bool append, uint32_t source_id) {
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_current(source_id), &billing);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) return xrt_fail_managed(exec, status, source_id);
     XrtHostNullablePlaces places;
     status = host_file_places(output, NULL, 0, &places);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) return xrt_fail_managed(exec, status, source_id);
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     XrtHostFileTarget target = {places.temporary.frame, places.temporary.slot, source_id};
     XrtHostFileOpen result = xrt_host_file_open_write(target, binding, &policy, text, append);
-    if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source_id);
-    if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source_id);
+    if (result.managed != XRT_MANAGED_OK) return xrt_fail_managed(exec, result.managed, source_id);
+    if (result.host != XR_OS_IO_OK) return xrt_fail_status(exec, xrt_host_io_failure(result.host), source_id);
     status = xrt_host_nullable_publish(&places, result.opened);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source_id);
 }
 
 XR_FUNC XrtHostFileOpen xrt_host_file_open_read_publish(const XrtHostFileStagedResult *output,

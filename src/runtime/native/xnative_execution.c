@@ -310,14 +310,18 @@ XR_FUNCDEF XR_NORET void xrt_exec_raise(XrtExec *exec) {
     XRT_LONGJMP(*binding->target);
 }
 
-XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
-    XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(binding && binding->target && owned && owned != binding->failure,
+XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *exec, XrtExecutionFailure *owned) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && owned && owned != binding->failure,
         "Rethrow transfers an owned failure into the active execution");
     XrtExecutionFailure failure = *owned;
     *owned = (XrtExecutionFailure){0};
-    (void)xrt_fail_publish(&binding->exec, failure);
-    xrt_exec_raise(&binding->exec);
+    return xrt_fail_publish(exec, failure);
+}
+XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_fail_rethrow_take(exec, owned);
+    xrt_exec_raise(exec);
 }
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
@@ -797,21 +801,26 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         .result_guard = hooks.result_guard, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
-    XrtExecutionStatus result;
+    XrtExecutionStatus result = XRT_EXECUTION_COMPLETED;
     if (XRT_SETJMP(target) == 0) {
         XrtManagedStatus started = xrt_sched_init(tasks);
-        if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
-        root(context);
-        xrt_sched_require_host_uninstalled(tasks);
-        if (xrt_sched_has_runnable(tasks)) {
-            XrtManagedStatus drained=xrt_sched_drain(tasks);
-            if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
+        if (started != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, started, 0);
+        else {
+            root(context);
+            xrt_sched_require_host_uninstalled(tasks);
+            if (xrt_sched_has_runnable(tasks)) {
+                XrtManagedStatus drained = xrt_sched_drain(tasks);
+                if (drained != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, drained, 0);
+            }
+            if (binding.exec.status == XRT_STATUS_OK && xrt_sched_live(tasks)) {
+                xrt_sched_report_shutdown(tasks);
+                (void)xrt_sched_require_finished(&binding.exec, tasks);
+            }
         }
-        if (xrt_sched_live(tasks)) {
-            xrt_sched_report_shutdown(tasks);
-            xrt_sched_require_finished(tasks);
+        if (binding.exec.status != XRT_STATUS_OK) {
+            landing_restore(tasks,0);
+            result = XRT_EXECUTION_FAILURE;
         }
-        result = XRT_EXECUTION_COMPLETED;
     } else {
         landing_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
@@ -1244,12 +1253,6 @@ XR_FUNC XrtStatus xrt_fail_output(XrtExec *exec, XrtIoResult failure, XrtOutputO
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_OUTPUT,
         .detail.output=(XrtOutputFailure){failure, operation, source_id}});
 }
-XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
-    XrtOutputOperation operation, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_output(exec, failure, operation, source_id);
-    xrt_exec_raise(exec);
-}
 
 static int panic_write(void *context, const void *bytes, size_t length) {
     (void)context;
@@ -1467,27 +1470,38 @@ static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClo
     (void)clock_fail(exec, kind, source_id, reason);
     xrt_exec_raise(exec);
 }
+XR_FUNC XrtStatus xrt_fail_timer_clock(XrtExec *exec, uint32_t source_id) {
+    return clock_fail(exec, 3, source_id, XRT_CLOCK_READ_FAILED);
+}
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id) {
     clock_failure(3, source_id, XRT_CLOCK_READ_FAILED);
 }
-static int64_t clock_read(uint32_t kind, uint32_t source_id) {
-    const XrtExecutionBinding *binding = current_execution;
+/* Zero with the failure recorded in exec when the host clock cannot answer. */
+static int64_t clock_read(XrtExec *exec, uint32_t kind, uint32_t source_id) {
+    const XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && kind >= 1 && kind <= 3 && source_id <= binding->map.count,
         "Clock reads require an active execution, registered kind and source id");
     uint64_t reading = kind == 1 ? xr_time_realtime_ns() : kind == 2 ?
         xr_time_process_cpu_ns() : xr_time_monotonic_ns();
     if (reading <= INT64_MAX && (reading || kind == 2)) return (int64_t)reading;
-    clock_failure(kind, source_id,
+    (void)clock_fail(exec, kind, source_id,
         reading > INT64_MAX ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED);
+    return 0;
+}
+static int64_t clock_read_entry(uint32_t kind, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
+    int64_t reading = clock_read(exec, kind, source_id);
+    xrt_exec_bridge(exec);
+    return reading;
 }
 XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id) {
-    return clock_read(1, source_id);
+    return clock_read_entry(1, source_id);
 }
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
-    return clock_read(2, source_id);
+    return clock_read_entry(2, source_id);
 }
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
-    return clock_read(3, source_id);
+    return clock_read_entry(3, source_id);
 }
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;

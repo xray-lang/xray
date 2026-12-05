@@ -145,7 +145,7 @@ XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failu
  * never split by another record. */
 static xr_mutex_t print_lock = XR_MUTEX_INITIALIZER;
 
-static void print_record(const char *bytes, size_t length, bool append_newline, uint32_t source_id) {
+static void print_record(XrtExec *exec, const char *bytes, size_t length, bool append_newline, uint32_t source_id) {
     XrtStdoutBinding binding = stdout_binding;
     if (binding.guard) binding.guard(binding.context, true);
     xr_mutex_lock(&print_lock);
@@ -159,7 +159,7 @@ static void print_record(const char *bytes, size_t length, bool append_newline, 
     }
     xr_mutex_unlock(&print_lock);
     if (binding.guard) binding.guard(binding.context, false);
-    if (result.failed) xrt_end_execution(result, operation, source_id);
+    if (result.failed) (void)xrt_fail_output(exec, result, operation, source_id);
 }
 
 XRAY_API void xrt_print_i64(int64_t value, uint32_t source_location_id) {
@@ -169,12 +169,16 @@ XRAY_API void xrt_print_i64(int64_t value, uint32_t source_location_id) {
     if (value < 0) { bytes[length++] = '-'; magnitude = UINT64_C(0) - magnitude; }
     length += unsigned_decimal(bytes + length, magnitude);
     bytes[length++] = '\n';
-    print_record(bytes, length, false, source_location_id);
+    XrtExec *exec = xrt_exec_current();
+    print_record(exec, bytes, length, false, source_location_id);
+    xrt_exec_bridge(exec);
 }
 
 XRAY_API void xrt_print_string(const char *bytes, size_t byte_length, uint32_t source_location_id) {
     XR_CHECK(bytes || !byte_length, "String output requires bytes for a nonempty span");
-    print_record(bytes, byte_length, true, source_location_id);
+    XrtExec *exec = xrt_exec_current();
+    print_record(exec, bytes, byte_length, true, source_location_id);
+    xrt_exec_bridge(exec);
 }
 
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure) {

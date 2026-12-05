@@ -177,13 +177,13 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
 
     xrt_billing_owner_fail_after(f->billing, 0);
-    XrtChannelStringResult sent = xrt_channel_string_begin(&scheduler, pair.sender, true, text, &wait, 0);
+    XrtChannelStringResult sent = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.sender, true, text, &wait, 0);
     CHECK(!sent.tag && !sent.value && !wait.ready && !wait.operation && !scheduler.last_id);
     OK(xrt_channel_close(pair.sender));
-    XrtChannelStringResult received = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    XrtChannelStringResult received = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.receiver, false, NULL, &wait, 0);
     CHECK(!received.tag && received.value == text && !wait.ready && !wait.operation && !scheduler.last_id);
     xrt_managed_drop(received.value);
-    XrtChannelStringResult closed = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    XrtChannelStringResult closed = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.receiver, false, NULL, &wait, 0);
     CHECK(closed.tag == 3 && !closed.value && !wait.ready && !wait.operation && !scheduler.last_id);
     xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
     check_usage(f, before);

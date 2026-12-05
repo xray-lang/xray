@@ -7,6 +7,7 @@
 #define XNATIVE_CHANNEL_H
 #include "xnative_value_plan.h"
 #include "xray_native_channel.h"
+#include "xray_native_runtime.h"
 
 struct XrtScheduler;
 
@@ -77,28 +78,28 @@ typedef enum XrtChannelDeadlineState {
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
-XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *, XrtManagedHeader *, bool sending,
+XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
 /* Terminal semantics shared by generated C and the register VM: a send on a
  * closed transmitter panics, loss of the receiving side cancels the task. */
-XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(bool sending, XrtChannelResult, int64_t value, uint32_t source_id);
+XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(XrtExec *, bool sending, XrtChannelResult, int64_t value, uint32_t source_id);
 /* Take a parked operation's result and drop its token. A timed take reports
  * Timeout and Closed as regular outcomes. */
-XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtChannelI64Wait *, bool timed, uint32_t source_id);
+XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtExec *, XrtChannelI64Wait *, bool timed, uint32_t source_id);
 /* A timed operation whose try found it blocked: parks the running task, or
  * the root, on its held waiter and arms the deadline on it. Returns the
  * outcome of an attempt that completed instead, as a timed take reports it;
  * a parked operation fills the empty token and returns zero. */
-XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtScheduler *, XrtManagedHeader *endpoint, bool sending,
+XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint, bool sending,
     int64_t value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
-XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtScheduler *, XrtManagedHeader *endpoint,
+XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *endpoint,
     bool sending, XrtManagedHeader *value, int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 /* The native begin without its cancellation checkpoint, for the register VM,
  * which decides cancellation from its own mask before each operation. */
-XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
+XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtExec *, XrtManagedHeader *endpoint, bool sending, int64_t value,
     XrtChannelI64Wait *empty, uint32_t source_id);
 
 typedef enum XrtChannelArmKind {

@@ -389,13 +389,13 @@ static void deadlock_any(XrtScheduler *s, XrtTask *t, void *context) {
     (void)s;
     if (deadlock_waits(t)) *(bool *)context = true;
 }
-XR_FUNC void xrt_sched_require_finished(XrtScheduler *s) {
+XR_FUNC XrtStatus xrt_sched_require_finished(XrtExec *exec, XrtScheduler *s) {
     bool waiting = false;
     xrt_sched_lock(s);
     live_each(s, deadlock_any, &waiting);
     if (waiting) deadlock_take(s, NULL, false, true);
     xrt_sched_unlock(s);
-    if (waiting) xrt_sched_raise_deadlock(s, 0);
+    return waiting ? xrt_sched_fail_deadlock(exec, s, 0) : XRT_STATUS_OK;
 }
 XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *exec, XrtScheduler *s, uint32_t source) {
     XrtDeadlockReport *report = NULL;
@@ -1364,7 +1364,7 @@ static void check_status(XrtManagedStatus status,uint32_t source) {
 }
 static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t source,TaskRoute route) {
     XrtTaskHandle id=0;
-    if (!start.leaf && !start.native) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(start.leaf || start.native, "a spawn names its worker");
     check_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),source);
     return id;
 }
@@ -1543,7 +1543,7 @@ static unsigned timeout_result(XrtTaskHandle observation, XrtTaskResult result, 
 
 static uint8_t timeout_finish_scalar(XrtTaskHandle observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     unsigned outcome = timeout_result(observation,result,value,source);
-    if (outcome == XRT_TASK_TIMEOUT_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(outcome != XRT_TASK_TIMEOUT_ERROR, "a scalar timeout's task has no error type");
     return outcome == XRT_TASK_TIMEOUT_EXPIRED;
 }
 
