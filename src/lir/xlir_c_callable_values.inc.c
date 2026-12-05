@@ -68,8 +68,8 @@ static void c_callable_owned_constructor(LirC *c, const XrLirInstructionView *v,
     c_format(c,", .entry=&xrl_entry_%" PRIu32 ", .captures=",v->callee);
     if (v->operand_count) c_format(c,"&xrl_env_%" PRIu32,v->result); else c_text(c,"NULL");
     c_format(c,", .type=UINT32_C(%" PRIu32 ")};\n",home->environment_type);
-    c_format(c,"      XrtFunction incoming = xrt_native_environment_create(xrl_frame, %zu, &input, UINT32_C(%" PRIu32 "));\n",
-        home->temporary_first_owner,source);
+    c_format(c,"      XrtFunction incoming = xrt_native_environment_create(&input, UINT32_C(%" PRIu32 "));\n",source);
+    c_frame_home_store(c,home->temporary_first_owner); c_text(c,"incoming.owner);\n");
     c_callable_move(c,v->result,0,source,true); c_text(c,"    }\n");
 }
 static void c_callable_scope_release(LirC *c) {

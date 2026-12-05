@@ -274,13 +274,12 @@ typedef struct XrtNativeEnvironmentInput {
  * State, type belongs to its bound image and no second image is bound here.
  * The caller holds Code or State and every input owner throughout this whole
  * synchronous call, including callbacks. Captures are complete admitted values
- * borrowed until return. Success puts
- * one Env owner in the true-empty frame slot and returns a full Function borrow
- * of that owner. Only the slot owns it; copying the result does not retain.
+ * borrowed until return. Success returns a full Function whose owner is the
+ * one new Env reference; the caller stores that owner in its home, and copying
+ * the result does not retain. A failure records its status on the execution.
  * Frame environments do not call this factory. Cold setup is execution-owned,
  * while every produced Env independently keeps its Plan and code alive. */
-XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *, size_t slot,
-    const XrtNativeEnvironmentInput *, uint32_t source_id);
+XRAY_API XrtFunction xrt_native_environment_create(const XrtNativeEnvironmentInput *, uint32_t source_id);
 
 typedef struct XrtNativeCellInput {
     const XrtValueImage *image;
@@ -292,18 +291,17 @@ typedef struct XrtNativeCellInput {
 /* Type is this image's admitted Cell<I64> or Cell<Map<String,I64>> row. The
  * caller keeps Code or State and every input owner alive throughout this call,
  * including callbacks. An empty Code lease requires permanent immutable image
- * storage. State reuses its bound plan; the output is one real
- * owner in the caller's true-empty temporary slot. */
-XRAY_API void xrt_native_cell_create(XrtManagedFrame *, size_t,
-    const XrtNativeCellInput *, uint32_t source_id);
+ * storage. State reuses its bound plan. Returns the new Cell owner for the
+ * caller to store, or NULL after recording a failure on the execution. */
+XRAY_API XrtManagedHeader *xrt_native_cell_create(const XrtNativeCellInput *, uint32_t source_id);
 /* These operations consume already admitted exact Cell kinds and borrowing or
  * exclusive-write facts. The caller holds a real Cell/Env owner through the
  * entire synchronous operation, including callbacks; RC and the Header guard
  * confer no language authority. Shared-band Cells reject writes. */
 XRAY_API int64_t xrt_native_cell_i64_read(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_cell_i64_write(XrtManagedHeader *, int64_t, uint32_t source_id);
-XRAY_API void xrt_native_cell_map_read_copy(XrtManagedFrame *, size_t,
-    const XrtManagedHeader *, uint32_t source_id);
+/* Returns a new reference to the Cell's current Map for the caller to store. */
+XRAY_API XrtManagedHeader *xrt_native_cell_map_read_copy(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_cell_map_write(XrtManagedHeader *, const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, size_t workspace,
     const XrtMapUpdate *, bool *removed, uint32_t source_id);

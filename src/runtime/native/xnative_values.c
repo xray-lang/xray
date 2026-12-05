@@ -972,8 +972,7 @@ static XrtManagedStatus native_environment_type(struct XrtNativeValues *values,
     *output = type->capture;
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_t slot,
-    const XrtNativeEnvironmentInput *input, uint32_t source_id) {
+XRAY_API XrtFunction xrt_native_environment_create(const XrtNativeEnvironmentInput *input, uint32_t source_id) {
     XRT_PROVEN(input && input->entry && input->type, "an environment names its entry and type");
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source_id);
@@ -985,31 +984,23 @@ XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_
     XRT_PROVEN(status != XRT_MANAGED_OK || shape.kind == XRT_VALUE_ENVIRONMENT, "the type is an environment");
     const XrtCaptureType *type = NULL;
     if (status == XRT_MANAGED_OK) status = native_environment_type(values,plan,&type);
-    if (status == XRT_MANAGED_OK) {
-        XrtManagedHeader *made = NULL;
-        status = xrt_environment_create(type,input->captures,&made);
-        status = xrt_managed_slot_deliver(frame,slot,status,made);
-    }
-    XrtManagedHeader *owner = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_borrow(frame,slot,&owner);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_environment_create(type,input->captures,&made);
     XrtEnvironmentBorrow view = {0};
-    if (status == XRT_MANAGED_OK) status = xrt_environment_borrow(type,owner,&view);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
-    return (XrtFunction){input->entry,(uintptr_t)view.payload,owner};
+    if (status == XRT_MANAGED_OK) status = xrt_environment_borrow(type,made,&view);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(made);
+        xrt_native_managed_failure(status,source_id);
+    }
+    return (XrtFunction){input->entry,(uintptr_t)view.payload,made};
 }
-XRAY_API void xrt_native_cell_create(XrtManagedFrame *frame, size_t slot,
-    const XrtNativeCellInput *input, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_cell_create(const XrtNativeCellInput *input, uint32_t source_id) {
     XRT_PROVEN(input && input->type, "a Cell names its type");
-    const XrtManagedHeader *previous = NULL;
-    XrtManagedStatus status = xrt_place_borrow(
-        (XrtPlace){.frame=frame,.slot=slot,.nulls=XRT_PLACE_NULLABLE},&previous);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
-    XRT_PROVEN(!previous, "a Cell is created in an empty slot");
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source_id);
     xrt_exec_bridge(exec);
     const XrtValuePlan *plan = NULL;
-    status = native_capture_plan(values,input->image,input->state,input->code,input->type,&plan);
+    XrtManagedStatus status = native_capture_plan(values,input->image,input->state,input->code,input->type,&plan);
     XrtValuePlanSpec shape = {0}, payload = {0};
     if (status == XRT_MANAGED_OK) status = xrt_value_plan_view(plan,&shape);
     XRT_PROVEN(status != XRT_MANAGED_OK || shape.kind == XRT_VALUE_CELL, "the type is a Cell");
@@ -1018,13 +1009,12 @@ XRAY_API void xrt_native_cell_create(XrtManagedFrame *frame, size_t slot,
         "a Cell holds an i64 or a Map");
     const XrtCaptureType *type = NULL;
     if (status == XRT_MANAGED_OK) status = native_environment_type(values,plan,&type);
-    if (status == XRT_MANAGED_OK) {
-        XrtManagedHeader *made = NULL;
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK)
         status = payload.kind == XRT_VALUE_I64 ? xrt_i64_cell_create(type,input->initial.i64,&made) :
             xrt_map_cell_create(type,(const XrtMapBacking *)input->initial.map,&made);
-        status = xrt_managed_slot_deliver(frame,slot,status,made);
-    }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    return made;
 }
 XRAY_API int64_t xrt_native_cell_i64_read(const XrtManagedHeader *cell, uint32_t source_id) {
     int64_t value = 0;
@@ -1036,12 +1026,11 @@ XRAY_API void xrt_native_cell_i64_write(XrtManagedHeader *cell, int64_t value, u
     XrtManagedStatus status = xrt_i64_cell_write_exclusive((XrtI64Cell *)cell,value);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
-XRAY_API void xrt_native_cell_map_read_copy(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *cell, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_cell_map_read_copy(const XrtManagedHeader *cell, uint32_t source_id) {
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_map_cell_read_copy((const XrtMapCell *)cell,&made);
-    status = xrt_managed_slot_deliver(frame,slot,status,made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    return made;
 }
 XRAY_API void xrt_native_cell_map_write(XrtManagedHeader *cell, const XrtManagedHeader *map, uint32_t source_id) {
     XrtManagedStatus status = xrt_map_cell_write_exclusive((XrtMapCell *)cell,(const XrtMapBacking *)map);

@@ -142,15 +142,17 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         else c_text(c,"NULL");
         c_format(c,", .type=UINT32_C(%" PRIu32 "), .initial.%s=",cell->type,payload == XRT_VALUE_I64 ? "i64" : "map");
         c_value(c,event->target); c_text(c,"};\n");
-        c_format(c,"      xrt_native_cell_create(xrl_frame, %zu, &input, UINT32_C(%" PRIu32 "));\n    }\n",cell->temporary_first_owner,source);
+        c_frame_home_store(c,cell->temporary_first_owner);
+        c_format(c,"xrt_native_cell_create(&input, UINT32_C(%" PRIu32 ")));\n    }\n",source);
         c_values_publish_leaf(c,v->result,source);
     } else if (v->op == XR_LIR_CELL_READ && payload == XRT_VALUE_I64) {
         c_format(c,"    v%" PRIu32 " = xrt_native_cell_i64_read(",v->result); c_value(c,event->source);
         c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
     } else if (v->op == XR_LIR_CELL_READ) {
         c_values_ensure(c,source);
-        c_format(c,"    xrt_native_cell_map_read_copy(xrl_frame, %zu, ",c->homes->values[v->result].temporary_first_owner);
-        c_value(c,event->source); c_format(c,", UINT32_C(%" PRIu32 "));\n",source); c_values_publish_leaf(c,v->result,source);
+        c_frame_home_store(c,c->homes->values[v->result].temporary_first_owner);
+        c_text(c,"xrt_native_cell_map_read_copy("); c_value(c,event->source);
+        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source); c_values_publish_leaf(c,v->result,source);
     } else if (v->op == XR_LIR_CELL_WRITE) {
         c_text(c,payload == XRT_VALUE_I64 ? "    xrt_native_cell_i64_write(" : "    xrt_native_cell_map_write(");
         c_value(c,event->source); c_text(c,", "); c_value(c,event->target); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);

@@ -65,17 +65,17 @@ static void environment_root(void *context) {
         .entry=&call->code->captured,.captures=&seed,
         .type=call->invalid ? 2u : 3u};
     size_t state_code_references = call->code->references;
-    XrtFunction first = xrt_native_environment_create(frame,0,&input,1);
+    XrtFunction first = xrt_native_environment_create(&input,1); slot_keep(frame,0,first.owner);
     if (call->state) CHECK(call->code->references == state_code_references);
     CHECK(environment_invoke(first) == 42);
     input.type=4; input.entry=&call->code->empty; input.captures=NULL;
-    XrtFunction empty = xrt_native_environment_create(frame,1,&input,1);
+    XrtFunction empty = xrt_native_environment_create(&input,1); slot_keep(frame,1,empty.owner);
     CHECK(environment_invoke(empty) == 17 && environment_invoke(first) == 42);
     XrtBillingOwner *billing = NULL; managed_require(xrt_native_values_prepare(call->owner,&billing));
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     size_t code_references = call->code->references;
     seed=19; input.type=3; input.entry=&call->code->captured; input.captures=&seed;
-    XrtFunction next = xrt_native_environment_create(frame,2,&input,1);
+    XrtFunction next = xrt_native_environment_create(&input,1); slot_keep(frame,2,next.owner);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(environment_invoke(next) == 20 && environment_invoke(first) == 42 &&
         after.blocks == before.blocks+1 && call->code->references == code_references);
@@ -159,21 +159,21 @@ static void cell_factory_root(void *context) {
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
         .type=call->invalid ? 1u : 3u,.initial.i64=41};
     size_t references = call->code->references;
-    xrt_native_cell_create(frame,0,&input,1);
+    slot_keep(frame,0,xrt_native_cell_create(&input,1));
     CHECK(call->code->references == references+(call->state ? 0u : 1u));
     references=call->code->references;
     XrtManagedHeader *integer = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&integer));
     CHECK(xrt_native_cell_i64_read(integer,1) == 41); xrt_native_cell_i64_write(integer,42,1);
     XrtBillingOwner *billing = NULL; managed_require(xrt_native_values_prepare(call->owner,&billing));
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    xrt_native_cell_create(frame,7,&input,1);
+    slot_keep(frame,7,xrt_native_cell_create(&input,1));
     CHECK(xrt_billing_owner_stats(billing).blocks == before.blocks+1 && call->code->references == references);
     managed_require(xrt_managed_slot_drop(frame,7));
     slot_keep(frame,1,xrt_native_map_create(&(XrtMapInput){0},1));
     XrtManagedHeader *empty = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&empty));
-    input.type=4; input.initial.map=empty; xrt_native_cell_create(frame,3,&input,1);
+    input.type=4; input.initial.map=empty; slot_keep(frame,3,xrt_native_cell_create(&input,1));
     XrtManagedHeader *cell = NULL; managed_require(xrt_managed_slot_borrow(frame,3,&cell));
-    xrt_native_cell_map_read_copy(frame,4,cell,1);
+    slot_keep(frame,4,xrt_native_cell_map_read_copy(cell,1));
     slot_keep(frame, 2, xrt_native_string_create("key",3,1));
     XrtManagedHeader *key = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&key));
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,(const XrtStringBacking *)key,42}; bool removed = true;
@@ -183,7 +183,7 @@ static void cell_factory_root(void *context) {
     managed_require(xrt_place_borrow((XrtPlace){.external=&binding,.nulls=XRT_PLACE_NONNULL},&current));
     CHECK(binding.cell_domain == cell && !binding.busy && xrt_native_map_index(current,(const XrtStringBacking *)key,1) == 42);
     xrt_native_cell_map_write(cell,empty,1); xrt_native_cell_map_update(cell,frame,5,&update,&removed,1);
-    xrt_native_cell_map_read_copy(frame,6,cell,1);
+    slot_keep(frame,6,xrt_native_cell_map_read_copy(cell,1));
     XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,4,&snapshot));
     CHECK(!((const XrtMapBacking *)snapshot)->length && xrt_native_cell_i64_read(integer,1) == 42);
     managed_require(xrt_managed_slot_take(frame,0,&call->escaped[0]));
@@ -196,12 +196,12 @@ static void cell_receiver_root(void *context) {
     managed_require(xrt_managed_frame_enter(root,4,&frame));
     CHECK(xrt_native_cell_i64_read(call->escaped[0],1) == 42);
     xrt_native_cell_i64_write(call->escaped[0],43,1);
-    xrt_native_cell_map_read_copy(frame,0,call->escaped[1],1);
+    slot_keep(frame,0,xrt_native_cell_map_read_copy(call->escaped[1],1));
     XrtMapUpdate update = {.operation=XRT_MAP_UPDATE_CLEAR}; bool removed = true;
     xrt_native_cell_map_update(call->escaped[1],frame,1,&update,&removed,1); CHECK(!removed);
     XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&snapshot));
     CHECK(((const XrtMapBacking *)snapshot)->length == 1);
-    xrt_native_cell_map_read_copy(frame,2,call->escaped[1],1);
+    slot_keep(frame,2,xrt_native_cell_map_read_copy(call->escaped[1],1));
     XrtManagedHeader *current = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&current));
     CHECK(!((const XrtMapBacking *)current)->length);
     managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
