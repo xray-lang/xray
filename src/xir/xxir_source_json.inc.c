@@ -63,6 +63,11 @@ static const SourceJsonInspector *source_json_inspector(SourceContext *ctx, cons
     }
     return NULL;
 }
+static const char *source_json_dynamic_declaration(SourceContext *ctx, const char *name) {
+    if (source_text_same(ctx, NULL, name, "parseValue")) return "jsonParseDynamicValue";
+    if (source_text_same(ctx, NULL, name, "parseObject")) return "jsonParseDynamicObject";
+    return NULL;
+}
 
 static bool source_json_member(SourceContext *ctx, AstNode *member, const char *name) {
     if (!member || member->type != AST_MEMBER_ACCESS) return false;

@@ -7089,7 +7089,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | Static function | Description |
 |--|--|
 | `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | parses an object root or any JSON root returning JSON.Object or JSON.Value directly |
+| `JSON.parseObject(text)` / `JSON.parseValue(text)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
 | `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T` and keeps unknown top-level fields in `rest: JSON.Object` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
@@ -7112,7 +7112,7 @@ struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
 var request = JSON.parse<Request>(body)       // unknown fields reject by default
-var payload = JSON.parseObject(body)          // JSON.Object, therefore a Map
+var payload = try! JSON.parseObject(body)          // JSON.Object, therefore a Map
 payload["traceId"] = "req-42"               // scalar widening is implicit
 
 var path: JSON.Path = ["user", "profile", "name"]

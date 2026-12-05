@@ -289,7 +289,7 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 add_test(NAME test_lir_catalog_root COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
-    --driver $<TARGET_FILE:lir_catalog_root_driver>
+    --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"

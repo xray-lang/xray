@@ -1566,22 +1566,34 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
         source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported scalar reader");
         return NULL;
     }
+    const char *dynamic = source_json_dynamic_declaration(ctx, access->name);
     bool syntax=source_text_same(ctx, member, access->name, "isValid");
-    const SourceJsonInspector *inspector=syntax ? NULL : source_json_inspector(ctx, access->name);
-    if ((!syntax && !inspector) || !source_json_namespace_available(ctx)) return NULL;
-    uint32_t owner=syntax ? ctx->json_syntax_module : ctx->json_inspection_module;
+    const SourceJsonInspector *inspector=(syntax || dynamic) ? NULL : source_json_inspector(ctx, access->name);
+    if ((!syntax && !dynamic && !inspector) || !source_json_namespace_available(ctx)) return NULL;
+    uint32_t owner=dynamic ? ctx->json_dynamic_module : syntax ? ctx->json_syntax_module : ctx->json_inspection_module;
     if (!owner) return NULL;
-    const char *declaration=syntax ? "jsonValid" : inspector->declaration;
-    const char *label=syntax ? "text" : "value";
-    size_t label_length=syntax ? 4 : 5;
-    XrXirType parameter=syntax ? XR_XIR_STRING : XR_XIR_JSON_VALUE;
-    XrXirType result=syntax ? XR_XIR_BOOL : inspector->result;
+    const char *declaration=dynamic ? dynamic : syntax ? "jsonValid" : inspector->declaration;
+    const char *label=(syntax || dynamic) ? "text" : "value";
+    size_t label_length=(syntax || dynamic) ? 4 : 5;
+    XrXirType parameter=(syntax || dynamic) ? XR_XIR_STRING : XR_XIR_JSON_VALUE;
+    XrXirType result=dynamic ? XR_XIR_JSON_VALUE : syntax ? XR_XIR_BOOL : inspector->result;
+    XrXirType error_type=XR_XIR_NEVER;
+    if (dynamic) {
+        SourceName *error=source_json_nominal(ctx, "JSON", "ParseError");
+        if (!error) {
+            source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON dynamic parsing requires its ParseError declaration");
+            return NULL;
+        }
+        error_type=error->type;
+        if (source_text_same(ctx, member, access->name, "parseObject") &&
+            !source_json_object_type(ctx, &result)) return NULL;
+    }
     SourceName *target = source_json_declaration(ctx, owner, declaration);
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
         uint32_t index = target->index;
         const XrXirFunction *function = &ctx->functions[index];
         if (function->parameter_count == 1 && function->parameters[0] == parameter &&
-            function->result == result && function->error_type == XR_XIR_NEVER &&
+            function->result == result && function->error_type == error_type &&
             !function->consume_parameter_count && !ctx->generics[index].parameter_count &&
             !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
             const XrXirDefaultBinding *default_value = NULL;
@@ -1589,7 +1601,7 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
             XrHirCallDeclarationNames names = {0};
             XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
             if (status != XR_XIR_OK) {
-                source_fail(ctx, member, status, syntax ? "JSON.isValid requires a named text parameter" :
+                source_fail(ctx, member, status, (syntax || dynamic) ? "JSON reader requires a named text parameter" :
                     "JSON inspection requires a named value parameter");
                 return NULL;
             }
@@ -1598,8 +1610,8 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
                 source_span_same(ctx, member, names.parameters[0].bytes, label, label_length)) return target;
         }
     }
-    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, syntax ? "JSON.isValid requires its exported string validator" :
-        "JSON inspection requires its exported declaration");
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, dynamic ? "JSON dynamic parsing requires its exported reader" :
+        syntax ? "JSON.isValid requires its exported string validator" : "JSON inspection requires its exported declaration");
     return NULL;
 }
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {

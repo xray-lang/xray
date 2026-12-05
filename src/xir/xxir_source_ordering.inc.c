@@ -21,7 +21,9 @@ enum {
     SOURCE_JSON_SYNTAX = 2,
     SOURCE_JSON_INSPECTION = 4,
     SOURCE_JSON_PARSE = 8,
-    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION | SOURCE_JSON_PARSE,
+    SOURCE_JSON_DYNAMIC = 16,
+    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION |
+        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC,
 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
@@ -338,6 +340,8 @@ static bool source_json_discover(SourceContext *ctx) {
                 XR_XIR_JSON_PARSE_DOCUMENT, &ctx->json_parse_module)) return false;
         used |= SOURCE_JSON_TYPES;
     }
+    if ((used & SOURCE_JSON_DYNAMIC) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", &ctx->json_dynamic_module)) return false;
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
     if (ctx->json_parse_module) {
@@ -345,6 +349,12 @@ static bool source_json_discover(SourceContext *ctx) {
             (int)(ctx->json_parse_module - 1), (int)(ctx->json_types_module - 1));
         if (status != XR_MODULE_OK)
             return source_module_fail(ctx, NULL, status, "JSON scalar reader requires its enum declarations");
+    }
+    if (ctx->json_dynamic_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_dynamic_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON dynamic reader requires its enum declarations");
     }
     if ((used & SOURCE_JSON_SYNTAX) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_SYNTAX, "json/syntax.xr", &ctx->json_syntax_module)) return false;

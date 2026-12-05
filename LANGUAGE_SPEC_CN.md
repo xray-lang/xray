@@ -7032,7 +7032,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | 静态函数 | 说明 |
 |--|--|
 | `JSON.parse<T: JSON.Decodable>(text, unknown?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore` |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | 分别解析 object 根或任意 JSON 根，直接返回 JSON.Object 或 JSON.Value |
+| `JSON.parseObject(text)` / `JSON.parseValue(text)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
 | `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | 从已有 schema-less 值尝试构造 `T`，失败返回 `null` |
 | `JSON.value<T>(value)` | 显式把可编码的复合值物化为 `JSON.Value` |
@@ -7055,7 +7055,7 @@ struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
 var request = JSON.parse<Request>(body)       // 未知字段默认拒绝
-var payload = JSON.parseObject(body)          // JSON.Object，即 Map
+var payload = try! JSON.parseObject(body)     // JSON.Object，即 Map
 payload["traceId"] = "req-42"               // 标量隐式 widening
 
 var path: JSON.Path = ["user", "profile", "name"]
