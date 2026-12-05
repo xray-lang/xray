@@ -623,7 +623,11 @@ add_test(NAME test_lir_cli_task_await
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
 # The lane builds each native fixture serially, with a 30-second limit per command.
-set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 LABELS "cli;lir;native;coroutine;concurrency")
+# Its fixtures run tasks on several workers, and one imports io and path and
+# generates about a megabyte of C, whose MSVC build overran the limit while a
+# parallel lane shared the processors. It claims two.
+set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
