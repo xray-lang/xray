@@ -1,0 +1,25 @@
+fn render(value: JSON.Value) throws(JSON.EncodeError) -> string {
+    if (JSON.isNull(value)) { return "null" }
+    if (JSON.isString(value)) { return JSON.decode<string>(value)! }
+    if (JSON.isArray(value)) {
+        const list = JSON.asArray(value)!
+        return JSON.decode<string>(list[0])!
+    }
+    throw JSON.EncodeError.NonFiniteNumber
+}
+fn inspect(text: string) {
+    const value = try! JSON.parseValue(text)
+    try {
+        const output = render(value)
+        print(output)
+        print(JSON.kindOf(value))
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+        print(JSON.kindOf(value))
+    }
+}
+inspect("\"雪\"")
+inspect("[\"木\"]")
+inspect("{\"kept\":\"枝\"}")
+inspect("null")
+print(try! render(try! JSON.parseValue("\"again\"")))
