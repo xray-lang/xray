@@ -43,13 +43,13 @@ static XrtManagedStatus observe_frame(XrtManagedRoot *root, const XrtManagedFram
     return status;
 }
 
-static XrtManagedStatus observe_construct(XrtManagedFrame *frame, size_t first, int64_t capacity, bool string,
-    uint32_t origin) {
+static XrtManagedStatus observe_construct(int64_t capacity, bool string, uint32_t origin,
+    XrtManagedHeader **sender_out, XrtManagedHeader **receiver_out) {
     CHECK(!string && capacity == 3 && !injected);
     if (fault_site == PROJECTION) {
-        XrtManagedStatus status = xrt_native_channel_new_checked(frame, first, capacity, string, origin);
-        CHECK(status == XRT_MANAGED_OK);
-        CHECK(xrt_managed_slot_borrow(frame, first + 1, &receiver) == XRT_MANAGED_OK && receiver);
+        XrtManagedStatus status = xrt_native_channel_new_checked(capacity, string, origin, sender_out, receiver_out);
+        CHECK(status == XRT_MANAGED_OK && *sender_out && *receiver_out);
+        receiver = *receiver_out;
         return status;
     }
     CHECK(fault_site == ALLOCATION);
@@ -59,13 +59,11 @@ static XrtManagedStatus observe_construct(XrtManagedFrame *frame, size_t first, 
     XrtBillingOwner *billing = active_billing();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    XrtManagedStatus status = xrt_native_channel_new_checked(frame, first, capacity, string, origin);
+    XrtManagedStatus status = xrt_native_channel_new_checked(capacity, string, origin, sender_out, receiver_out);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(status == XRT_MANAGED_OOM && before.bytes == after.bytes && before.blocks == after.blocks);
-    XrtManagedHeader *owner = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, first, &owner) == XRT_MANAGED_OK && !owner);
-    CHECK(xrt_managed_slot_borrow(frame, first + 1, &owner) == XRT_MANAGED_OK && !owner);
+    CHECK(!*sender_out && !*receiver_out);
     injected = true;
     return status;
 }

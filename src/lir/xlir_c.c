@@ -1722,10 +1722,15 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]);
         c_format(c, ".f%" PRIu64 ");\n", v->bits);
     } else {
-        c_format(c, "        xrl_checked_status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
+        c_text(c, "      { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n"
+            "        xrl_checked_status = xrt_native_channel_new_checked(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false",
-            source);
+        c_format(c, ", %s, UINT32_C(%" PRIu32 "), &xrl_sender, &xrl_receiver);\n",
+            xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false", source);
+        c_frame_home_store(c, home->first_owner);
+        c_text(c, "xrl_sender);\n");
+        c_frame_home_store(c, home->first_owner + 1);
+        c_text(c, "xrl_receiver); }\n");
     }
     c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
@@ -1778,8 +1783,16 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
             return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_channel_%s_new(xrl_frame, %zu, ",
-            xr_lir_channel_pair_element(c->request->module, v->type) == XR_LIR_STRING ? "string" : "i64", home->first_owner);
+        c_format(c, "    { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n"
+            "    xrt_native_channel_%s_new(",
+            xr_lir_channel_pair_element(c->request->module, v->type) == XR_LIR_STRING ? "string" : "i64");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_sender, &xrl_receiver, %" PRIu32 ");\n", source);
+        c_frame_home_store(c, home->first_owner);
+        c_text(c, "xrl_sender);\n");
+        c_frame_home_store(c, home->first_owner + 1);
+        c_text(c, "xrl_receiver); }\n");
+        return;
     } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
         XrLirType endpoint = c_value_type(c, v->operands[0]);

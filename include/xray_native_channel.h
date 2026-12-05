@@ -12,15 +12,16 @@
 extern "C" {
 #endif
 
-/* The two destinations are managed owners in the current activation. An
- * allocation failure preserves both prior values. */
-XRAY_API XrtManagedStatus xrt_native_channel_new_checked(XrtManagedFrame *, size_t first_owner,
-    int64_t capacity, bool string, uint32_t source);
-XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *, size_t first_owner, int64_t capacity, uint32_t source);
+/* Both endpoint outputs are true-empty. Success fills both; a failure leaves
+ * both empty, and the unchecked forms record it on the execution. */
+XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, bool string, uint32_t source,
+    XrtManagedHeader **sender, XrtManagedHeader **receiver);
+XRAY_API void xrt_native_channel_string_new(int64_t capacity, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
-XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *, size_t first_owner,
-    int64_t capacity, uint32_t source_id);
+XRAY_API void xrt_native_channel_i64_new(int64_t capacity, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
 typedef struct XrtChannelI64Wait {

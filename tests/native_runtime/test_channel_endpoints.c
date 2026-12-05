@@ -395,33 +395,34 @@ static void checked_channel_constructor(bool string) {
     OK(xrt_native_values_prepare(&values, &billing));
     OK(xrt_native_managed_root_checked(&root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
-    OK(xrt_native_channel_new_checked(frame, 0, 2, string, 1));
+    XrtManagedHeader *ends[2] = {0};
+    OK(xrt_native_channel_new_checked(2, string, 1, &ends[0], &ends[1]));
+    CHECK(ends[0] && ends[1]);
+    for (size_t end = 0; end < 2; ++end) xrt_managed_drop(ends[end]);
 
-    XrtManagedHeader *original[2] = {0};
-    for (size_t end = 0; end < 2; ++end) {
-        OK(xrt_managed_slot_borrow(frame, end, &original[end]));
-        CHECK(original[end]);
-    }
     XrtBillingStats baseline = xrt_billing_owner_stats(billing);
     /* Each endpoint, the queue, and the rows have independent allocations. */
     for (size_t fail = 0; fail < 4; ++fail) {
+        XrtManagedHeader *failed[2] = {0};
         xrt_billing_owner_fail_after(billing, fail);
-        CHECK(xrt_native_channel_new_checked(frame, 0, 3, string, 1) == XRT_MANAGED_OOM);
+        CHECK(xrt_native_channel_new_checked(3, string, 1, &failed[0], &failed[1]) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        for (size_t end = 0; end < 2; ++end) {
-            XrtManagedHeader *current = NULL;
-            OK(xrt_managed_slot_borrow(frame, end, &current));
-            CHECK(current == original[end]);
-        }
+        CHECK(!failed[0] && !failed[1]);
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
     }
-    CHECK(xrt_native_channel_new_checked(frame, 1, 3, string, 1) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_channel_new_checked(frame, 0, -1, string, 1) == XRT_MANAGED_BOUNDS);
-    OK(xrt_native_channel_new_checked(frame, 0, 3, string, 1));
-    XrtManagedHeader *current = NULL;
-    OK(xrt_managed_slot_borrow(frame, 0, &current));
-    CHECK(current && xrt_native_channel_capacity(current, 0) == 3);
+    XrtManagedHeader *held = NULL, *other = NULL;
+    OK(xrt_native_channel_new_checked(3, string, 1, &held, &other));
+    /* Outputs must be distinct and true-empty. */
+    XrtManagedHeader *spare = NULL;
+    CHECK(xrt_native_channel_new_checked(3, string, 1, &held, &spare) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_native_channel_new_checked(3, string, 1, &spare, &spare) == XRT_MANAGED_ARGUMENT && !spare);
+    xrt_managed_drop(held); xrt_managed_drop(other);
+    held = other = NULL;
+    CHECK(xrt_native_channel_new_checked(-1, string, 1, &held, &other) == XRT_MANAGED_BOUNDS && !held && !other);
+    OK(xrt_native_channel_new_checked(3, string, 1, &held, &other));
+    CHECK(held && xrt_native_channel_capacity(held, 0) == 3);
+    xrt_managed_drop(held); xrt_managed_drop(other);
     OK(xrt_managed_frame_leave(root, frame));
     CHECK(xrt_value_root_drain(&values) == XR_OS_IO_OK);
     (void)xrt_value_root_bind(previous);

@@ -37,53 +37,40 @@ XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *owner,
     const XrtChannelTypes **types, XrtValuePlan **element) {
     return native_values_channel(owner,false,types,element);
 }
-static XrtManagedStatus native_channel_new(XrtValueRoot *owner, XrtManagedFrame *frame,
-    size_t first_owner, bool string, int64_t capacity, uint32_t source) {
-    if (!owner || first_owner == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-    XrtManagedSlotLocation sender = {0}, receiver = {0};
-    XrtManagedStatus status = xrt_managed_slot_location(frame, first_owner, &sender);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_location(frame, first_owner + 1, &receiver);
-    if (status != XRT_MANAGED_OK) return status;
-    if (!sender.busy || sender.busy != receiver.busy || *sender.busy ||
-        !sender.owner || !receiver.owner || sender.owner == receiver.owner ||
-        !sender.pending || !receiver.pending || sender.pending->value || sender.pending->allocation_bytes ||
-        receiver.pending->value || receiver.pending->allocation_bytes) return XRT_MANAGED_ARGUMENT;
-
+static XrtManagedStatus native_channel_new(XrtValueRoot *owner, bool string, int64_t capacity,
+    uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver) {
+    if (!owner || !sender || *sender || !receiver || *receiver || sender == receiver) return XRT_MANAGED_ARGUMENT;
     const XrtChannelTypes *types = NULL;
     XrtValuePlan *element = NULL;
-    status = native_values_channel(owner, string, &types, &element);
+    XrtManagedStatus status = native_values_channel(owner, string, &types, &element);
     if (status != XRT_MANAGED_OK) return status;
     XrtChannelPair pair = {0};
     status = xrt_channel_new(types, element, capacity, source, &pair);
     if (status != XRT_MANAGED_OK) return status;
-
-    *sender.busy = true;
-    XrtManagedHeader *old_sender = *sender.owner, *old_receiver = *receiver.owner;
-    *sender.owner = pair.sender;
-    *receiver.owner = pair.receiver;
-    xrt_managed_drop(old_sender);
-    xrt_managed_drop(old_receiver);
-    *sender.busy = false;
+    *sender = pair.sender;
+    *receiver = pair.receiver;
     return XRT_MANAGED_OK;
 }
 
-XRAY_API XrtManagedStatus xrt_native_channel_new_checked(XrtManagedFrame *frame,
-    size_t first_owner, int64_t capacity, bool string, uint32_t source) {
-    return native_channel_new(xrt_value_root_active(), frame, first_owner, string, capacity, source);
+XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, bool string, uint32_t source,
+    XrtManagedHeader **sender, XrtManagedHeader **receiver) {
+    return native_channel_new(xrt_value_root_active(), string, capacity, source, sender, receiver);
 }
 
-static void native_channel_new_entry(XrtManagedFrame *frame, size_t first_owner, bool string, int64_t capacity,
-    uint32_t source) {
+static void native_channel_new_entry(bool string, int64_t capacity, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     (void)native_channel_status(exec,
-        native_channel_new(xrt_value_root_current(source), frame, first_owner, string, capacity, source), source);
+        native_channel_new(xrt_value_root_current(source), string, capacity, source, sender, receiver), source);
     xrt_exec_bridge(exec);
 }
-XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_new_entry(frame, first_owner, false, capacity, source);
+XRAY_API void xrt_native_channel_i64_new(int64_t capacity, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source) {
+    native_channel_new_entry(false, capacity, sender, receiver, source);
 }
-XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *frame,size_t first_owner,int64_t capacity,uint32_t source) {
-    native_channel_new_entry(frame, first_owner, true, capacity, source);
+XRAY_API void xrt_native_channel_string_new(int64_t capacity, XrtManagedHeader **sender,
+    XrtManagedHeader **receiver, uint32_t source) {
+    native_channel_new_entry(true, capacity, sender, receiver, source);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,

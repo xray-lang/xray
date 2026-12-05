@@ -2196,15 +2196,18 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
         const XrtValueImageType *pair=&activation->image->types[result->type-1];
         uint32_t sender=activation->image->slots[pair->first_field].type;
-        if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW) {
-            XrtManagedStatus status = xrt_native_channel_new_checked(activation->frame, result->first_owner,
-                capacity, activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING, source);
-            stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)status;
-            return XRT_MANAGED_OK;
-        }
-        if (activation->image->types[sender-1].kind==XRT_VALUE_SENDER_STRING)
-            xrt_native_channel_string_new(activation->frame,result->first_owner,capacity,source);
-        else xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
+        bool string = activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING;
+        XrtManagedHeader *ends[2] = {0};
+        XrtManagedStatus status = XRT_MANAGED_OK;
+        if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)
+            status = xrt_native_channel_new_checked(capacity, string, source, &ends[0], &ends[1]);
+        else if (string) xrt_native_channel_string_new(capacity, &ends[0], &ends[1], source);
+        else xrt_native_channel_i64_new(capacity, &ends[0], &ends[1], source);
+        XrtManagedStatus stored = rbc_value_store_owner(activation, result->first_owner, status, ends[0]);
+        if (stored == XRT_MANAGED_OK) stored = rbc_value_store_owner(activation, result->first_owner + 1, XRT_MANAGED_OK, ends[1]);
+        else xrt_managed_drop(ends[1]);
+        if (access.operation != XR_RBC_VALUE_CHECKED_CHANNEL_NEW) return stored;
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)stored;
         return XRT_MANAGED_OK;
     }
     RbcValueOrigin origin=rbc_value_origin(activation,access.source);
