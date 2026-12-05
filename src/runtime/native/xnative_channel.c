@@ -284,8 +284,15 @@ static XrtManagedStatus queue_copy(const ChannelQueue *q, const void *source, vo
     memcpy(empty, source, sizeof(int64_t));
     return XRT_MANAGED_OK;
 }
+/* An i64 or a String reference is one word, moved into an empty home. */
 static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *empty) {
-    if (q->element_kind != XRT_VALUE_I64) return xrt_value_move_empty(q->element, source, empty);
+    if (q->element_kind != XRT_VALUE_I64 && q->element_kind != XRT_VALUE_STRING)
+        return xrt_value_move_empty(q->element, source, empty);
+    if (q->element_kind == XRT_VALUE_STRING) {
+        XrtManagedHeader *home;
+        memcpy(&home, empty, sizeof(home));
+        if (home) return XRT_MANAGED_ARGUMENT;
+    }
     memcpy(empty, source, sizeof(int64_t));
     memset(source, 0, sizeof(int64_t));
     return XRT_MANAGED_OK;
@@ -389,26 +396,47 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
     return XRT_MANAGED_OK;
 }
 
-/* The common i64 cases, decided exactly as the general operations decide
- * them, on an open queue without watchers: a plain peer (not a select offer)
- * first in line gives or takes the eight bytes, and no peer with no room or
- * no row blocks. With held_only, only a held peer completes. Any other case
- * changes nothing and needs the general operation. A completed peer is
- * returned for waking outside the lock. */
-typedef enum ChannelI64Step { CHANNEL_I64_GENERAL, CHANNEL_I64_DONE, CHANNEL_I64_BLOCKED } ChannelI64Step;
-static XR_AINLINE ChannelI64Step channel_i64_fast_locked(ChannelQueue *q, bool sending, bool held_only,
+/* The common one-word cases, an i64 or a String reference the caller owns,
+ * decided exactly as the general operations decide them, on an open queue
+ * without watchers: a plain peer (not a select offer) first in line gives or
+ * takes the word, a free row takes it, a filled row gives it while no sender
+ * waits, and no peer with no room or no row blocks. With held_only, only a
+ * held peer completes. Any other case changes nothing and needs the general
+ * operation. A sent word is consumed and a received one belongs to the
+ * caller. A completed peer is returned for waking outside the lock; a row
+ * completes none. */
+typedef enum ChannelWordStep { CHANNEL_WORD_GENERAL, CHANNEL_WORD_DONE, CHANNEL_WORD_BLOCKED } ChannelWordStep;
+static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool sending, bool held_only,
     int64_t *value, XrtChannelWait **completed) {
-    if (q->sender_closed || q->receiver_closed || q->watchers.head) return CHANNEL_I64_GENERAL;
+    XR_DCHECK(q->stride == sizeof(int64_t), "a word queue holds one word per row");
+    if (q->sender_closed || q->receiver_closed || q->watchers.head) return CHANNEL_WORD_GENERAL;
     ChannelWaitList *peers = sending ? &q->receivers : &q->senders;
     XrtChannelWait *peer = peers->head;
-    if (peer && (peer->offer || (held_only && !peer->held))) return CHANNEL_I64_GENERAL;
+    if (peer && (peer->offer || (held_only && !peer->held))) return CHANNEL_WORD_GENERAL;
+    XrChannelBufferState next = q->ring;
+    uint32_t slot;
     if (sending) {
-        if (!peer) return q->ring.count == q->ring.capacity ? CHANNEL_I64_BLOCKED : CHANNEL_I64_GENERAL;
+        if (!peer) {
+            if (!xr_channel_buffer_push(&next, &slot)) return CHANNEL_WORD_BLOCKED;
+            memcpy(channel_slot(q->rows, q->stride, slot), value, sizeof(int64_t));
+            q->ring = next;
+            *completed = NULL;
+            return CHANNEL_WORD_DONE;
+        }
         memcpy(peer->value, value, sizeof(int64_t));
         peer->owns_value = true;
     } else {
-        if (q->ring.count) return CHANNEL_I64_GENERAL;
-        if (!peer) return CHANNEL_I64_BLOCKED;
+        if (q->ring.count) {
+            if (peer) return CHANNEL_WORD_GENERAL;
+            XR_CHECK(xr_channel_buffer_pop(&next, &slot), "a filled ring gives its oldest row");
+            void *row = channel_slot(q->rows, q->stride, slot);
+            memcpy(value, row, sizeof(int64_t));
+            memset(row, 0, sizeof(int64_t));
+            q->ring = next;
+            *completed = NULL;
+            return CHANNEL_WORD_DONE;
+        }
+        if (!peer) return CHANNEL_WORD_BLOCKED;
         memcpy(value, peer->value, sizeof(int64_t));
         memset(peer->value, 0, sizeof(int64_t));
         peer->owns_value = false;
@@ -419,25 +447,30 @@ static XR_AINLINE ChannelI64Step channel_i64_fast_locked(ChannelQueue *q, bool s
     peer->state = WAIT_DONE;
     peer->result = sending ? XRT_CHANNEL_VALUE : XRT_CHANNEL_SENT;
     *completed = peer;
-    return CHANNEL_I64_DONE;
+    return CHANNEL_WORD_DONE;
 }
-/* A blocking i64 send or receive under the lock, by the general operations
- * when the common cases do not apply. */
-static XrtManagedStatus channel_i64_locked(ChannelQueue *q, bool sending, int64_t *value,
-    XrtChannelResult *result, XrtChannelWait **notify) {
+/* A blocking one-word send or receive under the lock, by the general
+ * operations when the common cases do not apply. Those copy a sent String
+ * reference, so consumed tells whether the caller's own was moved. */
+static XrtManagedStatus channel_word_locked(ChannelQueue *q, bool sending, int64_t *value,
+    XrtChannelResult *result, XrtChannelWait **notify, bool *consumed) {
     XrtChannelWait *peer = NULL;
-    switch (channel_i64_fast_locked(q, sending, false, value, &peer)) {
-    case CHANNEL_I64_DONE:
-        peer->next = *notify;
-        *notify = peer;
+    *consumed = false;
+    switch (channel_word_fast_locked(q, sending, false, value, &peer)) {
+    case CHANNEL_WORD_DONE:
+        if (peer) {
+            peer->next = *notify;
+            *notify = peer;
+        }
+        *consumed = sending;
         *result = sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE;
         return XRT_MANAGED_OK;
-    case CHANNEL_I64_BLOCKED:
+    case CHANNEL_WORD_BLOCKED:
         *result = sending ? XRT_CHANNEL_FULL : XRT_CHANNEL_EMPTY;
         return XRT_MANAGED_OK;
     default:
-        return sending ? channel_send_locked(q, value, result, notify, NULL, NULL, false) :
-            channel_recv_locked(q, value, result, notify, NULL);
+        return sending ? channel_send_locked(q, value, result, notify, NULL, NULL,
+            q->element_kind == XRT_VALUE_STRING) : channel_recv_locked(q, value, result, notify, NULL);
     }
 }
 
