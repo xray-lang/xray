@@ -24,6 +24,7 @@
 #include "base/xchecks.h"
 #include "base/xconstants.h"
 #include "base/xmalloc.h"
+#include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
 #include "shared/xr_time_offset.h"
@@ -799,14 +800,22 @@ static unsigned environment_unsigned(const char *name) {
     return value;
 }
 
-static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
-    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
+/* XRAY_WORKERS names the processor count. Without it, or with a value that
+ * is not a positive decimal, the count follows the CPUs this process may use. */
+static uint8_t configured_workers(void) {
     char setting[32];
     const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
-    char *end=NULL;
-    long requested=workers ? strtol(workers,&end,10) : 0;
-    XrtScheduler tasks = {.values=strings,.sources=map,
-        .requested_workers=requested>=2 && end && !*end ? (uint8_t)(requested>XR_MAX_WORKERS ? XR_MAX_WORKERS : requested) : 1,
+    char *end = NULL;
+    long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
+    if (requested >= 1 && end && !*end)
+        return (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
+    XrOsCpuLimit cpus = xr_os_cpu_limit();
+    return xrt_sched_default_workers(cpus.available, cpus.limit);
+}
+
+static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
+    XrtScheduler tasks = {.values=strings,.sources=map,.requested_workers=configured_workers(),
         .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
         .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),
             .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},

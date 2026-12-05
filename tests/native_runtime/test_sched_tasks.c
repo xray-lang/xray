@@ -5,6 +5,7 @@
  */
 #include "os/os_thread.h"
 #include "os/os_time.h"
+#include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
@@ -336,7 +337,10 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_retain(a.string));
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
+    /* One owner remains. A result made on another processor was published,
+     * and a published count is negative. */
+    int32_t owners = xr_signed_rc_read(&a.string->references);
+    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && (owners == 1 || owners == -1));
     xrt_managed_drop(a.string);
 }
 typedef struct StringObserver {
@@ -1010,6 +1014,10 @@ static void ordinary_worker_allocation_failure(void *context) {
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
     CHECK(!s->billing && xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
+    /* The plans a first spawn shares are built beforehand, so the injected
+     * failure reaches the worker rather than them. */
+    CHECK(!s->values_shared && xrt_native_values_share(s->values) == XRT_MANAGED_OK);
+    s->values_shared = true;
     /* The spawn writes the record; the worker that would follow it is
      * refused. */
     xrt_billing_owner_fail_after(s->billing,1);
@@ -1110,6 +1118,7 @@ static void main_task_worker_allocation_failure(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     s->blocking_limits = (XrtBlockingLimits){.initial=4,.maximum=4};
     MainPressureProbe probe = {.waiting.scheduler=s};
     xr_mutex_init(&probe.waiting.lock);
@@ -1167,8 +1176,19 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
+/* Without a configured count the processors follow the CPUs the process may
+ * use: at least two unless one CPU is all there is, capped at the limit. */
+static void default_workers(void) {
+    CHECK(xrt_sched_default_workers(1u, 1u) == 1u);
+    CHECK(xrt_sched_default_workers(8u, 1u) == 2u);
+    CHECK(xrt_sched_default_workers(8u, 3u) == 3u);
+    CHECK(xrt_sched_default_workers(8u, 8u) == 8u);
+    CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
+}
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
+    default_workers();
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {

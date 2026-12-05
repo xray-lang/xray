@@ -8,6 +8,7 @@
 #include "xnative_status.h"
 #include "base/xmax_align.h"
 #include "base/xchecks.h"
+#include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "base/xplatform.h"
 #include "xnative_execution.h"
@@ -50,6 +51,8 @@ _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
 
 static void sched_ready(XrtScheduler *, XrtTask *);
 static void sched_submit(XrtScheduler *, XrtTask *);
+/* The processors the core was created with, which xrt_sched_init fixes. */
+static unsigned sched_processors(const XrtScheduler *);
 static void sched_count_suspension(XrtScheduler *);
 static XrtManagedStatus record_take(XrtScheduler *, XrtTask **);
 static void record_put(XrtScheduler *, XrtTask *);
@@ -58,7 +61,11 @@ static XrtManagedStatus prepare(XrtScheduler *s) {
     if (!s || !s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
     XR_CHECK(s->core, "xrt_sched_init precedes every use of a scheduler");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
-    return s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    if (status != XRT_MANAGED_OK || s->values_shared || sched_processors(s) < 2) return status;
+    status = xrt_native_values_share(s->values);
+    s->values_shared = status == XRT_MANAGED_OK;
+    return status;
 }
 #include "xnative_task_binding.inc.c"
 /* A handle is the record's address, and its holder keeps the record alive,

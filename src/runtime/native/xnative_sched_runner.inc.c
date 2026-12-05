@@ -543,10 +543,6 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     if (!s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     unsigned count = s->requested_workers ? s->requested_workers : 1u;
-    if (count >= 2) {
-        XrtManagedStatus shared = xrt_native_values_share(s->values);
-        if (shared != XRT_MANAGED_OK) return shared;
-    }
     XrtSchedCore *m = xr_calloc(1, sizeof(*m));
     if (!m) return XRT_MANAGED_OOM;
     unsigned total = count >= 2 ? 2u * count : count;
@@ -622,6 +618,16 @@ static bool sched_pristine(XrtScheduler *s) {
     const XrtSchedCore *m = s->core;
     return m->started == 1 && !m->workers && !m->monitor_started && !m->host && m->entry.proc &&
         !xrt_sched_live(s) && !s->first && !s->main_first && !xrt_sched_timer_pending(s);
+}
+
+static unsigned sched_processors(const XrtScheduler *s) {
+    return s->core->proc_count;
+}
+
+XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit) {
+    XR_DCHECK(limit >= 1 && limit <= available, "the CPU limit lies within the available CPUs");
+    unsigned workers = available <= 1 ? 1u : limit < 2 ? 2u : limit;
+    return (uint8_t)(workers > XR_MAX_WORKERS ? XR_MAX_WORKERS : workers);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {

@@ -133,6 +133,11 @@ struct XrtScheduler {
     _Atomic(bool) temp_claimed;
     struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
+    /* With several processors, the fixed value plans every runner reads are
+     * built by the first spawn, while the spawning activity is still the only
+     * one running guest code, and never rebuilt. A program that spawns
+     * nothing never pays for them. */
+    bool values_shared;
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
@@ -220,6 +225,10 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
  * runs the root; nothing else uses a scheduler before it. A core that
  * nothing has used yet is made again for a different count. */
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *);
+/* The processor count when the run configuration names none: the CPUs the
+ * process may keep busy (`limit`, within `available`), at least two unless
+ * only one CPU is available, and at most the runtime's worker limit. */
+XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit);
 typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *, size_t size, void **empty);
