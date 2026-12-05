@@ -17,6 +17,11 @@ static XrtManagedHeader *map_json_scalar_string(const uint64_t bytes[2]) {
     return string;
 }
 
+/* A Map and one of its boxes own the same value plan through distinct
+ * producer identities. A box's conditional lane is set only by its binder. */
+static bool map_json_box_plan_retain(void *plan) { return xrt_value_plan_retain(plan); }
+static void map_json_box_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
+
 static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
     return spec->capacity_offset == SIZE_MAX &&
         spec->fixed_size == sizeof(XrtManagedHeader) + sizeof(((MapJsonBoxInput *)0)->bytes) &&
@@ -26,12 +31,12 @@ static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
 
 static bool map_json_box_ops_match(const XrtManagedOps *ops, const XrtValuePlan *plan) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
+    return xrt_managed_ops_producer_borrow(ops, map_json_box_plan_retain, map_json_box_plan_drop, &spec) ==
         XRT_MANAGED_OK && map_json_is_box(spec) && spec->code.context == plan;
 }
 static bool map_json_box_matches(const XrtManagedHeader *owner, const XrtValuePlan *plan) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_producer_borrow(owner, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
+    return xrt_managed_producer_borrow(owner, map_json_box_plan_retain, map_json_box_plan_drop, &spec) ==
         XRT_MANAGED_OK && map_json_is_box(spec) && spec->code.context == plan;
 }
 
@@ -40,7 +45,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
     XrtValuePlanSpec value;
     if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !value.json_scalar)
         return XRT_MANAGED_ARGUMENT;
-    XrtManagedLease identity = {(void *)plan, xrt_map_json_plan_retain, xrt_map_json_plan_drop};
+    XrtManagedLease identity = {(void *)plan, map_json_box_plan_retain, map_json_box_plan_drop};
     if (!value.dynamic_owners) return xrt_inline_payload_backing_bind(billing, &value, NULL, identity, output);
     if (value.size != sizeof(((MapJsonBoxInput *)0)->bytes) || sizeof(XrtManagedHeader) % value.alignment)
         return XRT_MANAGED_ARGUMENT;
@@ -68,7 +73,7 @@ static void map_json_box_finish(void *context) {
 static const XrtRuntimeTypeSpec *map_json_box_input(XrtManagedOps *ops, const void *bytes,
     MapJsonBoxInput *input) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    if (xrt_managed_ops_producer_borrow(ops, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) != XRT_MANAGED_OK ||
+    if (xrt_managed_ops_producer_borrow(ops, map_json_box_plan_retain, map_json_box_plan_drop, &spec) != XRT_MANAGED_OK ||
         !map_json_is_box(spec)) return NULL;
     XrtValuePlanSpec value;
     const XrtValuePlan *plan = spec->code.context;

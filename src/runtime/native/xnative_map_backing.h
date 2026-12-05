@@ -93,8 +93,6 @@ typedef struct XrtMapJsonLiteralInput {
     XrtMapLiteralSource source;
     XrtManagedHeader *value;
 } XrtMapJsonLiteralInput;
-XR_FUNC bool xrt_map_json_plan_retain(void *);
-XR_FUNC void xrt_map_json_plan_drop(void *);
 XR_FUNC XrtManagedStatus xrt_map_json_value_ops(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC const XrtValuePlan *xrt_map_json_ops_plan(const XrtManagedOps *);
 XR_FUNC const XrtValuePlan *xrt_map_json_value_plan(const XrtManagedHeader *);
