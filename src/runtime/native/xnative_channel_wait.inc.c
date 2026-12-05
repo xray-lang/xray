@@ -207,6 +207,35 @@ static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtScheduler *s, Channel
     list->tail = &h->wait;
     return &h->wait;
 }
+/* The running task spent its budget on operations that completed at once.
+ * This one completed too: its outcome waits in the task's held waiter, which
+ * wakes at once, and the step parks only to go to the back of its runner's
+ * queue, so a tight channel loop cannot starve the runner's other tasks. A
+ * received word is the waiter's until the task takes it. Returns false,
+ * with the outcome left to the caller, when the task cannot park now. */
+static XR_NOINLINE bool channel_budget_yield(XrtScheduler *s, XrtTask *t, ChannelEndpoint *end, bool sending,
+    int64_t word, XrtChannelI64Wait *empty) {
+    t->budget = XRT_TASK_BUDGET;
+    if (s->disposing || (!t->held && held_make(s, t) != XRT_MANAGED_OK)) return false;
+    ChannelHeld *h = t->held;
+    if (h->wait.endpoint || !xr_signed_rc_retain(&end->header.references)) return false;
+    XrtTaskPark park = {0};
+    if (xrt_sched_park_arm(s, held_revoke, &h->wait, &park) != XRT_MANAGED_OK) {
+        (void)xr_signed_rc_release(&end->header.references);
+        return false;
+    }
+    h->wait.endpoint = end;
+    h->wait.state = WAIT_DONE;
+    h->wait.result = sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE;
+    h->wait.owns_value = !sending;
+    h->park = park;
+    h->scalar = sending ? 0 : word;
+    h->sending = sending;
+    t->yielded = true;
+    xrt_sched_unpark(s, park);
+    *empty = (XrtChannelI64Wait){.operation=&h->wait, .ready=XRT_TASK_PARKED, .masked=t->native_cancel_mask};
+    return true;
+}
 /* Waking a completed held waiter only enqueues its parked owner. */
 static XR_AINLINE void channel_i64_wake(XrtChannelWait *peer) {
     if (XR_LIKELY(peer->held)) {
@@ -421,8 +450,11 @@ typedef struct ChannelI64Begun {
 static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtScheduler *s, XrtManagedHeader *endpoint,
     bool sending, int64_t value, XrtChannelI64Wait *empty, bool checkpoint) {
     ChannelEndpoint *end = (ChannelEndpoint *)endpoint;
+    XrtTask *t = s ? xrt_task_current(s) : NULL;
     if (XR_UNLIKELY(!s || !channel_i64_wait_empty(empty) || !xrt_managed_layout_known(endpoint, &channel_end_spec) || end->sender != sending ||
-        !end->queue || end->queue->element_kind != XRT_VALUE_I64 || (checkpoint && xrt_sched_cancel_due(s))))
+        !end->queue || end->queue->element_kind != XRT_VALUE_I64 ||
+        (checkpoint && t && !t->native_cancel_mask && atomic_load_explicit(&t->cancel_requested, memory_order_relaxed) &&
+            !t->cancel_delivered)))
         return (ChannelI64Begun){.step=CHANNEL_I64_ADMIT};
     ChannelQueue *q = end->queue;
     XrtChannelWait *peer = NULL;
@@ -431,10 +463,11 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtScheduler *s, XrtM
     if (XR_LIKELY(step == CHANNEL_WORD_DONE)) {
         channel_unlock(q);
         if (peer) channel_i64_deliver_held((ChannelHeld *)peer);
+        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, value, empty))
+            return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN};
         return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN, .value=sending ? 0 : value};
     }
     /* A task parks on its own held waiter without the scheduler lock. */
-    XrtTask *t = xrt_task_current(s);
     ChannelHeld *h = t ? t->held : NULL;
     if (XR_LIKELY(step == CHANNEL_WORD_BLOCKED) && XR_LIKELY(h != NULL)) {
         XrtManagedStatus why = XRT_MANAGED_OK;
@@ -586,13 +619,15 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *s, XrtMana
     XrtChannelWait *peer = NULL;
     channel_lock(q);
     ChannelWordStep step = channel_word_fast_locked(q, sending, true, &word, &peer);
+    XrtTask *t = xrt_task_current(s);
     if (XR_LIKELY(step == CHANNEL_WORD_DONE)) {
         channel_unlock(q);
         if (peer) channel_i64_deliver_held((ChannelHeld *)peer);
+        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, word, empty))
+            return (XrtChannelStringResult){0};
         return channel_string_word_result(sending, sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, word, source);
     }
     /* A task parks on its own held waiter without the scheduler lock. */
-    XrtTask *t = xrt_task_current(s);
     ChannelHeld *h = t ? t->held : NULL;
     if (step == CHANNEL_WORD_BLOCKED && h) {
         XrtManagedStatus why = XRT_MANAGED_OK;

@@ -30,6 +30,7 @@ static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtT
     task->cancel_source = source;
     task->cancel_scope = issuer;
     task->cancel_requested = true;
+    sched_cancel_watch(s,task);
     /* The task's park word decides between its wakeup and the request. */
     park_cancel(s,task);
 }

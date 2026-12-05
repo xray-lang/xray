@@ -580,7 +580,12 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
         unsigned phase=xrt_park_phase(word);
         if (phase==XRT_PARK_WOKEN) {
             atomic_store_explicit(&t->park,xrt_park_word(epoch,XRT_PARK_IDLE),memory_order_relaxed);
-            sched_ready(s,t);
+            /* A budget yield waits behind the queue; any other early wakeup
+             * runs next. */
+            if (XR_UNLIKELY(t->yielded)) {
+                t->yielded=false;
+                sched_submit(s,t);
+            } else sched_ready(s,t);
             return XRT_MANAGED_OK;
         }
         if (phase!=XRT_PARK_ARMED && phase!=XRT_PARK_ARMED_CANCEL) return XRT_MANAGED_ARGUMENT;
@@ -1012,6 +1017,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
     dispatch->task = t;
+    t->budget = XRT_TASK_BUDGET;
 #if XR_SCHEDULER_TRACE
     scheduler_trace_start(scheduler_trace_row(s, t->id), false);
 #endif
@@ -1079,10 +1085,10 @@ static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint3
     return result;
 }
 XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
-    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EXTERN_MAY);
+    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_MAY);
 }
 XRAY_API int64_t xrt_package_call_blocking_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id) {
-    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EXTERN_EAGER);
+    return package_call_i64(bridge, value, source_id, XRT_BLOCKING_EAGER);
 }
 /* Callbacks and frame release run under a drive guard even when entered
  * directly from the root. The landing pad bounds the temporary binding. */

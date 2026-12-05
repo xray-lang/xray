@@ -1,0 +1,31 @@
+// A task whose channel operations always complete at once still lets the
+// other task on its only worker run: the stopper is queued behind it.
+fn spin(tx: Sender<i64>, rx: Receiver<i64>, stop: Receiver<i64>) -> i64 {
+    var rounds = 0
+    while (true) {
+        tx.send(rounds)
+        rounds += match (rx.recv()) { Recv.Value { value: n } => 1, _ => 0 }
+        const stopped = match (stop.tryRecv()) { Recv.Value { value: n } => n, _ => -1 }
+        if (stopped >= 0) {
+            break
+        }
+    }
+    return rounds
+}
+
+fn stopper(tx: Sender<i64>) -> i64 {
+    tx.send(7)
+    return 1
+}
+
+fn run() -> i64 {
+    const (tx, rx) = Channel<i64>(1)
+    const (stopTx, stopRx) = Channel<i64>(1)
+    const spinner = go spin(tx, rx, stopRx)
+    const other = go stopper(stopTx)
+    const stopped = await other
+    print(stopped)
+    return await spinner
+}
+
+print(run() > 0)

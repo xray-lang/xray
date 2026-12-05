@@ -13,6 +13,8 @@
 #endif
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 typedef struct OwnedFileState {
@@ -20,6 +22,9 @@ typedef struct OwnedFileState {
     XrOsIoPolicy memory;
     int descriptor;
     XrOsFileAction action;
+    /* Not a regular file or directory: a pipe, FIFO, socket or device,
+     * whose transfers may wait for a peer. */
+    bool stream;
 #if defined(XR_OS_MACOS)
     bool suppresses_sigpipe;
 #endif
@@ -45,6 +50,27 @@ static XrOsIoStatus owned_file_open_error(int error) {
     }
 }
 
+/* Opening a FIFO waits for its other end. */
+static XrOsBlockingWait owned_file_open_wait(const char *name) {
+    struct stat info;
+    return stat(name, &info) == 0 && S_ISFIFO(info.st_mode) ? XR_OS_WAIT_PEER : XR_OS_WAIT_STORAGE;
+}
+
+static bool owned_file_stream(int descriptor) {
+    struct stat info;
+    return fstat(descriptor, &info) == 0 && !S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode);
+}
+
+/* A stream transfer waits for a peer unless the descriptor is ready now. A
+ * device poll cannot judge (POLLNVAL) counts as not ready. */
+static XrOsBlockingWait owned_file_transfer_wait(const OwnedFileState *file, short ready) {
+    if (!file->stream) return XR_OS_WAIT_STORAGE;
+    struct pollfd probe = {.fd=file->descriptor, .events=ready};
+    int count;
+    do { count = poll(&probe, 1, 0); } while (count < 0 && errno == EINTR);
+    return count == 1 && !(probe.revents & POLLNVAL) ? XR_OS_WAIT_STORAGE : XR_OS_WAIT_PEER;
+}
+
 XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrOsPathSpan path,
     XrOsFileAction action, bool append, XrOsFileOwner *owner, bool *opened,
     const XrOsBlockingObserver *observer) {
@@ -61,14 +87,15 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
         int flags = O_CLOEXEC | O_NOCTTY;
         flags |= action == XR_OS_FILE_OPEN_READ ? O_RDONLY : O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
         int descriptor, error;
-        if (observer) observer->begin(observer->context);
+        if (observer) observer->begin(observer->context, owned_file_open_wait(name));
         do {
             descriptor = open(name, flags, 0644);
             error = descriptor < 0 ? errno : 0;
         } while (error == EINTR);
         if (observer) observer->end(observer->context);
         if (descriptor >= 0) {
-            *file = (OwnedFileState){.anchor=owner,.memory=*memory,.descriptor=descriptor,.action=action};
+            *file = (OwnedFileState){.anchor=owner,.memory=*memory,.descriptor=descriptor,.action=action,
+                .stream=owned_file_stream(descriptor)};
             owner->state = file;
         } else {
             io_status(&io, owned_file_open_error(error));
@@ -126,7 +153,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     size_t requested = capacity < limit ? capacity : limit;
     int descriptor = file->descriptor;
     owner->busy = true;
-    if (observer) observer->begin(observer->context);
+    if (observer) observer->begin(observer->context, owned_file_transfer_wait(file, POLLIN));
     ssize_t count;
     int error;
     do {
@@ -178,7 +205,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
         owner->busy = false;
         return owned_file_transfer_error(error);
     }
-    if (observer) observer->begin(observer->context);
+    if (observer) observer->begin(observer->context, owned_file_transfer_wait(file, POLLOUT));
     ssize_t count;
     do {
         count = write(descriptor, bytes, requested);

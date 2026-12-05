@@ -21,6 +21,16 @@ static XrtTaskResult scalar_meet(const int64_t *args,uint32_t count) {
     }
     return (XrtTaskResult){.value=30+(int64_t)index};
 }
+/* 1 while it holds its runner, 2 once released. */
+static atomic_uint scalar_hold_state;
+static XrtTaskResult scalar_hold_runner(const int64_t *args,uint32_t count) {
+    (void)args;
+    CHECK(count==1);
+    atomic_store(&scalar_hold_state,1u);
+    uint64_t start=xr_time_monotonic_ns();
+    while (atomic_load(&scalar_hold_state)!=2u) CHECK(xr_time_monotonic_ns()-start<UINT64_C(3000000000));
+    return (XrtTaskResult){.value=2};
+}
 static XrtTaskResult scalar_constant(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     return (XrtTaskResult){.value=args[0]};
@@ -46,16 +56,23 @@ static void scalar_handoff(void *unused) {
         CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK && !xrt_sched_has_runnable(s));
         CHECK(scalar_thread_markers[0]!=scalar_thread_markers[1]);
     }
-    /* No runner claims a between its spawn and its cancellation. */
+    /* No runner claims a between its spawn and its cancellation: the other
+     * runner is held, and this thread runs no task meanwhile. */
+    atomic_store(&scalar_hold_state,0u);
+    XrtTaskHandle hold=xrt_native_task_spawn_scalar(scalar_hold_runner,&zero,1,1,NULL,0);
+    while (atomic_load(&scalar_hold_state)!=1u) xr_thread_yield();
     xrt_sched_lock(s);
     XrtTaskHandle a=xrt_native_task_spawn_scalar(scalar_constant,&zero,1,1,NULL,0);
     CHECK(xrt_sched_cancel(s,a,1)==XRT_MANAGED_OK);
     xrt_sched_unlock(s);
+    atomic_store(&scalar_hold_state,2u);
     XrtTaskHandle b=xrt_native_task_spawn_scalar(scalar_constant,&one,1,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,a,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
     CHECK(xrt_sched_await(s,b,&result)==XRT_MANAGED_OK && result.value==1);
+    CHECK(xrt_sched_await(s,hold,&result)==XRT_MANAGED_OK && result.value==2);
     CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK && xrt_sched_release(s,b)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_release(s,hold)==XRT_MANAGED_OK);
 }
 
 static void scalar_scope_handoff(void *unused) {
