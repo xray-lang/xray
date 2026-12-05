@@ -94,7 +94,7 @@ typedef struct XrtValuePlanSpec {
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
-    /* Only the compiler-authorized owner-free JSON scalar sum sets this bit. */
+    /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
 } XrtValuePlanSpec;
@@ -142,8 +142,9 @@ XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
     const XrtValuePlanSpec *, size_t *shifted_offsets, XrtManagedLease, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
     const XrtValuePlan *class_plan, XrtManagedOps **empty);
-/* The row is complete and borrows its input owners. The destination is a real
- * empty Frame slot and remains empty on failure. */
+/* The complete row borrows its input owners and its storage stays live and
+ * unchanged through synchronous allocator callbacks. Failure preserves the
+ * destination Frame slot. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);

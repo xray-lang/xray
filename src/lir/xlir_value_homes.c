@@ -111,14 +111,14 @@ static bool lir_home_reserve(LirHomeBuilder *b, const XrtValuePlanSpec *spec, si
     if (spec->alignment > b->homes->frame.payload_alignment) b->homes->frame.payload_alignment = spec->alignment;
     return true;
 }
-/* Overlapping sum payloads have no fixed owner slots. The value takes plain
- * payload bytes and a frame value-home row, which leave and drain retire
- * through the row's plan. Rows are reserved in increasing payload order. */
+/* The value home retires every owner through its plan. Do not reserve fixed
+ * slots even for an aggregate that also has statically placed owners. */
 static bool lir_home_reserve_value(LirHomeBuilder *b, uint32_t type, size_t *offset, uint32_t *row) {
     const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
     if (!type || xr_lir_value_layouts_at(b->layouts, type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !spec.dynamic_owners)
         return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "value home lost its dynamic receiving plan");
+    spec.owned_count = 0;
     size_t first = 0;
     if (!lir_home_reserve(b, &spec, offset, &first)) return false;
     XrtManagedValueHome home = {*offset, spec.size, plan};
@@ -1038,6 +1038,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             continue;
         }
         if (spec.dynamic_owners) {
+            home->owner_count = 0;
             for (uint32_t p = 0; p < c->view.parameter_count; ++p)
                 if (c->view.parameters[p] == v) home->parameter = p + 1;
             if (home->parameter || home->landing || home->stationary_owner || home->literal_borrow) {

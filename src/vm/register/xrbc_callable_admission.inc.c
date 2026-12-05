@@ -198,7 +198,8 @@ static bool rbc_callable_home_parameter(const XrRbcModule *module, const XrRbcVa
         (!row->dynamic_owners || (!home->value_home && !home->temporary_value_home &&
             !home->borrow_source && !home->byte_count && home->offset == SIZE_MAX &&
             home->first_owner == SIZE_MAX)) &&
-        row->owned_count == home->owner_count && home->size == row->size &&
+        (row->dynamic_owners ? !home->owner_count : row->owned_count == home->owner_count) &&
+        home->size == row->size &&
         code->locations[id].kind == XR_RBC_VALUE_NOWHERE;
 }
 static bool rbc_callable_metadata_valid(const XrRbcModule *m) {

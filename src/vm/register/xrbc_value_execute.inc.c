@@ -1106,6 +1106,27 @@ static XrtManagedStatus rbc_value_edge(const XrRbcModule *module, XrRbcStack *st
     return status;
 }
 
+static XrtManagedStatus rbc_value_dynamic_replace(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueOrigin destination, void *address, const void *source, bool copy) {
+    RbcValueActivation *activation = destination.activation;
+    const XrLirValueHome *home = rbc_value_home(activation->code, destination.value);
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = rbc_value_image_plan(module, stack, home->type, &plan);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!source) {
+        xrt_value_drop(plan, address);
+        return XRT_MANAGED_OK;
+    }
+    const XrtManagedValueHome *temporary = rbc_value_row(activation->code, destination.value, true);
+    if (!temporary || !activation->payload) return XRT_MANAGED_ARGUMENT;
+    void *staged = activation->payload + temporary->offset;
+    status = copy ? xrt_value_copy_empty(plan, source, staged) :
+        xrt_value_move_empty(plan, (void *)source, staged);
+    if (status != XRT_MANAGED_OK) return status;
+    xrt_value_drop(plan, address);
+    return xrt_value_move_empty(plan, staged, address);
+}
+
 static XrtManagedStatus rbc_value_inline_replace(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueOrigin destination,const void *borrowed_source) {
     if (!destination.activation) return XRT_MANAGED_ARGUMENT;
@@ -1116,15 +1137,8 @@ static XrtManagedStatus rbc_value_inline_replace(const XrRbcModule *module,XrRbc
     RbcValuePayload payload;
     XrtManagedStatus status=rbc_value_payload(module,stack,destination,&payload);
     if (status!=XRT_MANAGED_OK) return status;
-    if (home->value_home) {
-        /* Owners its sum tag selects: retire the old value, then copy the
-         * new one, retaining every owner it reaches. */
-        const XrtValuePlan *plan=NULL;
-        status=rbc_value_image_plan(module,stack,home->type,&plan);
-        if (status!=XRT_MANAGED_OK) return status;
-        xrt_value_drop(plan,payload.address);
-        return borrowed_source ? xrt_value_copy_empty(plan,borrowed_source,payload.address) : XRT_MANAGED_OK;
-    }
+    if (home->value_home)
+        return rbc_value_dynamic_replace(module, stack, destination, payload.address, borrowed_source, true);
     XrtInlineValueSpec spec={type->size,type->alignment,home->owner_count ? activation->image->owned_offsets+type->first_owned : NULL,home->owner_count};
     XrtInlineValueHome storage={.value=payload.address};
     if (home->owner_count) {
@@ -1148,14 +1162,8 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
     const XrtPlacePublication publication={rbc_value_publication,scratch};
     if (copy && rbc_value_inline(module,destination.activation->code,destination.value,true))
         return rbc_value_inline_replace(module,stack,destination,input.address);
-    if (home->value_home) {
-        /* A move takes every owner and leaves the source empty. */
-        const XrtValuePlan *plan=NULL;
-        status=rbc_value_image_plan(module,stack,home->type,&plan);
-        if (status!=XRT_MANAGED_OK) return status;
-        xrt_value_drop(plan,output.address);
-        return xrt_value_move_empty(plan,(void *)input.address,output.address);
-    }
+    if (home->value_home)
+        return rbc_value_dynamic_replace(module, stack, destination, output.address, input.address, copy);
     if (copy && from->parameter &&
         from->parameter<=source.activation->code->parameter_count &&
         source.activation->borrowed_parameters[from->parameter-1] &&

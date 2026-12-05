@@ -12,6 +12,7 @@
  */
 #include "xnative_task.h"
 #include "xnative_values.h"
+#include "xnative_value_image.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
 #include "xray_native_runtime.h"
@@ -383,10 +384,43 @@ XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame 
     return xrt_array_backing_inline_create(frame, slot, binding.ops, NULL, 0, 0);
 }
 
+static bool native_owned_json_array(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !type || type > image->type_count) return false;
+    const XrtValueImageType *array = &image->types[type - 1];
+    return array->kind == XRT_VALUE_ARRAY_INLINE && array->element && array->element < type &&
+        image->types[array->element - 1].dynamic_owners &&
+        xrt_value_image_json_scalar_shape(image, array->element - 1);
+}
+
+static XrtManagedStatus native_json_array_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const void *rows, size_t count) {
+    XrtValueRoot *owner = native_array_execution(frame);
+    if (!owner) return XRT_MANAGED_ARGUMENT;
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
+
+    XrtJsonArrayInputs inputs = {0};
+    XrtBoundInlineArray binding = {0};
+    status = xrt_array_json_inputs_pin(rows, count, &inputs);
+    if (status == XRT_MANAGED_OK) status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    xrt_managed_domain_leave(guard);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_json_create_pinned(frame, slot, binding.ops, count, &inputs);
+    xrt_array_json_inputs_drop(&inputs);
+    return status;
+}
+
 XRAY_API void xrt_native_array_inline_create(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type, const void *rows, size_t count, uint32_t source) {
-    XrtBoundInlineArray binding = native_inline_array(image,type,source);
-    XrtManagedStatus status = xrt_array_backing_inline_create(frame,slot,binding.ops,rows,count,count);
+    XrtManagedStatus status;
+    if (native_owned_json_array(image, type)) {
+        status = native_json_array_create(frame, slot, image, type, rows, count);
+    } else {
+        XrtBoundInlineArray binding = native_inline_array(image,type,source);
+        status = xrt_array_backing_inline_create(frame,slot,binding.ops,rows,count,count);
+    }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t temporary,

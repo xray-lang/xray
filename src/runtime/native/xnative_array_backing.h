@@ -46,6 +46,16 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *,
     const XrtValuePlan *element, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *, size_t,
     XrtManagedOps *, const void *rows, size_t count, size_t capacity);
+/* ABI rows are caller-stable for this synchronous construction. Pin active
+ * String owners before resolving potentially cold receiving metadata. */
+typedef struct XrtJsonArrayInputs {
+    const unsigned char *rows;
+    size_t count;
+} XrtJsonArrayInputs;
+XR_FUNC XrtManagedStatus xrt_array_json_inputs_pin(const void *, size_t, XrtJsonArrayInputs *);
+XR_FUNC void xrt_array_json_inputs_drop(XrtJsonArrayInputs *);
+XR_FUNC XrtManagedStatus xrt_array_backing_json_create_pinned(XrtManagedFrame *, size_t,
+    XrtManagedOps *, size_t capacity, XrtJsonArrayInputs *);
 typedef struct XrtJsonArrayProjection {
     XrtManagedOps *ops;
     const XrtValuePlan *element;
