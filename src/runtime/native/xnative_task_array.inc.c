@@ -257,7 +257,7 @@ XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *fram
 XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
     XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
-    if (!array) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(array, "a task Array read names a task Array of this execution");
     if (index<0 || (uint64_t)index>=array->length) xrt_native_managed_failure(XRT_MANAGED_BOUNDS,source);
     XrtTaskHandle id=task_array_row(array,(size_t)index);
     XrtManagedStatus status=xrt_sched_retain(s,id);
@@ -266,6 +266,7 @@ XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, 
 }
 XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *owner, uint32_t source) {
     const XrtArrayBacking *array=task_array_backing(xrt_execution_tasks(),owner);
-    if (!array) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(array, "a task Array read names a task Array of this execution");
+    (void)source;
     return (int64_t)array->length;
 }

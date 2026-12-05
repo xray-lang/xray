@@ -852,6 +852,14 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *
 static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+/* A released handle may leave a task failure nobody observed; the root takes
+ * it at this edge as the generated release entry does. */
+static void rbc_task_unobserved(XrtScheduler *s) {
+    if (s->disposing) return;
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_sched_unobserved_fail(exec, s);
+    xrt_exec_bridge(exec);
+}
 
 #include "xrbc_task_scope.inc.c"
 

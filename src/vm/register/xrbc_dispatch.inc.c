@@ -698,6 +698,7 @@ XR_RBC_CASE(TASK_RELEASE) {
         XR_RBC_NEXT();
     rbc_task_status(xrt_sched_release(stack->scheduler, xr_rbc_task(XR_RBC_REG(XR_RBC_A()))), XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = 0;
+    rbc_task_unobserved(stack->scheduler);
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_UNWIND_RELEASE) {

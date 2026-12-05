@@ -10,6 +10,7 @@
 #include "xnative_values.h"
 #include "xnative_host_nullable.h"
 #include "xnative_managed_root.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "xray_native_values.h"
 #include <string.h>
@@ -236,7 +237,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(XrtManagedFrame *frame, 
 XRAY_API void xrt_native_array_slice_copy(XrtManagedFrame *frame, size_t slot,
     XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice, uint32_t source_id) {
     const XrtReadonlyWindow window = array_window(slice);
-    if (!xrt_backing_array_matches(window.owner, kind)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    XRT_PROVEN(xrt_backing_array_matches(window.owner, kind), "an Array slice copy names the slice's element kind");
     xrt_native_window_copy(frame, slot, kind, &window, source_id);
 }
 XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *frame, size_t destination,

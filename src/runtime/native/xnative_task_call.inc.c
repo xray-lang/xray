@@ -111,10 +111,8 @@ static void task_call_allocate(void *context) {
 
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source) {
-    if (!saved || !resume || !drop || size < sizeof(XrtTaskCaller) || !callee.wait_for || !callee.resume) {
-        if (callee.drop_frame) callee.drop_frame(callee.frame);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    }
+    XRT_PROVEN(saved && resume && drop && size >= sizeof(XrtTaskCaller) && callee.wait_for && callee.resume,
+        "a spilled caller waits on a resumable callee and keeps a whole caller record");
     bool nested = callee.resume == task_call_resume;
     TaskCallAllocation allocation = {.chain=nested ? callee.frame : NULL, .size=size, .source=source};
     XrtExecutionFailure failure = {0};

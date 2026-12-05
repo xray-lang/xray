@@ -200,7 +200,9 @@ static void observed_f64(XrtManagedFrame *frame, size_t slot, uint64_t bits, uin
              '#undef xrt_managed_frame_leave\n')
     if watch_f64:
         text += '#undef xrt_native_string_f64_create\n'
-    text += r'''typedef struct Observation { XrtValueRoot values; XrtModuleState *state; unsigned visits; } Observation;
+    text += r'''/* A guarded managed result slot must outlive the root: the runner reads it
+ * after the root returns. */
+typedef struct Observation { XrtValueRoot values; XrtModuleState *state; XrtManagedHeader *result; unsigned visits; } Observation;
 static void observe(void *data) {
     Observation *o = data;
     const XrtBackingTypes *types = NULL;
@@ -216,10 +218,11 @@ static void observe(void *data) {
 '''
     invoke = 'xrl_invoke(&result,o->state)' if stateful else 'xrl_invoke(&result)'
     if string_result:
-        text += ('    XrtManagedHeader *result = NULL; ' + invoke + ';\n'
-                 '    const XrtStringBacking *value = (const XrtStringBacking *)result;\n'
+        invoke = invoke.replace('&result', '&o->result')
+        text += ('    if (o->result) abort();\n    ' + invoke + ';\n'
+                 '    const XrtStringBacking *value = (const XrtStringBacking *)o->result;\n'
                  '    if (!value || value->length != 7 || memcmp(value->bytes,"cell\\0\\303\\251",7)) abort();\n'
-                 '    XrtManagedHeader *owned = result; result = NULL; xrt_managed_drop(owned);\n')
+                 '    XrtManagedHeader *owned = o->result; o->result = NULL; xrt_managed_drop(owned);\n')
     else:
         text += f'    int64_t result = 99; {invoke};\n    if (result != {expected_result}) abort();\n'
     if stateful:

@@ -137,6 +137,9 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
+/* Move the context's pending failure into empty and clear its status, for a
+ * receiver that replaces or handles it. */
+XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);

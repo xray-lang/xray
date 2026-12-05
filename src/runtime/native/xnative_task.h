@@ -321,7 +321,12 @@ XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *, XrtScheduler *, uint32_t source_id);
-XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *);
+/* Reports every live task and records an unobserved task failure as this
+ * context's failure. */
+XR_FUNC XrtStatus xrt_sched_report_shutdown(XrtExec *, XrtScheduler *);
+/* Records the failure of a task nobody observed once the entry thread is
+ * outside the drive loop; OK when there is none. */
+XR_FUNC XrtStatus xrt_sched_unobserved_fail(XrtExec *, XrtScheduler *);
 /* After the drain and the shutdown report, on the entry thread: ends the
  * execution with a deadlock report when a task is still waiting. */
 XR_FUNC XrtStatus xrt_sched_require_finished(XrtExec *, XrtScheduler *);

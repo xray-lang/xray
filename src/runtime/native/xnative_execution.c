@@ -112,6 +112,13 @@ static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (tasks) xrt_sched_lock_unwind(tasks, depth);
 }
 
+/* The landing's receiver now owns the failure record. Cleanup that still runs
+ * under this binding, such as retiring task frames, starts with no pending
+ * failure, so an entry it calls leaves only for a failure of its own. */
+static void landing_receive(XrtExecutionBinding *binding) {
+    binding->exec.status = XRT_STATUS_OK;
+}
+
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
@@ -140,6 +147,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtMana
         run(context);
         completed = true;
     } else {
+        landing_receive(&binding);
         landing_restore(loan->tasks,depth);
         xrt_sched_set_cancel_mask(loan->tasks,false);
         completed = caught(context,failure);
@@ -170,7 +178,10 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *bi
     if (XRT_SETJMP(target) == 0) {
         run(context);
         complete = true;
-    } else landing_restore(tasks,depth);
+    } else {
+        landing_receive(&binding);
+        landing_restore(tasks,depth);
+    }
     XR_CHECK(xrt_value_root_drain(values) == XR_OS_IO_OK,
         "an atomic step cannot leave a host handle in its private value context");
     bind_execution(binding.previous);
@@ -202,7 +213,10 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     bind_execution(&step);
     bool completed = false;
     if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
-    else landing_restore(step.tasks,depth);
+    else {
+        landing_receive(&step);
+        landing_restore(step.tasks,depth);
+    }
     bind_execution(step.previous);
     if (mask) *mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
@@ -236,9 +250,9 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     const uint32_t depth = landing_depth(tasks);
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
+        landing_receive(&loop);
         landing_restore(tasks,depth);
         if (mask) *mask = previous_mask;
-        loop.exec.status = XRT_STATUS_OK;
         if (!caught(context, failure)) {
             bind_execution(loop.previous);
             xrt_execution_rethrow_take(failure);
@@ -301,6 +315,15 @@ XR_FUNCDEF XrtStatus xrt_fail_value(XrtExec *exec, XrtValueFailure failure) {
         failure.directory_close_source_id <= binding->map.count,
         "value failure retains the actual root status and source ids");
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
+}
+
+XR_FUNCDEF void xrt_exec_take(XrtExec *exec, XrtExecutionFailure *empty) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->failure && exec->status != XRT_STATUS_OK && empty && !empty->kind,
+        "a receiver takes the one pending failure into an empty record");
+    *empty = *binding->failure;
+    *binding->failure = (XrtExecutionFailure){0};
+    exec->status = XRT_STATUS_OK;
 }
 
 XR_FUNCDEF XR_NORET void xrt_exec_raise(XrtExec *exec) {
@@ -813,15 +836,17 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
                 if (drained != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, drained, 0);
             }
             if (binding.exec.status == XRT_STATUS_OK && xrt_sched_live(tasks)) {
-                xrt_sched_report_shutdown(tasks);
-                (void)xrt_sched_require_finished(&binding.exec, tasks);
+                if (xrt_sched_report_shutdown(&binding.exec, tasks) == XRT_STATUS_OK)
+                    (void)xrt_sched_require_finished(&binding.exec, tasks);
             }
         }
         if (binding.exec.status != XRT_STATUS_OK) {
+            landing_receive(&binding);
             landing_restore(tasks,0);
             result = XRT_EXECUTION_FAILURE;
         }
     } else {
+        landing_receive(&binding);
         landing_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
