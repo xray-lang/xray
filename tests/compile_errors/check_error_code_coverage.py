@@ -152,6 +152,7 @@ EXEMPT = {
     "E0501": "dead: module resolution reports E0502 or E0504 instead",
     "E0502": "runtime: src/vm/xvm_dispatch_module.inc.c:45",
     "E0503": "runtime: src/vm/xvm_props.c:118",
+    "E0505": "runtime: xrt_module_uninitialized in src/runtime/native/xnative_module_state.c, reached from generated C and the register VM; pinned on both backends by tests/cli/run_lir_module_state.py",
     # -- IO (E06xx): the whole section is unused, except one misuse.
     "E0601": "runtime: the only emission points are bigint allocation failures in "
              "src/aot/xrt_arith.h:485 and :507, which is a misuse of an IO code; the declared "

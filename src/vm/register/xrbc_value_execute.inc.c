@@ -1236,7 +1236,7 @@ static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
 }
 static XrtManagedStatus rbc_value_function_state(const XrRbcModule *,XrRbcStack *,RbcValueActivation *,XrRbcValueAccess);
 static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *stack,RbcValueActivation *activation,
-    XrRbcValueAccess access) {
+    XrRbcValueAccess access,uint32_t source) {
     XrRbcRegister *operand=rbc_value_register(stack,activation,access.source);
     if (!operand) return XRT_MANAGED_ARGUMENT;
     if (access.operation==XR_RBC_VALUE_STATE_GROUP_INITIALIZE) {
@@ -1270,8 +1270,8 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         if (home->module_array_slot) {
             const XrtModuleAccess *slot = &stack->module_accesses[(size_t)(home->module_array_slot - 1) * 2 + 1];
             XrRbcRegister *borrow = rbc_value_register(stack, activation, access.result);
-            if (!borrow || operand->state_ref != slot || !xrt_module_reference_ready(slot->reference))
-                return XRT_MANAGED_ARGUMENT;
+            if (!borrow || operand->state_ref != slot) return XRT_MANAGED_ARGUMENT;
+            xr_rbc_state_ready(slot, source);
             memcpy(&borrow->array, slot->payload, sizeof(borrow->array));
             return XRT_MANAGED_OK;
         }
@@ -2952,7 +2952,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_STATE_CONSTRUCT:
     case XR_RBC_VALUE_STATE_INITIALIZE:
     case XR_RBC_VALUE_STATE_GROUP_INITIALIZE:
-        status=rbc_value_state(module,stack,activation,access);
+        status=rbc_value_state(module,stack,activation,access,source);
         break;
     case XR_RBC_VALUE_EDGE:
         status=rbc_value_edge(module,stack,activation,access);

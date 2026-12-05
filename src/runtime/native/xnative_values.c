@@ -593,10 +593,11 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     XrtHostTempResult result = xrt_execution_temp_result(exec, &output, call->operand, directory, NULL, NULL, source);
     xrt_exec_bridge(exec);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
-    /* Available but inadmissible means this execution installed no receiving
-     * binding. A transport that could not allocate cannot promise null either,
-     * so only an ordinary host refusal is the leaf's null result. */
-    if (result.host == XR_OS_IO_UNSUPPORTED) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    /* Available but inadmissible means the embedding host installed no
+     * receiving binding for this execution: a host protocol failure. A
+     * transport that could not allocate cannot promise null either, so only
+     * an ordinary host refusal is the leaf's null result. */
+    if (result.host == XR_OS_IO_UNSUPPORTED) xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, source);
     if (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT)
         xrt_value_failure(xrt_host_io_failure(result.host), source);
 }

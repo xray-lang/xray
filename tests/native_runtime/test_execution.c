@@ -31,6 +31,7 @@
 #include "xray_native_map.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xerror_codes.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1791,7 +1792,38 @@ static void managed_directory_allocation_cleanup(void) {
     xrt_locations_release(owner);
 }
 
+typedef struct FormatBuffer { char bytes[160]; size_t length; } FormatBuffer;
+static int format_append(void *context, const void *bytes, size_t size) {
+    FormatBuffer *buffer = context;
+    if (size >= sizeof(buffer->bytes) - buffer->length) return 0;
+    memcpy(buffer->bytes + buffer->length, bytes, size);
+    buffer->length += size;
+    buffer->bytes[buffer->length] = 0;
+    return 1;
+}
+/* A missing receiving binding is a host protocol failure: it ends the
+ * execution and names itself. An uninitialized module read is a panic. */
+static void failure_classes(void) {
+    XrtExecutionFailure unbound = {.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=XR_XIR_VALUE_UNSUPPORTED,.source_id=1}};
+    XrtExecutionFailure rejected = {.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=XR_XIR_VALUE_BAD_ARGUMENT,.source_id=1}};
+    XrtExecutionFailure uninitialized = {.kind=XRT_FAILURE_TYPED_PANIC,
+        .detail.panic={.code=XR_ERR_MOD_UNINITIALIZED,.source_id=1}};
+    CHECK(xrt_failure_status(&unbound) == XRT_STATUS_FATAL);
+    CHECK(xrt_failure_status(&rejected) == XRT_STATUS_PANIC);
+    CHECK(xrt_failure_status(&uninitialized) == XRT_STATUS_PANIC);
+    const XrtSourceLocation site = {.path="host.xr",.path_length=7,.line=3,.column=5};
+    FormatBuffer text = {0};
+    CHECK(xrt_value_failure_format(XR_XIR_VALUE_UNSUPPORTED, &site, NULL, &(XrValueFormatSink){&text, format_append}));
+    CHECK(!strcmp(text.bytes, "XR_RUN_6021: this execution has no receiving binding at host.xr:3:5\n"));
+    text = (FormatBuffer){0};
+    CHECK(xrt_value_failure_format(XR_XIR_VALUE_BAD_ARGUMENT, &site, NULL, &(XrValueFormatSink){&text, format_append}));
+    CHECK(!strcmp(text.bytes, "XR_RUN_6002: value operation rejected (status 1) at host.xr:3:5\n"));
+}
+
 int main(void) {
+    failure_classes();
     managed_scopes();
     managed_literals();
     managed_checked_empty_arrays();

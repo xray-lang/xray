@@ -186,6 +186,7 @@ order: 019
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | 模块加载失败 |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | 名称未导出 |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | 循环模块依赖 |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | 文件不存在 |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | 读取失败 |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
@@ -398,6 +399,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |

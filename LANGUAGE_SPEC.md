@@ -5101,6 +5101,7 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Non-exhaustive match
 - Null reference dereference
 - Runtime type assertion failure
+- Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
 Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
 
@@ -6506,6 +6507,7 @@ Xray builds a complete **module dependency graph** (DAG) at compile time:
 2. The graph is topologically sorted to determine module initialization order.
 3. If a **circular dependency** is detected (SCC size > 1 or self-loop), compilation fails with `E0504` and reports a concrete cycle path such as `a.xr -> b.xr -> a.xr`.
 4. Modules are initialized in topological order, from leaf modules (no dependencies) to the entry module. An imported module runs only its module-state initializers and contains no other executable top-level statements (§5.2.8); the entry file runs all of its top-level statements last.
+5. The module graph orders modules only. Within one module, initializers run in declaration order, and an earlier initializer can reach a value of the same module that is not yet initialized through a function call. Such a read is a program defect: it panics with `E0505` at the read (§8.2.1) and never yields a zero or stale value.
 
 Selective imports (`import { foo } from "./m"`) are resolved at compile time to fixed module indices and export slots, resulting in O(1) indexed access at runtime with no string lookup.
 
@@ -9076,6 +9078,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |

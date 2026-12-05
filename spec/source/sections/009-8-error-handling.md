@@ -328,6 +328,7 @@ panic 表示**程序 bug 或运行时不变量违背**，不应用于业务逻�
 - 不完整的 match（non-exhaustive）
 - 空引用解引用
 - 运行时类型断言失败
+- 读取本模块尚未初始化的值（`E0505`，§11.6）
 
 panic 通过有限的栈展开传播，生成 `PanicInfo` 对象携带堆栈信息。
 
@@ -1086,6 +1087,7 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Non-exhaustive match
 - Null reference dereference
 - Runtime type assertion failure
+- Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
 Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
 

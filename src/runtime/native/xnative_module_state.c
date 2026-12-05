@@ -20,6 +20,7 @@
 #include "xray_native_task_array.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
+#include "shared/xerror_codes.h"
 #include "base/xsigned_rc.h"
 #include "base/xmax_align.h"
 #include <stdalign.h>
@@ -758,6 +759,8 @@ XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *state, uint32_t
 XRAY_API void xrt_module_require(XrtModuleStatus status, uint32_t source_id) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
+/* Section 11.6 orders initializers but cannot see every call: an earlier
+ * initializer may reach a later value of its own module. */
 XRAY_API_NORET void xrt_module_uninitialized(uint32_t source_id) {
-    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    xrt_typed_panic(XR_ERR_MOD_UNINITIALIZED, source_id);
 }

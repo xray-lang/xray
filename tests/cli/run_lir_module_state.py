@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.artifacts import complete_native_artifacts
 
 
+# A read of a module value whose initializer has not run is a panic (spec 11.6).
+UNINITIALIZED = b"[Uncaught Panic] E0505: module value read before its initializer ran\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -54,7 +58,7 @@ def main() -> None:
             vm = run(f"{name}-vm-{repeat}", [str(binary), "run", str(source)], expected_exit)
             assert vm.stdout == expected, (name, vm.stdout, expected)
             if negative:
-                assert b"XR_RUN_6002: value operation rejected" in vm.stderr, (name, vm.stderr)
+                assert vm.stderr == UNINITIALIZED, (name, vm.stderr)
             else:
                 assert not vm.stderr, (name, vm.stderr)
         run(name + "-build", [str(binary), "build", str(source), "-o", str(executable)], 0)
@@ -62,8 +66,7 @@ def main() -> None:
             native = run(f"{name}-native-{repeat}", [str(executable)], expected_exit)
             assert native.stdout == expected, (name, native.stdout, expected)
             if negative:
-                assert b"XR_RUN_6002: value operation rejected" in native.stderr, (name, native.stderr)
-                assert native.stderr == vm.stderr, (name, vm.stderr, native.stderr)
+                assert native.stderr == UNINITIALIZED, (name, native.stderr)
             else:
                 assert not native.stderr, (name, native.stderr)
 

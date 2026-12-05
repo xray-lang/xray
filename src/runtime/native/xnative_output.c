@@ -98,6 +98,8 @@ XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLo
     if (!sink) return false;
     XrtSourceMap map = {source, source ? 1u : 0u};
     bool prefix = status == XR_XIR_VALUE_CANCELLED ? xr_value_format_text(*sink, "[Uncaught Cancellation] at ") :
+        status == XR_XIR_VALUE_UNSUPPORTED ?
+            xr_value_format_text(*sink, "XR_RUN_6021: this execution has no receiving binding at ") :
         xr_value_format_text(*sink, "XR_RUN_6002: value operation rejected (status ") &&
         diagnostic_number(*sink, (uint32_t)status) && xr_value_format_text(*sink, ") at ");
     XrtSourceMap close_map = {close, close ? 1u : 0u};

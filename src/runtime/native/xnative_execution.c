@@ -283,6 +283,9 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
         switch (failure->detail.value.status) {
         case XR_XIR_VALUE_CANCELLED:
             return XRT_STATUS_CANCEL;
+        /* The runtime reports UNSUPPORTED only when the embedding host
+         * installed no receiving binding the operation needs. */
+        case XR_XIR_VALUE_UNSUPPORTED:
         case XR_XIR_VALUE_OOM:
         case XR_XIR_VALUE_LIMIT:
         case XR_XIR_VALUE_REFCOUNT_LIMIT:
@@ -1471,7 +1474,8 @@ XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32
 XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id) {
     XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && (code == 420 || code == 421 || code == 422 || code == 431 ||
-        code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK) && source_id <= binding->map.count,
+        code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK ||
+        code == XR_ERR_MOD_UNINITIALIZED) && source_id <= binding->map.count,
         "Typed panic requires an active execution, admitted code and source id");
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic=(XrtArithmeticPanic){code, source_id}});
