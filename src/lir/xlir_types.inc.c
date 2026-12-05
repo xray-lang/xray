@@ -953,7 +953,10 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
         if (data.layout.managed) return true;
         if (data.shape.element >= XR_LIR_TYPE_COUNT) {
             const XrLirTypeData *element = &m->types[data.shape.element - XR_LIR_TYPE_COUNT];
-            if (element->shape.kind == XR_LIR_TYPE_SUM && (element->record.flags & LIR_SUM_PAYLOADLESS_ENUM)) return true;
+            /* The same payloadless enum also uses a named error sum when
+             * it appears in a checked error bound. Both layouts are inline. */
+            if (element->shape.kind == XR_LIR_TYPE_SUM && element->record.name && !element->fields)
+                return true;
         }
         type = data.shape.element;
     }
