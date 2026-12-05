@@ -122,6 +122,6 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *frame, siz
     if (!array || !xrt_map_json_value_matches((const XrtManagedHeader *)map,array->element) || !map_shape(map))
         return XRT_MANAGED_ARGUMENT;
     MapJsonValues values = {.map=map,.element=array->element};
-    const XrtInlineArrayProjection input = {array->ops,array->element,map->length,map_json_next_value,&values};
-    return xrt_array_backing_inline_project(frame,slot,&input);
+    const XrtJsonArrayProjection input = {array->ops,array->element,map->length,map_json_next_value,&values};
+    return xrt_array_backing_json_project(frame,slot,&input);
 }

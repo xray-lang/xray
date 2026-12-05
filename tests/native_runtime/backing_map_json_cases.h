@@ -35,6 +35,20 @@ static void corrupt_json_box_input(void *context, void *memory, bool allocating)
     }
 }
 
+typedef struct JsonProjectionFailure {
+    XrtManagedRoot *root;
+    const MapJsonScalar *first;
+    unsigned calls;
+} JsonProjectionFailure;
+
+static XrtManagedStatus fail_json_projection(void *context, const void **row) {
+    JsonProjectionFailure *failure = context;
+    BAD(xrt_managed_root_drain(failure->root));
+    if (++failure->calls != 1) return XRT_MANAGED_OOM;
+    *row = failure->first;
+    return XRT_MANAGED_OK;
+}
+
 static void json_map_literals_and_lifetimes(void) {
     Fixture source, destination;
     fixture_init(&source, SIZE_MAX);
@@ -209,6 +223,11 @@ static void json_map_literals_and_lifetimes(void) {
     BAD(xrt_map_json_values_held(destination.frame,4,first,&wrong_array));
     BAD(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,(const XrtMapBacking *)integer_box,true));
     XrtBillingStats before_snapshot = xrt_billing_owner_stats(destination.billing);
+    JsonProjectionFailure failure = {destination.root,&integer,0};
+    const XrtJsonArrayProjection failing = {projected.ops,plan,2,fail_json_projection,&failure};
+    CHECK(xrt_array_backing_json_project(destination.frame,4,&failing) == XRT_MANAGED_OOM);
+    CHECK(failure.calls == 2);
+    same_bill(destination.billing,before_snapshot);
     xrt_billing_owner_fail_after(destination.billing,0);
     CHECK(xrt_map_json_values_held(destination.frame,4,first,&projected) == XRT_MANAGED_OOM);
     same_bill(destination.billing,before_snapshot);
