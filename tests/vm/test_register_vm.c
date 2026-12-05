@@ -14,6 +14,7 @@
 
 #include "register_vm_programs.h"
 #include "vm/register/xrbc_internal.h"
+#include "shared/xerror_codes.h"
 #include "vm/register/xrbc_lir.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_verify.h"

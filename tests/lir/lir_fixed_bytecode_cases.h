@@ -172,11 +172,11 @@ static void fixed_bytecode_state(void) {
             uint64_t bits = 0;
             if (mode != 2) CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == (mode == 1 ? 74 : 128));
             else {
-                XrXirValueStatus failure = XR_XIR_VALUE_OK;
-                uint32_t source = 0;
+                XrtArithmeticPanic panic = {0};
                 const XrtLocationOwner *locations = NULL;
-                CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_BAD_ARGUMENT);
-                const XrtSourceLocation *point = xrt_locations_get(locations, source);
+                CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations) &&
+                    panic.code == XR_ERR_MOD_UNINITIALIZED);
+                const XrtSourceLocation *point = xrt_locations_get(locations, panic.source_id);
                 CHECK(point && point->line == 45 && point->column == 6 && point->path_length == 14 &&
                     !memcmp(point->path, "fixed-state.xr", 14));
             }

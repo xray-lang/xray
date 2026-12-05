@@ -274,9 +274,10 @@ def run_case(args, name, answer, work, run):
             return {'stdout': result.stdout.decode(), 'exit': result.returncode,
                     'stderr': result.stderr.decode(),
                     'sourceSHA256': hashlib.sha256(generated.read_bytes()).hexdigest()}
+        # A typed panic names its code; it carries no source position.
         position = (b'unknown source' if name.startswith('slice-state-unready-') else
                     b'array-c.xr:3:1' if name.startswith('repeat-negative') else
-                    b'array-c.xr:37:9' if name.endswith('read') else b'array-c.xr:41:7')
+                    b'[Uncaught Panic] E0505: module value read before its initializer ran\n')
         assert not result.stdout and position in result.stderr, (name, result.stdout, result.stderr)
         if name.startswith('slice-state-unready-'):
             assert result.stderr.startswith(b'XR_RUN_6002:'), (name, result.stderr)

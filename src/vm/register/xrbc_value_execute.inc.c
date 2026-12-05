@@ -1256,6 +1256,9 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
         if (!operand->state_ref || !home || !home->type || home->type>activation->image->type_count ||
             operand->state_ref->kind!=activation->image->types[home->type-1].kind ||
             operand->state_ref->type!=home->type) return XRT_MANAGED_ARGUMENT;
+        /* Both backends check readiness before any read or write, so an
+         * initializer reaching a later value reports the same panic. */
+        xr_rbc_state_ready(operand->state_ref, source);
     }
     uint32_t inline_value_id=access.operation==XR_RBC_VALUE_STATE_READ ? access.result : access.other;
     if (rbc_value_function(module,activation->code,inline_value_id,false))
@@ -1271,7 +1274,6 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
             const XrtModuleAccess *slot = &stack->module_accesses[(size_t)(home->module_array_slot - 1) * 2 + 1];
             XrRbcRegister *borrow = rbc_value_register(stack, activation, access.result);
             if (!borrow || operand->state_ref != slot) return XRT_MANAGED_ARGUMENT;
-            xr_rbc_state_ready(slot, source);
             memcpy(&borrow->array, slot->payload, sizeof(borrow->array));
             return XRT_MANAGED_OK;
         }

@@ -63,11 +63,10 @@ static void test_raw_state_deferred_publication(void) {
         function.code_count = function.source_id_count = 3;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
         outcome = xr_rbc_execution_run(execution);
-        XrXirValueStatus status = XR_XIR_VALUE_OK;
-        uint32_t source = 0;
+        XrtArithmeticPanic panic = {0};
         const XrtLocationOwner *borrowed = NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome, &status, &source, &borrowed));
-        CHECK(status == XR_XIR_VALUE_BAD_ARGUMENT && source == 2 && borrowed == locations);
+        CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &panic, &borrowed));
+        CHECK(panic.code == XR_ERR_MOD_UNINITIALIZED && panic.source_id == 2 && borrowed == locations);
         xr_rbc_outcome_free(&outcome); xr_rbc_execution_free(&execution);
     }
     xrt_locations_release(locations);

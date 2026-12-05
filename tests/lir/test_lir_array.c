@@ -8,6 +8,7 @@
  */
 #include "lir/xlir_internal.h"
 #include "vm/register/xrbc_code_owner.h"
+#include "shared/xerror_codes.h"
 #include "lir/xlir_inline.h"
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_sccp.h"
@@ -1068,10 +1069,11 @@ static void array_vm_fixture(const char *name,int64_t expected) {
         const XrtSourceLocation *point=xrt_locations_get(locations,source);
         CHECK(failure==XR_XIR_VALUE_BAD_ARGUMENT && point && point->line==3 && point->column==1);
     } else if(!strncmp(name,"state-uninitialized",19)) {
-        XrXirValueStatus failure=XR_XIR_VALUE_OK;uint32_t source=0;const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations));
-        const XrtSourceLocation *point=xrt_locations_get(locations,source);
-        CHECK(failure==XR_XIR_VALUE_BAD_ARGUMENT && point && point->line==(!strcmp(name,"state-uninitialized-read")?37u:41u));
+        XrtArithmeticPanic panic={0};const XrtLocationOwner *locations=NULL;
+        CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations));
+        const XrtSourceLocation *point=xrt_locations_get(locations,panic.source_id);
+        CHECK(panic.code==XR_ERR_MOD_UNINITIALIZED && point &&
+            point->line==(!strcmp(name,"state-uninitialized-read")?37u:41u));
     } else if(!strncmp(name,"return-",7)) {
         ArrayVmResult result={.string=strstr(name,"string")!=NULL,
             .element=strstr(name,"u64")?XR_LIR_U64:strstr(name,"u8")?XR_LIR_U8:XR_LIR_I64};

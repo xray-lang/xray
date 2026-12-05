@@ -174,6 +174,9 @@ def main() -> None:
             panic_location = b""
         elif name.startswith("panic_nullable_"):
             diagnostic = b"[Uncaught Panic] E0413:"
+        elif "unpublished" in name:
+            diagnostic = b"[Uncaught Panic] E0505: module value read before its initializer ran\n"
+            panic_location = b""
         else:
             diagnostic = b"XR_RUN_6002: value operation rejected"
         status, _, _ = run(name + "-check", [binary, "check", source], 0)
