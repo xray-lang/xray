@@ -1,0 +1,29 @@
+import {jsonObjectFieldTokens} from "./json/object-field-decoding"
+import {jsonUnquote} from "./json/string-decoding"
+
+var fields: Array<string> = ["stale"]
+const document = " {\"user\": {\"name\": \"Alice\", \"age\": 30}, \"scores\": [90, 85]} \n"
+const matched = jsonObjectFieldTokens(document, ["scores", "user"], JSON.UnknownFields.Reject, ref fields)
+print(matched == null)
+print(fields[0])
+print(fields[1])
+
+const inner = jsonObjectFieldTokens(fields[1], ["age", "name"], JSON.UnknownFields.Reject, ref fields)
+print(inner == null)
+print(fields[0])
+print(jsonUnquote(fields[1])!)
+
+const escaped = "{\"\\uD83D\\uDE00\":\"界\",\"ignored\":[{\"x\":null}, [], {}],\"flag\":false}"
+const ignored = jsonObjectFieldTokens(escaped, ["flag", "😀"], JSON.UnknownFields.Ignore, ref fields)
+print(ignored == null)
+print(fields[0])
+print(jsonUnquote(fields[1])!)
+
+var value = "null"
+for (var i = 0; i < 192; i++) { value = "[" + value + "]" }
+const deep = jsonObjectFieldTokens("{\"x\":" + value + ",\"y\":{}}", ["x", "y"], JSON.UnknownFields.Reject, ref fields)
+print(deep == null && fields[0] == value && fields[1] == "{}")
+
+const empty: Array<string> = []
+const noFields = jsonObjectFieldTokens("{}", empty, JSON.UnknownFields.Reject, ref fields)
+print(noFields == null && len(fields) == 0)

@@ -84,32 +84,42 @@ export fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
     if(first==123){return (start+1,(parent << 4) | 5)}
     return (jsonScalarEnd(bytes,start),parent)
 }
-// Container states use an explicit stack so input depth does not consume calls.
-export fn jsonValid(text:string)->bool {
-    const bytes=text.copyBytes()
-    var stack:Array<i64>=[0]
-    var depth:i64=1
-    var i:i64=0
-    while(depth>0) {
-        i=jsonWhitespaceEnd(bytes,i)
-        const top=depth-1
-        const state=stack[top]
-        const step=jsonFrameStep(bytes,i,state)
-        if(step.0<0){return false}
-        i=step.0
-        if(step.1<0){
-            if(step.1 == -2){return true}
-            depth=depth-1;continue
+// Scan one value, leaving its enclosing delimiters to the caller. Reuse the
+// stack across fields. Input depth determines stack storage, not call depth.
+export fn jsonValueEnd(bytes: Array<u8>, start: i64, frames: ref Array<i64>) -> i64 {
+    const initial = jsonFrameStep(bytes, start, 0)
+    if (initial.0 < 0 || initial.1 < 16) { return initial.0 }
+
+    var depth = 1
+    var end = initial.0
+    if (len(frames) == 0) { frames.push(initial.1 & 15) }
+    else { frames[0] = initial.1 & 15 }
+    while (depth > 0) {
+        const top = depth - 1
+        const step = jsonFrameStep(bytes, jsonWhitespaceEnd(bytes, end), frames[top])
+        if (step.0 < 0) { return -1 }
+        end = step.0
+        const command = step.1
+        if (command < 0) {
+            depth--
+        } else if (command >= 16) {
+            frames[top] = command >> 4
+            const child = command & 15
+            if (depth == len(frames)) { frames.push(child) }
+            else { frames[depth] = child }
+            depth++
+        } else {
+            frames[top] = command
         }
-        if(step.1>=16) {
-            stack[top]=step.1 >> 4
-            const next=step.1 & 15
-            if(depth==len(stack)){stack.push(next)}else{stack[depth]=next}
-            depth=depth+1;continue
-        }
-        stack[top]=step.1
     }
-    return false
+    return end
+}
+
+export fn jsonValid(text: string) -> bool {
+    const bytes = text.copyBytes()
+    var frames: Array<i64> = []
+    const end = jsonValueEnd(bytes, jsonWhitespaceEnd(bytes, 0), ref frames)
+    return end >= 0 && jsonWhitespaceEnd(bytes, end) == len(bytes)
 }
 
 // Only an accepted member name transitions to the colon state.

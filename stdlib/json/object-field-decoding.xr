@@ -1,0 +1,71 @@
+import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
+import {jsonUnquote} from "./string-decoding"
+
+fn jsonTokenText(bytes: Array<u8>, start: i64, end: i64) -> string? {
+    return try? string.fromUtf8(bytes[start:end])
+}
+
+// Collect full field tokens in schema order. Only publish the result once the
+// complete object and its fields have been checked.
+export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
+                               output: ref Array<string>) -> JSON.ParseError? {
+    const bytes = text.copyBytes()
+    const size = len(bytes)
+    var pos = jsonWhitespaceEnd(bytes, 0)
+    if (pos == size || bytes[pos] != 123) {
+        if (jsonValid(text)) { return JSON.ParseError.TypeMismatch }
+        return JSON.ParseError.InvalidSyntax
+    }
+
+    var slots = Map<string, i64>()
+    var values = Array<string>.withCapacity(len(keys))
+    for (var i = 0; i < len(keys); i++) {
+        const key = keys[i]
+        if (slots.containsKey(key)) { return JSON.ParseError.DuplicateField }
+        slots.set(key, i)
+        // Even an empty JSON string occupies two bytes.
+        values.push("")
+    }
+
+    var frames: Array<i64> = []
+    var error: JSON.ParseError? = null
+    pos = jsonWhitespaceEnd(bytes, pos + 1)
+    var count = 0
+    while (pos < size && bytes[pos] != 125) {
+        if (bytes[pos] != 34) { return JSON.ParseError.InvalidSyntax }
+        const keyEnd = jsonScalarEnd(bytes, pos)
+        if (keyEnd < 0) { return JSON.ParseError.InvalidSyntax }
+        const keyToken = jsonTokenText(bytes, pos, keyEnd)
+        if (keyToken == null) { return JSON.ParseError.InvalidSyntax }
+        const key = jsonUnquote(keyToken!)!
+        pos = jsonWhitespaceEnd(bytes, keyEnd)
+        if (pos == size || bytes[pos] != 58) { return JSON.ParseError.InvalidSyntax }
+        pos = jsonWhitespaceEnd(bytes, pos + 1)
+
+        const end = jsonValueEnd(bytes, pos, ref frames)
+        if (end < 0) { return JSON.ParseError.InvalidSyntax }
+        const slot = slots.get(key)
+        if (slot == null) {
+            slots.set(key, -1)
+            if (error == null && unknown == JSON.UnknownFields.Reject) { error = JSON.ParseError.UnknownField }
+        } else if (slot! < 0 || values[slot!] != "") {
+            if (error == null) { error = JSON.ParseError.DuplicateField }
+        } else {
+            const value = jsonTokenText(bytes, pos, end)
+            if (value == null) { return JSON.ParseError.InvalidSyntax }
+            values[slot!] = value!
+            count++
+        }
+
+        pos = jsonWhitespaceEnd(bytes, end)
+        if (pos < size && bytes[pos] == 125) { break }
+        if (pos == size || bytes[pos] != 44) { return JSON.ParseError.InvalidSyntax }
+        pos = jsonWhitespaceEnd(bytes, pos + 1)
+        if (pos == size || bytes[pos] != 34) { return JSON.ParseError.InvalidSyntax }
+    }
+    if (pos == size || jsonWhitespaceEnd(bytes, pos + 1) != size) { return JSON.ParseError.InvalidSyntax }
+    if (error != null) { return error }
+    if (count != len(keys)) { return JSON.ParseError.MissingField }
+    output = values
+    return null
+}
