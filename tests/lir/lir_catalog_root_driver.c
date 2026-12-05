@@ -124,7 +124,6 @@ static const CatalogPath cold_encode_paths[] = {
     {"json", "json/types.xr"},
     {"json", "json/float-encoding.xr"},
     {"json", "json/string-encoding.xr"},
-    {"math", "math/math.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
 };
 

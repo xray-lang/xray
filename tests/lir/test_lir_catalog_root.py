@@ -492,7 +492,7 @@ def run_cold_json_record_parse(args, work):
 def run_cold_json_encoding(args, work):
     case = work / "cold-json-encoding"
     root = case / "stdlib"
-    owners = ("json", "math", "prelude")
+    owners = ("json", "prelude")
     for name in owners:
         shutil.copytree(args.source_root / "stdlib" / name, root / name)
 
