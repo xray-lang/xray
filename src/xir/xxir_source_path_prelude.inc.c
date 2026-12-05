@@ -171,7 +171,7 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
         const MemberAccessNode *member = &node->as.member_access;
         if (member->object && member->object->type == AST_VARIABLE &&
             source_text_same(scan->ctx, node, member->object->as.variable.name, "JSON")) {
-            if (source_json_enum_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
+            if (source_json_nominal_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;
             if (source_text_same(scan->ctx, node, member->name, "parse")) scan->json_owners |= SOURCE_JSON_PARSE | SOURCE_JSON_TYPES;
             if (source_json_inspector(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_INSPECTION;
