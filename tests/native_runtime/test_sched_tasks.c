@@ -823,9 +823,11 @@ static void cancel_report(void *unused) {
 
 /* Independent computations with nothing waiting: the steps are counted.
  * The entry waits for both, and when the first ends it wants a processor
- * back while the second still computes; an idle runner hands it one, and
- * only a host slow enough to delay that hand-off past the long-step
- * threshold sees one overflow processor. */
+ * back while the second still computes; an idle runner hands it one. A
+ * loaded host can delay that hand-off, or the entry's own wait before the
+ * second computation starts, past the long-step threshold, and each such
+ * delay lends one overflow processor. No more than one per base processor
+ * ever circulates. */
 static void long_steps_alone(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
@@ -841,7 +843,7 @@ static void long_steps_alone(void *unused) {
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(stats.steps >= 1 && stats.overflow_peak <= 1u);
+    CHECK(stats.steps >= 1 && stats.overflow_peak <= 2u);
 }
 
 typedef struct FrameRootFailureProbe {
