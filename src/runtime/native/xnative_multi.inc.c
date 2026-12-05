@@ -82,6 +82,10 @@ typedef struct XrtMultiQueue {
 
 typedef struct XrtMultiProc {
     XrtMultiQueue queue;
+    /* Keeps the holder's fields below off the ring's last line, which
+     * thieves read, and, at the end, off the next processor's head, which
+     * thieves write. */
+    uint8_t queue_end[XRT_LINE_BYTES];
     struct XrtMultiProc *next_free;
     /* Suspensions counted while a thread held this processor; only the
      * holder writes it. */
@@ -90,6 +94,7 @@ typedef struct XrtMultiProc {
      * returns them, anyone may read the count. */
     XrtTask *records;
     _Atomic(uint32_t) record_count;
+    uint8_t proc_end[XRT_LINE_BYTES];
 } XrtMultiProc;
 
 typedef struct XrtMultiWorker {
