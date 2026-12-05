@@ -15,8 +15,8 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     if (!construct && type == XR_XIR_JSON_VALUE) {
         if (!tag) {
             XrXirJsonArm arm = xr_xir_json_inject_arm(types, op->type);
-            if (op->args[1] || (arm != XR_XIR_JSON_ARRAY_ARM && arm != XR_XIR_JSON_OBJECT_ARM) ||
-                op->immediate != arm) return XR_XIR_BAD_TYPE;
+            if (op->args[1] || arm == XR_XIR_JSON_ARM_COUNT || op->immediate != arm)
+                return XR_XIR_BAD_TYPE;
         }
         XrXirStatus status = local_operand(types, function, op, op->args[0], 0);
         return status == XR_XIR_OK ? value_use(function, graph, instruction, op->args[0], type) : status;
