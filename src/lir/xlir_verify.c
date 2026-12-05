@@ -1851,8 +1851,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                             leaving->cleanup && block->cleanup && leaving->cleanup->frontier == block->cleanup->frontier) {
                             const XrLirInstructionView *last = &leaving->instructions[leaving->instruction_count - 1].view;
                             bool retiring = last->op == XR_LIR_BR;
-                            for (uint32_t n = 0; retiring && n + 1 < leaving->instruction_count; ++n) {
-                                XrLirOp op = leaving->instructions[n].view.op;
+                            for (uint32_t at = 0; retiring && at + 1 < leaving->instruction_count; ++at) {
+                                XrLirOp op = leaving->instructions[at].view.op;
                                 retiring = op == XR_LIR_VALUE_DROP || op == XR_LIR_STRING_DROP || op == XR_LIR_ARRAY_DROP ||
                                     op == XR_LIR_MAP_DROP || op == XR_LIR_SET_DROP;
                             }

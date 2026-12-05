@@ -614,9 +614,9 @@ XR_RBC_CASE(TASK_AWAIT_RAISE) {
 }
 /* A borrowed parameter's handle stays with the caller's owner. */
 XR_RBC_CASE(TASK_AWAIT_RAISE_BORROWED) {
-    XrtTaskResult result = stack->guarded_dependency;
+    XrtTaskResult guarded = stack->guarded_dependency;
     stack->guarded_dependency = (XrtTaskResult){0};
-    xrt_native_task_await_raise_borrowed(result, XR_RBC_SOURCE());
+    xrt_native_task_await_raise_borrowed(guarded, XR_RBC_SOURCE());
 }
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
