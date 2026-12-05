@@ -244,8 +244,8 @@
         "feature": "Task339 M2",
         "stage": "crypto-suite",
         "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:44:9: INVOKE is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: INVOKE is not supported by LIR lowering yet"
+        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
+        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
@@ -773,8 +773,8 @@
         "feature": "Task339 M2",
         "stage": "crypto-suite",
         "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:44:9: INVOKE is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: INVOKE is not supported by LIR lowering yet"
+        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
+        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
