@@ -19,14 +19,14 @@ class Vault {
     private secret: string
     init(secret: string) { this.secret = secret }
 }
-fn divide(left: f64, right: f64) -> f64 { return left / right }
+fn infinity() -> f64 { return f64.tryParse("1e400")! }
 fn showRecord() {
     print(try! JSON.stringify<Address>(Address{city: City{name: "北京", code: 7}}))
     const value = JSON.value(City{name: "杭州", code: 8})
     print(JSON.kindOf(value))
 }
 fn showPublicFields() {
-    print(try! JSON.stringify(Account("雪", divide(1.0, 0.0))))
+    print(try! JSON.stringify(Account("雪", infinity())))
     print(try! JSON.stringify(Vault("omitted")))
 }
 struct Reading { measurement: f64 }
@@ -34,7 +34,7 @@ fn encodeReading(number: f64) throws(JSON.EncodeError) -> string {
     return try JSON.stringify(Reading{measurement: number})
 }
 fn showEncodeError() {
-    try { encodeReading(divide(-1.0, 0.0)) }
+    try { encodeReading(-infinity()) }
     catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
 }
 showRecord()
