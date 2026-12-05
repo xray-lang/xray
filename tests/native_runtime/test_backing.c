@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_array_ops.h"
 #include "os/os_random.h"
 #include "runtime/native/xnative_map_backing.h"
+#include "runtime/native/xnative_value_image.h"
 #include "base/xhash.h"
 #include "base/xmalloc.h"
 #include <limits.h>
@@ -1158,6 +1159,7 @@ static void map_retirement_and_lifetimes(void) {
 #include "backing_place_cases.h"
 #include "backing_map_literal_cases.h"
 #include "backing_array_inline_cases.h"
+#include "backing_map_json_cases.h"
 #include "backing_set_cases.h"
 static void string_map_lifetimes(void) {
     Fixture fixture;
@@ -1322,6 +1324,7 @@ static void string_map_callback_lifetimes(void) {
 }
 
 int main(void) {
+    json_map_literals_and_lifetimes();
     string_map_lifetimes();
     string_map_callback_lifetimes();
     setup_failures();

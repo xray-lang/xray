@@ -628,6 +628,11 @@ add_test(NAME test_lir_cli_task_await
 # parallel lane shared the processors. It claims two.
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
+if(ENABLE_ASAN AND ENABLE_UBSAN)
+    # Clang's instrumented build of host_queries_parallel can reach the
+    # per-command deadline when other native fixture compilers are active.
+    set_tests_properties(test_lir_cli_task_await PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}

@@ -90,7 +90,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
 static bool pointer_kind(XrtValueKind kind) {
     return xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
         kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
     switch (kind) {
@@ -143,7 +143,7 @@ static bool optional_i64(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element->view.kind == XRT_VALUE_I64;
 }
 static bool class_only_field(const XrtValuePlanSpec *spec) {
-    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec);
+    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
@@ -164,7 +164,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
 static bool record_field(const XrtValuePlan *plan, bool named) {
     if (plan->class_payload_only || plan->view.dynamic_owners) return false;
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 ||
+    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || plan->view.json_scalar ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
@@ -411,7 +411,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->kind != XRT_VALUE_SUM && (spec->sum.variants || spec->sum.variant_count ||
             spec->sum.tag_offset || spec->sum.tag_size || spec->sum.payload_offset)) ||
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
-            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT && spec->element) ||
+            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
+            spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->element) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||
         (spec->kind != XRT_VALUE_FIXED_INT && spec->count)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i) {
@@ -422,8 +423,9 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
             (i && offset < spec->owned_offsets[i - 1])) return false;
     }
     if (spec->kind == XRT_VALUE_ARRAY_INLINE && (!spec->element || spec->element->class_payload_only ||
-        !spec->element->view.size ||
-        !xrt_value_inline_array_element_supported(spec->element->view.kind, spec->element->view.class_storage))) return false;
+        !spec->element->view.size || !xrt_value_plan_inline_array_element(&spec->element->view))) return false;
+    if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+        (!spec->element || !spec->element->view.json_scalar)) return false;
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
         return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));
@@ -736,6 +738,16 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
     return tag < member->sum.variant_count;
 }
 
+/* Only a sealed, owner-free JSON scalar plan reaches this boundary. */
+static bool class_sum_value_valid(const XrtValuePlanSpec *type, const unsigned char *bytes) {
+    if (type->json_scalar) {
+        uint8_t tag = bytes[type->sum.tag_offset];
+        return tag < type->sum.variant_count &&
+            (tag != XR_XIR_JSON_BOOL_ARM || bytes[type->sum.payload_offset] <= 1);
+    }
+    return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
+}
+
 static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *row, uint32_t storage, const XrtValuePlan *expected) {
     const XrtRuntimeTypeSpec *physical = NULL;
@@ -757,7 +769,7 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
         }
         if (!member->owned_count) {
             if (optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
-            if (xrt_value_spec_payloadless_sum(member) && !xrt_payloadless_sum_tag_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
+            if (!class_sum_value_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
             continue;
         }
         bool matched = pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0)) :
@@ -821,7 +833,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     if ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(&slot->type->view))
         return XRT_MANAGED_ARGUMENT;
     const void *payload = (const unsigned char *)owner + class_payload_offset(row) + slot->offset;
-    if (xrt_value_spec_payloadless_sum(&slot->type->view) && !xrt_payloadless_sum_tag_valid(&slot->type->view, payload))
+    if (!class_sum_value_valid(&slot->type->view, payload))
         return XRT_MANAGED_ARGUMENT;
     *empty_type = slot->type;
     *empty_payload = payload;
@@ -837,7 +849,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_scalar(type) ||
         !bytes || size != type->size || (type->kind == XRT_VALUE_BOOL && *(const uint8_t *)bytes > 1))
         return XRT_MANAGED_ARGUMENT;
-    if (xrt_value_spec_payloadless_sum(type) && !xrt_payloadless_sum_tag_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
+    if (!class_sum_value_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
     /* These values have no owners and the class is executor-confined. */
     unsigned char *destination = (unsigned char *)owner + class_payload_offset(row) + slot->offset;
     if (optional_i64(type)) {

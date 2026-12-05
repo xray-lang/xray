@@ -7,13 +7,14 @@
  * xray_native_map.h - Fixed String-key Map storage with typed row owners
  *
  * KEY CONCEPT:
- *   Each row owns its key. String-valued maps also own the value. Empty rows
+ *   Each row owns its key. Managed values also occupy an owner slot. Empty rows
  *   have null owners. Bucket, order and rank indexes are scalars.
  */
 #ifndef XRAY_NATIVE_MAP_H
 #define XRAY_NATIVE_MAP_H
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
+#include "xray_native_value_image.h"
 #include <string.h>
 
 typedef enum XrtMapUpdateKind {
@@ -54,11 +55,18 @@ typedef struct XrtMapStringLiteralInput {
     XrtMapLiteralSource source;
     XrtStringBacking *value;
 } XrtMapStringLiteralInput;
+/* The emitting backend snapshots each complete scalar Sum before calling
+ * the allocator. Inputs and their opaque key/spread borrows stay live and
+ * unchanged until the synchronous construction returns. */
+typedef struct XrtMapJsonValueInput {
+    XrtMapLiteralSource source;
+    uint64_t value[2];
+} XrtMapJsonValueInput;
 typedef struct XrtMapLiteralDuplicate { size_t first, second; } XrtMapLiteralDuplicate;
 #ifndef __cplusplus
 struct XrtMapBackingRow {
     XrtStringBacking *key;
-    union { int64_t value; XrtStringBacking *string_value; };
+    union { int64_t value; XrtStringBacking *string_value; XrtManagedHeader *value_owner; };
     uint64_t hash;
     size_t entry_order, bucket, order, rank;
 };
@@ -77,7 +85,7 @@ struct XrtMapBacking {
 _Static_assert(offsetof(XrtMapBacking, length) == 16 && offsetof(XrtMapBacking, capacity) == 24 &&
     offsetof(XrtMapBacking, order_count) == 32 && offsetof(XrtMapBacking, rows) == 40 &&
     sizeof(XrtMapBacking) == 40 && sizeof(XrtMapBackingRow) == 56 && offsetof(XrtMapBackingRow, key) == 0 &&
-    offsetof(XrtMapBackingRow, string_value) == 8,
+    offsetof(XrtMapBackingRow, string_value) == 8 && offsetof(XrtMapBackingRow, value_owner) == 8,
     "Map has a fixed prefix and fixed offsets for each potential row owner");
 #endif
 #ifdef __cplusplus
@@ -95,6 +103,10 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *, size_t slot,
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *, size_t slot,
     const XrtMapLiteral *, const XrtMapStringLiteralInput *, uint32_t source_id);
+XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapJsonValueInput *, uint32_t source_id);
+XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
 typedef struct XrtNativeMapStringGet {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

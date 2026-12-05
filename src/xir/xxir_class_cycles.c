@@ -37,8 +37,9 @@ typedef struct ClassCycleWalk {
 } ClassCycleWalk;
 
 static bool class_cycle_leaf(XrXirType type) {
+    /* The JSON domain has no class handles, even through its containers. */
     return type == XR_XIR_UNIT || type == XR_XIR_NEVER || type == XR_XIR_BOOL ||
-        type == XR_XIR_RUNE || type == XR_XIR_STRING || xr_xir_type_is_number(type);
+        type == XR_XIR_RUNE || type == XR_XIR_STRING || type == XR_XIR_JSON_VALUE || xr_xir_type_is_number(type);
 }
 
 static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, bool *unknown) {
