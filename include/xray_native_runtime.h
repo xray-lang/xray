@@ -15,6 +15,7 @@
 #define XRAY_NATIVE_RUNTIME_H
 
 #include "xray_export.h"
+#include "xray_native_managed.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -35,6 +36,8 @@ typedef struct XrtSourceMap {
     size_t count;
 } XrtSourceMap;
 typedef struct XrtStringBacking XrtStringBacking;
+
+
 /* Arguments have already been evaluated, including the message on success.
  * Failure retains its own exact String before execution-owned values drain. */
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
@@ -195,6 +198,18 @@ XRT_NORETURN XRAY_API void xrt_try_assert_panic(const struct XrtValueImage *imag
 XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size);
 #undef XRT_NORETURN
+/* Status forms of the failures above. Each records its failure in the
+ * context, sets its status and returns it; none of them leaves the caller. */
+XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_bounds(XrtExec *exec, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_null_unwrap(XrtExec *exec, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_try_assert(XrtExec *exec, const struct XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_uncaught_error(XrtExec *exec, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size);
+/* OK when the condition holds; otherwise the assertion panic's status. */
+XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtStringBacking *message,
+    uint32_t source_id);
 
 #ifdef __cplusplus
 }

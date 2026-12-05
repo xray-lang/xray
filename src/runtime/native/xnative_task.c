@@ -397,7 +397,7 @@ XR_FUNC void xrt_sched_require_finished(XrtScheduler *s) {
     xrt_sched_unlock(s);
     if (waiting) xrt_sched_raise_deadlock(s, 0);
 }
-XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *s, uint32_t source) {
+XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *exec, XrtScheduler *s, uint32_t source) {
     XrtDeadlockReport *report = NULL;
     if (s && s->core) {
         xrt_sched_lock(s);
@@ -405,11 +405,16 @@ XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *s, uint32_t source)
         s->deadlock = NULL;
         xrt_sched_unlock(s);
     }
-    if (!report) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    if (!report) return xrt_fail_managed(exec, XRT_MANAGED_OOM, source);
     /* A wait outside any task step learns its place only from its caller. */
     if (report->listed && report->tasks[0].top_level && !report->tasks[0].at)
         report->tasks[0].at = xrt_execution_location(source);
-    xrt_deadlock_failure_take(&report);
+    return xrt_fail_deadlock_take(exec, &report);
+}
+XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *s, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_sched_fail_deadlock(exec, s, source);
+    xrt_exec_raise(exec);
 }
 /* Adds one to a count that the caller's own reference keeps above zero. */
 static XrtManagedStatus count_retain(_Atomic(uint32_t) *count) {

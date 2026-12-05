@@ -104,10 +104,15 @@ XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id) {
         "value operations require an active execution and its source id");
     return value_binding.root;
 }
-XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source_id) {
+XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus status, uint32_t source_id) {
     XR_CHECK(status != XRT_MANAGED_OK, "managed failure preserves a real failing kernel result");
-    if (status == XRT_MANAGED_DEADLOCK) xrt_sched_raise_deadlock(xrt_execution_tasks(), source_id);
-    xrt_value_failure(xrt_managed_value_status(status), source_id);
+    if (status == XRT_MANAGED_DEADLOCK) return xrt_sched_fail_deadlock(exec, xrt_execution_tasks(), source_id);
+    return xrt_fail_value(exec, (XrtValueFailure){.status=xrt_managed_value_status(status),.source_id=source_id});
+}
+XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_fail_managed(exec, status, source_id);
+    xrt_exec_raise(exec);
 }
 
 static bool native_values_accepts_work(const XrtValueRoot *owner) {

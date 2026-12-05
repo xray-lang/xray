@@ -113,6 +113,16 @@ typedef struct XrtExecutionFailure {
         XrtDeadlockReport *deadlock;
     } detail;
 } XrtExecutionFailure;
+/* The language status a failure record carries: panics are catchable,
+ * cancellation unwinds, and physical, host and boundary failures are fatal. */
+XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
+/* Move a failure into the context's record and set its status. The context
+ * holds no pending failure. Cold, allocates nothing and never jumps. */
+XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
+XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
+/* Transitional: a caller that cannot yet return the status leaves to the
+ * landing pad of the context, which already holds the record. */
+XR_FUNC XR_NORET void xrt_exec_raise(XrtExec *);
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
@@ -144,6 +154,7 @@ XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *emp
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then leave the active execution. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */
+XR_FUNC XrtStatus xrt_fail_message_take(XrtExec *, XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
 
 typedef enum XrtExecutionStatus {
@@ -238,9 +249,11 @@ XR_FUNC XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *
     const XrtMapBacking *, const XrtStringBacking *);
 XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtHostNullableSlots *,
     const XrtManagedHeader *path, bool follow, uint32_t source_id);
+XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *, XrtTempFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned);
 
 // I/O helpers have already restored their OS state before this transfer.
+XR_FUNC XrtStatus xrt_fail_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
 /* A parallel host may serialize stdout records on this thread. The context
@@ -314,6 +327,7 @@ XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
 /* Ends the current execution with the report, which the failure owns. A
  * deadlock is fatal: no panic handler takes it. */
+XR_FUNC XrtStatus xrt_fail_deadlock_take(XrtExec *, XrtDeadlockReport **owned);
 XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned);
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);

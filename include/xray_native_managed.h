@@ -23,6 +23,28 @@
 extern "C" {
 #endif
 
+/* A fallible operation reports failure by writing the failure record of the
+ * execution context it was given, setting the context's status and returning
+ * the empty value of its result type. The caller tests the status after each
+ * fallible call. The status is one byte so its width never depends on how a
+ * compiler sizes an enum. */
+typedef uint8_t XrtStatus;
+#define XRT_STATUS_OK ((XrtStatus)0)
+/* A business error: E is in the caller's error slot. */
+#define XRT_STATUS_ERROR ((XrtStatus)1)
+/* A panic: its PanicInfo material is in the failure record. */
+#define XRT_STATUS_PANIC ((XrtStatus)2)
+/* Cancellation is unwinding: defer runs, catch panic does not take it. */
+#define XRT_STATUS_CANCEL ((XrtStatus)3)
+/* Physical, host or double fault: only owners are released, no Xray code runs. */
+#define XRT_STATUS_FATAL ((XrtStatus)4)
+/* The visible prefix of an execution context. Only the runtime writes it. */
+typedef struct XrtExec {
+    XrtStatus status;
+} XrtExec;
+/* The context of the activation running on this thread, NULL outside one. */
+XRAY_API XrtExec *xrt_exec_current(void);
+
 typedef struct XrtBillingOwner XrtBillingOwner;
 typedef struct XrtRuntimeTypePlan XrtRuntimeTypePlan;
 typedef struct XrtManagedOps XrtManagedOps;

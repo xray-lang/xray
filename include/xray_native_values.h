@@ -34,6 +34,9 @@ XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty
  * exclusive guard. Status must be a non-OK managed status, never a diagnostic
  * enum cast. Recovery aborts pending allocations before committed owners.
  * Allocator, lease and payload-cleanup callbacks must return normally instead. */
+/* Records a managed kernel failure in the context and returns its status:
+ * cancellation, a panic, or a fatal physical failure. */
+XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus, uint32_t source_id);
 #ifdef __cplusplus
 [[noreturn]] XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
 #else

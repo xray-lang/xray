@@ -327,6 +327,7 @@ XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *);
 XR_FUNC void xrt_sched_require_finished(XrtScheduler *);
 /* Ends the execution with the report the scheduler took when a wait of the
  * entry thread returned XRT_MANAGED_DEADLOCK; source names that wait. */
+XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *, XrtScheduler *, uint32_t source_id);
 XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *, uint32_t source_id);
 XR_FUNC void xrt_sched_dispose(XrtScheduler *);
 #endif
