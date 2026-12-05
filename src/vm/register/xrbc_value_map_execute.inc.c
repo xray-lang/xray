@@ -21,6 +21,13 @@ static XrtManagedStatus rbc_value_json_map_resolve(void *context, XrtBoundJsonMa
     XrtManagedStatus status = rbc_value_plan_set(call->module,call->stack);
     return status == XRT_MANAGED_OK ? rbc_value_json_map_binding(call->stack,call->type,binding) : status;
 }
+static XrtManagedStatus rbc_value_json_values_resolve(void *context, XrtBoundInlineArray *binding) {
+    const RbcJsonMapResolve *call = context;
+    XrtManagedStatus status = rbc_value_plan_set(call->module,call->stack);
+    if (status != XRT_MANAGED_OK) return status;
+    return call->stack->layout ? xrt_module_layout_inline_array(call->stack->layout,call->type,binding) :
+        xrt_value_image_inline_array(rbc_value_plan_owner(call->stack)->plans,call->type,binding);
+}
 
 static XrtManagedStatus rbc_value_json_map_create(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const XrtMapLiteral *literal, uint32_t source) {
@@ -255,7 +262,15 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         if (map->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
         result->bits=map->length; return XRT_MANAGED_OK;
     }
-    if (access.index==XR_LIR_MAP_OP_DISPLAY || xr_lir_map_snapshot_element(access.index)) {
+    if (access.index==XR_LIR_MAP_OP_VALUES &&
+        rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
+        const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+        RbcJsonMapResolve call = {module,stack,home->type};
+        const XrtMapValuesResolver resolver = {rbc_value_json_values_resolve,&call};
+        xrt_map_json_values_publish(activation->frame,home->temporary_first_owner,&map->managed,&resolver,source);
+        return rbc_value_publish_leaf(activation,access.result);
+    }
+    if (access.index==XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(access.index)) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtMapProjection projection=access.index==XR_LIR_MAP_OP_DISPLAY ? XRT_MAP_DISPLAY :
             access.index==XR_LIR_MAP_OP_KEYS ? XRT_MAP_KEYS : XRT_MAP_VALUES;

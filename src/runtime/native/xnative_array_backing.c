@@ -190,6 +190,36 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     return array_finish(frame, slot, array, count, status);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_project(XrtManagedFrame *frame, size_t slot,
+    const XrtInlineArrayProjection *projection) {
+    if (!projection || !projection->next || !projection->element) return XRT_MANAGED_ARGUMENT;
+    const XrtRuntimeTypeSpec *spec = NULL;
+    XrtManagedStatus status = xrt_managed_ops_producer_borrow(projection->ops,
+        array_element_retain, array_element_drop, &spec);
+    if (status != XRT_MANAGED_OK) return status;
+    if (spec->code.context != projection->element) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(spec->fixed_size,spec->stride,projection->count);
+    if (!bytes) return XRT_MANAGED_OVERFLOW;
+    XrtManagedHeader *payload = NULL;
+    status = array_prepare(frame,slot,projection->ops,bytes,projection->count,&payload);
+    if (status != XRT_MANAGED_OK) return status;
+    const void *row = NULL;
+    size_t copied = 0;
+    for (; copied < projection->count && status == XRT_MANAGED_OK; ++copied) {
+        row = NULL;
+        status = projection->next(projection->context,&row);
+        if (status == XRT_MANAGED_OK)
+            status = row ? xrt_value_copy_empty(projection->element,row,
+                (unsigned char *)payload + spec->fixed_size + copied * spec->stride) : XRT_MANAGED_ARGUMENT;
+    }
+    if (status == XRT_MANAGED_OK) {
+        row = NULL;
+        status = projection->next(projection->context,&row);
+        if (status == XRT_MANAGED_OK && row) status = XRT_MANAGED_ARGUMENT;
+    }
+    return array_finish(frame,slot,(XrtArrayBacking *)payload,projection->count,status);
+}
+
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     const XrtRuntimeTypeSpec *spec = NULL;
     if (!element || xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) != XRT_MANAGED_OK ||

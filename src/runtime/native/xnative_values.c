@@ -1397,7 +1397,8 @@ typedef enum CollectionProjection {
     COLLECTION_SET_DISPLAY,
 } CollectionProjection;
 static void native_collection_project(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *collection, CollectionProjection projection, uint32_t source_id) {
+    const XrtManagedHeader *collection, CollectionProjection projection,
+    const XrtMapValuesResolver *resolver, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
     XrtManagedSlotLocation guard = {0};
     XrtManagedStatus status = collection ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
@@ -1412,9 +1413,12 @@ static void native_collection_project(XrtManagedFrame *frame, size_t slot,
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source_id);
     }
     const XrtBackingTypes *types = NULL;
-    status = xrt_native_values_backings(owner, &types);
+    XrtBoundInlineArray array = {0};
+    status = resolver ? resolver->resolve(resolver->context,&array) : xrt_native_values_backings(owner,&types);
     xrt_managed_domain_leave(guard);
-    if (status == XRT_MANAGED_OK) {
+    if (status == XRT_MANAGED_OK && resolver) {
+        status = xrt_map_json_values_held(frame,slot,(const XrtMapBacking *)collection,&array);
+    } else if (status == XRT_MANAGED_OK) {
         switch (projection) {
         case COLLECTION_MAP_KEYS: case COLLECTION_MAP_VALUES:
             status = xrt_map_backing_snapshot_held(frame, slot, types,
@@ -1438,11 +1442,33 @@ XRAY_API void xrt_native_map_project(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *map, XrtMapProjection projection, uint32_t source_id) {
     if (projection != XRT_MAP_KEYS && projection != XRT_MAP_VALUES && projection != XRT_MAP_DISPLAY)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
-    native_collection_project(frame, slot, map, (CollectionProjection)projection, source_id);
+    native_collection_project(frame, slot, map, (CollectionProjection)projection, NULL, source_id);
+}
+XR_FUNCDEF void xrt_map_json_values_publish(XrtManagedFrame *frame, size_t slot, const XrtManagedHeader *map,
+    const XrtMapValuesResolver *resolver, uint32_t source) {
+    if (!resolver || !resolver->resolve) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    native_collection_project(frame,slot,map,COLLECTION_MAP_VALUES,resolver,source);
+}
+
+typedef struct NativeMapValuesResolve {
+    const XrtValueImage *image;
+    uint32_t type;
+} NativeMapValuesResolve;
+static XrtManagedStatus native_map_values_resolve(void *context, XrtBoundInlineArray *out) {
+    const NativeMapValuesResolve *call = context;
+    XrtValueRoot *owner = xrt_value_root_active();
+    if (!owner || !owner->managed || !call->image) return XRT_MANAGED_ARGUMENT;
+    return native_inline_array_lookup(owner->managed,call->image,call->type,out);
+}
+XRAY_API void xrt_native_map_json_values(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
+    uint32_t array_type, const XrtManagedHeader *map, uint32_t source) {
+    NativeMapValuesResolve call = {image,array_type};
+    const XrtMapValuesResolver resolver = {native_map_values_resolve,&call};
+    xrt_map_json_values_publish(frame,slot,map,&resolver,source);
 }
 XRAY_API void xrt_native_set_display(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *set, uint32_t source_id) {
-    native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, source_id);
+    native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, NULL, source_id);
 }
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *text) {
     return xrt_string_backing_hash(text);

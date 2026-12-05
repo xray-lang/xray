@@ -55,6 +55,8 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
     if (!element) return false;
     if (entry->operation == XR_LIR_MAP_OP_LEN)
         return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
+    if (xr_lir_map_is_snapshot(entry->operation))
+        return entry->parameter_count == 1 && entry->result == XR_LIR_ARRAY;
     if (entry->parameter_count != 2 || entry->parameters[1] != XR_LIR_STRING) return false;
     switch (entry->operation) {
     case XR_LIR_MAP_OP_CONTAINS: return entry->result == XR_LIR_I1;

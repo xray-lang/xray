@@ -117,6 +117,8 @@ XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
 XRAY_API void xrt_native_map_json_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtNativeMapJsonUpdate *, bool *removed, uint32_t source_id);
+XRAY_API void xrt_native_map_json_values(XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t array_type, const XrtManagedHeader *, uint32_t source_id);
 typedef struct XrtNativeMapStringGet {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

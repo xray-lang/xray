@@ -342,7 +342,7 @@ def main() -> None:
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
                      "public_inspection", "partial_global", "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
-                     "map_reads", "map_state_and_call", "map_state_edits"):
+                     "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"

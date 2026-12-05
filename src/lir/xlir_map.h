@@ -52,10 +52,8 @@ static inline bool xr_lir_map_reads_key(uint32_t operation) {
 static inline bool xr_lir_map_borrows_key(uint32_t operation) {
     return xr_lir_map_reads_key(operation) || operation == XR_LIR_MAP_OP_SET || operation == XR_LIR_MAP_OP_REMOVE;
 }
-static inline XrLirType xr_lir_map_snapshot_element(uint32_t operation) {
-    if (operation == XR_LIR_MAP_OP_KEYS) return XR_LIR_STRING;
-    if (operation == XR_LIR_MAP_OP_VALUES) return XR_LIR_I64;
-    return XR_LIR_TYPE_INVALID;
+static inline bool xr_lir_map_is_snapshot(uint32_t operation) {
+    return operation == XR_LIR_MAP_OP_KEYS || operation == XR_LIR_MAP_OP_VALUES;
 }
 typedef struct XrLirMapLiteralOrigin { uint32_t kind,line,column; } XrLirMapLiteralOrigin;
 typedef struct XrLirMapLiteral {

@@ -111,13 +111,19 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     XrtValueKind kind = rbc_value_kind(module,code,args[0]);
     bool strings = kind == XRT_VALUE_MAP_STRING_STRING;
     bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
-    if (json && !read) return false;
+    if (json && !read && !xr_lir_map_is_snapshot(a.index)) return false;
     if (strings && a.index != XR_LIR_MAP_OP_GET) return false;
     if (a.index==XR_LIR_MAP_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);
-    XrLirType snapshot=xr_lir_map_snapshot_element(a.index);
-    if (snapshot)
-        return a.count==1 && rbc_value_container(module,code,a.result,true) &&
-            rbc_value_kind(module,code,a.result)==(snapshot==XR_LIR_STRING ? XRT_VALUE_ARRAY_STRING : XRT_VALUE_ARRAY_I64);
+    if (xr_lir_map_is_snapshot(a.index)) {
+        XrtValueKind result = rbc_value_kind(module,code,a.result);
+        if (a.count != 1 || !rbc_value_container(module,code,a.result,true)) return false;
+        if (a.index == XR_LIR_MAP_OP_KEYS) return result == XRT_VALUE_ARRAY_STRING;
+        if (!json) return result == XRT_VALUE_ARRAY_I64;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        return result == XRT_VALUE_ARRAY_INLINE &&
+            image->types[rbc_value_home(code,a.result)->type - 1].element ==
+                image->types[rbc_value_home(code,args[0])->type - 1].element;
+    }
     if (!read || a.count!=2 || a.window != rbc_map_formal(code, args[0]) ||
         (a.window != UINT32_MAX && !code->map_formal_reads) ||
         !rbc_value_string_borrow_operand(module,code,args[1]) ||

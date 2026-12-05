@@ -94,3 +94,34 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_get(const XrtMapBacking *map, const Xrt
     if (status == XRT_MANAGED_OK) *found = match != NULL;
     return status;
 }
+
+typedef struct MapJsonValues {
+    const XrtMapBacking *map;
+    const XrtValuePlan *element;
+    size_t order;
+} MapJsonValues;
+
+static XrtManagedStatus map_json_next_value(void *context, const void **row) {
+    MapJsonValues *values = context;
+    while (values->order < values->map->order_count) {
+        size_t order = values->order++;
+        size_t ordinal = values->map->rows[order].order;
+        if (!ordinal) continue;
+        if (ordinal > values->map->length) return XRT_MANAGED_ARGUMENT;
+        const XrtMapBackingRow *entry = &values->map->rows[ordinal - 1];
+        if (!entry->key || entry->entry_order != order || !map_json_box_matches(entry->value_owner,values->element))
+            return XRT_MANAGED_ARGUMENT;
+        *row = entry->value_owner + 1;
+        return XRT_MANAGED_OK;
+    }
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *frame, size_t slot,
+    const XrtMapBacking *map, const XrtBoundInlineArray *array) {
+    if (!array || !xrt_map_json_value_matches((const XrtManagedHeader *)map,array->element) || !map_shape(map))
+        return XRT_MANAGED_ARGUMENT;
+    MapJsonValues values = {.map=map,.element=array->element};
+    const XrtInlineArrayProjection input = {array->ops,array->element,map->length,map_json_next_value,&values};
+    return xrt_array_backing_inline_project(frame,slot,&input);
+}

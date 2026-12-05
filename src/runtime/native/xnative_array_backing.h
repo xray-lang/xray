@@ -46,6 +46,17 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *,
     const XrtValuePlan *element, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *, size_t,
     XrtManagedOps *, const void *rows, size_t count, size_t capacity);
+typedef struct XrtInlineArrayProjection {
+    XrtManagedOps *ops;
+    const XrtValuePlan *element;
+    size_t count;
+    XrtManagedStatus (*next)(void *context, const void **row);
+    void *context;
+} XrtInlineArrayProjection;
+/* Copies exact admitted rows from a pinned source into an unpublished Array.
+ * A successful iterator returns a null row only at the end. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_project(XrtManagedFrame *, size_t,
+    const XrtInlineArrayProjection *);
 /* The State boundary accepts only the exact runtime element identity. */
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);
 /* A synchronous row borrow. The caller keeps the Array live and may publish

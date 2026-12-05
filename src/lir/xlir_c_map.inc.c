@@ -133,7 +133,18 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_format(c, "    v%" PRIu32 " = (int64_t)((const XrtMapBacking *)", v->result);
         c_value(c, v->operands[0]); c_text(c, ")->length;\n"); return;
     }
-    if (role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_snapshot_element(role)) {
+    if (role == XR_LIR_MAP_OP_VALUES &&
+        xr_lir_json_map_element(c->request->module,c_value_type(c,v->operands[0]))) {
+        c_values_ensure(c,source);
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_format(c,"    xrt_native_map_json_values(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
+            home->temporary_first_owner,home->type);
+        c_value(c,v->operands[0]);
+        c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+        c_values_publish_leaf(c,v->result,source);
+        return;
+    }
+    if (role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_map_project(xrl_frame, %zu, ",
             c->homes->values[v->result].temporary_first_owner);

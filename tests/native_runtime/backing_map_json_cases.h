@@ -201,6 +201,30 @@ static void json_map_literals_and_lifetimes(void) {
     MapJsonScalar value = {0};
     BAD(xrt_map_json_get(first, other, port, &value, &found));
     CHECK(!found);
+    XrtBoundInlineArray projected = {.element=plan};
+    OK(xrt_array_backing_inline_bind(destination.billing,plan,&projected.ops));
+    XrtManagedHeader *map_pin = (XrtManagedHeader *)&first->managed;
+    CHECK(xrt_managed_retain(map_pin));
+    const XrtBoundInlineArray wrong_array = {.element=other,.ops=projected.ops};
+    BAD(xrt_map_json_values_held(destination.frame,4,first,&wrong_array));
+    BAD(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,(const XrtMapBacking *)integer_box,true));
+    XrtBillingStats before_snapshot = xrt_billing_owner_stats(destination.billing);
+    xrt_billing_owner_fail_after(destination.billing,0);
+    CHECK(xrt_map_json_values_held(destination.frame,4,first,&projected) == XRT_MANAGED_OOM);
+    same_bill(destination.billing,before_snapshot);
+    xrt_billing_owner_fail_after(destination.billing,SIZE_MAX);
+    int32_t port_refs = xr_signed_rc_read(&port->managed.references);
+    int32_t limit_refs = xr_signed_rc_read(&limit->managed.references);
+    atomic_store(&limit->managed.references,INT32_MAX);
+    CHECK(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,first,true) == XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&port->managed.references) == port_refs);
+    atomic_store(&limit->managed.references,limit_refs);
+    same_bill(destination.billing,before_snapshot);
+    OK(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,first,true));
+    OK(xrt_map_json_values_held(destination.frame,4,first,&projected));
+    xrt_managed_ops_drop(projected.ops);
+    xrt_managed_drop(map_pin);
+
     OK(xrt_backing_slot_copy(destination.frame, 2, &missing->managed));
     xrt_managed_ops_drop(other_boxes);
     xrt_managed_ops_drop(boxes);
@@ -221,6 +245,15 @@ static void json_map_literals_and_lifetimes(void) {
     CHECK(found && value.tag == XR_XIR_JSON_F64_ARM && sign_bit == UINT64_C(0x8000000000000000));
     OK(xrt_map_json_get(second, plan, ready, &value, &found));
     CHECK(found && value.tag == XR_XIR_JSON_BOOL_ARM && value.payload.boolean == 1);
+    OK(xrt_managed_slot_drop(destination.frame,0));
+    OK(xrt_managed_slot_drop(destination.frame,1));
+    const XrtStringBacking *snapshot_key = NULL;
+    OK(xrt_array_backing_string_at((const XrtArrayBacking *)borrow(&destination,3),0,&snapshot_key));
+    CHECK(snapshot_key == port);
+    const void *snapshot_value = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)borrow(&destination,4),plan,0,&snapshot_value));
+    memcpy(&value,snapshot_value,sizeof(value));
+    CHECK(value.tag == XR_XIR_JSON_I64_ARM && value.payload.integer == INT64_MIN);
     fixture_done(&destination);
     CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.bytes));
 }

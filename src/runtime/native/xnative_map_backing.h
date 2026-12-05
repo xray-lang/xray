@@ -19,6 +19,7 @@
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtBoundJsonMap XrtBoundJsonMap;
+typedef struct XrtBoundInlineArray XrtBoundInlineArray;
 
 /* Keys are admitted live String borrows. Equal bytes replace the value while
  * preserving the first stored key and its insertion position. Hashing uses the
@@ -116,6 +117,15 @@ XR_FUNC XrtManagedStatus xrt_map_json_literal_values_create(XrtManagedFrame *, s
  * receiver and key are synchronous, live borrows. */
 XR_FUNC XrtManagedStatus xrt_map_json_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *found);
+XR_FUNC XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *, size_t,
+    const XrtMapBacking *, const XrtBoundInlineArray *);
+typedef struct XrtMapValuesResolver {
+    XrtManagedStatus (*resolve)(void *, XrtBoundInlineArray *);
+    void *context;
+} XrtMapValuesResolver;
+/* Binds the receiving Array while holding the Map across cold allocation. */
+XR_FUNC void xrt_map_json_values_publish(XrtManagedFrame *, size_t, const XrtManagedHeader *,
+    const XrtMapValuesResolver *, uint32_t source);
 typedef struct XrtMapJsonUpdate {
     XrtMapJsonResolve resolve;
     void *context;
