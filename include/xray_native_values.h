@@ -12,6 +12,7 @@
  */
 #ifndef XRAY_NATIVE_VALUES_H
 #define XRAY_NATIVE_VALUES_H
+#include "xray_native_runtime.h"
 #include "xray_native_managed_root.h"
 #include "xray_native_string_value.h"
 #include "xray_native_function.h"
