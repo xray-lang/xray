@@ -31,9 +31,13 @@ static bool source_json_enum_name(SourceContext *ctx, const char *name) {
     }
     return false;
 }
+static bool source_json_nominal_name(SourceContext *ctx, const char *name) {
+    return source_text_same(ctx, NULL, name, "WithRest") || source_json_enum_name(ctx, name);
+}
+
 static SourceName *source_json_nominal(SourceContext *ctx, const char *space, const char *name) {
     if (!ctx->json_types_module || !source_text_same(ctx, NULL, space, "JSON") ||
-        !source_json_enum_name(ctx, name) || !source_json_namespace_available(ctx))
+        !source_json_nominal_name(ctx, name) || !source_json_namespace_available(ctx))
         return NULL;
     return source_json_declaration(ctx, ctx->json_types_module, name);
 }
