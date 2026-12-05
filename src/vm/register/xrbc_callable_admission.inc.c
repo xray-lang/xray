@@ -27,6 +27,7 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
         type = row->nullable_element;
         XrtValueKind payload = image->types[type - 1].kind;
         if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS) return true;
+        if (payload == XRT_VALUE_SUM) return xrt_value_image_json_scalar_shape(image, type - 1);
     }
     return false;
 }

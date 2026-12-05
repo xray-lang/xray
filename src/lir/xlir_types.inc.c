@@ -297,7 +297,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.count ||
-        shape.element >= XR_LIR_TYPE_COUNT + ordinal || xr_lir_json_scalar_type(m, shape.element)) return false;
+        shape.element >= XR_LIR_TYPE_COUNT + ordinal) return false;
     if (shape.element >= XR_LIR_TYPE_COUNT) {
         XrLirTypeData child = m->types[shape.element - XR_LIR_TYPE_COUNT];
         if (!child.layout.size && xr_lir_inline_aggregate_type(m, shape.element)) {

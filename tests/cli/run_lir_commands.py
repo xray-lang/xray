@@ -335,9 +335,12 @@ def main() -> None:
     def verify_json_scalar():
         json_fixtures = fixtures / "json_scalar"
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
-        json_cases = [(original, original.with_suffix(".xr.expected"))]
+        optional = json_fixtures / "checked_optional_layers.xr"
+        checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
+        assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection"):
+                     "public_inspection", "partial_global", "comptime_inspection", "nullable_layers"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -348,12 +351,19 @@ def main() -> None:
             vm = run(name + "-vm", [binary, "run", source], 0)
             run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
             native = run(name + "-native", [executable], 0)
-            assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
+            expected = oracle.read_bytes() if oracle is not None else b""
+            assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
             assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
 
-        optional = json_fixtures / "checked_optional_layers.xr"
-        checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
-        assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        missing = json_fixtures / "nullable_missing_unwrap.xr"
+        image = work / ("json-nullable-missing" + (".exe" if os.name == "nt" else ""))
+        vm = run("json-nullable-missing-vm", [binary, "run", missing], 1)
+        run("json-nullable-missing-build", [binary, "build", "--native", missing, "-o", image], 0)
+        native = run("json-nullable-missing-native", [image], 1)
+        assert vm.stdout == native.stdout == b"", (vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr, (vm.stderr, native.stderr)
+        assert vm.stderr.startswith(b"[Uncaught Panic] E0413: null value unwrapped at "), vm.stderr
+
         exported = work / "comptime_json_value_export.xr"
         exported.write_text("const value = comptime JSON.value(1)\nprint(JSON.kindOf(value))\n", encoding="utf-8")
         for source, diagnostic in (
@@ -364,7 +374,6 @@ def main() -> None:
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
             (json_fixtures / "partial_string.xr",
              b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
-            (json_fixtures / "checked_optional_layers.xr", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

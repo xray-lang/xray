@@ -38,6 +38,7 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     uint32_t family = type == XR_LIR_ARRAY ? rbc_lir_array_family(element) : XR_RBC_ARRAY_FAMILY_COUNT;
     bool inline_array = type == XR_LIR_ARRAY && family == XR_RBC_ARRAY_FAMILY_COUNT;
     if (inline_array || rbc_lir_inline_signature_home_type(input, type) ||
+        rbc_lir_nullable_json_scalar(input, type) ||
         rbc_lir_payloadless_sum_signature(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {
         const XrtValuePlan *plan = NULL;
