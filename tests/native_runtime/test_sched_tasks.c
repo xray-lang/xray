@@ -595,6 +595,64 @@ static void idle_monitor_parks(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
+/* A short step: a few hundred multiply-adds, far below the long-step
+ * threshold, that never enters a blocking call. */
+static XrtTaskStep short_step(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)context; (void)role;
+    CHECK(count == 1);
+    uint64_t value = (uint64_t)args[0];
+    for (unsigned i = 0; i < 256u; ++i) value = value * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+    return (XrtTaskStep){.result.value=(int64_t)(value >> 1)};
+}
+
+#define SHORT_STEPS 4096u
+
+static void short_steps_run(XrtScheduler *s) {
+    static XrtTaskHandle tasks[SHORT_STEPS];
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        int64_t seed = (int64_t)i + 1;
+        tasks[i] = 0;
+        CHECK(xrt_sched_spawn(s,short_step,NULL,0,&seed,1,&tasks[i]) == XRT_MANAGED_OK);
+    }
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        uint64_t value = (uint64_t)i + 1;
+        for (unsigned k = 0; k < 256u; ++k) value = value * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        CHECK(xrt_native_task_await(tasks[i],1).value == (int64_t)(value >> 1));
+        xrt_native_task_release(tasks[i],1);
+    }
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+}
+
+/* One runner: the entry thread runs every task, so the execution starts
+ * no thread at all, not even the monitor. */
+static void single_runner_threads(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    short_steps_run(s);
+    IdleMonitorProbe probe = {0};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(id,1).value == 0);
+    xrt_native_task_release(id,1);
+    CHECK(!xrt_sched_threads(s) && !xrt_sched_monitor_rounds(s));
+}
+
+/* Four runners and thousands of short steps, none of which blocks: the
+ * execution starts its three workers and the monitor, and no spare or
+ * overflow thread. */
+static void short_steps_no_spares(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 4;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    for (unsigned round = 0; round < 4u; ++round) short_steps_run(s);
+    XrtSchedLongStats stats = xrt_sched_long_stats(s);
+    CHECK(!stats.overflow_peak);
+    CHECK(xrt_sched_threads(s) <= 4u);
+}
+
 typedef struct LongProbe {
     _Atomic(bool) flag;
     _Atomic(uint64_t) set_at;
@@ -1092,6 +1150,8 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,short_steps_no_spares,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_overflow,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_alone,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,timer_steal,NULL)==XRT_EXECUTION_COMPLETED);
