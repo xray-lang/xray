@@ -24,12 +24,16 @@ typedef enum LirCValueWalk {
 } LirCValueWalk;
 
 /* Compilers built for revalidation also make the generated helpers check the
- * tags and the empty destination the verified plan already guarantees. */
+ * tags and the empty destination the verified plan already guarantees. A
+ * function rather than a constant keeps every test of it an ordinary
+ * condition: MSVC rejects constant controlling expressions under /WX. */
+static bool c_value_paranoid(void) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-enum { LIR_C_VALUE_PARANOID = 1 };
+    return true;
 #else
-enum { LIR_C_VALUE_PARANOID = 0 };
+    return false;
 #endif
+}
 
 static bool c_value_helper_use(LirC *c, uint32_t type, uint8_t uses) {
     if (c->status != XR_LIR_C_OK) return false;
@@ -128,7 +132,7 @@ static void c_value_walk(LirC *c, const XrtValuePlanSpec *spec, LirCValueWalk wa
             c_value_walk_leaf(c, walk, bytes, base + spec->owned_offsets[i]);
         return;
     }
-    const char *reject = LIR_C_VALUE_PARANOID ? c_value_walk_reject(walk) : NULL;
+    const char *reject = c_value_paranoid() ? c_value_walk_reject(walk) : NULL;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         XrtValuePlanSpec element;
         XR_CHECK(xrt_value_plan_view(spec->nullable.element, &element) == XRT_MANAGED_OK,
@@ -194,7 +198,7 @@ static void c_value_copy_helper(LirC *c, size_t ordinal) {
     uint32_t type = (uint32_t)(ordinal + 1);
     c_format(c, "static XrtManagedStatus xrl_copy_%" PRIu32 "(const void *source, void *empty) {\n"
         "    const unsigned char *xrl_bytes = source;\n    size_t xrl_done = 0;\n", type);
-    if (LIR_C_VALUE_PARANOID) {
+    if (c_value_paranoid()) {
         c_text(c, "    if (!source || !empty) return XRT_MANAGED_ARGUMENT;\n");
         c_format(c, "    { uintptr_t xrl_left = (uintptr_t)source, xrl_right = (uintptr_t)empty;\n"
             "      if ((xrl_left < xrl_right ? xrl_right - xrl_left : xrl_left - xrl_right) < %zu) return XRT_MANAGED_ARGUMENT; }\n",

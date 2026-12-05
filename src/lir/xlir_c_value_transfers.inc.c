@@ -352,7 +352,7 @@ static void c_value_edge_check(LirC *c, const XrLirValueHomes *homes, const XrLi
  * loops need no staging. */
 static void c_value_edge_trusted(LirC *c, const XrLirValueHomes *homes, const XrLirHomeEdge *edge) {
     c_text(c, "    unsigned char *xrl_bytes = payload;\n    (void)frame; (void)xrl_bytes;\n");
-    if (LIR_C_VALUE_PARANOID) c_value_edge_check(c, homes, edge);
+    if (c_value_paranoid()) c_value_edge_check(c, homes, edge);
     LirCEdgeLeaf leaf;
     size_t copies = 0;
     for (size_t i = 0; i < edge->count && c_request_poll(c); ++i)
@@ -531,7 +531,7 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
         c_format(c, "static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(XrtManagedRoot *root, "
             "XrtManagedFrame *frame, void *payload, XrlLanding_%" PRIu32 " landing) {\n",
             homes->source_function, event->block, event->instruction, homes->source_function);
-        if (LIR_C_VALUE_PARANOID) {
+        if (c_value_paranoid()) {
             c_text(c, "    if (!root || !frame || !payload || !landing.frame || !landing.destination) return XRT_MANAGED_ARGUMENT;\n");
             for (size_t leaf = 0; leaf < source->owner_count && c_request_poll(c); ++leaf)
                 c_format(c, "    if (*(XrtManagedHeader **)((unsigned char *)landing.destination + %zu)) return XRT_MANAGED_ARGUMENT;\n",
