@@ -8,23 +8,6 @@
 #include "xnative_channel.h"
 #include "xnative_task.h"
 
-/* The operation owns the promise. A suspended SINGLE step can use ready as
- * its wait_for; on resume take the channel result from operation. Destroy
- * the operation before leaving its scheduler, including on cancellation. */
-typedef struct XrtChannelTaskWait {
-    XrtChannelWait *operation;
-    XrtTaskHandle ready;
-} XrtChannelTaskWait;
-
-XR_FUNC XrtManagedStatus xrt_channel_task_send(XrtScheduler *, XrtManagedHeader *,
-    const XrtValuePlan *, const void *message, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_recv(XrtScheduler *, XrtManagedHeader *,
-    const XrtValuePlan *, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_send_timeout(XrtScheduler *, XrtManagedHeader *,
-    const XrtValuePlan *, const void *message, int64_t milliseconds, XrtChannelTaskWait *empty);
-XR_FUNC XrtManagedStatus xrt_channel_task_recv_timeout(XrtScheduler *, XrtManagedHeader *,
-    const XrtValuePlan *, int64_t milliseconds, XrtChannelTaskWait *empty);
-XR_FUNC void xrt_channel_task_wait_drop(XrtChannelTaskWait *);
 typedef struct XrtChannelTaskWatch {
     XrtChannelSelectWatch *registration;
     XrtTaskHandle ready;
