@@ -1689,8 +1689,8 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_sleep_lower.inc.c"
 static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 
-/* String and reference-class operands are borrowed by a checked call and
- * keep their caller owner, which the selected edges move or retire. */
+/* Managed operands admitted to checked calls borrow their caller owner,
+ * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, lower_type(c, type));
 }
@@ -3065,7 +3065,7 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
 }
 
 /* A checked call moves owners through the protocol of its selected edges
- * when it borrows a caller-local String or class operand, or when such an
+ * when it borrows an admitted caller-local managed operand, or when such an
  * owner is live into either successor. The decision reads only liveness, so
  * block parameters and the call terminator agree on it. A cleanup frontier
  * or a panic edge keeps the dominating-state form. */
