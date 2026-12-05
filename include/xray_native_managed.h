@@ -86,7 +86,7 @@ XRAY_API bool xrt_billing_owner_retain(XrtBillingOwner *);
 XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *);
 XRAY_API void xrt_billing_owner_close(XrtBillingOwner *);
 XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *, size_t);
-XRAY_API XrtBillingStats xrt_billing_owner_stats(const XrtBillingOwner *);
+XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *);
 
 /* Cold immutable metadata uses the same reservation, quota and failure policy.
  * The caller owns a strong billing reference through the matching exact-size

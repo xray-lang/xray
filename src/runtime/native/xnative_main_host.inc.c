@@ -165,7 +165,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns) {
         return false;
     }
     host->draining = true;
-    runner_self = self;
+    runner_self_set(self);
     (void)sched_reclaim_proc(s, self);
     xrt_core_unlock(m);
 
@@ -209,7 +209,7 @@ XRAY_API void xrt_main_uninstall(void) {
     host->detaching = true;
     while (host->posts) sched_wait(m, &host->change, 0);
     m->host = NULL;
-    runner_self = &m->entry;
+    runner_self_set(&m->entry);
     if (!m->entry.proc) (void)sched_reclaim_proc(s, &m->entry);
     xrt_core_unlock(m);
     bool serial = host->serial;
