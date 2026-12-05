@@ -228,6 +228,14 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (!access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}));
     case XR_RBC_VALUE_TASK_STRING_RESULT: case XR_RBC_VALUE_TASK_ARRAY_RESULT:
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_CHANNEL_PRODUCE:
+        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_read(state, code, access.other, &incoming) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_CHANNEL_MERGE: {
+        const uint32_t *args = rbc_value_arguments(code, access);
+        for (uint32_t p = 0; p < access.count; ++p) if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
     case XR_RBC_VALUE_GENERATOR_NEW: {
         const uint32_t *args = rbc_value_arguments(code, access);
         for (uint32_t p = 0; p < access.count; ++p) if (!rbc_value_flow_bits(state, code, args[p])) return false;

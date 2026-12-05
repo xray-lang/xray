@@ -383,6 +383,11 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle in
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
+/* A lease lets a runtime value keep task handles that it may outlive the
+ * scheduler with: released while the scheduler lives, forgotten after. */
+XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *, void **empty);
+XR_FUNC void xrt_sched_handles_observe(void *lease, XrtTaskHandle);
+XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *, uint32_t count);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 /* Ends the program's tasks once its root ended: runs every non-background

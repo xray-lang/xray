@@ -2441,6 +2441,32 @@ static void rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation
     rbc_value_register(stack,activation,access.result)->bits = bits;
 }
 
+static XrtManagedHeader *rbc_value_stream_source(RbcValueActivation *activation, uint32_t value, uint32_t source) {
+    RbcValueOrigin origin = rbc_value_origin(activation, value);
+    const XrtManagedHeader *borrowed = NULL;
+    XrtManagedStatus status = origin.activation ?
+        rbc_value_borrow_header(origin, rbc_value_home(origin.activation->code, origin.value), &borrowed) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return (XrtManagedHeader *)borrowed;
+}
+/* The runtime starts the pumps; the sources stay borrowed by this frame. */
+static void rbc_value_stream(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
+    uint32_t source) {
+    size_t slot = rbc_value_home(activation->code, access.result)->first_owner;
+    if (access.operation == XR_RBC_VALUE_CHANNEL_PRODUCE) {
+        int64_t capacity;
+        memcpy(&capacity, &rbc_value_register(stack, activation, access.source)->bits, sizeof(capacity));
+        xrt_native_channel_produce_i64(activation->frame, slot, capacity,
+            rbc_value_stream_source(activation, access.other, source), source);
+        return;
+    }
+    XrtManagedHeader *receivers[XRT_STREAM_SOURCES];
+    if (access.count > XRT_STREAM_SOURCES) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const uint32_t *values = rbc_value_arguments(activation->code, access);
+    for (uint32_t p = 0; p < access.count; ++p) receivers[p] = rbc_value_stream_source(activation, values[p], source);
+    xrt_native_channel_merge_i64(activation->frame, slot, receivers, access.count, source);
+}
+
 static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     bool create = access.operation == XR_RBC_VALUE_ATOMIC_NEW;
@@ -2601,6 +2627,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
          * code, so every resumption continues it. */
         rbc_value_register(stack,activation,access.result)->bits = 0;
         return XR_RBC_GENERATOR_YIELD;
+    }
+    if (access.operation == XR_RBC_VALUE_CHANNEL_PRODUCE || access.operation == XR_RBC_VALUE_CHANNEL_MERGE) {
+        stack->frames[stack->depth-1].pc = pc;
+        rbc_value_stream(stack,activation,access,source);
+        return XR_RBC_OK;
     }
     if (access.operation >= XR_RBC_VALUE_ATOMIC_NEW && access.operation <= XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE) {
         XrtManagedStatus status = rbc_value_atomic(module,stack,activation,access,source);

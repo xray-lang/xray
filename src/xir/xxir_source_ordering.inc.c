@@ -29,6 +29,9 @@ typedef struct SourcePreludeScan {
     bool needed;
     SourceDiscoveryKind kind;
     unsigned json_owners;
+    /* The module declares its own top-level produce or merge, so the word
+     * names that declaration rather than the stream built-in. */
+    bool produce_shadowed, merge_shadowed;
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const char *name) {
@@ -44,6 +47,8 @@ static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     }
     if(scan->kind == SOURCE_DISCOVER_PATH){scan->needed=source_text_same(scan->ctx,NULL,name,"Path");return scan->ctx->diagnostic.status==XR_XIR_OK;}
     if (source_text_same(scan->ctx,NULL,name,"Atomic") || source_text_same(scan->ctx,NULL,name,"Channel") ||
+        (!scan->produce_shadowed && source_text_same(scan->ctx,NULL,name,"produce")) ||
+        (!scan->merge_shadowed && source_text_same(scan->ctx,NULL,name,"merge")) ||
         source_prelude_class_name(scan->ctx,NULL,name) || source_text_same(scan->ctx,NULL,name,"Stringable") ||
         source_text_same(scan->ctx,NULL,name,"Task"))
         scan->needed=true;
@@ -328,14 +333,30 @@ static bool source_json_discover(SourceContext *ctx) {
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 
+/* A stream answers its receives with the prelude's Recv, so produce and merge
+ * need the prelude; a module that declares a top-level name of the same
+ * spelling calls its own declaration instead. */
+static bool source_prelude_top_level(SourceContext *ctx,AstNode *program,const char *word) {
+    if (!program || program->type != AST_PROGRAM) return false;
+    for (int i=0;i<program->as.program.count;++i) {
+        AstNode *node=program->as.program.statements[i];
+        const char *name=!node ? NULL : node->type==AST_FUNCTION_DECL ? node->as.function_decl.name :
+            node->type==AST_VAR_DECL || node->type==AST_CONST_DECL ? node->as.var_decl.name : NULL;
+        if (name && source_text_same(ctx,node,name,word)) return true;
+    }
+    return false;
+}
 static bool source_prelude_discover(SourceContext *ctx) {
     uint32_t original=(uint32_t)ctx->graph->spec_count;
     bool *needed=source_alloc(ctx,original,sizeof(*needed));
     if (original && !needed) return false;
     bool any=false;
     for (uint32_t m=0;m<original;++m) {
-        ctx->module=m; SourcePreludeScan scan={.ctx=ctx, .kind=SOURCE_DISCOVER_PRELUDE};
-        if (!source_prelude_scan(ctx->graph->specs[m].ast,&scan)) return false;
+        ctx->module=m; AstNode *ast=ctx->graph->specs[m].ast;
+        SourcePreludeScan scan={.ctx=ctx, .kind=SOURCE_DISCOVER_PRELUDE,
+            .produce_shadowed=source_prelude_top_level(ctx,ast,"produce"),
+            .merge_shadowed=source_prelude_top_level(ctx,ast,"merge")};
+        if (ctx->diagnostic.status!=XR_XIR_OK || !source_prelude_scan(ast,&scan)) return false;
         needed[m]=scan.needed; any|=scan.needed;
     }
     if (!any) return true;

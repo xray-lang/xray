@@ -946,6 +946,19 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
     }
 }
 
+/* A stream's sources: an Iterator after the capacity for produce, at least
+ * one receiver for merge. Both make a Receiver<i64>. */
+static bool lir_stream_instruction(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    if (v->type != XR_LIR_RECEIVER_I64) return false;
+    if (v->op == XR_LIR_CHANNEL_PRODUCE)
+        return v->operand_count == 2 && f->values[v->operands[0] - 1].type == XR_LIR_I64 &&
+            f->values[v->operands[1] - 1].type == XR_LIR_ITERATOR_I64;
+    if (!v->operand_count || v->operand_count > XR_LIR_STREAM_SOURCES) return false;
+    for (uint32_t a = 0; a < v->operand_count; ++a)
+        if (f->values[v->operands[a] - 1].type != XR_LIR_RECEIVER_I64) return false;
+    return true;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint32_t function,
                                                       const XrLirInstructionView *v,
                                                       XrLirDiagnostic *d) {
@@ -1012,6 +1025,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op >= XR_LIR_GENERATOR_NEW && v->op <= XR_LIR_ITERATOR_CLOSE) {
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (xr_lir_channel_stream(v->op)) {
+        if (v->edge_count || !lir_stream_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
     bool branching = v->op == XR_LIR_CONDBR || v->op == XR_LIR_INVOKE ||

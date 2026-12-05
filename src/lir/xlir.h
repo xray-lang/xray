@@ -174,6 +174,11 @@ typedef enum XrLirOp {
     XR_LIR_OP_COUNT
 } XrLirOp;
 
+/* A merge forwards at most this many receivers. */
+#define XR_LIR_STREAM_SOURCES 64u
+static inline bool xr_lir_channel_stream(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_PRODUCE || op == XR_LIR_CHANNEL_MERGE;
+}
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }

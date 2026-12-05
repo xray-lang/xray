@@ -1,0 +1,18 @@
+fn failing(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        const d = 10 / (3 - i)
+        yield i
+    }
+}
+
+fn drain() -> i64 {
+    const rx = produce(2, failing(10))
+    var total = 0
+    for (x in rx) { total = total + x }
+    return total
+}
+
+const t = go drain()
+print("started")
+const r = await t
+print("unreachable")

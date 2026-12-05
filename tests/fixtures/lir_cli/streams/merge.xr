@@ -1,0 +1,15 @@
+fn count(from: i64, n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield from + i }
+}
+
+const a = produce(2, count(0, 5))
+const b = produce(0, count(100, 5))
+const all = merge([a, b])
+var total = 0
+var seen = 0
+for (x in all) {
+    total = total + x
+    seen = seen + 1
+}
+print(seen)
+print(total)

@@ -23,6 +23,7 @@
 #include "lir/xlir_loop_reads.h"
 #include "lir/xlir_map.h"
 #include "xray_native_map.h"
+#include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "lir/xlir_view.h"
 #include "lir/xlir_display.h"
@@ -42,6 +43,7 @@
 
 /* A generator call carries its arguments in the runtime's fixed producer record. */
 XR_STATIC_ASSERT(XR_LIR_GENERATOR_ARGUMENTS == XRT_GENERATOR_ARGUMENTS, "LIR and runtime agree on generator arguments");
+XR_STATIC_ASSERT(XR_LIR_STREAM_SOURCES == XRT_STREAM_SOURCES, "LIR and runtime agree on merge sources");
 
 /* Code leases retain only executable assets and raw descriptions. No runtime
  * plan, Ops, Layout or State points back through this code owner. */
@@ -648,6 +650,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         xr_lir_checked_managed(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
         xr_lir_atomic_op(i->op) || (i->op >= XR_LIR_GENERATOR_NEW && i->op <= XR_LIR_ITERATOR_CLOSE) ||
+        xr_lir_channel_stream(i->op) ||
         (i->op >= XR_LIR_CHANNEL_NEW && i->op <= XR_LIR_CHANNEL_CLOSE) ||
         i->op == XR_LIR_CHANNEL_SEND_TIMEOUT || i->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
         xr_lir_channel_wait_guard(i->op) || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||

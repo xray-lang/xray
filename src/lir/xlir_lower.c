@@ -930,6 +930,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
+        case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
         case XR_XIR_CELL_NEW:
@@ -3595,6 +3596,24 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     XrLirOp atomic = lower_atomic_op(op->op);
     if (atomic != XR_LIR_OP_INVALID) return lower_atomic(f, b, i, op, atomic);
+    if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
+        bool produce = op->op == XR_XIR_CHANNEL_PRODUCE;
+        uint32_t count = produce ? 2u : op->args[1];
+        if (count > (produce ? 2u : XR_LIR_STREAM_SOURCES))
+            return lower_unsupported(c, "merge of more than 64 receivers");
+        const uint32_t *inputs = produce ? op->args : &f->source->operands[op->args[0]];
+        XrLirValue *args = lower_alloc(c, count, sizeof(*args));
+        if (!args) return false;
+        bool good = true;
+        for (uint32_t a = 0; good && a < count; ++a) good = lower_value(f, inputs[a], &args[a]);
+        XrLirInstruction stream = {.op=produce ? XR_LIR_CHANNEL_PRODUCE : XR_LIR_CHANNEL_MERGE,
+            .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
+        if (good && stream.type != XR_LIR_RECEIVER_I64) good = lower_unsupported(c, "stream element type");
+        if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &stream,
+            &f->values[f->source->parameter_count + i]));
+        xr_free(args);
+        return good;
+    }
     XrLirOp channel = XR_LIR_OP_INVALID;
     switch (op->op) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;

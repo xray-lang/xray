@@ -42,6 +42,15 @@ XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind
 XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
     XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
+/* A stream is a channel fed by pump tasks (produce, merge). It takes over
+ * their handles once. A failing pump leaves its failure before it releases
+ * the sender; a receive that reads the end of the stream raises it. */
+XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, struct XrtScheduler *,
+    const XrtTaskHandle *pumps, uint32_t count);
+XR_FUNC void xrt_channel_stream_fail(XrtManagedHeader *sender, uint32_t pump, const struct XrtExecutionFailure *);
+XR_FUNC void xrt_channel_stream_end(XrtManagedHeader *receiver, uint32_t source);
+/* Raises a collected stream failure, or a managed failure when its copy failed. */
+XR_FUNC XR_NORET void xrt_channel_stream_raise(struct XrtExecutionFailure *owned, bool copied, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_channel_is_closed(XrtManagedHeader *endpoint, bool *closed);
 XR_FUNC XrtManagedStatus xrt_channel_capacity(XrtManagedHeader *endpoint, int64_t *capacity);
 
@@ -139,6 +148,11 @@ XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *, uint
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
 XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *,
     XrtChannelWinner, XrtChannelArmKind *, XrtChannelI64SelectResult *received);
+/* A closed arm that fires on a stream has read its end: it collects a
+ * failed pump's failure into empty as a receive would, and *copied tells
+ * whether the copy succeeded. */
+XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *, XrtChannelWinner,
+    struct XrtExecutionFailure *empty, bool *copied);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
 /* Register a one-shot wake after a pending poll. All queues are checked

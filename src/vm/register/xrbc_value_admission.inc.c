@@ -268,6 +268,24 @@ static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcV
 
 /* A generator binds scalar words only, one for each of its formals; its
  * body keeps every managed value inside one step between yields. */
+/* A stream's sources are borrowed: produce's Iterator after its capacity,
+ * merge's receivers in the argument span. The Receiver is result's own. */
+static bool rbc_stream_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, XrRbcValueAccess a) {
+    if (!xr_rbc_module_code_owner(module) || a.index || a.window ||
+        rbc_value_kind(module, code, a.result) != XRT_VALUE_RECEIVER_I64 || !rbc_value_inline(module, code, a.result, true))
+        return false;
+    if (a.operation == XR_RBC_VALUE_CHANNEL_PRODUCE)
+        return !a.first && !a.count && rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_kind(module, code, a.other) == XRT_VALUE_ITERATOR_I64 && rbc_value_inline(module, code, a.other, false);
+    if (a.source || a.other || !a.count || a.count > XRT_STREAM_SOURCES || !code->arguments || a.first > code->argument_count ||
+        a.count > code->argument_count - a.first) return false;
+    const uint32_t *args = rbc_value_arguments(code, a);
+    for (uint32_t p = 0; p < a.count; ++p)
+        if (rbc_value_kind(module, code, args[p]) != XRT_VALUE_RECEIVER_I64 || !rbc_value_inline(module, code, args[p], false))
+            return false;
+    return true;
+}
 static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
     const XrRbcFunction *function, XrRbcValueAccess a) {
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) || a.source || a.other || a.window ||
@@ -1007,7 +1025,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
         a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
-        a.operation!=XR_RBC_VALUE_GENERATOR_NEW &&
+        a.operation!=XR_RBC_VALUE_GENERATOR_NEW && a.operation!=XR_RBC_VALUE_CHANNEL_MERGE &&
         (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
@@ -1146,6 +1164,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_GENERATOR_NEW: return rbc_generator_new_valid(module, code, function, a);
+    case XR_RBC_VALUE_CHANNEL_PRODUCE: case XR_RBC_VALUE_CHANNEL_MERGE:
+        return rbc_stream_valid(module, code, function, a);
     case XR_RBC_VALUE_GENERATOR_YIELD:
         /* The yield parks the body's own private stack, never a caller's. */
         return function->generator && !a.index && !a.other && !a.window &&

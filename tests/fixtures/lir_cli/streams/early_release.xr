@@ -1,0 +1,24 @@
+// Leaving the loop releases the only receiver, which cancels the pump at
+// its next send instead of running the endless source to completion.
+fn forever(start: i64) -> Iterator<i64> {
+    var i = start
+    while (true) {
+        yield i
+        i = i + 1
+    }
+}
+
+fn firstThree() -> i64 {
+    const rx = produce(1, forever(7))
+    var total = 0
+    var taken = 0
+    for (x in rx) {
+        total = total + x
+        taken = taken + 1
+        if (taken == 3) { break }
+    }
+    return total
+}
+
+print(firstThree())
+print(firstThree())

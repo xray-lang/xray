@@ -296,3 +296,8 @@ XR_LIR_OP(GENERATOR_YIELD, "generator_yield", 1)
 XR_LIR_OP(ITERATOR_HAS_NEXT, "iterator_has_next", 1)
 XR_LIR_OP(ITERATOR_NEXT, "iterator_next", 1)
 XR_LIR_OP(ITERATOR_CLOSE, "iterator_close", 1)
+/* A stream is a receiver fed by runtime pump tasks; the result owns it.
+ * PRODUCE borrows its Iterator, a fresh one from a generator call, and the
+ * pump takes a reference of its own; MERGE borrows its source receivers. */
+XR_LIR_OP(CHANNEL_PRODUCE, "channel_produce", 2)
+XR_LIR_OP(CHANNEL_MERGE, "channel_merge", -1)

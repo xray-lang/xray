@@ -281,3 +281,10 @@ XR_XIR_OP(GO_MAIN_BACKGROUND,7,OWNED,0,0,0)
 XR_XIR_OP(GO_PINNED,7,OWNED,0,0,0)
 XR_XIR_OP(SCOPED_GO_PINNED,7,OWNED,0,0,0)
 XR_XIR_OP(GO_PINNED_BACKGROUND,7,OWNED,0,0,0)
+
+/* A stream: a receiver fed by runtime pump tasks. PRODUCE moves its second
+ * operand, a fresh generator Iterator, into one pump that sends into a
+ * stream with the capacity of the first. MERGE forwards every receiver of
+ * its operand table into one unbuffered stream. */
+XR_XIR_OP(CHANNEL_PRODUCE,7,OWNED,2,0,0)
+XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)

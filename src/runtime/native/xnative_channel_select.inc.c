@@ -288,6 +288,14 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
     return xrt_channel_select_take(s, plan, &received->text);
 }
 
+XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *s, XrtChannelWinner winner,
+    XrtExecutionFailure *empty, bool *copied) {
+    if (!s || selection_phase(s) != SELECT_DONE || winner.choice != XRT_CHANNEL_SELECTED || winner.arm >= s->count)
+        return false;
+    OwnedArm *arm = selection_arms(s) + winner.arm;
+    return arm->kind == XRT_CHANNEL_ARM_CLOSED && channel_stream_failure(arm->endpoint->queue, empty, copied);
+}
+
 /* A watch is one wait of a selection. A callback watch wakes through its
  * wake; a parked watch belongs to the running task or the root, takes its
  * blocks from the scheduler's processor caches and unparks its parker, which

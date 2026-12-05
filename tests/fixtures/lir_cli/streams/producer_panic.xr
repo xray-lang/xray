@@ -1,0 +1,12 @@
+// The source panics after three elements; the consumer reads those, then the
+// end of the stream rethrows the panic, which counts as observed.
+fn failing(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        const d = 10 / (3 - i)
+        yield i
+    }
+}
+
+const rx = produce(2, failing(10))
+for (x in rx) { print(x) }
+print("unreachable")
