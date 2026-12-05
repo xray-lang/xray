@@ -1725,8 +1725,9 @@ static void root_fail(RootLoop *r,XrtManagedStatus status) {
 static bool root_may_roam(const RootLoop *r) {
     const XrtScheduler *s=r->scheduler;
     const XrtSchedCore *m=s->core;
-    return s->root_roams && m && !s->main_thread &&
-        !s->unobserved && s->fault == XRT_MANAGED_OK && xrt_execution_root_driver(s) &&
+    /* A runner may record a failure meanwhile; root_adopt reads those under
+     * the lock. */
+    return s->root_roams && m && !s->main_thread && xrt_execution_root_driver(s) &&
         !(r->previous_dispatch && r->previous_dispatch->task);
 }
 /* The continuation takes the root's step, its wait, its bindings and, for
@@ -1742,9 +1743,9 @@ static void root_adopt(RootLoop *r) {
     if (prepare(s)!=XRT_MANAGED_OK || (r->native_frames && xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK) ||
         record_take(s,&t)!=XRT_MANAGED_OK) return;
     xrt_sched_lock(s);
-    /* A panic that went unobserved since the root looked halts the tasks:
-     * the root stays to raise it. */
-    if (s->unobserved) {
+    /* An unobserved panic or a scheduler fault halts the tasks: the root
+     * stays to raise it. */
+    if (s->unobserved || s->fault != XRT_MANAGED_OK) {
         record_put(s,t);
         xrt_sched_unlock(s);
         return;
