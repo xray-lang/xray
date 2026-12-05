@@ -1475,16 +1475,14 @@ XRAY_API void xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArr
 }
 
 #include "xnative_map_literal_value.inc.c"
-XRAY_API void xrt_native_map_create(XrtManagedFrame *frame, size_t slot,
-    const XrtMapInput *input, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = input ? xrt_native_values_backings(xrt_value_root_current(source_id), &types) : XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_map_backing_create(types, input->keys, input->values, input->count, &made);
-        status = xrt_managed_slot_deliver(frame, slot, status, made);
-    }
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status == XRT_MANAGED_OK) status = xrt_map_backing_create(types, input->keys, input->values, input->count, &made);
+    if (status == XRT_MANAGED_OK) return made;
+    xrt_native_managed_failure(status, source_id);
+    return NULL;
 }
 XRAY_API bool xrt_native_map_get(const XrtManagedHeader *map, const XrtStringBacking *key,
     int64_t *value, uint32_t source_id) {
@@ -1499,62 +1497,45 @@ typedef enum CollectionProjection {
     COLLECTION_MAP_DISPLAY=XRT_MAP_DISPLAY,
     COLLECTION_SET_DISPLAY,
 } CollectionProjection;
-static XrtManagedStatus native_collection_project(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *collection, CollectionProjection projection, uint32_t source_id) {
-    XrtValueRoot *owner = xrt_value_root_current(source_id);
-    XrtManagedSlotLocation guard = {0};
+static XrtManagedHeader *native_collection_project(const XrtManagedHeader *collection,
+    CollectionProjection projection, uint32_t source_id) {
     XRT_PROVEN(collection, "a projection reads a live collection");
-    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
-    if (status != XRT_MANAGED_OK) return status;
-
     /* Even the lazy backing family may invoke an allocator callback. Pin the
      * source before either allocation so another root must detach it. */
-    XrtManagedHeader *pin = (XrtManagedHeader *)collection;
+    XrtManagedHeader *pin = (XrtManagedHeader *)collection, *made = NULL;
     if (!xrt_managed_retain(pin)) {
-        xrt_managed_domain_leave(guard);
-        return XRT_MANAGED_REFCOUNT;
+        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source_id);
+        return NULL;
     }
     const XrtBackingTypes *types = NULL;
-    status = xrt_native_values_backings(owner, &types);
-    xrt_managed_domain_leave(guard);
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK) {
         switch (projection) {
-        case COLLECTION_MAP_KEYS: case COLLECTION_MAP_VALUES: {
-            XrtManagedHeader *made = NULL;
+        case COLLECTION_MAP_KEYS: case COLLECTION_MAP_VALUES:
             status = xrt_map_backing_snapshot_held(types, (const XrtMapBacking *)collection,
                 projection == COLLECTION_MAP_KEYS, &made);
-            status = xrt_managed_slot_deliver(frame, slot, status, made);
             break;
-        }
-        case COLLECTION_MAP_DISPLAY: case COLLECTION_SET_DISPLAY: {
-            XrtManagedHeader *made = NULL;
-            status = projection == COLLECTION_MAP_DISPLAY ?
-                xrt_map_backing_display_held(types, (const XrtMapBacking *)collection, &made) :
-                xrt_set_backing_display_held(types, (const XrtSetBacking *)collection, &made);
-            status = xrt_managed_slot_deliver(frame, slot, status, made);
+        case COLLECTION_MAP_DISPLAY:
+            status = xrt_map_backing_display_held(types, (const XrtMapBacking *)collection, &made);
             break;
-        }
+        case COLLECTION_SET_DISPLAY:
+            status = xrt_set_backing_display_held(types, (const XrtSetBacking *)collection, &made);
+            break;
         }
     }
-    XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK,
-        "collection projection retirement uses the same live caller Root domain");
     xrt_managed_drop(pin);
-    xrt_managed_domain_leave(guard);
-    return status;
+    if (status == XRT_MANAGED_OK) return made;
+    xrt_native_managed_failure(status, source_id);
+    return NULL;
 }
-XRAY_API void xrt_native_map_project(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *map, XrtMapProjection projection, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_map_project(const XrtManagedHeader *map,
+    XrtMapProjection projection, uint32_t source_id) {
     XRT_PROVEN(projection == XRT_MAP_KEYS || projection == XRT_MAP_VALUES || projection == XRT_MAP_DISPLAY,
         "lowering selects a Map projection");
-    XrtManagedStatus status = native_collection_project(frame, slot, map, (CollectionProjection)projection,
-        source_id);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return native_collection_project(map, (CollectionProjection)projection, source_id);
 }
-XRAY_API void xrt_native_set_display(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *set, uint32_t source_id) {
-    XrtManagedStatus status = native_collection_project(frame, slot, set, COLLECTION_SET_DISPLAY, source_id);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+XRAY_API XrtManagedHeader *xrt_native_set_display(const XrtManagedHeader *set, uint32_t source_id) {
+    return native_collection_project(set, COLLECTION_SET_DISPLAY, source_id);
 }
 XRAY_API uint64_t xrt_string_hash(const XrtStringBacking *text) {
     return xrt_string_backing_hash(text);
@@ -1577,16 +1558,14 @@ XRAY_API void xrt_native_map_update_place(XrtPlace binding, XrtManagedFrame *fra
         status = xrt_map_update_place(binding, frame, workspace, types, update, removed);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-XRAY_API void xrt_native_set_create(XrtManagedFrame *frame, size_t slot,
-    const XrtSetInput *input, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *input, uint32_t source_id) {
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=input ? xrt_native_values_backings(xrt_value_root_current(source_id),&types) : XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made=NULL;
-    if (status==XRT_MANAGED_OK) {
-        status=xrt_set_backing_create(types,input->values,input->count,&made);
-        status=xrt_managed_slot_deliver(frame,slot,status,made);
-    }
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    if (status==XRT_MANAGED_OK) status=xrt_set_backing_create(types,input->values,input->count,&made);
+    if (status==XRT_MANAGED_OK) return made;
+    xrt_native_managed_failure(status,source_id);
+    return NULL;
 }
 XRAY_API bool xrt_native_set_contains(const XrtManagedHeader *set, int64_t key, uint32_t source_id) {
     bool found=false;

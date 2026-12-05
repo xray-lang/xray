@@ -16,7 +16,7 @@ static void map_literal_root(void *context) {
     managed_require(xrt_managed_slot_borrow(frame, 1, &y));
     XrtStringBacking *keys[] = {(XrtStringBacking *)x, (XrtStringBacking *)y};
     int64_t values[] = {8, 9}; XrtMapInput map = {keys, values, 2};
-    xrt_native_map_create(frame, 2, &map, 1);
+    slot_keep(frame, 2, xrt_native_map_create(&map, 1));
     managed_require(xrt_managed_slot_borrow(frame, 2, &spread));
     XrtMapLiteralOrigin origins[] = {{0, 10, 3}, {0, 11, 7}, {0, 12, 9}};
     XrtMapLiteralInput inputs[] = {{{.key=(const XrtStringBacking *)x}, 1},
@@ -29,7 +29,7 @@ static void map_literal_root(void *context) {
     if (call->mode == 3) { literal.path = call->path; literal.path_length = sizeof(call->path); }
     if (call->mode == 4) { literal.path = NULL; literal.path_length = 0; }
     if (call->mode == 5) origins[1].kind = 2;
-    xrt_native_map_literal_create(frame, 3, &literal, inputs, 1);
+    slot_keep(frame, 3, xrt_native_map_literal_create(&literal, inputs, 1));
     XrtManagedHeader *result = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 3, &result));
     int64_t value = 0;

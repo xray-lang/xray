@@ -102,7 +102,8 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
 static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (role == XR_LIR_MAP_OP_NEW) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_create(xrl_frame, %zu, &(XrtMapInput){", c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_text(c, "xrt_native_map_create(&(XrtMapInput){");
         for (uint32_t field = 0; field < 2; ++field) {
             if (!v->operand_count) c_text(c, "NULL");
             else {
@@ -116,7 +117,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             }
             c_text(c, ", ");
         }
-        c_format(c, "%" PRIu32 "}, UINT32_C(%" PRIu32 "));\n", v->operand_count / 2, source);
+        c_format(c, "%" PRIu32 "}, UINT32_C(%" PRIu32 ")));\n", v->operand_count / 2, source);
         c_values_publish_leaf(c, v->result, source);
         return;
     }
@@ -126,10 +127,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     }
     if (role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_snapshot_element(role)) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_project(xrl_frame, %zu, ",
-            c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_text(c, "xrt_native_map_project(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n",
+        c_format(c, ", %s, UINT32_C(%" PRIu32 ")));\n",
             role == XR_LIR_MAP_OP_DISPLAY ? "XRT_MAP_DISPLAY" :
             role == XR_LIR_MAP_OP_KEYS ? "XRT_MAP_KEYS" : "XRT_MAP_VALUES", source);
         c_values_publish_leaf(c, v->result, source);
@@ -321,8 +322,9 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             c_error(c, XR_LIR_C_INVALID_LIR, "Map literal lost its distinct common receiving temporary"); return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_%sliteral_create(xrl_frame, %zu, &xrl_map_literal_%" PRIu64 ", ",
-            strings ? "string_" : "", home->temporary_first_owner, v->bits);
+        c_frame_home_store(c, home->temporary_first_owner);
+        c_format(c, "xrt_native_map_%sliteral_create(&xrl_map_literal_%" PRIu64 ", ",
+            strings ? "string_" : "", v->bits);
         if (!literal.count) c_text(c, "NULL");
         else {
             c_text(c, strings ? "(const XrtMapStringLiteralInput[]){" : "(const XrtMapLiteralInput[]){");
@@ -341,7 +343,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             }
             c_text(c, "}");
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         c_values_publish_leaf(c, v->result, source); return;
     }
     uint32_t role = c_map_role(c, v);

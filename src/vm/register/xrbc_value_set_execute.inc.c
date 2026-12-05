@@ -49,8 +49,9 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
     if (status!=XRT_MANAGED_OK) return status;
     if (access.index==XR_LIR_SET_DISPLAY) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        xrt_native_set_display(activation->frame,home->temporary_first_owner,&set->managed,source);
-        return rbc_value_publish_leaf(activation,access.result);
+        XrtManagedHeader *made=xrt_native_set_display(&set->managed,source);
+        status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
+        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
     if (!result) return XRT_MANAGED_ARGUMENT;

@@ -169,7 +169,7 @@ static void cell_factory_root(void *context) {
     xrt_native_cell_create(frame,7,&input,1);
     CHECK(xrt_billing_owner_stats(billing).blocks == before.blocks+1 && call->code->references == references);
     managed_require(xrt_managed_slot_drop(frame,7));
-    xrt_native_map_create(frame,1,&(XrtMapInput){0},1);
+    slot_keep(frame,1,xrt_native_map_create(&(XrtMapInput){0},1));
     XrtManagedHeader *empty = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&empty));
     input.type=4; input.initial.map=empty; xrt_native_cell_create(frame,3,&input,1);
     XrtManagedHeader *cell = NULL; managed_require(xrt_managed_slot_borrow(frame,3,&cell));

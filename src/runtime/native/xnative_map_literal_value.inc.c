@@ -58,59 +58,32 @@ static XrtManagedStatus map_literal_message_create(const XrtBackingTypes *types,
     }
     return status;
 }
-static void map_literal_release_inputs(XrtManagedSlotLocation guard,
-    const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs) {
-    XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK,
-        "literal pin retirement uses the same live caller Root domain");
-    xrt_map_literal_inputs_drop(literal, inputs);
-    xrt_managed_domain_leave(guard);
-}
-XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_map_literal_create(
     const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, uint32_t source_id) {
-    XrtValueRoot *owner = xrt_value_root_current(source_id);
-    XrtManagedSlotLocation guard = {0};
     const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
-    bool entered = false, held = false;
     size_t capacity = 0;
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_managed_domain_enter(guard); entered = status == XRT_MANAGED_OK;
-    }
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_map_literal_inputs_retain(literal, inputs, &capacity); held = status == XRT_MANAGED_OK;
-    }
-    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
-    if (status != XRT_MANAGED_OK && held) { xrt_map_literal_inputs_drop(literal, inputs); held = false; }
-    if (entered) xrt_managed_domain_leave(guard);
+    XrtManagedStatus status = xrt_map_literal_inputs_retain(literal, inputs, &capacity);
+    bool held = status == XRT_MANAGED_OK;
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtMapLiteralDuplicate duplicate = {0};
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_map_backing_literal_create(types, literal, inputs, &duplicate, &made);
-        status = xrt_managed_slot_deliver(frame, slot, status, made);
-    }
-    XrtManagedHeader *message = NULL;
+    XrtManagedHeader *made = NULL, *message = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_map_backing_literal_create(types, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
-    if (held) map_literal_release_inputs(guard, literal, inputs);
+    if (held) xrt_map_literal_inputs_drop(literal, inputs);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     if (message) xrt_message_panic_take(&message, 434, source_id);
+    return made;
 }
 
-XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
-    XRT_PROVEN(xrt_native_values_existing_root(owner) &&
-        xrt_managed_frame_root(frame) == xrt_native_values_existing_root(owner),
-        "a Map literal lands in a frame of the current root");
-    XrtManagedSlotLocation guard = {0};
-    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     size_t capacity = 0;
-    status = xrt_map_string_literal_inputs_retain(literal, inputs, &capacity);
+    XrtManagedStatus status = xrt_map_string_literal_inputs_retain(literal, inputs, &capacity);
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_domain_leave(guard);
         xrt_native_managed_failure(status, source_id);
+        return NULL;
     }
     XrtBillingOwner *billing = NULL;
     XrtManagedOps *ops = NULL;
@@ -118,22 +91,16 @@ XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_
     status = xrt_native_values_prepare(owner, &billing);
     if (status == XRT_MANAGED_OK) status = xrt_map_string_value_ops(billing, &ops);
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
-    xrt_managed_domain_leave(guard);
     XrtMapLiteralDuplicate duplicate = {0};
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_map_string_literal_create(ops, literal, inputs, &duplicate, &made);
-        status = xrt_managed_slot_deliver(frame, slot, status, made);
-    }
-    XrtManagedHeader *message = NULL;
+    XrtManagedHeader *made = NULL, *message = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_map_string_literal_create(ops, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
-    XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK, "Map preparation owns its caller domain through input retirement");
     xrt_map_string_literal_inputs_drop(literal, inputs);
     xrt_managed_ops_drop(ops);
-    xrt_managed_domain_leave(guard);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     if (message) xrt_message_panic_take(&message, 434, source_id);
+    return made;
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *output,

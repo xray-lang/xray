@@ -48,9 +48,10 @@ static XrtManagedStatus rbc_value_map_literal(const XrRbcModule *module, XrRbcSt
     if (operand != access.count) return XRT_MANAGED_ARGUMENT;
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     if (!home) return XRT_MANAGED_ARGUMENT;
-    if (strings) xrt_native_map_string_literal_create(activation->frame,home->temporary_first_owner,literal,string_inputs,source);
-    else xrt_native_map_literal_create(activation->frame,home->temporary_first_owner,literal,inputs,source);
-    return rbc_value_publish_leaf(activation,access.result);
+    XrtManagedHeader *made=strings ? xrt_native_map_string_literal_create(literal,string_inputs,source) :
+        xrt_native_map_literal_create(literal,inputs,source);
+    XrtManagedStatus status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
+    return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
 }
 static XrtManagedStatus rbc_value_map_new(XrRbcStack *stack,RbcValueActivation *activation,
     XrRbcValueAccess access,const XrtBackingTypes *types) {
@@ -168,8 +169,9 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtMapProjection projection=access.index==XR_LIR_MAP_OP_DISPLAY ? XRT_MAP_DISPLAY :
             access.index==XR_LIR_MAP_OP_KEYS ? XRT_MAP_KEYS : XRT_MAP_VALUES;
-        xrt_native_map_project(activation->frame,home->temporary_first_owner,&map->managed,projection,source);
-        return rbc_value_publish_leaf(activation,access.result);
+        XrtManagedHeader *made=xrt_native_map_project(&map->managed,projection,source);
+        XrtManagedStatus status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
+        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     return XRT_MANAGED_ARGUMENT;
 }

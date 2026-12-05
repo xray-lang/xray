@@ -45,13 +45,11 @@ extern "C" {
  * Arbitrary managed Headers and foreign storage are not inputs to this ABI.
  * The receiving boundary proves the value family and access capability. */
 /* Inputs are admitted scalar borrows, live and unchanged for this synchronous
- * call. No input descriptor is stored. A constructor receives a true-empty
- * stable slot; the resulting pointer is owned by the ordinary Root protocol. */
-XRAY_API void xrt_native_set_create(XrtManagedFrame *, size_t slot,
-    const XrtSetInput *, uint32_t source_id);
+ * call. No input descriptor is stored. A constructor returns its owner, or
+ * NULL after recording a failure on the execution. */
+XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *, uint32_t source_id);
 XRAY_API bool xrt_native_set_contains(const XrtManagedHeader *, int64_t key, uint32_t source_id);
-XRAY_API void xrt_native_set_display(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_set_display(const XrtManagedHeader *, uint32_t source_id);
 /* The real binding and independent empty workspace enter one replacement
  * transaction. A failure preserves the binding and removed. References decide
  * only whether COW is necessary; they never grant mutation authority. */

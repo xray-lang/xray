@@ -83,7 +83,7 @@ int xray_header_values(void) {
     REQUIRE(xrt_managed_slot_drop(frame, 4));
     REQUIRE(xrt_managed_slot_drop(frame, 3));
     const XrtMapInput input = {NULL, NULL, 0};
-    xrt_native_map_create(frame, 5, &input, 0);
+    REQUIRE(keep(frame, 5, xrt_native_map_create(&input, 0)));
     REQUIRE(keep(frame, 6, xrt_native_string_create("key", 3, 0)));
     XrtManagedHeader *key = NULL, *map = NULL;
     REQUIRE(xrt_managed_slot_borrow(frame, 6, &key));

@@ -85,15 +85,15 @@ extern "C" {
 #endif
 /* Receivers consume compiler-admitted live String/Map borrows from the active
  * execution. They do not validate arbitrary headers or grant mutation rights.
- * Constructors receive a true-empty stable slot. GET copies a scalar result;
- * INDEX preserves the missing-key typed panic. All borrows survive the call. */
-XRAY_API void xrt_native_map_create(XrtManagedFrame *, size_t slot,
-    const XrtMapInput *, uint32_t source_id);
+ * Constructors return their owner, or NULL after recording a failure on the
+ * execution. GET copies a scalar result; INDEX preserves the missing-key typed
+ * panic. All borrows survive the call. */
+XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *, uint32_t source_id);
 /* Literal inputs keep explicit provenance through spreads. A duplicate leaves
- * the constructor transaction before creating the full owned E0434 message. */
-XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *, size_t slot,
+ * the construction before creating the full owned E0434 message. */
+XRAY_API XrtManagedHeader *xrt_native_map_literal_create(
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
-XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     const XrtMapLiteral *, const XrtMapStringLiteralInput *, uint32_t source_id);
 typedef struct XrtNativeMapStringGet {
     XrtManagedFrame *frame;
@@ -107,7 +107,7 @@ XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBackin
 typedef enum XrtMapProjection {
     XRT_MAP_KEYS, XRT_MAP_VALUES, XRT_MAP_DISPLAY,
 } XrtMapProjection;
-XRAY_API void xrt_native_map_project(XrtManagedFrame *, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_map_project(
     const XrtManagedHeader *, XrtMapProjection, uint32_t source_id);
 XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
 /* The String's content hash, computed and cached on first use. Zero is a
