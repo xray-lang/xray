@@ -19,7 +19,15 @@ static XrtManagedHeader *map_json_scalar_string(const uint64_t bytes[2]) {
 
 /* A Map and one of its boxes own the same value plan through distinct
  * producer identities. A box's conditional lane is set only by its binder. */
-static bool map_json_box_plan_retain(void *plan) { return xrt_value_plan_retain(plan); }
+static bool map_json_box_layout(const XrtValuePlanSpec *value) {
+    return value->json_scalar && value->size == sizeof(((MapJsonBoxInput *)0)->bytes) &&
+        value->alignment == _Alignof(uint64_t) && value->sum.payload_offset == value->alignment;
+}
+static bool map_json_box_plan_retain(void *plan) {
+    XrtValuePlanSpec value;
+    return xrt_value_plan_view(plan, &value) == XRT_MANAGED_OK &&
+        map_json_box_layout(&value) && xrt_value_plan_retain(plan);
+}
 static void map_json_box_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
 
 static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
@@ -43,12 +51,10 @@ static bool map_json_box_matches(const XrtManagedHeader *owner, const XrtValuePl
 XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
     const XrtValuePlan *plan, XrtManagedOps **output) {
     XrtValuePlanSpec value;
-    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !value.json_scalar)
-        return XRT_MANAGED_ARGUMENT;
+    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !map_json_box_layout(&value) ||
+        sizeof(XrtManagedHeader) % value.alignment) return XRT_MANAGED_ARGUMENT;
     XrtManagedLease identity = {(void *)plan, map_json_box_plan_retain, map_json_box_plan_drop};
     if (!value.dynamic_owners) return xrt_inline_payload_backing_bind(billing, &value, NULL, identity, output);
-    if (value.size != sizeof(((MapJsonBoxInput *)0)->bytes) || sizeof(XrtManagedHeader) % value.alignment)
-        return XRT_MANAGED_ARGUMENT;
     const size_t offset = sizeof(XrtManagedHeader) + value.sum.payload_offset;
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtManagedHeader) + value.size,
         .alignment=_Alignof(XrtManagedHeader), .capacity_offset=SIZE_MAX, .code=identity,

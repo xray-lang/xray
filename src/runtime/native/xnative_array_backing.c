@@ -137,7 +137,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame,
 
 /* These callbacks identify the Array producer, even when another physical
  * object independently owns a lease on the same inline plan. */
-static bool array_element_retain(void *element) { return xrt_value_plan_retain(element); }
+static bool array_element_retain(void *element) {
+    XrtValuePlanSpec shape;
+    return xrt_value_plan_view(element, &shape) == XRT_MANAGED_OK &&
+        xrt_value_plan_inline_array_element(&shape) && shape.size && xrt_value_plan_retain(element);
+}
 static void array_element_drop(void *element) { xrt_value_plan_drop(element); }
 
 static size_t array_inline_head_size(size_t alignment) {
