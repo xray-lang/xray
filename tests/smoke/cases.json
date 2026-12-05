@@ -214,7 +214,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1653:42: error: name does not resolve to an admitted nominal type"
+        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -406,7 +406,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1653:42: error: name does not resolve to an admitted nominal type"
+        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
       }
     },
     {
@@ -930,7 +930,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1653:42: error: name does not resolve to an admitted nominal type"
+        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -954,7 +954,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1653:42: error: name does not resolve to an admitted nominal type"
+        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
       }
     },
     {
