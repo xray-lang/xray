@@ -123,22 +123,23 @@ static void fmt_binary(XrFmtContext *ctx, AstNode *node) {
 }
 
 static void fmt_unary(XrFmtContext *ctx, AstNode *node) {
-    if (!xfmt_healthy(ctx)) return;
-    xfmt_write_indent(ctx);
-    switch (node->type) {
-        case AST_UNARY_NEG:
-            xfmt_write_char(ctx, '-');
-            break;
-        case AST_UNARY_NOT:
-            xfmt_write_char(ctx, '!');
-            break;
-        case AST_UNARY_BNOT:
-            xfmt_write_char(ctx, '~');
-            break;
-        default:
-            break;
+    while (node && xfmt_healthy(ctx)) {
+        char prefix;
+        switch (node->type) {
+            case AST_UNARY_NEG: prefix = '-'; break;
+            case AST_UNARY_NOT: prefix = '!'; break;
+            case AST_UNARY_BNOT: prefix = '~'; break;
+            default:
+                xfmt_emit_expression(ctx, node);
+                return;
+        }
+        xfmt_write_indent(ctx);
+        xfmt_write_char(ctx, prefix);
+        node = node->as.unary.operand;
+        /* Two unary minuses must remain distinct from the decrement token. */
+        if (prefix == '-' && node && node->type == AST_UNARY_NEG)
+            xfmt_write_space(ctx);
     }
-    xfmt_emit_expression(ctx, node->as.unary.operand);
 }
 
 static void fmt_call_argument(XrFmtContext *ctx, AstNode *argument, XrCallArgAccess *accesses,

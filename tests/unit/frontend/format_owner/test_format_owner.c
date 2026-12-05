@@ -47,10 +47,12 @@ static void observe_free(void *memory) {
 static const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};
 static const char source[] =
     "// retained\nfn value(n: i64) -> i64 {\nreturn match (n) {\n0 => 1,\n12 => 2,\n_ => 3,\n}\n}\n"
-    "const short_name = 1 // alpha\nconst long_name = 2 // beta\n";
+    "const short_name = 1 // alpha\nconst long_name = 2 // beta\n"
+    "const double_neg=- -42\n";
 static const char expected[] =
     "// retained\nfn value(n: i64) -> i64 {\n    return match (n) {\n        0  => 1,\n        12 => 2,\n        _  => 3,\n    }\n}\n\n"
-    "const short_name = 1  // alpha\nconst long_name = 2   // beta\n";
+    "const short_name = 1  // alpha\nconst long_name = 2   // beta\n"
+    "const double_neg = - -42\n";
 
 static void reset(void) { CHECK(!physical); total = peak = attempts = 0; failure = SIZE_MAX; }
 
@@ -185,7 +187,18 @@ static void scratch_faults_and_depth(void) {
         XrParseStatus status=xr_compile_parse_with_trivia(session,text,"depth.xr",NULL,&ast);
         CHECK(status==(extra?XR_PARSE_SYNTAX:XR_PARSE_OK));
         XrFmtOutput out={0};
-        if(!extra)CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session),ast,&xfmt_default_config,&out)==XR_FMT_OK);
+        if (!extra) {
+            static const char prefix[] = "const value = ";
+            static const char suffix[] = "true\n";
+            const size_t expression = sizeof(prefix) - 1;
+            CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast,
+                &xfmt_default_config, &out) == XR_FMT_OK);
+            CHECK(out.length == expression + depth + sizeof(suffix) - 1);
+            CHECK(!memcmp(out.text, prefix, expression));
+            for (size_t i = 0; i < depth; ++i)
+                CHECK(out.text[expression + i] == '!');
+            CHECK(!memcmp(out.text + expression + depth, suffix, sizeof(suffix)));
+        }
         xr_program_destroy(ast); xr_compile_session_free(session); xr_compile_resources_release(resources);
         xr_compile_format_output_free(&out); CHECK(!physical);
     }
