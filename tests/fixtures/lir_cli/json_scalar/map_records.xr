@@ -29,3 +29,10 @@ fn observe() {
     print(result.strings.get("name")!)
 }
 observe()
+
+struct StringBox {
+    words: Map<string, string>
+}
+
+const shared = StringBox{words: {"name": "public"}}
+print(shared.words.get("name")!)

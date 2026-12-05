@@ -233,6 +233,9 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
             spec->kind == XRT_VALUE_SET_I64) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_backing_collection_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
+        } else if (spec->kind == XRT_VALUE_MAP_STRING_STRING) {
+            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_map_string_value_matches(owner)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_map_json_value_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
