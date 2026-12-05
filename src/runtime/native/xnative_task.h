@@ -188,11 +188,13 @@ static XR_AINLINE void xrt_core_unlock(XrtSchedCore *m) {
     if (XR_LIKELY(h->solo && h->depth && (h->depth > 1 || !h->post_owed))) --h->depth;
     else xrt_core_unlock_slow(m);
 }
+/* The core lives as long as its scheduler, so every caller passes a live
+ * scheduler. */
 static XR_AINLINE void xrt_sched_lock(const XrtScheduler *s) {
-    if (s) xrt_core_lock(s->core);
+    xrt_core_lock(s->core);
 }
 static XR_AINLINE void xrt_sched_unlock(const XrtScheduler *s) {
-    if (s) xrt_core_unlock(s->core);
+    xrt_core_unlock(s->core);
 }
 /* Threads the runtime has started besides the entry thread: workers, spares
  * and the monitor. */

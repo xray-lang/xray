@@ -1037,10 +1037,9 @@ static XR_NOINLINE void step_fault(XrtScheduler *s,XrtManagedStatus status) {
 /* Ends a step without the scheduler lock. A running step leaves the task's
  * previous step and dependency in place, so the driving loop's landing pad
  * can settle a failed step from the task alone. A step that parks or waits
- * is committed last: from then on another runner may resume the task.
- * Frame and start-context destructors run under the scheduler lock, which
- * guards the shared records they release; they are not on the common path,
- * where a step keeps its frame or has none. */
+ * is committed last: from then on another runner may resume the task, so
+ * the start context and the previous frame are dropped before. They are not
+ * on the common path, where a step keeps its frame or has none. */
 static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     XrtTask *previous_dependency=t->dependency;
     void *previous_frame=t->step.frame;

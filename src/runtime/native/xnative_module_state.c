@@ -566,7 +566,8 @@ static XrtManagedStatus module_immortalize(XrtModuleState *state, const XrtValue
         xrt_managed_immortal_discard(&marking);
         return status;
     }
-    status = xrt_managed_immortal_commit(&marking, state->immortal + state->immortal_count);
+    status = xrt_managed_immortal_commit(&marking,
+        state->immortal ? state->immortal + state->immortal_count : NULL);
     if (status == XRT_MANAGED_OK) state->immortal_count += marked;
     return status;
 }
