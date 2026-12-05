@@ -1325,6 +1325,7 @@ static void string_map_callback_lifetimes(void) {
 
 int main(void) {
     json_map_literals_and_lifetimes();
+    json_map_binding_writes();
     string_map_lifetimes();
     string_map_callback_lifetimes();
     setup_failures();

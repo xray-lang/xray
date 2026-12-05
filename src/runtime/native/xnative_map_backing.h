@@ -116,4 +116,9 @@ XR_FUNC XrtManagedStatus xrt_map_json_literal_values_create(XrtManagedFrame *, s
  * receiver and key are synchronous, live borrows. */
 XR_FUNC XrtManagedStatus xrt_map_json_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *found);
+/* A JSON Map update reserves the actual binding and an empty workspace
+ * through publication. The typed descriptors remain live for the call.
+ * The scalar is read only for SET. */
+XR_FUNC XrtManagedStatus xrt_map_json_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtBoundJsonMap *, XrtMapUpdateKind, const XrtStringBacking *, const void *scalar, bool *removed);
 #endif // XNATIVE_MAP_BACKING_H

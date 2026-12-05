@@ -224,3 +224,120 @@ static void json_map_literals_and_lifetimes(void) {
     fixture_done(&destination);
     CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.bytes));
 }
+
+typedef struct JsonMapWriteWatcher {
+    XrtManagedRoot *receiver, *producer;
+    unsigned callbacks;
+} JsonMapWriteWatcher;
+
+static void json_map_write_allocate(void *context, void *memory, bool allocating) {
+    (void)memory;
+    JsonMapWriteWatcher *watch = context;
+    if (!allocating) return;
+    ++watch->callbacks;
+    BAD(xrt_managed_root_drain(watch->receiver));
+    OK(xrt_managed_root_drain(watch->producer));
+}
+
+static void json_map_binding_writes(void) {
+    Fixture fixture;
+    fixture_init(&fixture,SIZE_MAX);
+    XrtValuePlan *plan = json_map_scalar_plan(fixture.billing,true);
+    XrtBoundJsonMap binding = {.element=plan};
+    OK(xrt_map_json_value_ops(fixture.billing,plan,&binding.ops));
+    OK(xrt_map_json_box_bind(fixture.billing,plan,&binding.boxes));
+
+    const XrtStringBacking *key = map_key(&fixture,3,"key",3);
+    const XrtStringBacking *same = map_key(&fixture,4,"key",3);
+    const XrtStringBacking *other = map_key(&fixture,5,"other",5);
+    const MapJsonScalar number = {.tag=XR_XIR_JSON_I64_ARM,.payload.integer=42};
+    const MapJsonScalar null = {.tag=XR_XIR_JSON_NULL_ARM};
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_json_literal_values_create(fixture.frame,0,&binding,&empty,NULL,&duplicate));
+    XrtPlace place = {.frame=fixture.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
+    bool removed = true;
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,key,&number,&removed));
+    CHECK(!removed);
+    XrtManagedHeader *original = borrow(&fixture,0);
+    OK(xrt_backing_slot_copy(fixture.frame,2,original));
+
+    XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
+    for (size_t failure = 0; failure < 2; ++failure) {
+        xrt_billing_owner_fail_after(fixture.billing,failure);
+        removed = true;
+        CHECK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,same,&null,&removed)
+            == XRT_MANAGED_OOM);
+        CHECK(removed && borrow(&fixture,0) == original && borrow(&fixture,2) == original);
+        same_bill(fixture.billing,before);
+    }
+    xrt_billing_owner_fail_after(fixture.billing,SIZE_MAX);
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,same,&null,&removed));
+    const XrtMapBacking *changed = (const XrtMapBacking *)borrow(&fixture,0);
+    CHECK(!removed && &changed->managed != original && changed->rows[0].key == key);
+    MapJsonScalar value = {0};
+    bool found = false;
+    OK(xrt_map_json_get((const XrtMapBacking *)original,plan,key,&value,&found));
+    CHECK(found && value.tag == XR_XIR_JSON_I64_ARM && value.payload.integer == 42);
+    OK(xrt_map_json_get(changed,plan,same,&value,&found));
+    CHECK(found && value.tag == XR_XIR_JSON_NULL_ARM);
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,other,&number,&removed));
+    CHECK(changed->length == 2);
+
+    OK(xrt_backing_slot_copy(fixture.frame,6,&changed->managed));
+    XrtManagedHeader *saturated = changed->rows[1].value_owner;
+    int32_t actual_refs = xr_signed_rc_read(&saturated->references);
+    atomic_store(&saturated->references,INT32_MAX);
+    before = xrt_billing_owner_stats(fixture.billing);
+    removed = true;
+    CHECK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,same,&number,&removed)
+        == XRT_MANAGED_REFCOUNT);
+    CHECK(removed && borrow(&fixture,0) == &changed->managed && borrow(&fixture,6) == &changed->managed);
+    same_bill(fixture.billing,before);
+    atomic_store(&saturated->references,actual_refs);
+    OK(xrt_managed_slot_drop(fixture.frame,6));
+
+    xrt_billing_owner_fail_after(fixture.billing,0);
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_REMOVE,key,NULL,&removed));
+    CHECK(removed && changed->length == 1 && changed->rows[0].key == other);
+    OK(xrt_map_json_get(changed,plan,other,&value,&found));
+    CHECK(found && value.tag == XR_XIR_JSON_I64_ARM && value.payload.integer == 42);
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_REMOVE,key,NULL,&removed));
+    CHECK(!removed);
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_CLEAR,NULL,NULL,&removed));
+    CHECK(!removed && !changed->length);
+    CHECK(((const XrtMapBacking *)borrow(&fixture,2))->length == 1);
+    xrt_billing_owner_fail_after(fixture.billing,SIZE_MAX);
+
+    Fixture producer;
+    fixture_init(&producer,SIZE_MAX);
+    const XrtStringBacking *foreign = map_key(&producer,0,"foreign",7);
+    JsonMapWriteWatcher watch = {fixture.root,producer.root,0};
+    fixture.audit.observe = json_map_write_allocate;
+    fixture.audit.observer = &watch;
+    OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,foreign,&number,&removed));
+    fixture.audit.observe = NULL;
+    CHECK(watch.callbacks == 1);
+    fixture_retire(&producer);
+    CHECK(!atomic_load(&producer.audit.finalized));
+    changed = (const XrtMapBacking *)borrow(&fixture,0);
+    OK(xrt_map_json_get(changed,plan,foreign,&value,&found));
+    CHECK(found && value.payload.integer == 42);
+
+    size_t compact_capacity = changed->capacity;
+    for (uint8_t n = 0; n < 4; ++n) {
+        char text[] = {(char)('a' + n),0};
+        const XrtStringBacking *additional = map_key(&fixture,7 + n,text,1);
+        OK(xrt_map_json_update_place(place,fixture.frame,1,&binding,XRT_MAP_UPDATE_SET,additional,&null,&removed));
+    }
+    changed = (const XrtMapBacking *)borrow(&fixture,0);
+    CHECK(changed->length == 5 && changed->capacity > compact_capacity && changed->rows[0].key == foreign);
+    for (uint8_t n = 0; n < 4; ++n)
+        CHECK(changed->rows[n + 1].key->bytes[0] == ('a' + n));
+
+    xrt_managed_ops_drop(binding.boxes);
+    xrt_managed_ops_drop(binding.ops);
+    xrt_value_plan_drop(plan);
+    fixture_done(&fixture);
+    CHECK(atomic_load(&producer.audit.finalized)==1 && !atomic_load(&producer.audit.bytes));
+}

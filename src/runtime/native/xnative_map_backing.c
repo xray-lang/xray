@@ -240,16 +240,20 @@ static XrtManagedStatus map_append(XrtMapBacking *map, const XrtStringBacking *k
     }
     return XRT_MANAGED_ARGUMENT;
 }
-static XrtManagedStatus map_prepare(const MapDestination *destination, size_t capacity, XrtMapBacking **output) {
-    const XrtBackingTypes *types = destination->types;
-    if (!types || !xrt_map_scalar_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus map_prepare_ops(const MapDestination *destination, XrtManagedOps *ops,
+    size_t capacity, XrtMapBacking **output) {
     XrtManagedHeader *payload = NULL;
     size_t bytes = sizeof(XrtMapBacking) + capacity * sizeof(XrtMapBackingRow);
     XrtManagedStatus status = destination->reservation ?
-        xrt_managed_slot_reserved_prepare(destination->reservation, types->map, bytes, &payload) :
-        xrt_managed_slot_prepare(destination->frame, destination->slot, types->map, bytes, &payload);
+        xrt_managed_slot_reserved_prepare(destination->reservation, ops, bytes, &payload) :
+        xrt_managed_slot_prepare(destination->frame, destination->slot, ops, bytes, &payload);
     if (status == XRT_MANAGED_OK) *output = (XrtMapBacking *)payload;
     return status;
+}
+static XrtManagedStatus map_prepare(const MapDestination *destination, size_t capacity, XrtMapBacking **output) {
+    const XrtBackingTypes *types = destination->types;
+    if (!types || !xrt_map_scalar_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
+    return map_prepare_ops(destination,types->map,capacity,output);
 }
 static XrtManagedStatus map_finish(const MapDestination *destination, XrtManagedStatus status) {
     const XrtManagedSlotReservation *reservation = destination->reservation;
@@ -264,21 +268,25 @@ static XrtManagedStatus map_finish(const MapDestination *destination, XrtManaged
 }
 /* Construct the final plan in its consumer. Keeping the common lookup and
  * plan together lets in-place edits keep the fields they actually use. */
-static XR_AINLINE XrtManagedStatus map_edit(const XrtMapBacking *map, const XrtMapUpdate *update, MapEdit *edit) {
-    if (!map_scalar_shape(map) || !update) return XRT_MANAGED_ARGUMENT;
-    if (update->operation == XRT_MAP_UPDATE_CLEAR) {
+static XR_AINLINE XrtManagedStatus map_edit_shape(const XrtMapBacking *map, XrtMapUpdateKind operation,
+    const XrtStringBacking *key, MapEdit *edit) {
+    if (operation == XRT_MAP_UPDATE_CLEAR) {
         *edit = (MapEdit){.noop=!map->length};
         return XRT_MANAGED_OK;
     }
-    if (update->operation != XRT_MAP_UPDATE_SET && update->operation != XRT_MAP_UPDATE_REMOVE)
+    if (operation != XRT_MAP_UPDATE_SET && operation != XRT_MAP_UPDATE_REMOVE)
         return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = map_find(map, update->key, &edit->probe, NULL);
+    XrtManagedStatus status = map_find(map, key, &edit->probe, NULL);
     if (status != XRT_MANAGED_OK) return status;
-    edit->noop = update->operation == XRT_MAP_UPDATE_REMOVE && !edit->probe.entry_id;
-    if (update->operation == XRT_MAP_UPDATE_SET)
+    edit->noop = operation == XRT_MAP_UPDATE_REMOVE && !edit->probe.entry_id;
+    if (operation == XRT_MAP_UPDATE_SET)
         return map_capacity(map->capacity, map->length + !edit->probe.entry_id, &edit->capacity);
     edit->capacity = map->capacity;
     return XRT_MANAGED_OK;
+}
+static XR_AINLINE XrtManagedStatus map_edit(const XrtMapBacking *map, const XrtMapUpdate *update, MapEdit *edit) {
+    if (!map_scalar_shape(map) || !update) return XRT_MANAGED_ARGUMENT;
+    return map_edit_shape(map,update->operation,update->key,edit);
 }
 static XrtManagedStatus map_delete_preflight(const XrtMapBacking *map,
     size_t entry_id, size_t hit_bucket, MapDelete *output) {
@@ -306,10 +314,12 @@ static XrtManagedStatus map_delete_preflight(const XrtMapBacking *map,
     }
     return XRT_MANAGED_ARGUMENT;
 }
-static XrtStringBacking *map_delete_publish(XrtMapBacking *map, size_t entry_id, size_t hit_bucket, MapDelete plan) {
+static XrtStringBacking *map_delete_publish(XrtMapBacking *map, size_t entry_id, size_t hit_bucket,
+    MapDelete plan, XrtManagedHeader **retired_value) {
     size_t last = map->length - 1, mask = map->capacity - 1, hole = hit_bucket;
     size_t removed = entry_id - 1;
     XrtStringBacking *owned = map->rows[removed].key;
+    if (retired_value) *retired_value = map->rows[removed].value_owner;
     size_t position = map->rows[removed].entry_order;
     map->rows[position].order = 0;
     for (size_t p = position; p < map->capacity; p |= p + 1) --map->rows[p].rank;
@@ -326,27 +336,34 @@ static XrtStringBacking *map_delete_publish(XrtMapBacking *map, size_t entry_id,
     if (removed != last) {
         // Move only entry fields; the other columns index physical row positions.
         map->rows[removed].key = map->rows[last].key;
-        map->rows[removed].value = map->rows[last].value;
+        if (retired_value) map->rows[removed].value_owner = map->rows[last].value_owner;
+        else map->rows[removed].value = map->rows[last].value;
         map->rows[removed].hash = map->rows[last].hash;
         map->rows[removed].entry_order = map->rows[last].entry_order;
         map->rows[plan.last_bucket].bucket = entry_id;
         map->rows[map->rows[removed].entry_order].order = entry_id;
     }
     map->rows[last].key = NULL;
-    map->rows[last].value = 0; map->rows[last].hash = 0; map->rows[last].entry_order = 0;
+    if (retired_value) map->rows[last].value_owner = NULL;
+    else map->rows[last].value = 0;
+    map->rows[last].hash = 0; map->rows[last].entry_order = 0;
     if (!--map->length) map->order_count = 0;
     return owned;
 }
-static void map_clear_publish(XrtMapBacking *map) {
+static void map_clear_publish(XrtMapBacking *map, bool owns_values) {
     size_t length = map->length;
     map->length = map->order_count = 0;
     for (size_t i = 0; i < map->capacity; ++i)
         map->rows[i].bucket = map->rows[i].order = map->rows[i].rank = 0;
     for (size_t i = 0; i < length; ++i) {
         XrtStringBacking *owned = map->rows[i].key;
+        XrtManagedHeader *retired = owns_values ? map->rows[i].value_owner : NULL;
         map->rows[i].key = NULL;
-        map->rows[i].value = 0; map->rows[i].hash = 0; map->rows[i].entry_order = 0;
+        if (owns_values) map->rows[i].value_owner = NULL;
+        else map->rows[i].value = 0;
+        map->rows[i].hash = 0; map->rows[i].entry_order = 0;
         xrt_managed_drop(&owned->managed);
+        if (owns_values) xrt_managed_drop(retired);
     }
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_create(XrtManagedFrame *frame, size_t slot,
@@ -509,8 +526,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_try_update(XrtMapBacking *map,
             map_publish(map, owned, edit.probe.hash, edit.probe.bucket);
         }
     } else if (update->operation == XRT_MAP_UPDATE_REMOVE) {
-        owned = map_delete_publish(map, edit.probe.entry_id, edit.probe.bucket, deletion);
-    } else map_clear_publish(map);
+        owned = map_delete_publish(map, edit.probe.entry_id, edit.probe.bucket, deletion, NULL);
+    } else map_clear_publish(map, false);
     *applied = true; *removed = update->operation == XRT_MAP_UPDATE_REMOVE;
     if (owned && update->operation == XRT_MAP_UPDATE_REMOVE) xrt_managed_drop(&owned->managed);
     return XRT_MANAGED_OK;
@@ -591,3 +608,5 @@ XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding, XrtManagedFra
     if (status == XRT_MANAGED_OK) *removed = edit.removed;
     return status;
 }
+
+#include "xnative_map_json_update.inc.c"
