@@ -117,6 +117,15 @@ static const CatalogPath cold_dynamic_paths[] = {
     {"prelude", "prelude/builtin_symbols.def"},
 };
 
+static const CatalogPath cold_encode_paths[] = {
+    {"json", "json/dynamic-encoding.xr"},
+    {"json", "json/types.xr"},
+    {"json", "json/float-encoding.xr"},
+    {"json", "json/string-encoding.xr"},
+    {"math", "math/math.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
+
 static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(snapshot);
     CHECK(view && view->complete);
@@ -211,17 +220,21 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
-    const bool produce = produce_object || produce_dynamic || !strcmp(argv[1], "cold-produce");
+    const bool produce = produce_object || produce_dynamic || !strcmp(argv[1], "cold-produce") || !strcmp(argv[1], "cold-produce-encode");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
-    const bool json = object || dynamic || produce_object || produce_dynamic;
-    const CatalogPath *paths = object || produce_object ? cold_object_paths : cold_dynamic_paths;
+    const bool encode = !strcmp(argv[1], "cold-encode");
+    const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
+    const bool json = object || dynamic || encode || produce_object || produce_dynamic || produce_encode;
+    const CatalogPath *paths = object || produce_object ? cold_object_paths :
+        encode || produce_encode ? cold_encode_paths : cold_dynamic_paths;
     const size_t module_count = object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
+        encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
         json ? sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || map;
+    const bool plain = format || object || dynamic || encode || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");

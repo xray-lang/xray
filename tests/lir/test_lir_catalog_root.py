@@ -256,22 +256,22 @@ def run_cold_scalar_format(args, work, fixtures):
     require(not rejected.exists() and not source.exists(), work)
 
 
-def produce_cold_packet(args, work, root, provider, *, mode="cold-produce"):
+def produce_cold_packet(args, work, root, provider, *, mode="cold-produce", env=None):
     packet, digest = work / "provider.checked", work / "provider.sha256"
-    result = invoke(work, "produce", [args.driver, mode, root, provider, packet])
+    result = invoke(work, "produce", [args.driver, mode, root, provider, packet], env=env)
     require(result == (0, b"", b"") and packet.is_file(), (result, work))
     digest.write_bytes(hashlib.sha256(packet.read_bytes()).digest())
     return packet, digest
 
 
-def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected):
+def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *, env=None):
     work.mkdir()
     generated = work / "consumer.c"
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
-                consumer, generated, "both"])
+                consumer, generated, "both"], env=env)
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode == "cold-dynamic"
+    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode")
                else compile_command(args, generated, binary))
     build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
@@ -466,6 +466,32 @@ def run_cold_json_dynamic_document(args, work):
     require(not nested.exists() and not types.exists(), namespace)
 
 
+def run_cold_json_encoding(args, work):
+    case = work / "cold-json-encoding"
+    root = case / "stdlib"
+    owners = ("json", "math", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+
+    provider = root / "json" / "dynamic-encoding.xr"
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-encode", env=env)
+    for name in owners:
+        (root / name).rename(case / f"removed-{name}")
+    require(all(not (root / name).exists() for name in owners), root)
+
+    # The actual public call resolves the writer and its dependencies from the
+    # relocated Checked package. The isolated stdlib now contains only the caller.
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.xr"
+    consumer = root / "json" / "materialize.xr"
+    consumer.parent.mkdir()
+    shutil.copyfile(fixture, consumer)
+    expected = fixture.with_suffix(".out").read_bytes()
+    run_cold_pair(args, work / "public-json-encode-cold", "cold-encode", root,
+                  packet, digest, consumer, expected, env=env)
+    require([path for path in root.rglob("*.xr")] == [consumer], root)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--driver", type=Path, required=True)
@@ -503,6 +529,7 @@ def main():
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
+    run_cold_json_encoding(args, work)
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     print(f"Catalog root execution controls passed in {work}")
