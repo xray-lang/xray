@@ -159,6 +159,15 @@ XRAY_API bool xrt_managed_retain(XrtManagedHeader *);
  * Callbacks may drop independently owned values, but may not inspect or retain
  * dead ancestors. Arbitrary callback recursion is not made stack-independent. */
 XRAY_API void xrt_managed_drop(XrtManagedHeader *);
+/* Moves a producer's owned result into the owner field of its home and
+ * retires the field's previous owner. A producer that failed has recorded the
+ * failure and returns NULL; the home then keeps its previous owner. */
+static inline void xrt_managed_home_store(XrtManagedHeader **home, XrtManagedHeader *owned) {
+    if (!owned) return;
+    XrtManagedHeader *old = *home;
+    *home = owned;
+    xrt_managed_drop(old);
+}
 #ifdef __cplusplus
 }
 #endif

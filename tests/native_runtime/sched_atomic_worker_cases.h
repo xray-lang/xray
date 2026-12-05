@@ -44,9 +44,8 @@ static void ordinary_atomic_roundtrip(void *context) {
     XrtManagedRoot *entry = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(entry,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_atomic_i64_new(frame,0,0,1);
-    XrtManagedHeader *phase = NULL;
-    CHECK(xrt_managed_slot_borrow(frame,0,&phase) == XRT_MANAGED_OK && phase);
+    XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
+    CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
     int32_t references = xr_signed_rc_read(&phase->references);
     XrtTaskArgument first[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase},
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=fail}};
@@ -93,10 +92,10 @@ static void ordinary_atomic_argument_failure(void *unused) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);
-    xrt_native_atomic_i64_new(frame,0,0,1);
+    XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
+    CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
     xrt_native_string_create(frame,1,"not atomic",10,1);
-    XrtManagedHeader *phase = NULL, *wrong = NULL;
-    CHECK(xrt_managed_slot_borrow(frame,0,&phase) == XRT_MANAGED_OK && phase);
+    XrtManagedHeader *wrong = NULL;
     CHECK(xrt_managed_slot_borrow(frame,1,&wrong) == XRT_MANAGED_OK && wrong);
     CHECK(xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
     XrtBillingStats before = xrt_billing_owner_stats(s->billing);

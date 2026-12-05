@@ -302,6 +302,14 @@ static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
     }
     return waiting;
 }
+/* Opens a store of a producer's returned owner into one owner slot of the
+ * receiving Frame; the caller emits the producer call and closes with ");". */
+static void c_frame_home_store(LirC *c, size_t slot) {
+    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
+        "a returned owner lands in an owner slot of the receiving frame");
+    c_format(c, "    xrt_managed_home_store((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
+        c->homes->frame.owned_offsets[slot]);
+}
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;

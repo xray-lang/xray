@@ -66,28 +66,30 @@ static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {
     return status;
 }
 
-static XrtStatus native_atomic_new(XrtExec *exec, XrtManagedFrame *frame, size_t slot, AtomicInitial initial,
-    uint32_t source) {
+static XrtManagedHeader *native_atomic_new(XrtExec *exec, AtomicInitial initial, uint32_t source) {
     struct XrtNativeValues *values = native_values(exec, source);
-    if (!values) return exec->status;
+    if (!values) return NULL;
     XrtManagedStatus status = native_atomic_cell_ops(values);
     XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
+    XrtManagedHeader *cell = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_managed_slot_construct(frame, slot, values->atomic_cell_ops, sizeof(NativeAtomicCell), &init);
-    return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source);
+        status = xrt_managed_construct(values->atomic_cell_ops, sizeof(NativeAtomicCell), &init, &cell);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    return cell;
 }
 
-static void native_atomic_new_entry(XrtManagedFrame *frame, size_t slot, AtomicInitial initial, uint32_t source) {
+static XrtManagedHeader *native_atomic_new_entry(AtomicInitial initial, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
-    (void)native_atomic_new(exec, frame, slot, initial, source);
+    XrtManagedHeader *cell = native_atomic_new(exec, initial, source);
     xrt_exec_bridge(exec);
+    return cell;
 }
 
-XRAY_API void xrt_native_atomic_i64_new(XrtManagedFrame *frame, size_t slot, int64_t value, uint32_t source) {
-    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
+XRAY_API XrtManagedHeader *xrt_native_atomic_i64_new(int64_t value, uint32_t source) {
+    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
 }
-XRAY_API void xrt_native_atomic_f64_new(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
-    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
+XRAY_API XrtManagedHeader *xrt_native_atomic_f64_new(uint64_t bits, uint32_t source) {
+    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
 }
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;
@@ -122,8 +124,8 @@ XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *o
     xrt_native_task_checkpoint(source);
     return false;
 }
-XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *frame, size_t slot, bool value, uint32_t source) {
-    native_atomic_new_entry(frame,slot,(AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
+XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source) {
+    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
 }
 XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;

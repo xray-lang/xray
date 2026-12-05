@@ -52,6 +52,10 @@ typedef struct XrtManagedSlotConstruction {
 } XrtManagedSlotConstruction;
 XR_FUNC XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *, size_t,
     XrtManagedOps *, size_t bytes, const XrtManagedSlotConstruction *);
+/* The same construction without a Frame: the new owner is returned through
+ * the true-empty output, and a rejected construction publishes nothing. */
+XR_FUNC XrtManagedStatus xrt_managed_construct(XrtManagedOps *, size_t bytes,
+    const XrtManagedSlotConstruction *, XrtManagedHeader **empty);
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);

@@ -670,6 +670,20 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *frame, s
     frame->root->busy = false;
     return status;
 }
+XR_FUNCDEF XrtManagedStatus xrt_managed_construct(XrtManagedOps *ops, size_t bytes,
+    const XrtManagedSlotConstruction *construction, XrtManagedHeader **empty) {
+    if (!ops || !construction || !construction->initialize || !construction->finish || !empty || *empty)
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(ops, bytes, &pending);
+    if (status == XRT_MANAGED_OK) {
+        status = construction->initialize(pending.value, construction->context);
+        if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+        if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
+    }
+    construction->finish(construction->context);
+    return status;
+}
 XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size_t index,
     XrtManagedSlotLocation *output) {
     if (!output || !frame || !frame->root || index >= frame->slot_count) return XRT_MANAGED_ARGUMENT;

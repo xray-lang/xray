@@ -2358,10 +2358,11 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
     int64_t value;
     memcpy(&value,&bits,sizeof(value));
     if (create) {
-        size_t slot = rbc_value_home(activation->code,access.result)->first_owner;
-        if (kind == XRT_VALUE_ATOMIC_F64) xrt_native_atomic_f64_new(activation->frame,slot,bits,source);
-        else if (flag) xrt_native_atomic_bool_new(activation->frame,slot,bits != 0,source);
-        else xrt_native_atomic_i64_new(activation->frame,slot,value,source);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code,access.result)->first_owner);
+        if (!home) return XRT_MANAGED_ARGUMENT;
+        xrt_managed_home_store(home, kind == XRT_VALUE_ATOMIC_F64 ? xrt_native_atomic_f64_new(bits,source) :
+            flag ? xrt_native_atomic_bool_new(bits != 0,source) : xrt_native_atomic_i64_new(value,source));
         return XRT_MANAGED_OK;
     }
     RbcValueOrigin origin = rbc_value_origin(activation,access.source);

@@ -23,9 +23,8 @@ static void atomic_cases(void *context) {
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     const uint64_t quiet = UINT64_C(0x7ff8000000000123), signaling = UINT64_C(0xfff0000000000321);
     const uint64_t one = UINT64_C(0x3ff0000000000000), two = UINT64_C(0x4000000000000000);
-    xrt_native_atomic_f64_new(frame,0,signaling,0);
-    XrtManagedHeader *cell = NULL;
-    CHECK(xrt_managed_slot_borrow(frame,0,&cell) == XRT_MANAGED_OK);
+    XrtManagedHeader *cell = xrt_native_atomic_f64_new(signaling,0), *adopted = cell;
+    CHECK(cell && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
     CHECK(xrt_native_atomic_f64_load(cell,1,0) == signaling);
     for (uint32_t order = 0; order <= 4; ++order) {
         uint64_t observed = quiet;

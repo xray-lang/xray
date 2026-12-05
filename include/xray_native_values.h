@@ -307,7 +307,7 @@ XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, 
 XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *, uint32_t source_id);
 
 /* Binary64 travels as IEEE bits; reads, exchange and CAS preserve NaN payloads and signed zeros. */
-XRAY_API void xrt_native_atomic_f64_new(XrtManagedFrame *, size_t, uint64_t bits, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_atomic_f64_new(uint64_t bits, uint32_t source_id);
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
 XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
@@ -316,7 +316,7 @@ XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *, uint64_t, uint3
 XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand, bool subtract,
     uint32_t ordering, uint32_t source_id);
 
-XRAY_API void xrt_native_atomic_bool_new(XrtManagedFrame *, size_t slot, bool value, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source_id);
 XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *, bool value, uint32_t ordering, uint32_t source_id);
 XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *, bool value, uint32_t ordering, uint32_t source_id);
@@ -331,7 +331,7 @@ typedef enum XrtAtomicI64Rmw {
 } XrtAtomicI64Rmw;
 XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *, int64_t operand, XrtAtomicI64Rmw,
     uint32_t ordering, uint32_t source_id);
-XRAY_API void xrt_native_atomic_i64_new(XrtManagedFrame *, size_t slot, int64_t value, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_atomic_i64_new(int64_t value, uint32_t source_id);
 XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_i64_store(XrtManagedHeader *, int64_t value, uint32_t ordering, uint32_t source_id);
 

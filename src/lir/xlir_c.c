@@ -158,6 +158,7 @@ static void c_values_root(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_frame_home_store(LirC *, size_t);
 static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);
@@ -1816,8 +1817,9 @@ static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uin
         c_text(c,", sizeof(input)); ");
     }
     if (create) {
-        c_format(c,"xrt_native_atomic_f64_new(xrl_frame, %zu, input, %u); }\n",
-            c->homes->values[v->result].first_owner,source);
+        c_text(c,"\n");
+        c_frame_home_store(c,c->homes->values[v->result].first_owner);
+        c_format(c,"xrt_native_atomic_f64_new(input, %u)); }\n",source);
         return;
     }
     if (compare) {
@@ -1871,7 +1873,8 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_ATOMIC_NEW) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_atomic_%s_new(xrl_frame, %zu, ", element, c->homes->values[v->result].first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_atomic_%s_new(", element);
     } else if (v->op == XR_LIR_ATOMIC_LOAD) {
         c_format(c, "    v%u = xrt_native_atomic_%s_load(", v->result, element);
     } else if (v->op == XR_LIR_ATOMIC_STORE) {
@@ -1891,7 +1894,7 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, v->op == XR_LIR_ATOMIC_FETCH_ADD ? ", XRT_ATOMIC_I64_ADD" :
             v->op == XR_LIR_ATOMIC_FETCH_SUB ? ", XRT_ATOMIC_I64_SUB" : ", XRT_ATOMIC_I64_EXCHANGE");
     if (v->op != XR_LIR_ATOMIC_NEW) c_format(c, ", %u", (uint32_t)v->bits);
-    c_format(c, ", %u);\n", source);
+    c_format(c, v->op == XR_LIR_ATOMIC_NEW ? ", %u));\n" : ", %u);\n", source);
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
