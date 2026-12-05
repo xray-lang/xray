@@ -18,15 +18,6 @@
 #include <stdalign.h>
 #include <string.h>
 
-struct XrtBillingOwner {
-    _Atomic(int32_t) references;
-    _Atomic(bool) lock;
-    _Atomic(size_t) bytes, blocks, allocations, fail_after;
-    _Atomic(bool) closed;
-    size_t limit;
-    XrtManagedAllocator allocator;
-    XrtManagedOps *weak_ops;
-};
 struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;
@@ -36,6 +27,25 @@ struct XrtRuntimeTypePlan {
     /* Objects of a value plan change only through a unique owner, so one that
      * several holders share is never written and may become immortal. */
     bool value;
+};
+/* A runtime kind's descriptor is part of its owner: immortal, never billed,
+ * never in the weak index, built once by its first user. */
+typedef struct OwnerKind {
+    _Atomic(uint8_t) state;
+    const XrtRuntimeTypeSpec *source;
+    struct XrtRuntimeTypePlan plan;
+    XrtManagedOps ops;
+} OwnerKind;
+enum { OWNER_KIND_EMPTY, OWNER_KIND_BUILDING, OWNER_KIND_READY };
+struct XrtBillingOwner {
+    _Atomic(int32_t) references;
+    _Atomic(bool) lock;
+    _Atomic(size_t) bytes, blocks, allocations, fail_after;
+    _Atomic(bool) closed;
+    size_t limit;
+    XrtManagedAllocator allocator;
+    XrtManagedOps *weak_ops;
+    OwnerKind kinds[XRT_OWNER_KIND_COUNT];
 };
 
 /* Waiters spin on a plain load: an exchange per spin would contend with the
@@ -119,9 +129,20 @@ static XrtManagedStatus billing_charge(XrtBillingOwner *owner, size_t bytes) {
     } while (!atomic_compare_exchange_weak(&owner->bytes, &held, held + bytes));
     return XRT_MANAGED_OK;
 }
-/* Only the reservation holds the index lock. Provider calls can reenter binding
+/* Without an armed failure budget a reservation only updates counters; an
+ * armed budget takes the lock so that each allocation spends exactly one.
+ * Only the reservation holds the index lock. Provider calls can reenter binding
  * or release independently owned metadata; in-flight reservations stay charged. */
 static XrtManagedStatus billing_reserve(XrtBillingOwner *owner, size_t bytes) {
+    if (XR_LIKELY(atomic_load_explicit(&owner->fail_after, memory_order_relaxed) == SIZE_MAX)) {
+        if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
+        XrtManagedStatus status = billing_charge(owner, bytes);
+        if (status != XRT_MANAGED_OK) return status;
+        size_t blocks = atomic_fetch_add_explicit(&owner->blocks, 1, memory_order_relaxed);
+        size_t allocations = atomic_fetch_add_explicit(&owner->allocations, 1, memory_order_relaxed);
+        XR_CHECK(blocks < SIZE_MAX - 1 && allocations < SIZE_MAX - 1, "billing counts stay representable");
+        return XRT_MANAGED_OK;
+    }
     billing_lock(owner);
     size_t budget = atomic_load(&owner->fail_after);
     XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
@@ -296,6 +317,36 @@ static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
     }
     return true;
 }
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec) {
+    XR_CHECK(owner && (unsigned)kind < XRT_OWNER_KIND_COUNT, "an owner kind names one of its owner's kinds");
+    OwnerKind *slot = &owner->kinds[kind];
+    if (XR_UNLIKELY(atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY)) {
+        uint8_t empty = OWNER_KIND_EMPTY;
+        if (atomic_compare_exchange_strong_explicit(&slot->state, &empty, OWNER_KIND_BUILDING,
+                memory_order_acquire, memory_order_acquire)) {
+            XR_CHECK(type_spec_valid(spec) && !spec->child_count && !spec->tail_child_count &&
+                !spec->code.context && !spec->code.retain, "an owner kind owns no children and no code");
+            slot->source = spec;
+            atomic_init(&slot->plan.references, XR_SIGNED_RC_IMMORTAL);
+            slot->plan.billing = owner;
+            slot->plan.spec = *spec;
+            slot->plan.owned_tail_length_offset = SIZE_MAX;
+            slot->plan.synchronized = false;
+            slot->plan.value = false;
+            atomic_init(&slot->ops.references, XR_SIGNED_RC_IMMORTAL);
+            atomic_init(&slot->ops.verified, NULL);
+            slot->ops.billing = owner;
+            slot->ops.plan = &slot->plan;
+            slot->ops.next = NULL;
+            atomic_store_explicit(&slot->state, OWNER_KIND_READY, memory_order_release);
+        } else {
+            while (atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY) XR_CPU_PAUSE();
+        }
+    }
+    XR_CHECK(slot->source == spec, "every user describes an owner kind with the same static spec");
+    return &slot->ops;
+}
 static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
     if (offset == SIZE_MAX) return true;
     if (!spec->tail_child_count || offset < sizeof(XrtManagedHeader) ||
@@ -417,6 +468,9 @@ XRAY_API bool xrt_managed_ops_retain(XrtManagedOps *ops) {
 }
 XRAY_API void xrt_managed_ops_drop(XrtManagedOps *ops) {
     if (!ops) return;
+    /* A release that leaves a reference behind cannot race with a lookup that
+     * revives the descriptor: only a possibly last one takes the index lock. */
+    if (xr_signed_rc_release_unless_last(&ops->references)) return;
     XrtBillingOwner *owner = ops->billing;
     billing_lock(owner);
     bool last = metadata_last(&ops->references);

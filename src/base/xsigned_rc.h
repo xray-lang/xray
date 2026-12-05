@@ -103,6 +103,25 @@ static inline XrSignedRcRelease xr_signed_rc_release(_Atomic(int32_t) *reference
     }
 }
 
+/* Releases unless the release could be the last, which the caller then makes
+ * under its own exclusion. A last or invalid count is left unchanged. */
+static inline bool xr_signed_rc_release_unless_last(_Atomic(int32_t) *references) {
+    int32_t count = xr_signed_rc_read(references);
+    if (count > 1) {
+        atomic_store_explicit(references, count - 1, memory_order_relaxed);
+        return true;
+    }
+    for (;;) {
+        if (count == XR_SIGNED_RC_IMMORTAL)
+            return true;
+        if (count >= -1)
+            return false;
+        if (atomic_compare_exchange_weak_explicit(references, &count, count + 1,
+                memory_order_release, memory_order_relaxed))
+            return true;
+    }
+}
+
 /* Only value storage with separately established mutation authority uses this.
  * A publisher must finish the reachable graph before exposing a negative band. */
 static inline bool xr_signed_rc_unique(_Atomic(int32_t) *references) {

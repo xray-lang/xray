@@ -26,6 +26,15 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
     bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
+/* Runtime-internal object kinds that every owner may allocate. */
+typedef enum XrtOwnerKind {
+    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_COUNT
+} XrtOwnerKind;
+/* The owner's own descriptor for a runtime kind: immortal and unbilled, it
+ * lives as long as the owner, so objects of the kind need no descriptor
+ * lookup or count. Every user passes the same spec with static storage
+ * duration, which may have no children and no code lease. */
+XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, const XrtRuntimeTypeSpec *);
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
  * batch is granted only while no injected failure is armed and the owner
  * has room for many; otherwise exactly bytes. Blocks allocated from credit

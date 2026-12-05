@@ -440,7 +440,8 @@ static void metadata_failures(void) {
         OK(xrt_managed_root_destroy(&root));
         same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     }
-    CHECK(failures == 5);
+    /* A Root is one allocation: its descriptors belong to the owner. */
+    CHECK(failures == 1);
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *parent = NULL, *child = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
