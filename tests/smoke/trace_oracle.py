@@ -116,7 +116,11 @@ def expected_traces(case: dict, root: Path) -> tuple[bytes, ...] | None:
 
 
 def verify_pairs(cases: list[dict], rows: list[dict]) -> list[dict]:
-    """Both engines must agree on complete raw output or the exact known refusal."""
+    """Both engines must pass, with the same raw output or the same known refusal.
+
+    A program whose reviewed oracle accepts several schedules is the exception:
+    each engine's trace is judged on its own, because two parallel executions
+    need not take the same legal schedule."""
     groups: dict[str, list[dict]] = {}
     by_id = {row["id"]: row for row in rows}
     changed = []
@@ -139,11 +143,12 @@ def verify_pairs(cases: list[dict], rows: list[dict]) -> list[dict]:
             try:
                 # Crypto suite gaps check each engine's own diagnostic before pairing demo output.
                 outputs = [(Path(row["log_directory"]) / "run.stdout").read_bytes() for row in actual]
-                if outputs[0] != outputs[1]:
+                schedules = all(case.get("stdout_traces") or case.get("stdout_channels") for case in pair)
+                if outputs[0] != outputs[1] and not schedules:
                     reason = "VM/native complete trace bytes differ"
                 else:
-                    for row in actual:
-                        row["trace_pair"] = {"source": path, "raw_sha256": hashlib.sha256(outputs[0]).hexdigest()}
+                    for row, output in zip(actual, outputs):
+                        row["trace_pair"] = {"source": path, "raw_sha256": hashlib.sha256(output).hexdigest()}
             except OSError as error:
                 reason = f"trace comparison could not read original stdout: {error}"
         if reason:
