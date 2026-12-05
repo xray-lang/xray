@@ -8,7 +8,7 @@
  * KEY CONCEPT:
  *   Operation leases exclude snapshots without holding locks across callbacks.
  */
-static atomic_flag value_graph_lock = ATOMIC_FLAG_INIT;
+static xr_lock_t value_graph_lock;
 static uint64_t value_graph_operations;
 static bool value_graph_draining;
 static bool value_graph_pending;
@@ -16,10 +16,10 @@ static XrXirDomain *value_graph_closed;
 static void graph_drain(void);
 static void graph_domain_dispose(XrXirDomain *domain);
 static void graph_lock(void) {
-    while (atomic_flag_test_and_set_explicit(&value_graph_lock, memory_order_acquire)) { }
+    xr_lock_acquire(&value_graph_lock);
 }
 static void graph_unlock(void) {
-    atomic_flag_clear_explicit(&value_graph_lock, memory_order_release);
+    xr_lock_release(&value_graph_lock);
 }
 static void graph_object_initialize(XirObject *object) {
     XR_CHECK(object && value_object_kind_known(object->kind) &&

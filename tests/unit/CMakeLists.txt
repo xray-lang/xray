@@ -850,6 +850,7 @@ set_tests_properties(test_xtp_fuzz_evidence_runner PROPERTIES
     TIMEOUT 30)
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
+add_xray_unit_test(test_lock os/test_lock.c)
 
 add_executable(test_cgen_verify_output aot/test_cgen_verify_output.c)
 target_include_directories(test_cgen_verify_output PRIVATE ${XRAY_COMMON_INCLUDES})
@@ -937,7 +938,6 @@ add_test(NAME test_value_format_core COMMAND test_value_format_core)
 add_xray_unit_test(test_swiss_index base/test_swiss_index.c)
 add_xray_unit_test(test_typed_ops base/test_typed_ops.c)
 add_xray_unit_test(test_simd base/test_simd.c)
-add_xray_unit_test(test_mutex base/test_mutex.c)
 add_xray_unit_test(test_intmap base/test_intmap.c)
 add_xray_unit_test(test_mem_profiler base/test_mem_profiler.c)
 add_xray_unit_test(test_xmalloc base/test_xmalloc.c)

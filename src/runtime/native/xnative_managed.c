@@ -17,6 +17,7 @@
 #include "shared/xr_hash_core.h"
 #include <stdalign.h>
 #include <string.h>
+#include "os/os_lock.h"
 
 struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
@@ -39,7 +40,7 @@ typedef struct OwnerKind {
 enum { OWNER_KIND_EMPTY, OWNER_KIND_BUILDING, OWNER_KIND_READY };
 struct XrtBillingOwner {
     _Atomic(int32_t) references;
-    _Atomic(bool) lock;
+    xr_lock_t lock;
     _Atomic(size_t) bytes, blocks, allocations, fail_after;
     _Atomic(bool) closed;
     size_t limit;
@@ -48,14 +49,11 @@ struct XrtBillingOwner {
     OwnerKind kinds[XRT_OWNER_KIND_COUNT];
 };
 
-/* Waiters spin on a plain load: an exchange per spin would contend with the
- * holder's release for the line. */
 static void billing_lock(XrtBillingOwner *owner) {
-    while (atomic_exchange_explicit(&owner->lock, true, memory_order_acquire))
-        while (atomic_load_explicit(&owner->lock, memory_order_relaxed)) XR_CPU_PAUSE();
+    xr_lock_acquire(&owner->lock);
 }
 static void billing_unlock(XrtBillingOwner *owner) {
-    atomic_store_explicit(&owner->lock, false, memory_order_release);
+    xr_lock_release(&owner->lock);
 }
 static bool lease_valid(XrtManagedLease lease) {
     return (lease.retain && lease.drop) || (!lease.context && !lease.retain && !lease.drop);
@@ -84,7 +82,7 @@ XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input
     if (!owner) { lease_drop(allocator.lease); return XRT_MANAGED_OOM; }
     memset(owner, 0, sizeof(*owner));
     atomic_init(&owner->references, -1);
-    atomic_init(&owner->lock, false);
+    xr_lock_init(&owner->lock);
     atomic_init(&owner->bytes, sizeof(*owner));
     atomic_init(&owner->blocks, 1);
     atomic_init(&owner->allocations, 1);

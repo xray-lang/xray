@@ -520,7 +520,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
     }
-    atomic_init(&m->lock, 0);
+    xr_lock_init(&m->lock);
     atomic_init(&m->owner, 0);
     atomic_init(&m->free_count, 0);
     atomic_init(&m->wanted, 0);
@@ -546,8 +546,6 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     for (unsigned i = 1; i < count; ++i) procs[i].next_free = i + 1 < count ? &procs[i + 1] : NULL;
     m->free_procs = count > 1 ? &procs[1] : NULL;
     atomic_store_explicit(&m->free_count, count - 1u, memory_order_relaxed);
-    xr_mutex_init(&m->park);
-    xr_cond_init(&m->parked);
     xr_mutex_init(&m->events);
     xr_mutex_init(&m->serial);
     xr_mutex_init(&m->idle_lock);
@@ -1247,8 +1245,9 @@ static void sched_retire(XrtScheduler *s) {
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {
-        XR_CHECK(!m->hold.depth && atomic_load_explicit(&m->lock, memory_order_relaxed) == 0u,
+        XR_CHECK(!m->hold.depth && xr_lock_try_acquire(&m->lock),
             "a scheduler retires its threads outside the scheduler lock");
+        xr_lock_release(&m->lock);
         atomic_store_explicit(&m->owner, 0, memory_order_relaxed);
         m->hold.solo = true;
     }
@@ -1265,8 +1264,6 @@ static void core_free(XrtScheduler *s) {
     xr_mutex_destroy(&m->idle_lock);
     xr_mutex_destroy(&m->serial);
     xr_mutex_destroy(&m->events);
-    xr_cond_destroy(&m->parked);
-    xr_mutex_destroy(&m->park);
     if (runner_self == &m->entry) runner_self = NULL;
     frames_adopt(s);
     meta_drain(s);

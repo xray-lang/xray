@@ -18,6 +18,7 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "../os_thread.h"
+#include "../os_lock.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -30,6 +31,15 @@
 #if defined(XR_OS_MACOS)
 #include <sys/types.h>
 #include <sys/sysctl.h>
+/* The kernel's compare-and-wait on a 32-bit word, as libc++ uses it for
+ * std::atomic wait. */
+extern int __ulock_wait(uint32_t operation, void *address, uint64_t value, uint32_t timeout_us);
+extern int __ulock_wake(uint32_t operation, void *address, uint64_t wake_value);
+#define XR_ULOCK_COMPARE_AND_WAIT 1u
+#define XR_ULOCK_NO_ERRNO 0x01000000u
+#elif defined(XR_OS_LINUX)
+#include <linux/futex.h>
+#include <sys/syscall.h>
 #endif
 
 #ifndef XR_THREAD_DEFAULT_STACK_BYTES
@@ -88,6 +98,43 @@ void xr_thread_set_name(xr_thread_t t, const char *name) {
 
 void xr_thread_yield(void) {
     sched_yield();
+}
+
+/* Sleeps while the word still reads 2; returns early on any wakeup. */
+static void lock_word_wait(_Atomic(uint32_t) *word) {
+#if defined(XR_OS_MACOS)
+    (void)__ulock_wait(XR_ULOCK_COMPARE_AND_WAIT | XR_ULOCK_NO_ERRNO, (void *)word, 2u, 0);
+#elif defined(XR_OS_LINUX)
+    int saved = errno;
+    (void)syscall(SYS_futex, (void *)word, FUTEX_WAIT_PRIVATE, 2u, NULL, NULL, 0);
+    errno = saved;
+#else
+    (void)word;
+    sched_yield();
+#endif
+}
+
+void xr_lock_wake(xr_lock_t *lock) {
+#if defined(XR_OS_MACOS)
+    (void)__ulock_wake(XR_ULOCK_COMPARE_AND_WAIT | XR_ULOCK_NO_ERRNO, (void *)&lock->word, 0);
+#elif defined(XR_OS_LINUX)
+    int saved = errno;
+    (void)syscall(SYS_futex, (void *)&lock->word, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+    errno = saved;
+#else
+    (void)lock;
+#endif
+}
+
+/* Holds are short: watch the word with plain loads for a while, then mark it
+ * contended and sleep until a release wakes this waiter. A waiter that wins
+ * leaves the mark, so its own release wakes the next one. */
+void xr_lock_acquire_contended(xr_lock_t *lock) {
+    for (unsigned turn = 0; turn < 128; ++turn) {
+        XR_CPU_PAUSE();
+        if (!atomic_load_explicit(&lock->word, memory_order_relaxed) && xr_lock_try_acquire(lock)) return;
+    }
+    while (atomic_exchange_explicit(&lock->word, 2u, memory_order_acquire)) lock_word_wait(&lock->word);
 }
 
 void xr_thread_sleep_ms(unsigned int ms) {
