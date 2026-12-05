@@ -342,7 +342,8 @@ def main() -> None:
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
                      "public_inspection", "partial_global", "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
-                     "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records"):
+                     "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
+                     "invoke_owned_record"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -402,6 +403,7 @@ def main() -> None:
             (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
+            (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

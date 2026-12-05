@@ -79,6 +79,7 @@ tests/fixtures/lir_cli/json_scalar/map_state_and_call.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/map_state_edits.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/map_snapshots.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/map_records.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/invoke_owned_record.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/joins.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/standalone_null.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/shadow_class.out text eol=lf
