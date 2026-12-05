@@ -169,6 +169,9 @@ typedef struct XrtRunner {
     /* Only this runner's thread uses these. stole counts the tasks its last
      * theft took, 0 once a search found nothing. */
     bool spinning, entry;
+    /* Under the lock: a worker that gave its processor back from its own
+     * loop and has yet to wait as a spare. */
+    bool parking;
     uint32_t turn, seed, stole;
     /* A worker's own frame chain and host query slot; the entry thread
      * uses the root's. */
@@ -205,10 +208,12 @@ struct XrtSchedCore {
     uint64_t long_steps;
     /* Under the lock: running tasks whose cancellation was requested, copied
      * when it was, so the monitor reads no record; and those it found still
-     * running, which it reports outside the lock. */
+     * in that same step, which it reports outside the lock. A step is named
+     * by its runner and the runner's odd step count. */
     struct XrtCancelWatch {
-        uint32_t id, source, name_length;
+        uint32_t id, source, name_length, step;
         const char *name;
+        const XrtRunner *runner;
         uint64_t since;
     } cancel_watch[SCHED_CANCEL_WATCH], cancel_reports[SCHED_CANCEL_WATCH];
     unsigned cancel_watched, cancel_reported;
@@ -259,8 +264,11 @@ struct XrtSchedCore {
     uint64_t saturated_since;
     /* Threads started, the entry included, and those in a foreign call
      * without a processor. The thread limit beyond the processors is 0
-     * until the first start reads the execution's limits. */
-    unsigned started, calls_out, spares, spare_wakes, limit;
+     * until the first start reads the execution's limits. Spares wait for a
+     * processor, and spare_wakes of them were woken to take one. Parking
+     * workers gave their processor back and are on their way to the pool,
+     * where they look for a free one before they wait. */
+    unsigned started, calls_out, spares, spare_wakes, parking, limit;
     bool loaned, failed, monitor_started;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
