@@ -1,0 +1,10 @@
+fn read_value(values: Array<JSON.Value>, index: i64) -> JSON.Value {
+    return values[index]
+}
+
+fn exercise() {
+    const empty: Array<JSON.Value> = []
+    print(read_value(empty, -1))
+}
+
+exercise()

@@ -422,8 +422,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
             (i && offset < spec->owned_offsets[i - 1])) return false;
     }
     if (spec->kind == XRT_VALUE_ARRAY_INLINE && (!spec->element || spec->element->class_payload_only ||
-        !spec->element->view.size ||
-        !xrt_value_inline_array_element_supported(spec->element->view.kind, spec->element->view.class_storage))) return false;
+        !spec->element->view.size || !xrt_value_plan_inline_array_element(&spec->element->view))) return false;
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
         return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));

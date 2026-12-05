@@ -144,7 +144,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     const XrtValuePlan *element, XrtManagedOps **empty) {
     XrtValuePlanSpec shape;
     if (!billing || !empty || *empty || xrt_value_plan_view(element, &shape) != XRT_MANAGED_OK ||
-        !xrt_value_inline_array_element_supported(shape.kind, shape.class_storage) || !shape.size)
+        !xrt_value_plan_inline_array_element(&shape) || !shape.size)
         return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {

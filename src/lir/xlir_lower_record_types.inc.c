@@ -28,6 +28,7 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     const XrXirTypeNode *array = xr_xir_type_node(c->source->types, type);
     if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
+    if (array->element == XR_XIR_JSON_VALUE) return array->element;
     const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
     XrXirTypeDescription description = {0};
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
@@ -206,6 +207,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             else if (tuple) dependency = node->parameters[frame->next].type;
             else {
                 XrXirType array_element = lower_inline_array_source_element(c, dependency);
+                if (array_element == XR_XIR_JSON_VALUE) good = lower_receive_type(c, array_element);
                 if (array_element) dependency = array_element;
             }
             ++frame->next;

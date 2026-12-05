@@ -337,7 +337,7 @@ def main() -> None:
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
         json_cases = [(original, original.with_suffix(".xr.expected"))]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection"):
+                     "public_inspection", "partial_global", "comptime_inspection", "scalar_array"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -350,6 +350,16 @@ def main() -> None:
             native = run(name + "-native", [executable], 0)
             assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
             assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
+
+        name = "json-scalar_array_bounds"
+        source = json_fixtures / "scalar_array_bounds.xr"
+        executable = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "-vm", [binary, "run", source], 1)
+        run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+        native = run(name + "-native", [executable], 1)
+        assert vm.stdout == native.stdout == b"", (name, vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr, (name, vm.stderr, native.stderr)
+        assert vm.stderr.startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), (name, vm.stderr)
 
         optional = json_fixtures / "checked_optional_layers.xr"
         checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
