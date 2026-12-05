@@ -112,6 +112,8 @@ struct XrtTaskStep {
     /* Wake on the dependency's completion. A cancellation of the waiter still
      * reaches the continuation as cancellation. */
     bool completion_only;
+    /* Where the step waits, for diagnostics; zero when unknown. */
+    uint32_t wait_source;
 };
 /* A generated caller frame begins with this header. Its resume callback
  * receives the callee's result, including cancellation and panic. The frame

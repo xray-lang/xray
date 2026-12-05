@@ -615,6 +615,12 @@ static bool select_revoke(void *context) {
     return revoked;
 }
 
+XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context) {
+    if (revoke == held_revoke)
+        return ((const ChannelHeld *)context)->sending ? XRT_DEADLOCK_SEND : XRT_DEADLOCK_RECEIVE;
+    return revoke == select_revoke ? XRT_DEADLOCK_SELECT : XRT_DEADLOCK_PARKED;
+}
+
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannelSelection *s,
     XrtChannelDeadline *deadline, XrtChannelSelectWatch **empty) {
     if (!sched || sched->disposing || !s || selection_phase(s) == SELECT_DONE || !s->polled || !empty || *empty ||

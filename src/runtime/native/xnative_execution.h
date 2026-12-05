@@ -49,7 +49,8 @@ typedef enum XrtExecutionFailureKind {
     XRT_FAILURE_MESSAGE_PANIC,
     XRT_FAILURE_TRY_ASSERT,
     XRT_FAILURE_UNCAUGHT_ERROR,
-    XRT_FAILURE_TEMP
+    XRT_FAILURE_TEMP,
+    XRT_FAILURE_DEADLOCK
 } XrtExecutionFailureKind;
 
 typedef struct XrtTempFailure {
@@ -67,6 +68,35 @@ typedef struct XrtValueFailure {
     struct XrtTask *cancel_scope;
     uint64_t directory_primary, directory_secondary;
 } XrtValueFailure;
+/* What a task left waiting was waiting for when the execution stopped. */
+typedef enum XrtDeadlockWait {
+    XRT_DEADLOCK_PARKED, XRT_DEADLOCK_AWAIT, XRT_DEADLOCK_EVENT,
+    XRT_DEADLOCK_SEND, XRT_DEADLOCK_RECEIVE, XRT_DEADLOCK_SELECT
+} XrtDeadlockWait;
+#define XRT_DEADLOCK_LISTED 16u
+#define XRT_DEADLOCK_NAME 48u
+typedef struct XrtDeadlockTask {
+    /* NULL for the top-level code, which has no task number either. */
+    const XrtSourceLocation *start;
+    /* Where it waits; NULL when unknown. */
+    const XrtSourceLocation *at;
+    uint32_t id, awaiting;
+    XrtDeadlockWait wait;
+    bool top_level;
+    uint8_t name_length;
+    char name[XRT_DEADLOCK_NAME];
+} XrtDeadlockTask;
+/* Every task left waits and nothing can wake any of them: no task runs or
+ * is queued, no timer is pending and no foreign call is in flight. The
+ * entry thread takes it under the scheduler lock when it finds the
+ * execution still. The top-level code comes first, then the lowest task
+ * numbers. Locations borrow the execution's source map. */
+typedef struct XrtDeadlockReport {
+    /* The top-level code had ended and only tasks were left. */
+    bool ended;
+    uint32_t waiting, listed;
+    XrtDeadlockTask tasks[XRT_DEADLOCK_LISTED];
+} XrtDeadlockReport;
 typedef struct XrtExecutionFailure {
     /* Present for XRT_FAILURE_TEMP: the leaf that could not roll back. */
     uint32_t temp_source;
@@ -79,6 +109,7 @@ typedef struct XrtExecutionFailure {
         struct { uint32_t code, source_id; XrtManagedHeader *message; } message;
         XrtTryAssertFailure *assertion;
         XrtErrorSnapshot *error;
+        XrtDeadlockReport *deadlock;
     } detail;
 } XrtExecutionFailure;
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
@@ -278,4 +309,11 @@ XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation 
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *);
 XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
+/* The current execution's location for a source id, NULL for none. */
+XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
+/* Ends the current execution with the report, which the failure owns. A
+ * deadlock is fatal: no panic handler takes it. */
+XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned);
+XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);
 #endif // XNATIVE_EXECUTION_H

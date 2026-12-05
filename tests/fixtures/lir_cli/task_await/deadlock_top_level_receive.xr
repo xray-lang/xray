@@ -1,0 +1,8 @@
+fn wait() -> i64 {
+    const (tx, rx) = Channel<i64>(0)
+    const n = match (rx.recv()) { Recv.Value { value: v } => v, _ => -1 }
+    tx.close()
+    return n
+}
+print("before")
+print(wait())
