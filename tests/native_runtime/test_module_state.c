@@ -883,8 +883,8 @@ static void function_state(void) {
     XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(cb,&root)); OK(xrt_managed_frame_enter(root,5,&frame));
     int64_t seed = 42;
-    OK(xrt_environment_create(frame,0,zero_type,NULL)); OK(xrt_environment_create(frame,1,captured_type,&seed));
-    OK(xrt_i64_cell_create(frame,2,cell_type,17));
+    OK(SLOT_INTO(frame, 0, xrt_environment_create(zero_type,NULL, &slot_out))); OK(SLOT_INTO(frame, 1, xrt_environment_create(captured_type,&seed, &slot_out)));
+    OK(SLOT_INTO(frame, 2, xrt_i64_cell_create(cell_type,17, &slot_out)));
     XrtBackingTypes foreign = {0}; OK(xrt_backing_types_init(cb,&foreign));
     OK(SLOT_INTO(frame, 3, xrt_string_backing_create(&foreign,"other",5,0, &slot_out)));
     XrtFunction first = {&code->entries[0],(uintptr_t)(borrow(frame,0)+1),borrow(frame,0)};

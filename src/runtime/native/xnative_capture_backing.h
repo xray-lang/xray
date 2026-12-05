@@ -42,8 +42,8 @@ XR_FUNC void xrt_capture_type_drop(XrtCaptureType **owned);
  * Failure aborts only this call's successfully prepared token. Frame/stack
  * environments do not use this factory. Entry ordinals grant no code address
  * or invocation permission; that remains with the admitted code binding. */
-XR_FUNC XrtManagedStatus xrt_environment_create(XrtManagedFrame *, size_t,
-    const XrtCaptureType *, const void *captures);
+XR_FUNC XrtManagedStatus xrt_environment_create(
+    const XrtCaptureType *, const void *captures, XrtManagedHeader **empty);
 typedef struct XrtEnvironmentBorrow {
     const XrtManagedHeader *owner;
     const XrtValuePlan *plan;
@@ -66,10 +66,10 @@ XR_FUNC XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader *, 
 XR_FUNC XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *, size_t,
     const XrtValuePlan **empty_type, const void **empty_payload);
 
-XR_FUNC XrtManagedStatus xrt_i64_cell_create(XrtManagedFrame *, size_t,
-    const XrtCaptureType *, int64_t initial);
-XR_FUNC XrtManagedStatus xrt_map_cell_create(XrtManagedFrame *, size_t,
-    const XrtCaptureType *, const XrtMapBacking *initial);
+XR_FUNC XrtManagedStatus xrt_i64_cell_create(
+    const XrtCaptureType *, int64_t initial, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_map_cell_create(
+    const XrtCaptureType *, const XrtMapBacking *initial, XrtManagedHeader **empty);
 /* These handles already have their exact admitted Cell kind and a live real
  * owner. Every operation pins that Cell and acquires its actual Header guard.
  * Read results are scalar copies or synchronous Map borrows. A Map borrow
@@ -78,7 +78,7 @@ XR_FUNC XrtManagedStatus xrt_map_cell_create(XrtManagedFrame *, size_t,
  * first retains the Map and then publishes it into the stable destination. */
 XR_FUNC XrtManagedStatus xrt_i64_cell_read(const XrtI64Cell *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_map_cell_borrow(const XrtMapCell *, const XrtMapBacking **empty);
-XR_FUNC XrtManagedStatus xrt_map_cell_read_copy(XrtManagedFrame *, size_t, const XrtMapCell *);
+XR_FUNC XrtManagedStatus xrt_map_cell_read_copy(const XrtMapCell *, XrtManagedHeader **empty);
 /* The caller already owns exclusive access to the actual Cell identity.
  * References/borrows and the reentry guard do not grant write authority.
  * Cells are not COW values: multiple owners observe one identity. An I64

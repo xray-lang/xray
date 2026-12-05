@@ -664,7 +664,7 @@ static void callable_projection(bool owned,bool scopes) {
         XrtCaptureType *type=NULL; MANAGED(xrt_capture_type_new(billing,environment,&type));
         XrtManagedRoot *root_owner=NULL; XrtManagedFrame *frame=NULL;
         MANAGED(xrt_managed_root_new(billing,&root_owner)); MANAGED(xrt_managed_frame_enter(root_owner,1,&frame));
-        MANAGED(xrt_environment_create(frame,0,type,NULL));
+        MANAGED(SLOT_INTO(frame, 0, xrt_environment_create(type,NULL, &slot_out)));
         XrtManagedHeader *owner=NULL; MANAGED(xrt_managed_slot_borrow(frame,0,&owner));
         static const unsigned char entry=0;
         XrtFunction input={&entry,(uintptr_t)(owner+1),owner}, output={0};

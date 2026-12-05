@@ -83,12 +83,11 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
             if (status!=XRT_MANAGED_OK) return status;
         }
     }
-    status=xrt_environment_create(activation->frame,home->temporary_first_owner,
-        stack->values->environments[home->environment_type-1],environment->size ? activation->snapshots : NULL);
-    if (status!=XRT_MANAGED_OK) return status;
     XrtManagedHeader *owner=NULL;
-    status=xrt_managed_slot_borrow(activation->frame,home->temporary_first_owner,&owner);
-    if (status==XRT_MANAGED_OK && !owner) status=XRT_MANAGED_ARGUMENT;
+    status=xrt_environment_create(stack->values->environments[home->environment_type-1],
+        environment->size ? activation->snapshots : NULL,&owner);
+    status=rbc_value_store_owner(activation,home->temporary_first_owner,status,owner);
+    if (status!=XRT_MANAGED_OK) return status;
     if (status==XRT_MANAGED_OK) {
         binding.owner=owner; binding.environment=(uintptr_t)(owner+1);
         status=rbc_value_function_publish(module,stack,activation,access.result,&binding);

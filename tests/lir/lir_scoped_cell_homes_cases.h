@@ -96,13 +96,13 @@ static void scoped_cell_stage_rollback(XrtBillingOwner *billing, const XrLirValu
     XrtCaptureType *type = NULL; MANAGED(xrt_capture_type_new(billing,plan,&type));
     XrtManagedRoot *root = NULL; XrtManagedFrame *caller = NULL, *frame = NULL;
     MANAGED(xrt_managed_root_new(billing,&root)); MANAGED(xrt_managed_frame_enter(root,1,&caller));
-    MANAGED(xrt_i64_cell_create(caller,0,type,42));
+    MANAGED(SLOT_INTO(caller, 0, xrt_i64_cell_create(type,42, &slot_out)));
     XrtManagedHeader *source = NULL; MANAGED(xrt_managed_slot_borrow(caller,0,&source));
     MANAGED(xrt_managed_frame_enter_layout(root,&homes->frame,&frame));
     XrtManagedHeader *old[2] = {0}; CHECK(homes->transfer_count == 2);
     for (size_t n = 0; n < 2; ++n) {
         const XrLirValueHome *target = &homes->values[homes->transfers[n].target];
-        MANAGED(xrt_i64_cell_create(frame,target->first_owner,type,(int64_t)n));
+        MANAGED(SLOT_INTO(frame, target->first_owner, xrt_i64_cell_create(type,(int64_t)n, &slot_out)));
         MANAGED(xrt_managed_slot_borrow(frame,target->first_owner,&old[n]));
     }
     size_t allocations = xrt_billing_owner_stats(billing).allocations;

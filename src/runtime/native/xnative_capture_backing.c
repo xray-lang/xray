@@ -75,21 +75,25 @@ XR_FUNCDEF XrtManagedStatus xrt_capture_type_new(XrtBillingOwner *billing,
     *empty = type;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus capture_finish(XrtManagedFrame *frame, size_t slot, XrtManagedStatus status) {
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame, slot);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "a capture factory aborts only its own prepared token");
+static XrtManagedStatus capture_prepare(const XrtCaptureType *type, XrtManagedHeader **empty,
+    XrtManagedPending *pending) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    return xrt_managed_prepare(type->ops, type->object_bytes, pending);
+}
+static XrtManagedStatus capture_finish(XrtManagedPending *pending, XrtManagedStatus status, XrtManagedHeader **empty) {
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(pending, empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(pending);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_environment_create(XrtManagedFrame *frame, size_t slot,
-    const XrtCaptureType *type, const void *captures) {
+XR_FUNCDEF XrtManagedStatus xrt_environment_create(
+    const XrtCaptureType *type, const void *captures, XrtManagedHeader **empty) {
     if (!type || type->shape.kind != XRT_VALUE_ENVIRONMENT ||
         (type->payload.size && (!captures || (uintptr_t)captures % type->payload.alignment))) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader *payload = NULL;
-    XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, type->ops, type->object_bytes, &payload);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = capture_prepare(type, empty, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_value_copy_empty(type->plan, captures, payload + 1);
-    return capture_finish(frame, slot, status);
+    status = xrt_value_copy_empty(type->plan, captures, pending.value + 1);
+    return capture_finish(&pending, status, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *type,
     const XrtManagedHeader *owner, XrtEnvironmentBorrow *empty) {
@@ -136,25 +140,25 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentB
 static bool cell_type(const XrtCaptureType *type, XrtValueKind kind) {
     return type && type->shape.kind == XRT_VALUE_CELL && type->payload.kind == kind;
 }
-XR_FUNCDEF XrtManagedStatus xrt_i64_cell_create(XrtManagedFrame *frame, size_t slot,
-    const XrtCaptureType *type, int64_t initial) {
+XR_FUNCDEF XrtManagedStatus xrt_i64_cell_create(
+    const XrtCaptureType *type, int64_t initial, XrtManagedHeader **empty) {
     if (!cell_type(type, XRT_VALUE_I64)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader *payload = NULL;
-    XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, type->ops, type->object_bytes, &payload);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = capture_prepare(type, empty, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    ((XrtI64Cell *)payload)->value = initial;
-    return capture_finish(frame, slot, XRT_MANAGED_OK);
+    ((XrtI64Cell *)pending.value)->value = initial;
+    return capture_finish(&pending, XRT_MANAGED_OK, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_cell_create(XrtManagedFrame *frame, size_t slot,
-    const XrtCaptureType *type, const XrtMapBacking *initial) {
+XR_FUNCDEF XrtManagedStatus xrt_map_cell_create(
+    const XrtCaptureType *type, const XrtMapBacking *initial, XrtManagedHeader **empty) {
     if (!cell_type(type, XRT_VALUE_MAP_STRING_I64) || !initial) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader *payload = NULL;
-    XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, type->ops, type->object_bytes, &payload);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = capture_prepare(type, empty, &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *owned = (XrtManagedHeader *)&initial->managed;
-    if (!xrt_managed_retain(owned)) return capture_finish(frame, slot, XRT_MANAGED_REFCOUNT);
-    ((XrtMapCell *)payload)->value = owned;
-    return capture_finish(frame, slot, XRT_MANAGED_OK);
+    if (!xrt_managed_retain(owned)) return capture_finish(&pending, XRT_MANAGED_REFCOUNT, empty);
+    ((XrtMapCell *)pending.value)->value = owned;
+    return capture_finish(&pending, XRT_MANAGED_OK, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_i64_cell_read(const XrtI64Cell *cell, int64_t *output) {
     if (!cell || !output) return XRT_MANAGED_ARGUMENT;
@@ -175,12 +179,16 @@ XR_FUNCDEF XrtManagedStatus xrt_map_cell_borrow(const XrtMapCell *cell, const Xr
     xrt_managed_domain_leave(domain);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_cell_read_copy(XrtManagedFrame *frame, size_t slot, const XrtMapCell *cell) {
-    XrtExternalOwner binding = {0};
-    XrtManagedStatus status = xrt_map_cell_external((XrtMapCell *)cell, &binding);
-    return status == XRT_MANAGED_OK ? xrt_place_copy_replace(
-        (XrtPlace){.frame=frame, .slot=slot, .nulls=XRT_PLACE_NONNULL},
-        (XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, NULL) : status;
+XR_FUNCDEF XrtManagedStatus xrt_map_cell_read_copy(const XrtMapCell *cell, XrtManagedHeader **empty) {
+    if (!cell || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtManagedSlotLocation domain = {.cell_domain=(XrtManagedHeader *)&cell->managed};
+    XrtManagedStatus status = xrt_managed_domain_enter(domain);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!cell->value) status = XRT_MANAGED_ARGUMENT;
+    else if (!xrt_managed_retain(cell->value)) status = XRT_MANAGED_REFCOUNT;
+    else *empty = cell->value;
+    xrt_managed_domain_leave(domain);
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_i64_cell_write_exclusive(XrtI64Cell *cell, int64_t value) {
     if (!cell) return XRT_MANAGED_ARGUMENT;
