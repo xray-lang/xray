@@ -346,9 +346,14 @@ static void deadlock_add(XrtDeadlockReport *r, const XrtDeadlockTask *row) {
     r->tasks[at] = *row;
 }
 static XrtDeadlockWait deadlock_wait(const XrtTask *dependency, XrtParkRevoke revoke, const void *context,
-    uint32_t *awaiting) {
-    if (!dependency) return xrt_channel_park_wait(revoke, context);
-    *awaiting = dependency->id;
+    XrtDeadlockTask *row) {
+    if (!dependency) {
+        uint32_t origin = 0;
+        XrtDeadlockWait wait = xrt_channel_park_wait(revoke, context, &origin);
+        row->object = xrt_execution_location(origin);
+        return wait;
+    }
+    row->awaiting = dependency->id;
     return atomic_load_explicit(&dependency->state, memory_order_relaxed) == TASK_PROMISE ?
         XRT_DEADLOCK_EVENT : XRT_DEADLOCK_AWAIT;
 }
@@ -361,7 +366,7 @@ static void deadlock_visit(XrtScheduler *s, XrtTask *t, void *context) {
     if (!deadlock_waits(t)) return;
     XrtDeadlockTask row = {.id=t->id, .top_level=t->root_continuation,
         .at=xrt_execution_location(t->step.wait_source)};
-    row.wait = deadlock_wait(t->dependency, t->park_revoke, t->park_context, &row.awaiting);
+    row.wait = deadlock_wait(t->dependency, t->park_revoke, t->park_context, &row);
     if (!row.top_level) {
         row.start = xrt_execution_location(t->start.source_id);
         size_t length = t->start.name ? t->start.name_length : 0;
@@ -381,10 +386,10 @@ static void deadlock_take(XrtScheduler *s, const XrtTask *until, bool root, bool
     *r = (XrtDeadlockReport){.ended=ended};
     XrtDeadlockTask top = {.top_level=true, .at=xrt_execution_location(s->root_wait_source)};
     if (root) {
-        top.wait = deadlock_wait(NULL, s->root_revoke, s->root_revoke_context, &top.awaiting);
+        top.wait = deadlock_wait(NULL, s->root_revoke, s->root_revoke_context, &top);
         deadlock_add(r, &top);
     } else if (until && !until->root_continuation) {
-        top.wait = deadlock_wait(until, NULL, NULL, &top.awaiting);
+        top.wait = deadlock_wait(until, NULL, NULL, &top);
         deadlock_add(r, &top);
     }
     live_each(s, deadlock_visit, r);

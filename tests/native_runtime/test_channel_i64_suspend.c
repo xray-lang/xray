@@ -28,7 +28,7 @@ typedef struct Frame {
 } Frame;
 
 static void new_pair(Fixture *f, int64_t capacity) {
-    OK(xrt_channel_new(f->types, f->element, capacity, &f->pair));
+    OK(xrt_channel_new(f->types, f->element, capacity, 0, &f->pair));
 }
 static void drop_pair(Fixture *f) {
     xrt_managed_drop(f->pair.sender);

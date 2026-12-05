@@ -39,7 +39,7 @@ static XrtChannelResult take(XrtChannelWait *wait, XrtValuePlan *element, int64_
 
 static void exchange(const XrtChannelTypes *types, XrtValuePlan *element, bool reader_first) {
     XrtChannelPair p = {0};
-    OK(xrt_channel_new(types, element, 0, &p));
+    OK(xrt_channel_new(types, element, 0, 0, &p));
     Note read_note = {.endpoint=p.receiver}, send_note = {.endpoint=p.sender};
     XrtChannelWait *receiver = NULL, *sender = NULL;
     XrtChannelResult result;
@@ -67,7 +67,7 @@ static void exchange(const XrtChannelTypes *types, XrtValuePlan *element, bool r
 
 static void cancellation_fifo(const XrtChannelTypes *types, XrtValuePlan *element, uint32_t capacity) {
     XrtChannelPair p = {0};
-    OK(xrt_channel_new(types, element, capacity, &p));
+    OK(xrt_channel_new(types, element, capacity, 0, &p));
     XrtChannelWait *senders[3] = {0};
     Note notes[3] = {0};
     int64_t message = 9;
@@ -96,7 +96,7 @@ static void cancellation_fifo(const XrtChannelTypes *types, XrtValuePlan *elemen
 static void close_waiters(const XrtChannelTypes *types, XrtValuePlan *element) {
     for (int sender = 0; sender < 2; ++sender) {
         XrtChannelPair p = {0};
-        OK(xrt_channel_new(types, element, 0, &p));
+        OK(xrt_channel_new(types, element, 0, 0, &p));
         XrtChannelWait *w[2] = {0};
         int64_t message = 55;
         for (unsigned i = 0; i < 2; ++i) {
@@ -112,7 +112,7 @@ static void close_waiters(const XrtChannelTypes *types, XrtValuePlan *element) {
 
 static void select_rendezvous(const XrtChannelTypes *types, XrtValuePlan *element, bool select_sends) {
     XrtChannelPair p = {0};
-    OK(xrt_channel_new(types, element, 0, &p));
+    OK(xrt_channel_new(types, element, 0, 0, &p));
     int64_t message = 121, received = 0;
     XrtChannelArm arm = {select_sends ? XRT_CHANNEL_ARM_SEND : XRT_CHANNEL_ARM_RECEIVE,
         select_sends ? p.sender : p.receiver, element, select_sends ? &message : NULL};
@@ -157,7 +157,7 @@ static void *send_to_selection(void *context) {
 static void parallel_select_peers(const XrtChannelTypes *types, XrtValuePlan *element) {
     XrtBillingStats before = xrt_billing_owner_stats(types->billing);
     XrtChannelPair pairs[2] = {0};
-    for (unsigned i = 0; i < 2; ++i) OK(xrt_channel_new(types, element, 0, pairs + i));
+    for (unsigned i = 0; i < 2; ++i) OK(xrt_channel_new(types, element, 0, 0, pairs + i));
     XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, pairs[0].receiver, element, NULL},
         {XRT_CHANNEL_ARM_RECEIVE, pairs[1].receiver, element, NULL}};
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
@@ -211,8 +211,8 @@ static void parallel_select_peers(const XrtChannelTypes *types, XrtValuePlan *el
 
 static void select_watch_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     XrtChannelPair a = {0}, b = {0};
-    OK(xrt_channel_new(types, element, 1, &a));
-    OK(xrt_channel_new(types, element, 1, &b));
+    OK(xrt_channel_new(types, element, 1, 0, &a));
+    OK(xrt_channel_new(types, element, 1, 0, &b));
     XrtChannelArm arms[] = {{XRT_CHANNEL_ARM_RECEIVE, a.receiver, element, NULL},
         {XRT_CHANNEL_ARM_CLOSED, a.receiver, element, NULL}, {XRT_CHANNEL_ARM_RECEIVE, b.receiver, element, NULL}};
     XrtChannelSelection *s = NULL;
@@ -261,7 +261,7 @@ static void select_to_select(const XrtChannelTypes *types, XrtValuePlan *element
     unsigned chosen = 0;
     for (unsigned seed = 0; seed < 16; ++seed) {
         XrtChannelPair p = {0};
-        OK(xrt_channel_new(types, element, 0, &p));
+        OK(xrt_channel_new(types, element, 0, 0, &p));
         int64_t message = 37, own_message = -49, received = 0;
         XrtChannelArm mixed[] = {{XRT_CHANNEL_ARM_SEND, p.sender, element, &own_message},
             {XRT_CHANNEL_ARM_RECEIVE, p.receiver, element, NULL},
@@ -309,7 +309,7 @@ static void select_to_select(const XrtChannelTypes *types, XrtValuePlan *element
 
 static void parked_select_send(const XrtChannelTypes *types, XrtValuePlan *element, bool expire) {
     XrtChannelPair p = {0};
-    OK(xrt_channel_new(types, element, 0, &p));
+    OK(xrt_channel_new(types, element, 0, 0, &p));
     int64_t value = 63, received = 0;
     XrtChannelArm offer = {XRT_CHANNEL_ARM_SEND, p.sender, element, &value};
     XrtChannelSelection *s = NULL;
@@ -343,7 +343,7 @@ static void aligned_wait_payload(const XrtChannelTypes *types, XrtValuePlan *int
     XrtValuePlan *record = NULL;
     OK(xrt_value_plan_new(types->billing, &spec, &record));
     XrtChannelPair pair = {0};
-    OK(xrt_channel_new(types, record, 0, &pair));
+    OK(xrt_channel_new(types, record, 0, 0, &pair));
     _Alignas(128) int64_t input[16] = {INT64_MIN}, output[16] = {0};
     XrtBillingStats before = xrt_billing_owner_stats(types->billing);
     XrtChannelWait *wait = NULL;
