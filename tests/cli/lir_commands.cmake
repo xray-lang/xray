@@ -663,7 +663,10 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     endfunction()
     xray_add_task_probe(test_native_task_frame_counts task_await/root_scalar_adapter task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
-    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # The first await must find its task unfinished: with more processors
+    # another worker may run it to completion before the root gets there.
+    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
+        ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_task_frame_memory suspended_task_memory task_frame_memory_probe.c)
     target_include_directories(test_native_task_frame_memory PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -700,5 +703,8 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_task_string_ownership
         COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/task_string_probe.py"
             $<TARGET_FILE:test_native_task_string_resume> $<TARGET_FILE:test_native_task_string_unwind>)
-    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+    # The counts expect every await to suspend: with more processors the
+    # awaited task may finish first, and that await moves nothing.
+    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership"
+        ENVIRONMENT "XRAY_WORKERS=1")
 endif()
