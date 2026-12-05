@@ -564,7 +564,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p)
             if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_WIDEN:
+    case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE: case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BOOL_TRY_PARSE:

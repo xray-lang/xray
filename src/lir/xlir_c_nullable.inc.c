@@ -17,13 +17,15 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         if (home && home->value_home) {
             c_values_ensure(c, source);
             if (v->op == XR_LIR_NULLABLE_NONE) {
-                c_format(c, "    xrt_native_value_drop(&xrl_value_image, UINT32_C(%" PRIu32 "), (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n",
-                    home->type, home->offset, source);
+                c_value_drop_home(c, home->type, "xrl_payload", home->offset);
             } else {
                 c_format(c, "    { const %s input = {.tag=1, .payload=", c_type(c, v->type));
                 c_value(c, v->operands[0]);
-                c_format(c, "}; xrt_native_value_copy(&xrl_value_image, UINT32_C(%" PRIu32 "), &input, (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 ")); }\n",
-                    home->type, home->offset, source);
+                c_text(c, "};\n");
+                c_value_copy_open(c, home->type);
+                c_format(c, "&input, (unsigned char *)xrl_payload + %zu", home->offset);
+                c_value_copy_close(c, source);
+                c_text(c, "    }\n");
             }
             return;
         }
@@ -64,10 +66,12 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
             c_values_ensure(c, source);
-            c_format(c, "    xrt_native_value_copy(&xrl_value_image, UINT32_C(%" PRIu32 "), &", home->type);
+            c_value_copy_open(c, home->type);
+            c_text(c, "&");
             c_value(c, v->operands[0]);
-            c_format(c, ".payload, (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n    }\n",
-                home->offset, source);
+            c_format(c, ".payload, (unsigned char *)xrl_payload + %zu", home->offset);
+            c_value_copy_close(c, source);
+            c_text(c, "    }\n");
             return;
         }
         bool owned = home && home->owner_count;

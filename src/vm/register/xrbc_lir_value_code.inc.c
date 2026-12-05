@@ -843,8 +843,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_SUM_TAG:
         access.operation = XR_RBC_VALUE_SUM_TAG; break;
-    case XR_LIR_SUM_GET:
-        access.operation = XR_RBC_VALUE_SUM_GET;
+    case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE:
+        access.operation = i->op == XR_LIR_SUM_TAKE ? XR_RBC_VALUE_SUM_TAKE : XR_RBC_VALUE_SUM_GET;
         access.index = (uint32_t)i->bits; break;
     case XR_LIR_SUM_WIDEN: {
         /* A member enters its own variant (index); a smaller error union

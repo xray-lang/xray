@@ -137,7 +137,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     bool class_push=a.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=a.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;
-    bool sum_get=a.operation==XR_RBC_VALUE_SUM_GET, sum_widen=a.operation==XR_RBC_VALUE_SUM_WIDEN;
+    bool sum_take=a.operation==XR_RBC_VALUE_SUM_TAKE;
+    bool sum_get=a.operation==XR_RBC_VALUE_SUM_GET || sum_take, sum_widen=a.operation==XR_RBC_VALUE_SUM_WIDEN;
     bool create=class_new || a.operation==XR_RBC_VALUE_RECORD_NEW || sum_new || sum_widen ||
         a.operation==XR_RBC_VALUE_NULLABLE_NONE || a.operation==XR_RBC_VALUE_NULLABLE_SOME;
     uint32_t value=create ? a.result : a.source;
@@ -170,6 +171,13 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
         const XrLirValueHome *got=rbc_value_home(code,a.result);
+        /* A take empties one String field of a sum in its own value home and
+         * hands its reference to the result's owner slot. */
+        if (sum_take)
+            return home->value_home && type->dynamic_owners && field && field<=image->type_count &&
+                image->types[field-1].kind==XRT_VALUE_STRING && got && !got->borrow_source &&
+                !got->value_home && got->owner_count==1 &&
+                rbc_value_inline_operand(module,code,function,a.result,field,true);
         /* A result the homes made a borrow is read through its address, whether
          * or not the sum's owners depend on its tag. */
         if (got && got->borrow_source)

@@ -14,6 +14,7 @@ typedef struct LirCValueTypeRow {
     const XrtValuePlan *plan;
     XrtValuePlanSpec spec;
     bool landing_declared;
+    uint8_t helper_uses; /* generated drop, copy and frame-row helpers this output names */
 } LirCValueTypeRow;
 typedef struct LirCValueTypes {
     LirCValueTypeRow *rows;

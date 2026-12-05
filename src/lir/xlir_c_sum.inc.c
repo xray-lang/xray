@@ -10,11 +10,13 @@
  *   The common receiving plan owns the tag width, the shared payload offset
  *   and each variant's field range. Construction moves owner operands into the
  *   payload and publishes it into the result's frame value home; projection
- *   reads a field in place, and an owner field read is a borrow.
+ *   reads a field in place, and an owner field read is a borrow. A take moves
+ *   a String field's reference into the result's owner slot and empties the
+ *   field, so the sum's later release skips it.
  */
 static bool c_sum_point(const XrLirInstructionView *v) {
     return v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_TAG || v->op == XR_LIR_SUM_GET ||
-        v->op == XR_LIR_SUM_WIDEN;
+        v->op == XR_LIR_SUM_TAKE || v->op == XR_LIR_SUM_WIDEN;
 }
 static const XrtValuePlanSpec *c_sum_spec(LirC *c, uint32_t value) {
     if (!c->homes || !c->homes->values || !value || value > c->homes->value_count ||
@@ -116,6 +118,34 @@ static void c_sum_widen(LirC *c, const XrLirInstructionView *v, const XrtValuePl
     }
     c_sum_publish(c, v);
 }
+/* A sum whose owners follow its tag lives in a frame value home, so the
+ * field is cleared in place; the result's slot takes the reference without
+ * a retain. A failed publication releases the reference it was handed. */
+static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
+    const XrLirValueHome *sum = &c->homes->values[v->operands[0]], *home = &c->homes->values[v->result];
+    if (!sum->value_home || home->owner_count != 1 || home->first_owner == SIZE_MAX || home->value_home ||
+        home->parameter || home->borrow_source || home->literal_borrow) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "field take lost its sum value home or its result owner slot");
+        return;
+    }
+    if (c->owner_local && c->owner_local[v->result]) {
+        c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_value(c, v->operands[0]);
+        c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n    ", variant, v->bits);
+        c_value(c, v->operands[0]);
+        c_format(c, ".payload.variant%zu.f%" PRIu64 " = NULL;\n", variant, v->bits);
+        return;
+    }
+    c_values_ensure(c, 0);
+    c_text(c, "    { XrtManagedHeader *owner = ");
+    c_value(c, v->operands[0]);
+    c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n      ", variant, v->bits);
+    c_value(c, v->operands[0]);
+    c_format(c, ".payload.variant%zu.f%" PRIu64 " = NULL;\n", variant, v->bits);
+    c_format(c, "      XrtManagedStatus status = xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n", home->first_owner);
+    c_text(c, "      if (status != XRT_MANAGED_OK) {\n          xrt_managed_drop(owner);\n"
+        "          xrt_native_managed_failure(status, 0);\n      }\n    }\n");
+}
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t subject = v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN ? v->result : v->operands[0];
     const XrtValuePlanSpec *spec = c_sum_spec(c, subject);
@@ -136,11 +166,12 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         return;
     }
-    if (v->op == XR_LIR_SUM_GET) {
+    if (v->op == XR_LIR_SUM_GET || v->op == XR_LIR_SUM_TAKE) {
         uint64_t at = v->bits;
         for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
+            if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
@@ -178,4 +209,83 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!wrote) c_text(c, "0");
     c_text(c, "};\n");
     c_sum_publish(c, v);
+}
+
+/* Operations that may sit between a C-local owner's definition and its
+ * release: none of them can fail, suspend or reach the owner's Frame. The
+ * scalar ones are the closed set a leaf export admits, without its calls
+ * and control transfers. */
+static bool c_owner_local_quiet(LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN) return true;
+    if (c_export_instruction(v->op))
+        return v->op != XR_LIR_CALL && v->op != XR_LIR_BR && v->op != XR_LIR_CONDBR && v->op != XR_LIR_RET;
+    return v->op == XR_LIR_VALUE_DROP && v->operand_count == 1 && c->homes->values[v->operands[0]].value_home;
+}
+static uint32_t c_owner_local_root(const LirC *c, uint32_t id) {
+    return c->aliases && c->aliases[id] ? c->aliases[id] : id;
+}
+/* A String taken out of a dying sum lives in a C local when the rest of its
+ * life is one stretch of its own block: only quiet operations run until its
+ * release, and nothing else names it. No failure exit or suspension point
+ * can then observe it, so it never needs a Frame slot to be found and
+ * released by. */
+static bool c_owner_locals(LirC *c) {
+    xr_compile_resources_free(c->owner_local); c->owner_local = NULL;
+    if (!c->homes || !c->homes->values) return true;
+    size_t count = (size_t)c->view.value_count + 1;
+    void *uses = NULL, *local = NULL;
+    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(uint32_t), &uses)) ||
+        !c_resource(c, xr_compile_resources_calloc(c->request->resources, count, 1, &local))) {
+        xr_compile_resources_free(uses); xr_compile_resources_free(local);
+        return false;
+    }
+    uint32_t *seen = uses;
+    for (uint32_t b = 0; b < c->view.block_count && c_request_poll(c); ++b) {
+        XrLirBlock block; XrLirBlockView view;
+        xr_lir_block_at(c->request->module, c->function, b, &block);
+        xr_lir_block_view(c->request->module, block, &view);
+        for (uint32_t i = 0; i < view.instruction_count; ++i) {
+            XrLirInstructionView v;
+            xr_lir_instruction_view(c->request->module, block, i, &v);
+            for (uint32_t a = 0; a < v.operand_count; ++a)
+                if (v.operands[a] <= c->view.value_count) ++seen[c_owner_local_root(c, v.operands[a])];
+            for (uint32_t e = 0; e < v.edge_count; ++e)
+                for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
+                    if (v.edges[e].arguments[a] <= c->view.value_count)
+                        ++seen[c_owner_local_root(c, v.edges[e].arguments[a])];
+        }
+    }
+    uint8_t *owner = local;
+    for (uint32_t b = 0; b < c->view.block_count && c_request_poll(c); ++b) {
+        XrLirBlock block; XrLirBlockView view;
+        xr_lir_block_at(c->request->module, c->function, b, &block);
+        xr_lir_block_view(c->request->module, block, &view);
+        for (uint32_t i = 0; i < view.instruction_count; ++i) {
+            XrLirInstructionView take;
+            xr_lir_instruction_view(c->request->module, block, i, &take);
+            if (take.op != XR_LIR_SUM_TAKE) continue;
+            uint32_t r = take.result;
+            const XrLirValueHome *home = &c->homes->values[r];
+            if (home->owner_count != 1 || home->value_home || home->parameter || home->landing ||
+                home->borrow_source || home->literal_borrow || c_owner_local_root(c, r) != r ||
+                (c->homes->bindings && c->homes->bindings[r].kind != XR_LIR_HOME_BINDING_NONE)) continue;
+            uint32_t named = 0;
+            bool released = false;
+            for (uint32_t j = i + 1; j < view.instruction_count && !released; ++j) {
+                XrLirInstructionView v;
+                xr_lir_instruction_view(c->request->module, block, j, &v);
+                uint32_t here = 0;
+                for (uint32_t a = 0; a < v.operand_count; ++a) here += c_owner_local_root(c, v.operands[a]) == r;
+                if (v.edge_count || (!c_owner_local_quiet(c, &v) && !(v.op == XR_LIR_STRING_DROP && here == 1)))
+                    break;
+                named += here;
+                released = v.op == XR_LIR_STRING_DROP;
+            }
+            owner[r] = released && named == seen[r];
+        }
+    }
+    xr_compile_resources_free(uses);
+    if (c->status != XR_LIR_C_OK) { xr_compile_resources_free(local); return false; }
+    c->owner_local = owner;
+    return true;
 }

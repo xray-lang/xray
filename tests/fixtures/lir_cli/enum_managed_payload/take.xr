@@ -1,0 +1,101 @@
+// A String bound out of a union that is only dropped afterwards takes the
+// field's reference; any later read of the union keeps the copy.
+enum Item { Empty, Count { value: i64 }, Text { value: string }, Pair { left: string, right: string } }
+
+fn make(n: i64) -> Item {
+    if (n % 4 == 0) { return Item.Empty }
+    if (n % 4 == 1) { return Item.Count { value: n } }
+    if (n % 4 == 2) { return Item.Pair { left: "l" + string(n), right: "r" + string(n) } }
+    return Item.Text { value: "text-" + string(n) }
+}
+
+// The binding outlives the union: it leaves through the return.
+fn label(n: i64) -> string {
+    match (make(n)) {
+        Item.Empty => { return "empty" },
+        Item.Count { value } => { return "count:" + string(value) },
+        Item.Text { value } => { return value },
+        Item.Pair { left, right } => { return left + "+" + right },
+    }
+}
+
+// The binding is only borrowed while the union is still alive. Its taken
+// String is only measured and released, so it is the one take here that
+// needs no Frame slot; every other take reaches a call, return or edge.
+fn size(n: i64) -> i64 {
+    return match (make(n)) {
+        Item.Text { value: text } => len(text.bytes()),
+        _ => -1,
+    }
+}
+
+// The union is matched twice: the first binding must stay a copy.
+fn reread(n: i64) -> string {
+    const item = make(n)
+    const first = match (item) {
+        Item.Text { value } => value,
+        _ => "none",
+    }
+    const again = match (item) {
+        Item.Text { value } => value,
+        _ => "none",
+    }
+    return first + "/" + again
+}
+
+// The binding is kept in a loop-carried variable past the union's drop.
+fn last(limit: i64) -> string {
+    var kept = "start"
+    var i = 0
+    while (i < limit) {
+        kept = match (make(i)) {
+            Item.Text { value } => value,
+            _ => kept,
+        }
+        i = i + 1
+    }
+    return kept
+}
+
+// The binding moves through a channel and out of the received union.
+fn relay(limit: i64) -> string {
+    const (tx, rx) = Channel<string>(4)
+    var sent = 0
+    var i = 0
+    while (i < limit) {
+        const text = match (make(i)) {
+            Item.Text { value } => value,
+            _ => "",
+        }
+        if (len(text.bytes()) > 0) {
+            tx.send(text)
+            sent = sent + 1
+        }
+        i = i + 1
+    }
+    tx.close()
+    var joined = ""
+    var count = 0
+    while (count < sent) {
+        const piece = match (rx.recv()) {
+            Recv.Value { value: text } => text,
+            _ => "",
+        }
+        joined = joined + piece + ";"
+        count = count + 1
+    }
+    return joined
+}
+
+fn main() {
+    var i = 0
+    while (i < 4) {
+        print(label(i))
+        print(size(i))
+        print(reread(i))
+        i = i + 1
+    }
+    print(last(8))
+    print(relay(12))
+}
+main()

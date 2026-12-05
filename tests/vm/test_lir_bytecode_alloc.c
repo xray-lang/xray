@@ -616,20 +616,16 @@ static void compiled_string_edge_owners(bool stationary) {
     OK(xr_lir_set_entry(m,f,entry));XrLirValue values[2]={{0},{0}},parameters[2]={{0},{0}};
     const char *bytes[]={"FIRST","LONG"};size_t lengths[]={5,4};
     for(unsigned n=0;n<2;++n) {
-        XrLirInstruction op={.type=XR_LIR_STRING};
-        XrLirValue number={0};
         if (stationary) {
             XrLirLiteral literal={0};
             OK(xr_lir_add_literal(m,bytes[n],lengths[n],&literal));
-            op.op=XR_LIR_STRING_LITERAL;
-            op.bits=literal.id;
+            XrLirInstruction op={.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id};
+            OK(xr_lir_emit_value(m,entry,&op,&values[n]));
         } else {
-            // Call results keep real transfers; a local producer would stay in one home.
-            op.op=XR_LIR_CALL;
-            op.callee=test_text_function(m,n ? "moved_text_short" : "moved_text_long",n ? 1234 : 12345);
+            // An unwrapped call result keeps a real transfer; a local producer would stay in one home.
+            values[n]=test_text_call(m,entry,
+                test_text_function(m,n ? "moved_text_short" : "moved_text_long",n ? 1234 : 12345));
         }
-        (void)number;
-        OK(xr_lir_emit_value(m,entry,&op,&values[n]));
         OK(xr_lir_block_parameter(m,join,n,&parameters[n]));
     }
     test_branch(m,entry,join,values,2);XrLirValue length={0};
@@ -1143,7 +1139,8 @@ static size_t repeated_text_call_attempts(unsigned calls) {
     XrLirBlock entry=test_block(m,root,NULL,0);OK(xr_lir_set_entry(m,root,entry));
     XrLirValue total=test_constant(m,entry,XR_LIR_I64,0);
     for(unsigned n=0;n<calls;++n) {
-        XrLirValue result=test_text_call(m,entry,text),length={0};
+        XrLirValue result={0},length={0};
+        OK(xr_lir_emit_value(m,entry,&(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_STRING,.callee=text},&result));
         XrLirInstruction len={.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=&result,.operand_count=1};
         OK(xr_lir_emit_value(m,entry,&len,&length));
         XrLirInstruction drop={.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};

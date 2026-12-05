@@ -652,13 +652,12 @@ static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t i
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
-    /* A direct call lands its owned result in this value's own home. A String
-     * result starts a chain when its callee runs a landing formal: the
-     * argument's owner then reaches that home without moving. */
-    if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY || definition->type == XR_LIR_MAP_STRING_I64))
+    /* A direct call lands its owned result in this value's own home, so the
+     * result starts a chain there; a callee running a landing formal reaches
+     * the same home with its argument's owner. */
+    if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY ||
+        definition->type == XR_LIR_MAP_STRING_I64 || definition->type == XR_LIR_STRING))
         return true;
-    if (definition->op == XR_LIR_CALL && definition->type == XR_LIR_STRING)
-        return xr_lir_landing_formal(module, definition->callee, NULL) != 0;
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
@@ -716,9 +715,9 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
 }
 
 /* An owner chain that cannot stay in one slot as a whole, for example one
- * that is returned or starts at a call result, still keeps each held segment
- * stationary: its hold and unhold then move the owner once per segment
- * instead of at every loop edge. */
+ * that is returned or starts at a String unwrapped from a Nullable, still
+ * keeps each held segment stationary: its hold and unhold then move the
+ * owner once per segment instead of at every loop edge. */
 static bool lir_home_hold_splits(const XrLirFunctionData *f, LirHomeChain *chains, size_t count, bool **output) {
     bool *split = NULL;
     for (uint32_t b = 0; b < f->block_count; ++b)
@@ -1368,14 +1367,13 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
     return lir_home_edges(b);
 }
 
-/* A row moves one nonnullable Header owner between two local slots and its
- * staging slot. The move retires nothing and publishes no bytes, so channel
- * endpoints and arrays of task handles also qualify for the native move. */
-static bool lir_home_direct_header_kind(XrtValueKind kind, bool native_rows) {
-    return (kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64) ||
-        (native_rows && (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_task_array(kind)));
+/* A row moves one nonnullable String, Array or Map Header owner between two
+ * local slots and its staging slot. The move retires nothing and publishes
+ * no bytes. */
+static bool lir_home_direct_header_kind(XrtValueKind kind) {
+    return kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64;
 }
-static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer, bool native_rows,
+static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer,
     size_t slots[3], size_t offsets[3]) {
     const XrLirValueHomes *homes = b->homes;
     if (transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || transfer.hold_transfer_mode ||
@@ -1392,7 +1390,7 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
     const XrtValuePlan *plan = NULL;
     XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts, from->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
-        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind, native_rows) ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind) ||
         spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
         return false;
     slots[0] = from->first_owner; slots[1] = to->first_owner; slots[2] = to->temporary_first_owner;
@@ -1405,20 +1403,14 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
     return true;
 }
 
-/* Rows of one edge publish in order without staging, so no owner may serve
- * two roles: every source, destination and staging slot and offset is distinct. */
-#define LIR_HOME_DIRECT_HEADER_ROWS 8u
-static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge, bool native_rows,
-    size_t limit) {
+/* The register VM moves a one-row edge directly when its source, destination
+ * and staging slot and offset are all distinct. */
+static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge) {
     const XrLirValueHomes *homes = b->homes;
-    if (!edge->count || edge->count > limit || !homes->owned_frame_needed) return false;
-    XR_DCHECK(limit <= LIR_HOME_DIRECT_HEADER_ROWS, "direct header rows fit the fixed slot table");
-    size_t slots[LIR_HOME_DIRECT_HEADER_ROWS * 3], offsets[LIR_HOME_DIRECT_HEADER_ROWS * 3];
-    for (size_t row = 0; row < edge->count; ++row)
-        if (!lir_home_direct_header_row(b, homes->transfers[edge->first + row], native_rows,
-                &slots[row * 3], &offsets[row * 3]))
-            return false;
-    for (size_t n = 0; n < edge->count * 3; ++n)
+    if (edge->count != 1 || !homes->owned_frame_needed) return false;
+    size_t slots[3], offsets[3];
+    if (!lir_home_direct_header_row(b, homes->transfers[edge->first], slots, offsets)) return false;
+    for (size_t n = 0; n < 3; ++n)
         for (size_t p = 0; p < n; ++p)
             if (slots[n] == slots[p] || offsets[n] == offsets[p]) return false;
     return true;
@@ -1460,9 +1452,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     if (!success) { xr_lir_value_homes_destroy(b.homes); return b.compiler.status; }
     XrLirHomeEdge *edges = b.edges.data;
     for (size_t n = 0; n < b.edges.count; ++n) {
-        edges[n].direct_header_move = lir_home_direct_header_edge(&b, &edges[n], false, 1);
-        edges[n].direct_header_rows = lir_home_direct_header_edge(&b, &edges[n], true, LIR_HOME_DIRECT_HEADER_ROWS);
-        XR_DCHECK(!edges[n].direct_header_move || edges[n].direct_header_rows, "direct rows include every direct move");
+        edges[n].direct_header_move = lir_home_direct_header_edge(&b, &edges[n]);
     }
     bool typed = b.homes->event_count || b.homes->unmodeled || b.homes->frame.payload_size ||
         b.homes->bindings || b.homes->call_count;

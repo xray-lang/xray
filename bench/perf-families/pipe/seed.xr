@@ -1,0 +1,44 @@
+fn block() -> string {
+    var text = "x"
+    for (i in 0..12) {
+        text = "${text}${text}"
+    }
+    return text
+}
+
+fn produce(tx: Sender<string>, n: i64) {
+    const text = block()
+    for (i in 0..n) {
+        tx.send(text)
+    }
+    tx.close()
+}
+
+fn size(rx: Receiver<string>) -> i64 {
+    return match (rx.recv()) {
+        Recv.Value { value: text } => len(text.bytes()),
+        _ => -1,
+    }
+}
+
+fn consume(rx: Receiver<string>) -> i64 {
+    var total = 0
+    while (true) {
+        const n = size(rx)
+        if (n < 0) {
+            break
+        }
+        total = total + n
+    }
+    return total
+}
+
+fn run(n: i64) {
+    const (tx, rx) = Channel<string>(64)
+    const producer = go produce(tx, n)
+    const total = consume(rx)
+    await producer
+    print(total)
+}
+
+run(@N@)

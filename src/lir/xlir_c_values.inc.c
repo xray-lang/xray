@@ -248,9 +248,6 @@ static void c_values_function(LirC *c) {
     c->binding_forwarding = false;
     for (size_t n=0;c->homes && n<c->homes->event_count;++n)
         c->binding_forwarding |= c->homes->events[n].forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE;
-    c->header_edges = false;
-    for (size_t n = 0; c->homes && n < c->homes->edge_count && c_request_poll(c); ++n)
-        c->header_edges |= c->homes->edges[n].direct_header_rows;
 }
 static bool c_values_owned_type(LirC *c, XrLirType type) {
     if (type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(c->request->module, type, NULL)) return true;
@@ -272,7 +269,7 @@ static void c_values_declarations(LirC *c) {
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
         "    (void)xrl_payload;\n");
     c_format(c, "    (void)&xrl_frame_%" PRIu32 ";\n", c->function.id);
-    if (c->header_edges || c->binding_forwarding)
+    if (c->binding_forwarding)
         c_text(c, "    XrtManagedFrameLocations xrl_frame_locations = {0};\n");
     if (c->binding_forwarding) c_text(c, "    bool xrl_binding_forwarded = false;\n    (void)xrl_binding_forwarded;\n");
 }
@@ -313,16 +310,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     c_text(c, "        xrl_root = xrt_native_managed_root(");
     c_owned_source(c, source);
     c_text(c, ");\n");
-    bool values = c->homes->frame.value_home_count != 0;
-    if (values && (c->header_edges || c->binding_forwarding))
-        c_format(c, "        XrtManagedStatus status = xrt_native_frame_enter_values_locations(xrl_root, &xrl_frame_%" PRIu32
-            ", &xrl_value_image, xrl_value_homes_%" PRIu32 ", %zu, &xrl_frame_locations);\n",
-            c->function.id, c->function.id, c->homes->frame.value_home_count);
-    else if (values)
-        c_format(c, "        XrtManagedStatus status = xrt_native_frame_enter_values(xrl_root, &xrl_frame_%" PRIu32
-            ", &xrl_value_image, xrl_value_homes_%" PRIu32 ", %zu, &xrl_frame, &xrl_payload);\n",
-            c->function.id, c->function.id, c->homes->frame.value_home_count);
-    else if (c->header_edges || c->binding_forwarding)
+    if (c->binding_forwarding)
         c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
     else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
     c_text(c, waiting ? "        if (status != XRT_MANAGED_OK) {" : "        if (status != XRT_MANAGED_OK)");
@@ -330,7 +318,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     c_text(c, " xrt_native_managed_failure(status, ");
     c_owned_source(c, source);
     c_text(c, waiting ? "); }\n" : ");\n");
-    if (c->header_edges || c->binding_forwarding)
+    if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
      * only by its C parameter. */
@@ -516,13 +504,9 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     }
     c_format(c, "    XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32 "(xrl_frame, xrl_payload, %s",
         c->function.id, c->block, selected, scalars && !private_scalars ? "&scalar_publication" : "NULL");
-    if (home->direct_header_rows) c_text(c, ", &xrl_frame_locations");
     for (size_t a = 0; a < home->count && c_request_poll(c); ++a) {
         XrLirHomeTransfer transfer = c->homes->transfers[home->first + a];
-        if (c->homes->values[transfer.target].value_home) {
-            if (transfer.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY) { c_text(c, ", &"); c_value(c, transfer.source); }
-            continue;
-        }
+        if (c->homes->values[transfer.target].value_home) continue;
         if (transfer.borrowed_owner_workspace != SIZE_MAX && !transfer.target_workspace) {
             c_text(c,", &"); c_value(c,transfer.source); continue;
         }
@@ -839,6 +823,10 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_STRING_DROP) {
         if (c->homes->values[v->operands[0]].literal_borrow) return true;
+        if (c->owner_local && c->owner_local[v->operands[0]]) {
+            c_text(c, "    xrt_managed_drop("); c_value(c, v->operands[0]); c_text(c, ");\n");
+            return true;
+        }
         c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", c->homes->values[v->operands[0]].first_owner);
         uint32_t group = c_current_group(c);
         if (group) c_format(c, "      if (!xrt_native_scope_status(v%u, status, %u)) goto xrl_scope_abort%u; }\n",group,source,group);
@@ -919,10 +907,10 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_value(c, v->operands[0]); c_text(c, ";\n");
         if (v->op == XR_LIR_STRING_PRINT)
             c_format(c, "      xrt_print_string(value->bytes, value->length, UINT32_C(%" PRIu32 "));\n", source);
-        else if (v->op == XR_LIR_STRING_BYTE_LEN) {
-            c_format(c, "      if (value->length > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, UINT32_C(%" PRIu32 "));\n", source);
-            c_format(c, "      v%" PRIu32 " = (int64_t)value->length;\n", v->result);
-        } else c_format(c, "      v%" PRIu32 " = (int64_t)value->runes;\n", v->result);
+        /* No allocation reaches PTRDIFF_MAX bytes, so a live String's byte
+         * and rune counts both fit an i64 and reading them cannot fail. */
+        else if (v->op == XR_LIR_STRING_BYTE_LEN) c_format(c, "      v%" PRIu32 " = (int64_t)value->length;\n", v->result);
+        else c_format(c, "      v%" PRIu32 " = (int64_t)value->runes;\n", v->result);
         c_text(c, "    }\n");
         return true;
     }

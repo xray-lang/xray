@@ -2975,6 +2975,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_SUM_NEW:
     case XR_RBC_VALUE_SUM_TAG:
     case XR_RBC_VALUE_SUM_GET:
+    case XR_RBC_VALUE_SUM_TAKE:
     case XR_RBC_VALUE_SUM_WIDEN:
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE:
     case XR_RBC_VALUE_CLASS_STRING_WRITE:

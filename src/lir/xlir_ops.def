@@ -131,6 +131,10 @@ XR_LIR_OP(CLASS_IS, "class_is", 1)
 XR_LIR_OP(SUM_NEW, "sum_new", -1)
 XR_LIR_OP(SUM_TAG, "sum_tag", 1)
 XR_LIR_OP(SUM_GET, "sum_get", 1)
+/* SUM_TAKE moves the String field named in bits out of a sum its block owns:
+ * the result takes the field's reference and the field is left empty. The
+ * sum is only released afterwards, and its release skips the empty field. */
+XR_LIR_OP(SUM_TAKE, "sum_take", 1)
 /* SUM_WIDEN moves one error into the larger error union v->type: a member
  * enum enters its own variant, and a smaller error union's tag is remapped
  * through xr_lir_sum_widen_variant. bits is zero. */

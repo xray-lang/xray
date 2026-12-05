@@ -85,8 +85,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
             if (home && home->value_home) {
                 c_values_ensure(c,source);
-                c_format(c,"    xrt_native_value_drop(&xrl_value_image, UINT32_C(%u), (unsigned char *)xrl_payload + %zu, UINT32_C(%u));\n",
-                    home->type,home->offset,source);
+                c_value_drop_home(c,home->type,"xrl_payload",home->offset);
                 c_text(c,"    xrt_module_require(xrt_module_copy(");
                 c_value(c,reference);
                 c_format(c,", (unsigned char *)xrl_payload + %zu)",home->offset);

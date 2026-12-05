@@ -185,6 +185,10 @@ add_test(NAME lir_c_managed_strings_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRE
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --work "${CMAKE_CURRENT_BINARY_DIR}/managed-strings" ${lir_c_managed_strings_options})
 set_tests_properties(lir_c_managed_strings_native PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 30)
+add_test(NAME lir_pipe_family_shapes COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_pipe_family_shapes.py"
+    --xray $<TARGET_FILE:xray> --family "${PROJECT_SOURCE_DIR}/bench/perf-families/pipe"
+    --work "${CMAKE_CURRENT_BINARY_DIR}/pipe-family")
+set_tests_properties(lir_pipe_family_shapes PROPERTIES LABELS "lir;native;ownership" TIMEOUT 300 PROCESSORS 2)
 add_test(NAME lir_c_value_types_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_c_value_types_native.py"
     --driver $<TARGET_FILE:test_lir_c_value_types>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
