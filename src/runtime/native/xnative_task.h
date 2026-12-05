@@ -54,15 +54,12 @@ typedef struct XrtBlockingLimits {
     unsigned initial, increment, maximum;
     uint64_t stalled_ns, exhausted_ns;
 } XrtBlockingLimits;
-/* One owner per execution. Zero-init with .values pointing at its live root,
- * dispose before the root drains. No allocation is needed in scheduler NONE. */
+/* One per execution. Set .values to its live root and the configuration
+ * fields, then xrt_sched_init; dispose before the root drains. */
 struct XrtScheduler {
     XrtValueRoot *values;
     XrtBillingOwner *billing;
     XrtBlockingLimits blocking_limits;
-    /* Created once under the scheduler lock; xrt_sched_timer_armed reads it
-     * without. */
-    XrtTimerWheel *_Atomic timers;
     XrtTimerClock timer_clock;
     /* The slabs of every task record the scheduler made, newest first; they
      * stay until the scheduler is disposed. A finished task's record rests

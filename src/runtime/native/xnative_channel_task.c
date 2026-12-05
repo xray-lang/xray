@@ -508,12 +508,17 @@ static XrtChannelStringResult channel_string_begin(XrtScheduler *scheduler, XrtM
         sending ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING);
     if (!plan) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (ms && (*ms < 0 || *ms > XRT_TIMER_MAX_DELAY_MS)) xrt_typed_panic(XR_ERR_OVERFLOW, source);
-    if (ms && !*ms) {
+    if (ms) {
+        /* An operation that completes now needs no deadline, promise or
+         * wait record. */
         XrtChannelStringResult answer = {0};
         answer.tag = sending ? xrt_native_channel_string_try_send(endpoint, value, source) :
             xrt_native_channel_string_try_recv(endpoint, &answer.value, source);
-        if (answer.tag == 1) answer.tag = 2;
-        return answer;
+        if (answer.tag != 1) return answer;
+        if (!*ms) {
+            answer.tag = 2;
+            return answer;
+        }
     }
     if (!ms) {
         if (!scheduler->values || scheduler->disposing)
@@ -575,11 +580,11 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     if (!empty || empty->ready || empty->operation) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) xrt_typed_panic(XR_ERR_OVERFLOW, source);
-    if (!ms) {
-        uint32_t tag = sending ? xrt_native_channel_i64_try_send(endpoint, value, source) :
-            xrt_native_channel_i64_try_recv(endpoint, &value, source);
-        return (XrtChannelI64Result){.tag=tag == 1 ? 2u : tag, .value=(!sending && !tag) ? value : 0};
-    }
+    /* An operation that completes now needs no deadline, promise or wait
+     * record. */
+    uint32_t tag = sending ? xrt_native_channel_i64_try_send(endpoint, value, source) :
+        xrt_native_channel_i64_try_recv(endpoint, &value, source);
+    if (tag != 1 || !ms) return (XrtChannelI64Result){.tag=tag == 1 ? 2u : tag, .value=(!sending && !tag) ? value : 0};
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(endpoint,
         sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
     XrtScheduler *scheduler = xrt_execution_tasks();

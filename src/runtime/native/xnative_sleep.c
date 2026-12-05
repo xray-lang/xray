@@ -10,39 +10,66 @@
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 
+/* A task sleeps on its own processor's wheel without the scheduler lock:
+ * the timer's notification only unparks it. The root, and a sleep that
+ * resolves a promise, arm under the lock and are notified under it. */
 typedef struct XrtSleepOperation {
     XrtScheduler *scheduler;
     XrtTimerEntry timer;
     uint64_t generation;
     XrtTaskHandle ready;
     XrtTaskPark park;
-    bool delivered;
+    /* Stored by the notification as its last touch of an operation armed
+     * without the lock; such an owner whose cancel lost waits for it. */
+    _Atomic(bool) delivered;
+    /* A cancel unlinked the timer, or it was never armed: no notification
+     * comes. */
+    bool cancelled;
+    bool locked;
     XrtTimerEvent event;
 } XrtSleepOperation;
 
 static void sleep_wake(void *context, XrtTimerEvent event) {
     XrtSleepOperation *operation = context;
+    XrtScheduler *scheduler = operation->scheduler;
+    XrtTaskHandle ready = operation->ready;
+    XrtTaskPark park = operation->park;
     operation->event = event;
-    operation->delivered = true;
-    if (operation->scheduler->disposing) return;
-    if (operation->ready == XRT_TASK_PARKED) {
-        xrt_sched_unpark(operation->scheduler, operation->park);
+    atomic_store_explicit(&operation->delivered, true, memory_order_release);
+    if (scheduler->disposing) return;
+    if (ready == XRT_TASK_PARKED) {
+        xrt_sched_unpark(scheduler, park);
     } else {
-        XrtManagedStatus status = xrt_sched_resolve(operation->scheduler, operation->ready, (XrtTaskResult){0});
+        XrtManagedStatus status = xrt_sched_resolve(scheduler, ready, (XrtTaskResult){0});
         XR_CHECK(status == XRT_MANAGED_OK, "a sleep timer resolves its promise exactly once");
     }
 }
 
+/* Unlinks the timer, or, when a run took it first, waits until its
+ * notification is done with the operation. Under the scheduler lock a
+ * locked operation's notification is already done. */
+static bool sleep_cancel_timer(XrtSleepOperation *operation) {
+    if (xrt_sched_timer_cancel(&operation->timer, operation->generation)) {
+        operation->cancelled = true;
+        return true;
+    }
+    if (!operation->locked && !operation->cancelled)
+        while (!atomic_load_explicit(&operation->delivered, memory_order_acquire)) XR_CPU_PAUSE();
+    return false;
+}
+
 static void sleep_cancel_wait(void *context) {
     XrtSleepOperation *operation = context;
-    (void)xrt_sched_timer_cancel(&operation->timer,operation->generation);
+    (void)sleep_cancel_timer(operation);
     if (operation->ready == XRT_TASK_PARKED) xrt_sched_unpark(operation->scheduler, operation->park);
 }
 
-/* Under the scheduler lock, under which the timer also fires. */
+/* Under the scheduler lock, while the task is parked. A timer that a run
+ * already took completes the registration itself. */
 static bool sleep_revoke(void *context) {
     XrtSleepOperation *operation = context;
     if (!xrt_sched_timer_cancel(&operation->timer,operation->generation)) return false;
+    operation->cancelled = true;
     xrt_sched_unpark(operation->scheduler, operation->park);
     return true;
 }
@@ -52,6 +79,11 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     XrtSleepOperation *operation = token->operation;
     XrtScheduler *scheduler = operation->scheduler;
     *token = (XrtSleepWait){0};
+    if (!operation->locked) {
+        sleep_cancel_wait(operation);
+        xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+        return;
+    }
     xrt_sched_lock(scheduler);
     sleep_cancel_wait(operation);
     if (operation->ready != XRT_TASK_PARKED && !scheduler->disposing) {
@@ -64,16 +96,44 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
 
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
     if (!token || !token->operation || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    /* The timer callback writes the outcome under the scheduler lock. */
+    /* A locked timer writes the outcome under the scheduler lock; the other
+     * kind publishes it with its delivery mark. */
     XrtScheduler *scheduler = token->operation->scheduler;
-    xrt_sched_lock(scheduler);
-    bool delivered = token->operation->delivered;
+    bool locked = token->operation->locked;
+    if (locked) xrt_sched_lock(scheduler);
+    bool delivered = atomic_load_explicit(&token->operation->delivered, memory_order_acquire);
     XrtTimerEvent event = token->operation->event;
     xrt_native_sleep_drop(token);
-    xrt_sched_unlock(scheduler);
+    if (locked) xrt_sched_unlock(scheduler);
     if (!delivered) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (event == XRT_TIMER_CLOCK_FAILED) xrt_execution_timer_clock_failure(source);
     if (event == XRT_TIMER_SHUTDOWN) xrt_sched_raise_wait_cancelled(scheduler, source);
+}
+
+/* A running task parks on its own registration: nothing here takes the
+ * scheduler lock. Once the timer is armed a run may take it at any time,
+ * so the operation is read again only through its delivery mark. */
+static void sleep_task_begin(XrtScheduler *scheduler, int64_t ms, XrtSleepWait *empty, uint32_t source) {
+    XR_DCHECK(scheduler->billing, "a running task's scheduler has its billing owner");
+    void *storage = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(XrtSleepOperation), &storage);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XrtSleepOperation *operation = storage;
+    *operation = (XrtSleepOperation){.scheduler=scheduler, .ready=XRT_TASK_PARKED};
+    atomic_init(&operation->delivered, false);
+    status = xrt_sched_park_arm(scheduler, sleep_revoke, operation, &operation->park);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_metadata_free(scheduler->billing, operation, sizeof(*operation));
+        xrt_native_managed_failure(status, source);
+    }
+    *empty = (XrtSleepWait){.operation=operation, .ready=XRT_TASK_PARKED};
+    status = xrt_sched_timer_arm_wake(scheduler, &operation->timer, ms, sleep_wake, operation, &operation->generation);
+    if (status != XRT_MANAGED_OK) {
+        operation->cancelled = true;
+        xrt_native_sleep_drop(empty);
+        xrt_native_managed_failure(status, source);
+    }
+    if (atomic_load_explicit(&operation->delivered, memory_order_acquire)) xrt_native_sleep_finish(empty, source);
 }
 
 static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool direct) {
@@ -81,7 +141,11 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, source);
     if (!ms) return;
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!scheduler) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!scheduler || scheduler->disposing) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (direct && xrt_task_current(scheduler)) {
+        sleep_task_begin(scheduler, ms, empty, source);
+        return;
+    }
     /* A failure below unwinds through this hold; its landing releases it. */
     xrt_sched_lock(scheduler);
     XrtTaskHandle ready = direct ? XRT_TASK_PARKED : 0;
@@ -96,7 +160,8 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
         xrt_native_managed_failure(status, source);
     }
     XrtSleepOperation *operation = storage;
-    *operation = (XrtSleepOperation){.scheduler=scheduler, .ready=ready};
+    *operation = (XrtSleepOperation){.scheduler=scheduler, .ready=ready, .locked=true};
+    atomic_init(&operation->delivered, false);
     if (direct) {
         status = xrt_sched_park(scheduler, sleep_revoke, operation, &operation->park);
         if (status != XRT_MANAGED_OK) {
@@ -110,7 +175,7 @@ static void sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source, bool d
         xrt_native_sleep_drop(empty);
         xrt_native_managed_failure(status, source);
     }
-    if (operation->delivered) xrt_native_sleep_finish(empty, source);
+    if (atomic_load_explicit(&operation->delivered, memory_order_relaxed)) xrt_native_sleep_finish(empty, source);
     else if (!direct) xrt_sched_on_wait_cancel(scheduler,ready,sleep_cancel_wait,operation);
     xrt_sched_unlock(scheduler);
 }
