@@ -29,15 +29,16 @@ static XrtTaskStep measured_start(const int64_t *args, uint32_t count) {
     return step;
 }
 
-static XrtTaskHandle measured_spawn(XrtNativeTaskStart worker, const int64_t *args, uint32_t count, uint32_t source) {
+static XrtTaskHandle measured_spawn(XrtNativeTaskStart worker, const int64_t *args, uint32_t count, uint32_t source,
+    const char *name, uint32_t name_length) {
     /* The prior leaf warmed up the scheduler's shared table. Only the task
      * record and its copied argument should be billed during this call. */
     XrtBillingOwner *owner = xrt_execution_tasks()->billing;
-    if (!owner) { isolated = false; return xrt_native_task_spawn_step(worker, args, count, source); }
+    if (!owner) { isolated = false; return xrt_native_task_spawn_step(worker, args, count, source, name, name_length); }
     XrtBillingStats before = xrt_billing_owner_stats(owner);
     original_start = worker;
     ++spawns;
-    XrtTaskHandle id = xrt_native_task_spawn_step(measured_start, args, count, source);
+    XrtTaskHandle id = xrt_native_task_spawn_step(measured_start, args, count, source, name, name_length);
     task_bytes = allocated_bytes(before, xrt_billing_owner_stats(owner));
     return id;
 }

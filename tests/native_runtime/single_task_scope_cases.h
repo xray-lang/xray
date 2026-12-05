@@ -48,7 +48,7 @@ static XrtTaskStep scope_start_member(void *memory, uint32_t worker_id, const in
 
 static XrtTaskHandle scope_worker_spawn(XrtScheduler *s, XrtTaskScope *scope, ScopeWorker *worker) {
     XrtTaskHandle task = 0;
-    CHECK(xrt_sched_spawn_at(s,scope_start_member,worker,0,NULL,0,0,scope,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn_at(s,scope_start_member,worker,0,NULL,0,0,NULL,0,scope,&task) == XRT_MANAGED_OK);
     return task;
 }
 
@@ -81,7 +81,7 @@ static void scope_ordered_panics(XrtScheduler *s) {
     ScopeWorker *members[] = {&a,&b};
     for (unsigned i=0;i<2;++i) {
         XrtTaskHandle id = 0;
-        CHECK(xrt_sched_spawn_at(s,scope_wait_to_raise,members[i],0,NULL,0,0,scope,&id) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn_at(s,scope_wait_to_raise,members[i],0,NULL,0,0,NULL,0,scope,&id) == XRT_MANAGED_OK);
         xrt_native_task_release(id,1);
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
@@ -272,9 +272,9 @@ static void scope_kernel(void *context) {
     scope = xrt_native_scope_open(1);
     OwnedArgument adopted = {0}, independent = {0};
     member = 0;
-    CHECK(xrt_sched_spawn_owned(s,start_argument,&adopted,drop_argument,0,1,scope,&member) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn_owned(s,start_argument,&adopted,drop_argument,0,1,NULL,0,scope,&member) == XRT_MANAGED_OK);
     xrt_native_task_release(member,1);
-    XrtTaskHandle outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1);
+    XrtTaskHandle outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1,NULL,0);
     xrt_native_scope_drop(scope);
     CHECK(!adopted.started && !adopted.released);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);

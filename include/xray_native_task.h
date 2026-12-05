@@ -159,23 +159,30 @@ XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t source_id);
 
 /* Spawn returns one owned reference. Arguments are copied at submission.
- * Every additional language owner retains and releases its own reference. */
-XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
+ * Every additional language owner retains and releases its own reference.
+ * name is the worker's static name for diagnostics, NULL with length 0 when
+ * it has none; the task carries it from submission on. */
+XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
+    const char *name, uint32_t name_length);
 /* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
  * It cannot suspend, fail, access runtime state or produce managed results. */
-XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
-XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
+    const char *name, uint32_t name_length);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id,
+    const char *name, uint32_t name_length);
 /* Take ownership at the call boundary, including failure to enqueue. The start
  * callback borrows its context for the first turn. A parked continuation must
  * own any captured values it needs after that callback returns. */
 XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart, void *context,
-    XrtTaskFrameDrop, uint32_t source_id);
+    XrtTaskFrameDrop, uint32_t source_id, const char *name, uint32_t name_length);
 /* Main-domain submissions keep the same ownership as the ordinary forms. */
 XRAY_API uint8_t xrt_native_task_is_main(void);
-XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id);
-XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
+    const char *name, uint32_t name_length);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart, const int64_t *, uint32_t count, uint32_t source_id,
+    const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart, void *context,
-    XrtTaskFrameDrop, uint32_t source_id);
+    XrtTaskFrameDrop, uint32_t source_id, const char *name, uint32_t name_length);
 /* The callback borrows a snapshot containing one retained channel endpoint
  * and one copied scalar. A suspended worker saves its own live arguments. */
 typedef struct XrtTaskEndpointI64Args {
@@ -202,20 +209,17 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativ
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* The admitted step may use its retained Atomic<i64> arguments and copied
  * scalars. It completes synchronously with a scalar result. */
 XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments(XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments(XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_endpoint(XrtTaskScope *, XrtNativeTaskOwnedStart,
     struct XrtManagedHeader *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id);
-/* Name the just-enqueued task before any other scheduler operation. The
- * static C bytes or immutable bytecode metadata live for the execution. */
-XRAY_API void xrt_native_task_name(XrtTaskHandle, const char *bytes, uint32_t length);
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle, uint32_t source_id);
 /* The lookup result is borrowed until the next task-local edit; a stored result must retain it. */
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);

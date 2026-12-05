@@ -30,7 +30,7 @@ static void task_array_owners(void *context) {
     XrtPlace binding={.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     XrtPlace snapshot={.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL};
     int64_t arg=42;
-    XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1);
+    XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     /* A failed construction after one good row must release only that row. */
     XrtTaskHandle source[]={id,0};
     CHECK(xrt_native_task_array_create_checked(frame,0,XRT_VALUE_ARRAY_TASK_I64,source,2)==XRT_MANAGED_ARGUMENT);
@@ -70,7 +70,7 @@ static void task_array_owners(void *context) {
     CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK && grown==current);
     CHECK(xrt_native_task_array_length(grown,1)==4);
     int64_t other_arg=7;
-    XrtTaskHandle other=xrt_native_task_spawn(scalar,&other_arg,1,1);
+    XrtTaskHandle other=xrt_native_task_spawn(scalar,&other_arg,1,1,NULL,0);
     xrt_native_task_array_push(binding,frame,2,other,1);
     xrt_native_task_release(other,1);
     grown=NULL;
@@ -94,7 +94,7 @@ static void task_array_owners(void *context) {
     CHECK(xrt_native_task_await(b,1).value==42);
     xrt_native_task_release(b,1);
     CHECK(!xrt_sched_live(s));
-    id=xrt_native_task_spawn(scalar,&arg,1,1);
+    id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&id,1,1);
     xrt_native_task_release(id,1);
     CHECK(xrt_managed_slot_take(frame,0,survivor)==XRT_MANAGED_OK);
@@ -110,7 +110,7 @@ static void task_array_other_execution(void *context) {
     /* Equal numeric task ids from another execution cannot make this a live
      * element of the new scheduler. The old backing can still be destroyed. */
     int64_t arg=0;
-    XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1);
+    XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     check_task_array_read_rejected(owner,0);
     xrt_managed_drop(owner);
     CHECK(xrt_native_task_await(id,1).value==0);
@@ -124,11 +124,11 @@ static void task_array_unobserved(void) {
     XrtManagedFrame *frame=NULL;
     XrtManagedRoot *root=xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
-    XrtTaskHandle failed=xrt_native_task_spawn(fail,NULL,0,1);
+    XrtTaskHandle failed=xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
     xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,&failed,1,1);
     xrt_native_task_release(failed,1);
     int64_t arg=42;
-    XrtTaskHandle next=xrt_native_task_spawn(scalar,&arg,1,1);
+    XrtTaskHandle next=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
     CHECK(xrt_native_task_await(next,1).value==42);
     xrt_native_task_release(next,1);
     XrtExecutionFailure failure={0};
