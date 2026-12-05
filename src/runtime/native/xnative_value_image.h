@@ -41,7 +41,7 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     const size_t payload = alignment;
     const bool string_arm = row->variant_count == XR_XIR_JSON_STRING_ARM + 1u;
     const uint32_t last_arm = string_arm ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
-    if (!xrt_value_image_json_scalar(row) || row->owned_count || row->dynamic_owners != string_arm ||
+    if (!xrt_value_image_json_scalar(row) || row->owned_count || row->dynamic_owners != (string_arm ? 1u : 0u) ||
         row->variant_count != last_arm + 1u || row->sum_tag || row->sum_tag_size != 1 ||
         row->sum_payload != payload || row->alignment != alignment ||
         row->size != xrt_value_sum_size(payload + sizeof(uint64_t), alignment) ||
