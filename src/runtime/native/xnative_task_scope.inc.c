@@ -273,9 +273,9 @@ static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
 
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit exit,
     XrtTaskResult body, uint32_t source) {
-    if (!scope || scope->scheduler != xrt_execution_tasks() || scope->closed ||
-        (unsigned)exit > XRT_SCOPE_MEMBER_CANCEL || (unsigned)body.kind > XRT_TASK_CANCELLED)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    XRT_PROVEN(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
+        (unsigned)exit <= XRT_SCOPE_MEMBER_CANCEL && (unsigned)body.kind <= XRT_TASK_CANCELLED,
+        "a scope leaves once, on its own scheduler, with a declared exit and result kind");
     xrt_sched_lock(scope->scheduler);
     if (body.failure) {
         if (!xrt_execution_failure_copy(body.failure,&scope->body_failure))
