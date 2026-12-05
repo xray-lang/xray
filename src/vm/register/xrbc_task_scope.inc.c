@@ -66,8 +66,16 @@ static void rbc_scope_result(void *context) {
     if (result->kind == XRT_TASK_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, result->source_id);
     xrt_native_task_check_result(*result, result->source_id);
 }
+/* A group whose members may throw finishes with their first business error
+ * as its result; the join reports it as variant ordinal plus one, or zero. */
+static bool rbc_scope_poll_error(XrRbcStack *stack, XrtTaskResult body, uint32_t source,
+    XrtExecutionFailure *failure, uint64_t *error);
 static bool rbc_scope_poll(XrRbcStack *stack, XrtTaskResult body, uint32_t source,
     XrtExecutionFailure *failure) {
+    return rbc_scope_poll_error(stack, body, source, failure, NULL);
+}
+static bool rbc_scope_poll_error(XrRbcStack *stack, XrtTaskResult body, uint32_t source,
+    XrtExecutionFailure *failure, uint64_t *error) {
     RbcTaskGroup *group = stack->group;
     if (!group->join) {
         XrtScopeExit exit = body.kind == XRT_TASK_CANCELLED ? XRT_SCOPE_PARENT_CANCEL : XRT_SCOPE_NORMAL;
@@ -82,6 +90,14 @@ static bool rbc_scope_poll(XrRbcStack *stack, XrtTaskResult body, uint32_t sourc
         stack->task_wait_source = source;
         stack->group_wait = true;
         return false;
+    }
+    if (error) {
+        *error = 0;
+        if (result.kind == XRT_TASK_ERROR && !result.failure) {
+            if (result.value < 0 || result.value == INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+            *error = (uint64_t)result.value + 1u;
+            result = (XrtTaskResult){.kind=XRT_TASK_VALUE};
+        }
     }
     /* Preserve the failure payload while the join promise still owns it. */
     if (result.kind != XRT_TASK_VALUE) (void)xrt_execution_task_guard(rbc_scope_result, &result, failure);

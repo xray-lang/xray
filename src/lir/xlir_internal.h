@@ -218,6 +218,32 @@ static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirInstructionView *definition = &block->instructions[value->instruction].view;
     return definition->result == id ? definition : NULL;
 }
+/* The business error a task handle's worker may return, or zero. A handle is
+ * defined in the function that observes it, and only a go names a worker. */
+static inline XrLirType xr_lir_internal_task_error(const XrLirModule *m,
+    const XrLirFunctionData *f, uint32_t handle) {
+    const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, handle);
+    if (!m || !spawn || (spawn->op != XR_LIR_GO && spawn->op != XR_LIR_SCOPED_GO) ||
+        !spawn->callee || spawn->callee > m->function_count) return XR_LIR_TYPE_INVALID;
+    return m->functions[spawn->callee - 1].error;
+}
+/* The business error members of a lexical group may return: zero when none
+ * may throw, UINT32_MAX when members disagree. The join reports it. */
+static inline XrLirType xr_lir_internal_scope_error(const XrLirModule *m,
+    const XrLirFunctionData *f, uint32_t group) {
+    XrLirType error = XR_LIR_TYPE_INVALID;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op != XR_LIR_SCOPED_GO || !v->operand_count || v->operands[0] != group) continue;
+            if (!v->callee || v->callee > m->function_count) return UINT32_MAX;
+            XrLirType member = m->functions[v->callee - 1].error;
+            if (!member) continue;
+            if (error && error != member) return UINT32_MAX;
+            error = member;
+        }
+    return error;
+}
 /* Constant branches have one executable edge. Return UINT32_MAX for
  * terminators whose successor is not known from the verified instruction. */
 static inline uint32_t xr_lir_internal_known_edge(const XrLirFunctionData *f,

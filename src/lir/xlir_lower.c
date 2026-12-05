@@ -226,11 +226,13 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
 }
 static bool lower_is_fieldless_error_enum(const Lower *, XrXirType);
 
+/* A handle's physical type is its result lane. An observer rebuilds a
+ * worker's business error from its variant ordinal, so only a fieldless
+ * error enum crosses a task. */
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
-    if (task && task->kind == XR_XIR_TYPE_TASK && task->element == XR_XIR_UNIT &&
-        task->result != XR_XIR_NEVER && lower_is_fieldless_error_enum(c,task->result)) return XR_LIR_TASK_UNIT_ERROR;
-    if (task && task->kind == XR_XIR_TYPE_TASK && task->result == XR_XIR_NEVER) {
+    if (task && task->kind == XR_XIR_TYPE_TASK &&
+        (task->result == XR_XIR_NEVER || lower_is_fieldless_error_enum(c,task->result))) {
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
@@ -239,11 +241,28 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     }
     return XR_LIR_TYPE_INVALID;
 }
+/* The fieldless business error a read of TaskResult.Error rebuilds, or zero. */
+static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    XrXirTaskResultType outcome = {0};
+    if (op->op != XR_XIR_ENUM_GET || op->immediate != XR_XIR_TASK_RESULT_ERROR || op->args[1] ||
+        !xr_xir_task_result_type_info(c->source->types, xr_xir_operand_type(f, op->args[0]), &outcome) ||
+        !lower_is_fieldless_error_enum(c, outcome.error)) return XR_XIR_UNIT;
+    return outcome.error;
+}
+static XrXirType lower_task_error(const Lower *c, XrXirType type) {
+    const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
+    return task && task->kind == XR_XIR_TYPE_TASK ? task->result : XR_XIR_NEVER;
+}
+static XrXirType lower_origin_error(const Lower *, const XrXirFunction *, const XrXirInstruction *);
 static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     if (!xr_xir_type_is_array(c->source->types, type)) return XR_LIR_TYPE_INVALID;
     XrXirType element = xr_xir_array_element(c->source->types, type);
     XrLirType task = lower_task_type(c, element);
-    if (task) return (task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_UNIT_ERROR) ? XR_LIR_TYPE_INVALID : task;
+    if (task) {
+        /* A stored handle loses the go that names its worker's error. */
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, element);
+        return task == XR_LIR_TASK_ARRAY_I64 || node->result != XR_XIR_NEVER ? XR_LIR_TYPE_INVALID : task;
+    }
     XrLirType owned = lower_constructed_type(c, element);
     if (xr_lir_inline_array_ordinal(c->module, owned)) return owned;
     switch (element) {
@@ -684,7 +703,7 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_task = lower_array_element(c, type);
-    if (xr_lir_task_type(array_task)) {
+    if (xr_lir_task_handle(array_task)) {
         uint32_t family = xr_lir_internal_array_family(array_task);
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
     }
@@ -1126,6 +1145,10 @@ static bool lower_state_layout(Lower *c) {
             c->initializer_tasks[s] = UINT32_MAX;
             continue;
         }
+        /* A script-local task cell reads its producing go. A stored handle
+         * would lose the go that names its worker's business error. */
+        if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
+            return lower_unsupported(c, "module slot holding a task whose worker may throw");
         if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -1421,9 +1444,17 @@ static bool lower_error_reaches(const Lower *c,XrXirType error,XrXirType bound) 
     return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types,error,bound);
 }
 
-static uint32_t lower_edge_count(const Lower *c, const XrXirInstruction *term) {
+/* An await of a worker that may throw leaves on its business error too. */
+static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     switch (lower_terminator_op(term->op)) {
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_AWAIT: case XR_LIR_SCOPE_JOIN: case XR_LIR_BR: return 1;
+        case XR_LIR_TASK_AWAIT:
+            return term->op == XR_XIR_TASK_AWAIT &&
+                lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
+        /* A group whose members may throw reports the first business error
+         * on its second edge, as an await of a throwing worker does. */
+        case XR_LIR_SCOPE_JOIN:
+            return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
         case XR_LIR_CONDBR: return 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
@@ -1724,9 +1755,27 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     return propagated || asserted;
 }
 
+/* The exact business error a checked call, an await of a worker that may
+ * throw, or a timeout delivers on its failure edge. Unit means none. */
+static XrXirType lower_origin_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *origin) {
+    if (origin->op == XR_XIR_TASK_TIMEOUT) return origin->type;
+    if (origin->op == XR_XIR_TASK_AWAIT || origin->op == XR_XIR_SCOPE_JOIN) {
+        XrXirType error = lower_task_error(c, xr_xir_operand_type(f, origin->args[0]));
+        return error == XR_XIR_NEVER ? XR_XIR_UNIT : error;
+    }
+    if (origin->op != XR_XIR_INVOKE || origin->immediate < 0 ||
+        (uint64_t)origin->immediate >= c->source->function_count) return XR_XIR_UNIT;
+    return c->source->functions[origin->immediate].error_type;
+}
+static bool lower_timeout_typed(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
+    return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER;
+}
+/* The input's lane. A worker that may throw is admitted for a Unit result,
+ * whose business error joins Timeout in the bound. */
 static XrLirType lower_timeout_task(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     XrLirType type = lower_type(c,xr_xir_operand_type(f,term->args[0]));
-    if (type == XR_LIR_TASK_UNIT_ERROR) {
+    if (lower_timeout_typed(c, f, term)) {
+        if (type != XR_LIR_TASK_UNIT) return XR_LIR_TYPE_INVALID;
         const XrXirTypeNode *bound = xr_xir_type_node(c->source->types,term->type);
         return bound && bound->kind == XR_XIR_TYPE_UNION && bound->parameter_count == 2 ?
             type : XR_LIR_TYPE_INVALID;
@@ -1744,8 +1793,15 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
         xr_xir_task_result_matches_task(c->source->types, marker->type, xr_xir_operand_type(f,call->args[0]))) return call;
     if (call->op == XR_XIR_TASK_AWAIT && !error && call->targets[0] == block &&
         marker == &f->instructions[f->blocks[block].first] &&
-        xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
+        xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
         marker->op == XR_XIR_INVOKE_RESULT && marker->type == xr_xir_task_element(c->source->types, xr_xir_operand_type(f, call->args[0]))) return call;
+    if (call->op == XR_XIR_TASK_AWAIT && error && call->targets[1] == block &&
+        marker == &f->instructions[f->blocks[block].first] && marker->op == XR_XIR_INVOKE_ERROR &&
+        xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
+        lower_task_error(c, xr_xir_operand_type(f, call->args[0])) != XR_XIR_NEVER) return call;
+    if (call->op == XR_XIR_SCOPE_JOIN && error && call->targets[1] == block &&
+        marker == &f->instructions[f->blocks[block].first] && marker->op == XR_XIR_INVOKE_ERROR &&
+        lower_task_error(c, xr_xir_operand_type(f, call->args[0])) != XR_XIR_NEVER) return call;
     if (call->op == XR_XIR_TASK_TIMEOUT) {
         XrLirType task = lower_timeout_task(c,f,call);
         return task && (error || task == XR_LIR_TASK_I64) && call->targets[error ? 1 : 0] == block &&
@@ -1786,7 +1842,8 @@ static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op, const uint8_t *uses) {
     if (op->op != XR_XIR_TASK_AWAIT || !lower_lexical_defer_frontier(f, frontier)) return false;
     XrLirType task = lower_type(c, xr_xir_operand_type(f, op->args[0]));
-    if (!xr_lir_task_type(task)) return false;
+    /* The guarded discard has no receiver for a worker's business error. */
+    if (!xr_lir_task_handle(task) || lower_task_error(c, xr_xir_operand_type(f, op->args[0])) != XR_XIR_NEVER) return false;
     if (task == XR_LIR_TASK_UNIT) return true;
     const XrXirBlock *normal = &f->blocks[op->targets[0]];
     if (!uses || !normal->count || normal->frontier != frontier || uses[normal->first]) return false;
@@ -1995,14 +2052,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             !xr_lir_task_handle(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
-        bool typed = lower_type(c,op->type) == XR_LIR_TASK_UNIT_ERROR;
-        if (typed) {
-            XrXirEffect suspend;
-            const XrXirTypeNode *task = xr_xir_type_node(c->source->types,op->type);
-            if (op->op != XR_XIR_GO || count || !task || task->result != worker->error_type ||
-                xr_xir_compile_specialization_suspend(c->request->closed,target,&suspend) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE) return lower_unsupported(c,"go Task result or error type");
-        }
+        bool typed = lower_task_error(c, op->type) != XR_XIR_NEVER;
+        if (typed && lower_task_error(c, op->type) != worker->error_type)
+            return lower_unsupported(c,"go Task result or error type");
         if (!worker->block_count ||
             worker->result != xr_xir_task_element(c->source->types, op->type) ||
             worker->parameter_count != count || (!typed && !lower_empty_error(worker->error_type)))
@@ -2033,7 +2085,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) {
         XrLirType task = lower_type(c,xr_xir_operand_type(f,op->args[0]));
-        return xr_lir_task_type(task) ||
+        return xr_lir_task_handle(task) ||
             lower_unsupported(c, "await Task result or error type");
     }
     if (op->op == XR_XIR_TASK_TIMEOUT)
@@ -2171,6 +2223,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_UTC_OFFSET_AT) {
         c->clock_kinds |= 8u;
         return true;
+    }
+    if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
+        XrXirType error = lower_task_result_error(c, f, op);
+        return (error && lower_receive_type(c, xr_xir_operand_type(f, op->args[0])) && lower_receive_type(c, error)) ||
+            lower_unsupported(c, "TaskResult error read other than a fieldless error enum");
     }
     if (op->op == XR_XIR_CELL_NEW) {
         if (!xr_xir_type_is_cell(c->source->types, op->type) ||
@@ -2478,6 +2535,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             if (instruction->op == XR_XIR_SCOPE_BEGIN) {
                 XrLirScopePlan scope;
                 const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
+                /* The join rebuilds a member error from its variant ordinal. */
+                if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_error_enum(c, scope.error))
+                    reason = "task scope whose error carries fields";
                 if (reason) { good = lower_unsupported(c, reason); break; }
                 continue;
             }
@@ -2527,7 +2587,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             good = false;
             break;
         }
-        for (uint32_t e = 0; e < lower_edge_count(c,term) && good; ++e) {
+        for (uint32_t e = 0; e < lower_edge_count(c,f,term) && good; ++e) {
             uint32_t target = term->targets[e];
             if (target >= f->block_count) {
                 lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked branch");
@@ -2757,7 +2817,7 @@ static bool lower_order(LowerFunction *f) {
         const XrXirInstruction *term = lower_term(c, f->source, b);
         if (!term)
             return false;
-        if (f->next[b] < lower_edge_count(c,term)) {
+        if (f->next[b] < lower_edge_count(c,f->source,term)) {
             uint32_t target = term->targets[f->next[b]++];
             XR_DCHECK(target < count, "admission checked every reachable successor");
             if (!f->reachable[target]) {
@@ -2945,7 +3005,7 @@ static bool lower_liveness(LowerFunction *f) {
                 size_t at = (size_t) b * f->cell_count + cell;
                 bool needed = f->use[at] != 0;
                 if (!f->define[at])
-                    for (uint32_t e = 0; e < lower_edge_count(f->owner,term); ++e)
+                    for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         needed =
                             needed || f->live[(size_t) term->targets[e] * f->cell_count + cell];
                 if (needed && !f->live[at]) {
@@ -2969,9 +3029,8 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
         return lower_type(f->owner,start->type);
     }
     if (start->op != XR_XIR_INVOKE_ERROR) return XR_LIR_TYPE_INVALID;
-    const XrXirInstruction *invoke=&f->source->instructions[start->immediate];
-    if (invoke->op == XR_XIR_TASK_TIMEOUT) return lower_type(f->owner,invoke->type);
-    return lower_type(f->owner,f->owner->source->functions[invoke->immediate].error_type);
+    XrXirType error = lower_origin_error(f->owner,f->source,&f->source->instructions[start->immediate]);
+    return error == XR_XIR_UNIT ? XR_LIR_TYPE_INVALID : lower_type(f->owner,error);
 }
 
 /* A checked call moves owners through the protocol of its selected edges
@@ -3518,6 +3577,29 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue input = {0};
         if (!sum || !lower_value(f, op->args[0], &input)) return lower_unsupported(c, "enum tag has no tagged-sum carrier");
         return lower_enum_tag(f, b, input, &f->values[result]);
+    }
+    if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
+        /* The Error field holds the worker's business error erased; the read
+         * rebuilds the exact fieldless error its Task type names. */
+        XrXirType error = lower_task_result_error(c, f->source, op);
+        XrLirType sum = lower_type(c, xr_xir_operand_type(f->source, op->args[0]));
+        const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
+        const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
+        XrLirValue input = {0}, borrowed = {0}, erased = {0};
+        if (!error || !sum || !xr_lir_sum_variants(c->module, sum, &fields, &field_count, &variants, &variant_count) ||
+            variant_count <= XR_XIR_TASK_RESULT_ERROR || !variants[XR_XIR_TASK_RESULT_ERROR].field_count)
+            return lower_unsupported(c, "TaskResult error read has no erased error field");
+        uint64_t at = variants[XR_XIR_TASK_RESULT_ERROR].field_begin;
+        if (!lower_value(f, op->args[0], &input)) return false;
+        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
+            .operands=&input, .operand_count=1, .source=lower_source(c)};
+        XrLirInstruction exact = {.op=XR_LIR_TASK_ERROR_EXACT, .type=lower_type(c, error),
+            .operands=&erased, .operand_count=1, .source=lower_call_point(c)};
+        /* Like a PanicInfo read, the field is read through an owner of its own,
+         * which the block releases. */
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
+            lower_managed_copy(f, b, borrowed, &erased) &&
+            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &exact, &f->values[result]));
     }
     if (op->op == XR_XIR_ENUM_GET) {
         XrXirType enum_type = xr_xir_operand_type(f->source, op->args[0]);
@@ -4928,7 +5010,7 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
     for (uint32_t n = 0; n < f->ordered; ++n) {
         const XrXirBlock *block = &body->blocks[f->order[n]];
         const XrXirInstruction *term = &body->instructions[block->first + block->count - 1];
-        for (uint32_t e = 0; e < lower_edge_count(f->owner, term); ++e)
+        for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e)
             if (incoming[term->targets[e]] < 2) ++incoming[term->targets[e]];
     }
     for (uint32_t b = 0; b < body->block_count; ++b) {
@@ -4999,7 +5081,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
             if (current != constructed) { good = false; break; }
             current = ++constructed;
         }
-        uint32_t count = lower_edge_count(f->owner, term);
+        uint32_t count = lower_edge_count(f->owner, f->source, term);
         if (term->op == XR_XIR_RETURN) {
             if (return_state && return_state != current) good = false;
             return_state = current;
@@ -5034,7 +5116,7 @@ static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirIn
     XrLirValue operands[2] = {{0}}, expired = {0}, error = {0}, value = {0}, carrier = {0};
     XrLirSource site = lower_source_at(c,true);
     XrLirType task = lower_timeout_task(c,f->source,term);
-    bool scalar = task == XR_LIR_TASK_I64, typed = task == XR_LIR_TASK_UNIT_ERROR;
+    bool typed = lower_timeout_typed(c,f->source,term), scalar = task == XR_LIR_TASK_I64 && !typed;
     XrLirType bound = lower_type(c,term->type), result = XR_LIR_I1;
     if (scalar || typed) {
         const XrLirRecordField fields[] = {{.type=typed ? bound : XR_LIR_I64},{.type=XR_LIR_I1}};
@@ -5160,12 +5242,14 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrXirType handle = xr_xir_operand_type(f->source, term->args[0]);
         XrLirInstruction await = {.op = lower_terminator_op(term->op),
             .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
-            .operands = &task, .operand_count = 1, .edge_count = 1};
-        bool good = lower_value(f, term->args[0], &task) &&
-            lower_edge(f, b, term->targets[0], &await.edges[0]) && lower_selected_edges(f, b, &await) &&
+            .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
+        bool good = lower_value(f, term->args[0], &task);
+        for (uint32_t e = 0; e < await.edge_count && good; ++e)
+            good = lower_edge(f, b, term->targets[e], &await.edges[e]);
+        good = good && lower_selected_edges(f, b, &await) &&
             lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL) &&
             lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
-        xr_free((void *)await.edges[0].arguments);
+        for (uint32_t e = 0; e < await.edge_count; ++e) xr_free((void *)await.edges[e].arguments);
         return good;
     }
     if (term->op == XR_XIR_INVOKE) return lower_invoke_terminator(f,b,term);
@@ -5212,7 +5296,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             instruction.operands = &value;
             instruction.operand_count = 1;
         }
-        instruction.edge_count = lower_edge_count(c,term);
+        instruction.edge_count = lower_edge_count(c,f->source,term);
         for (uint32_t e = 0; e < instruction.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &instruction.edges[e]);
     }
@@ -5710,10 +5794,8 @@ static XrXirType lower_initializer_throw_type(const Lower *c,const XrXirFunction
     if (exit->args[0]!=f->parameter_count+first || marker->op!=XR_XIR_INVOKE_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count) return XR_XIR_ERROR;
     const XrXirInstruction *origin=&f->instructions[marker->immediate];
-    if (origin->op == XR_XIR_TASK_TIMEOUT && origin->targets[1] == block) return origin->type;
-    if (origin->op!=XR_XIR_INVOKE || origin->targets[1]!=block ||
-        origin->immediate<0 || (uint64_t)origin->immediate>=c->source->function_count) return XR_XIR_ERROR;
-    return c->source->functions[origin->immediate].error_type;
+    XrXirType delivered=lower_origin_error(c,f,origin);
+    return origin->targets[1]==block && delivered!=XR_XIR_UNIT && delivered!=XR_XIR_NEVER ? delivered : XR_XIR_ERROR;
 }
 
 static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error) {
@@ -5750,7 +5832,7 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
             else
                 *error=received;
         }
-        for (uint32_t n=0;good && n<lower_edge_count(c,term);++n) {
+        for (uint32_t n=0;good && n<lower_edge_count(c,f,term);++n) {
             uint32_t next=term->targets[n];
             if (next>=f->block_count) {
                 lower_error(c,XR_LIR_VERIFY_ERROR,"invalid Checked initializer branch");
@@ -5811,7 +5893,7 @@ static bool lower_record_error_bound(Lower *c,XrXirType type) {
 static bool lower_timeout_error_types(Lower *c,const XrXirFunction *function) {
     for (uint32_t n=0;n<function->instruction_count;++n) {
         const XrXirInstruction *term = &function->instructions[n];
-        if (term->op == XR_XIR_TASK_TIMEOUT && lower_timeout_task(c,function,term) == XR_LIR_TASK_UNIT_ERROR &&
+        if (term->op == XR_XIR_TASK_TIMEOUT && lower_timeout_task(c,function,term) && lower_timeout_typed(c,function,term) &&
             !lower_record_error_bound(c,term->type)) return false;
     }
     return true;

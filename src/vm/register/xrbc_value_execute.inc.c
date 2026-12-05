@@ -1546,6 +1546,75 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     }
     return xr_rbc_callable_arguments_valid(module,callee,stack->slots+base) ? XR_RBC_OK : XR_RBC_INVALID;
 }
+static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {
+    if (width==1) *address=(uint8_t)ordinal;
+    else if (width==2) {
+        uint16_t tag=(uint16_t)ordinal;
+        memcpy(address,&tag,sizeof(tag));
+    } else if (width==4) memcpy(address,&ordinal,sizeof(ordinal));
+}
+/* The awaited task is done. A business error it returned goes to the error
+ * edge's home as its variant's tag, and the window tells the branch. */
+static XrtManagedStatus rbc_value_task_error(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access) {
+    XrRbcRegister *handle=rbc_value_register(stack,activation,access.source);
+    if (!handle) return XRT_MANAGED_ARGUMENT;
+    XrtTaskResult result={0};
+    bool ready=false;
+    XrtManagedStatus status=xrt_sched_poll(stack->scheduler,xr_rbc_task(handle->bits),&ready,&result);
+    if (status!=XRT_MANAGED_OK || !ready) return status!=XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT;
+    bool failed=result.kind==XRT_TASK_ERROR && !result.failure;
+    stack->slots[stack->frames[activation->depth-1].base+access.window].bits=failed;
+    if (!failed) return XRT_MANAGED_OK;
+    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+    const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
+    if (!error || result.value<0 || (uint64_t)result.value>=error->variant_count) return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload output={0};
+    status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!output.address || output.lanes || output.size!=error->size) return XRT_MANAGED_ARGUMENT;
+    memset(output.address,0,output.size);
+    rbc_task_error_tag(output.address,error->sum_tag_size,(uint32_t)result.value);
+    return XRT_MANAGED_OK;
+}
+/* The join left the first member business error's ordinal plus one, or
+ * zero, in the window. Rebuild the error and leave whether there is one. */
+static XrtManagedStatus rbc_value_scope_error(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access) {
+    XrRbcRegister *window=&stack->slots[stack->frames[activation->depth-1].base+access.window];
+    uint64_t reported=window->bits;
+    if (!reported) return XRT_MANAGED_OK;
+    window->bits=1;
+    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+    const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
+    if (!error || reported-1u>=error->variant_count) return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload output={0};
+    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!output.address || output.lanes || output.size!=error->size) return XRT_MANAGED_ARGUMENT;
+    memset(output.address,0,output.size);
+    rbc_task_error_tag(output.address,error->sum_tag_size,(uint32_t)(reported-1u));
+    return XRT_MANAGED_OK;
+}
+/* Rebuild the fieldless error an observed TaskResult Error field holds. */
+static XrtManagedStatus rbc_value_task_error_exact(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    const XrtManagedHeader *owner=NULL;
+    XrtManagedStatus status=rbc_value_borrow_header(rbc_value_origin(activation,access.source),
+        rbc_value_home(activation->code,access.source),&owner);
+    if (status!=XRT_MANAGED_OK) return status;
+    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
+    const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
+    if (!error) return XRT_MANAGED_ARGUMENT;
+    uint32_t ordinal=xrt_native_task_error_ordinal(owner,(uint32_t)error->variant_count,source);
+    RbcValuePayload output={0};
+    status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (!output.address || output.lanes || output.size!=error->size) return XRT_MANAGED_ARGUMENT;
+    memset(output.address,0,output.size);
+    rbc_task_error_tag(output.address,error->sum_tag_size,ordinal);
+    return XRT_MANAGED_OK;
+}
 static uint32_t rbc_task_error_ordinal(const uint8_t *address,size_t width) {
     if (width==1) return *address;
     if (width==2) {
@@ -2431,17 +2500,7 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     memset(output.address,0,output.size);
     output.address[0]=(uint8_t)(outcome==XRT_TASK_TIMEOUT_EXPIRED ? 1-access.index : access.index);
     output.address[failed_at]=outcome!=XRT_TASK_TIMEOUT_VALUE;
-    if (outcome==XRT_TASK_TIMEOUT_ERROR) {
-        uint8_t *address=output.address+business.offset;
-        if (error->sum_tag_size==1) *address=(uint8_t)ordinal;
-        else if (error->sum_tag_size==2) {
-            uint16_t tag=(uint16_t)ordinal;
-            memcpy(address,&tag,sizeof(tag));
-        } else if (error->sum_tag_size==4) {
-            uint32_t tag=(uint32_t)ordinal;
-            memcpy(address,&tag,sizeof(tag));
-        }
-    }
+    if (outcome==XRT_TASK_TIMEOUT_ERROR) rbc_task_error_tag(output.address+business.offset,error->sum_tag_size,ordinal);
     return XR_RBC_OK;
 }
 
@@ -2611,6 +2670,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_TASK_ERROR:
+        status = rbc_value_task_error(module, stack, activation, access);
+        break;
+    case XR_RBC_VALUE_TASK_ERROR_EXACT:
+        status = rbc_value_task_error_exact(module, stack, activation, access, source);
+        break;
+    case XR_RBC_VALUE_SCOPE_ERROR:
+        status = rbc_value_scope_error(module, stack, activation, access);
+        break;
     case XR_RBC_VALUE_TASK_POLL: {
         XrRbcRegister *handle = rbc_value_register(stack, activation, access.source);
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);

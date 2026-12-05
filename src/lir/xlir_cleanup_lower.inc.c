@@ -179,7 +179,7 @@ static bool lower_cleanup_nonzero(Lower *c, const XrXirFunction *f, uint32_t blo
         uint32_t from = UINT32_MAX, edge = 0, entries = 0;
         for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
             const XrXirInstruction *term = &f->instructions[f->blocks[b].first + f->blocks[b].count - 1];
-            uint32_t count = (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c, term) : edges[term->op];
+            uint32_t count = (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c, f, term) : edges[term->op];
             for (uint32_t e = 0; e < count; ++e)
                 if (term->targets[e] == block) { from = b; edge = e; ++entries; }
             entries += f->blocks[b].panic == block;
@@ -355,7 +355,7 @@ static const XrXirInstruction *lower_empty_array_site(const Lower *c, const XrXi
         const XrXirBlock *block = &f->blocks[b];
         if (block->panic || !block->count) return NULL;
         const XrXirInstruction *term = &f->instructions[block->first + block->count - 1];
-        for (uint32_t e = 0; e < lower_edge_count(c, term); ++e)
+        for (uint32_t e = 0; e < lower_edge_count(c, f, term); ++e)
             if (term->targets[e] <= b) return NULL;
         for (const XrXirInstruction *op = &f->instructions[block->first]; op < term; ++op) {
             if (op->op != XR_XIR_ARRAY_NEW) continue;
@@ -617,7 +617,7 @@ static bool lower_directory_name_path(Lower *c, const XrXirFunction *f, LowerDir
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirBlock *block = &f->blocks[b];
         const XrXirInstruction *term = &f->instructions[block->first + block->count - 1];
-        uint32_t edges = lower_edge_count(c, term);
+        uint32_t edges = lower_edge_count(c, f, term);
         for (uint32_t e = 0; e < edges; ++e) {
             uint32_t target = term->targets[e];
             if (incoming[target] < 2) ++incoming[target];

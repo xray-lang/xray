@@ -266,11 +266,10 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         logical > a.count || worker->spill_parameter_count != a.count - logical ||
         (worker->result_kind != XR_RBC_BITS && worker->result_kind != XR_RBC_STRING && worker->result_kind != XR_RBC_ARRAY_I64)) return false;
     if (callee->error_type) {
+        /* The observer rebuilds a business error from its variant ordinal. */
         const XrtValueImage *image=xr_rbc_module_value_image(module);
-        return !a.count && !a.window && callee->error_unit && worker->unit_result && !worker->callable &&
-            image && image->types && callee->error_type<=image->type_count &&
-            rbc_callable_payloadless_sum_signature(&image->types[callee->error_type-1]) &&
-            rbc_value_scalar(caller,function,a.result,XR_RBC_TASK_UNIT_ERROR);
+        if (worker->callable || !image || !image->types || callee->error_type>image->type_count ||
+            !rbc_callable_payloadless_sum_signature(&image->types[callee->error_type-1])) return false;
     }
     const uint32_t *args = rbc_value_arguments(caller, a);
     bool managed = false;
@@ -291,7 +290,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     }
     bool array = worker->result_kind == XR_RBC_ARRAY_I64;
     bool string = worker->result_kind == XR_RBC_STRING;
-    return (managed || string || array) && rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(callee)) ==
+    return (managed || string || array || callee->error_type) && rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(callee)) ==
         (array ? XRT_VALUE_ARRAY_I64 : string ? XRT_VALUE_STRING : worker->unit_result ? XRT_VALUE_UNIT : XRT_VALUE_I64) &&
         rbc_value_scalar(caller, function, a.result, array ? XR_RBC_TASK_ARRAY_I64 : string ? XR_RBC_TASK_STRING : worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
 }
@@ -957,6 +956,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
+        a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
         (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
@@ -1036,9 +1036,45 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
                 success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
     }
+    case XR_RBC_VALUE_TASK_ERROR_EXACT: {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *home = rbc_value_home(code, a.result);
+        return !a.other && !a.index && image && home && rbc_value_kind(module,code,a.source) == XRT_VALUE_ERASED_ERROR &&
+            rbc_value_inline(module,code,a.source,false) && rbc_error_home(module, code, a.result, home->type, true) &&
+            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+    }
+    case XR_RBC_VALUE_SCOPE_ERROR: {
+        /* A finished group's first member business error. The join word just
+         * before it left the variant ordinal plus one, or zero, in the window. */
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *home = rbc_value_home(code, a.result);
+        uint32_t prior = pc ? function->code[pc - 1] : 0;
+        if (!xr_rbc_module_code_owner(module) || a.source || a.first || a.count || a.other || !image || !home ||
+            a.window >= function->register_count ||
+            (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
+             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW) ||
+            xr_rbc_word_op(prior) != XR_RBC_SCOPE_JOIN_ERROR || ((prior >> 16) & 255u) != a.window) return false;
+        return rbc_error_home(module, code, a.result, home->type, true) &&
+            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+    }
+    case XR_RBC_VALUE_TASK_ERROR: {
+        /* A finished task's business error, rebuilt from its variant ordinal
+         * into the error edge's home; the window says whether there is one. */
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *home = rbc_value_home(code, a.result);
+        if (!xr_rbc_module_code_owner(module) || a.first || a.count || a.other || !image || !home ||
+            !rbc_value_id(code, a.source) || a.window >= function->register_count ||
+            (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
+             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW)) return false;
+        XrRbcValueLocation task = code->locations[a.source];
+        return task.kind == XR_RBC_VALUE_REGISTER && rbc_value_location_valid(function, task) &&
+            xr_rbc_task_kind(rbc_register_kind(function, task.index)) &&
+            rbc_error_home(module, code, a.result, home->type, true) &&
+            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+    }
     case XR_RBC_VALUE_TASK_TIMEOUT_ERROR:
         return xr_rbc_module_code_owner(module) && !function->cleanup_only && !a.first && !a.count && !a.window &&
-            rbc_value_scalar(code,function,a.source,XR_RBC_TASK_UNIT_ERROR) &&
+            rbc_value_scalar(code,function,a.source,XR_RBC_TASK_UNIT) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS) && rbc_value_inline(module,code,a.result,true) &&
             rbc_typed_timeout_shape(xr_rbc_module_value_image(module),rbc_value_home(code,a.result)->type,a.index,NULL,NULL);
     case XR_RBC_VALUE_TASK_TIMEOUT_I64: {

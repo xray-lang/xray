@@ -1,0 +1,12 @@
+enum Failure { Bad }
+fn work(n: i64) throws(Failure) {
+    if (n < 0) { throw Failure.Bad }
+    print(n)
+}
+fn main() {
+    const a = go work(5)
+    const b = go work(-1)
+    try { await a } catch (e: Failure) { print("a failed") }
+    try { await b } catch (e: Failure) { print("b failed") }
+}
+main()

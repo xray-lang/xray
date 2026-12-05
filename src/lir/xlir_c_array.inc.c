@@ -244,7 +244,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
 static void c_array_call(LirC *c, const XrLirInstructionView *v,
     const XrLirArrayIntrinsic *shape, uint32_t source) {
     XrLirType element=v->type==XR_LIR_ARRAY ? shape->result_element : shape->parameter_elements[0];
-    if (xr_lir_task_type(element)) {
+    if (xr_lir_task_handle(element)) {
         c_task_array_call(c, v, element, shape->operation, source); return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_LEN) {

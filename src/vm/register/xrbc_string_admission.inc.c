@@ -319,8 +319,13 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_EMPTY;
             return rbc_string_exit(s);
         case XR_RBC_SCOPE_JOIN:
+        case XR_RBC_SCOPE_JOIN_ERROR:
             if (s->state[v.a] != RBC_GROUP_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
+            if (v.op == XR_RBC_SCOPE_JOIN_ERROR) {
+                if (!rbc_bits_destination(s,v.b)) return false;
+                s->state[v.b] = RBC_BITS;
+            }
             break;
         case XR_RBC_SCOPE_DRAIN_SLEEP:
         case XR_RBC_SCOPE_DRAIN_SUBMIT:
@@ -576,7 +581,7 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         }
         if ((to->state[r] == RBC_STRING_BORROWED || rbc_cell_state(to->state[r]) ||
              rbc_function_state(to->state[r]) || to->state[r] == RBC_STATE_REFERENCE ||
-             (kind==XR_RBC_TASK_UNIT_ERROR && to->state[r]==RBC_TASK_OWNED)) &&
+             (xr_rbc_task_kind(kind) && to->state[r]==RBC_TASK_OWNED)) &&
             to->origin[r] != from->origin[r]) return false;
     }
     for (uint32_t i=0; i<from->function->spill_count; ++i) {

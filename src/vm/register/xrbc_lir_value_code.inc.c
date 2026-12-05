@@ -240,6 +240,39 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         (!forwards || rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) &&
         rbc_lir_jump(c,i->edges[0].target);
 }
+/* A worker that may return its business error is awaited to completion
+ * first. Its error, when it returned one, takes the second edge; the value
+ * path that follows finds the task done. */
+static bool rbc_lir_task_error_edge(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    XrLirBlockView failed;
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
+    bool forwards = i->edges[1].argument_count != 0;
+    XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_TASK_ERROR,.source=i->operands[0],
+        .result=failed.parameters[0],.window=c->register_count-1};
+    return rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
+        rbc_lir_value_append(c,probe) &&
+        rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
+        rbc_lir_emit(c,XR_RBC_JMP,0,0,0,1 + forwards) &&
+        (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
+        rbc_lir_jump(c,i->edges[1].target);
+}
+/* A group whose members may throw: the join word leaves the first business
+ * error's ordinal plus one in the window, the probe rebuilds the error into
+ * the error edge's home, and the branch follows it. */
+static bool rbc_lir_scope_error_join(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    XrLirBlockView failed;
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
+    bool forwards = i->edges[1].argument_count != 0;
+    XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_SCOPE_ERROR,
+        .result=failed.parameters[0],.window=c->register_count-1};
+    return rbc_lir_emit(c,XR_RBC_SCOPE_JOIN_ERROR,c->slots[i->operands[0]],probe.window,0,0) &&
+        rbc_lir_value_append(c,probe) &&
+        rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
+        rbc_lir_emit(c,XR_RBC_JMP,0,0,0,1 + forwards) &&
+        (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
+        rbc_lir_jump(c,i->edges[1].target) &&
+        rbc_lir_edge(c,i->edges[0],1);
+}
 static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionView *i,
     XrRbcValueAccess access) {
     XrLirBlockView normal, failed_block;
@@ -586,6 +619,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CHANNEL_TRY_SEND: access.operation=XR_RBC_VALUE_CHANNEL_TRY_SEND; break;
     case XR_LIR_PANIC_INFO_CODE: access.operation=XR_RBC_VALUE_PANIC_INFO_CODE; break;
     case XR_LIR_PANIC_INFO_MESSAGE: access.operation=XR_RBC_VALUE_PANIC_INFO_MESSAGE; break;
+    case XR_LIR_TASK_ERROR_EXACT: access.operation=XR_RBC_VALUE_TASK_ERROR_EXACT; break;
     case XR_LIR_TASK_LOCAL_LOOKUP: access.operation = XR_RBC_VALUE_TASK_LOCAL_LOOKUP; break;
     case XR_LIR_TASK_LOCAL_PUSH: access.operation = XR_RBC_VALUE_TASK_LOCAL_PUSH; break;
     case XR_LIR_TASK_LOCAL_POP: access.operation = XR_RBC_VALUE_TASK_LOCAL_POP; break;

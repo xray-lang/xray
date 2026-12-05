@@ -1,8 +1,10 @@
-// An error-typed task can neither wait nor run on the main thread yet, so
-// only a single runner keeps it from starting before the request: the root
-// holds that runner until it waits.
+import time
 enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
+// The worker waits a day, so the cancellation always finds it running.
+fn fail() throws(Failure) {
+    time.sleep(86400000)
+    throw Failure.Bad
+}
 
 var task = go fail()
 task.cancel()

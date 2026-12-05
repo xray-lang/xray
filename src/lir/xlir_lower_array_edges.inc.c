@@ -48,12 +48,18 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     XrLirEdge *edge = &term->edges[ordinal];
     uint32_t count = owners->count;
     bool invoke = term->op == XR_LIR_INVOKE;
-    const XrXirInstruction *call = invoke ? lower_term(c, f->source, from) : NULL;
+    /* An await of a worker that may throw produces its value on the first
+     * edge and its business error on the second, and each target takes it.
+     * A group join produces no value, only the business error. */
+    bool await = term->op == XR_LIR_TASK_AWAIT || (term->op == XR_LIR_SCOPE_JOIN && term->edge_count == 2);
+    const XrXirInstruction *call = invoke || await ? lower_term(c, f->source, from) : NULL;
     uint32_t target = invoke ? call->targets[ordinal] : 0;
-    XrLirType produced = !invoke ? XR_LIR_UNIT :
-        ordinal ? lower_type(c,c->source->functions[call->immediate].error_type) : term->type;
+    XrLirType produced = invoke ?
+        (ordinal ? lower_type(c,c->source->functions[call->immediate].error_type) : term->type) :
+        await ? (ordinal ? lower_type(c,lower_task_error(c,xr_xir_operand_type(f->source,call->args[0]))) : term->type) :
+        XR_LIR_UNIT;
     uint32_t offset = produced != XR_LIR_UNIT;
-    uint32_t forwarded = invoke && lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID;
+    uint32_t forwarded = invoke ? lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID : await && offset;
     if (count > UINT32_MAX - offset || edge->argument_count > UINT32_MAX - forwarded)
         return lower_unsupported(c, "selected edge parameter capacity");
     XrLirType *types = lower_alloc(c, (size_t)count + offset, sizeof(*types));

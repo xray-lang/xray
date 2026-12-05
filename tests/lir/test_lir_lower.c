@@ -1834,8 +1834,12 @@ static void cold_task_scope(void) {
     rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", false, "task scope with an early exit");
     XrLirLowered conditional = lower_text("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)");
     xr_lir_lowered_free(&conditional);
-    rejected("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-        "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "non-Never error bound");
+    /* The join carries the first member error as the variant's ordinal. */
+    XrLirLowered failing = lower_text("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
+        "fn run() throws(Failure){try scope{go child()}}\ntry! run()");
+    xr_lir_lowered_free(&failing);
+    rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
+        "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
 }
 
 int main(int argc, char **argv) {

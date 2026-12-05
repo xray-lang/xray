@@ -126,7 +126,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     }
     if (!array) return false;
     XrLirType element = entry->result == XR_LIR_ARRAY ? shape->result_element : shape->parameter_elements[0];
-    if (xr_lir_task_type(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
+    if (xr_lir_task_handle(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
         shape->operation != XR_LIR_ARRAY_OP_GET && shape->operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
         shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 && shape->operation != XR_LIR_ARRAY_OP_LEN &&
         !(shape->operation == XR_LIR_ARRAY_OP_PUSH && entry->parameter_count == 2 &&
@@ -163,7 +163,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
         return element == XR_LIR_TASK_I64 && entry->parameter_count == 1 &&
             entry->parameters[0] == XR_LIR_ARRAY && entry->result == XR_LIR_TASK_ARRAY_I64;
     case XR_LIR_ARRAY_OP_TASK_FIRST:
-        return xr_lir_task_type(element) && entry->parameter_count == 1 &&
+        return xr_lir_task_handle(element) && entry->parameter_count == 1 &&
             entry->parameters[0] == XR_LIR_ARRAY && entry->result == element;
     case XR_LIR_ARRAY_OP_GET:
         return entry->parameter_count == 2 && entry->parameters[0] == XR_LIR_ARRAY &&

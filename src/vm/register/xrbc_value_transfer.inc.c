@@ -176,7 +176,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     XrRbcValueAccess access=code->accesses[index];
     RbcValueEdgeState incoming={0};
     switch (access.operation) {
-    case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
+    case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_TASK_TIMEOUT_I64: case XR_RBC_VALUE_TASK_TIMEOUT_ERROR: {
@@ -188,6 +188,19 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!type || type!=state->origin[slot]) return false;
         }
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
+    case XR_RBC_VALUE_SCOPE_ERROR:
+        if (state->state[access.window] != RBC_BITS) return false;
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_TASK_ERROR: {
+        /* Only the task its go named carries that worker's business error. */
+        uint32_t slot = code->locations[access.source].index;
+        if (state->state[slot] != RBC_TASK_OWNED || !state->origin[slot] ||
+            state->origin[slot] != rbc_value_home(code, access.result)->type ||
+            !rbc_bits_destination(state, access.window)) return false;
+        state->state[access.window] = RBC_BITS;
+        state->origin[access.window] = 0;
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
     case XR_RBC_VALUE_TASK_POLL:
         if (state->state[code->locations[access.source].index] != RBC_TASK_OWNED) return false;

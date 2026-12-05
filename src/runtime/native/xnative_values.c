@@ -782,6 +782,12 @@ static const XrtTaskResult *native_observed_panic(const XrtManagedHeader *owner,
     }
     return result;
 }
+XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *owner, uint32_t variants, uint32_t source) {
+    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
+    if (!result || result->kind != XRT_TASK_ERROR || result->failure || result->value < 0 ||
+        (uint64_t)result->value >= variants) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    return (uint32_t)result->value;
+}
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *owner, uint32_t source) {
     const XrtTaskResult *result = native_observed_panic(owner, source);
     return result->failure && result->failure->kind == XRT_FAILURE_TRY_ASSERT ? XR_ERR_TRY_ASSERT_FAILED : result->value;

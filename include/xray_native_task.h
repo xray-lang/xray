@@ -21,6 +21,9 @@ struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
     uint32_t source_id);
+/* The variant ordinal of the business error a TaskResult Error field holds,
+ * below the error's variant count. */
+XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *, uint32_t variants, uint32_t source_id);
 struct XrtValueImage;
 XRAY_API void xrt_native_task_poll_into(XrtTaskHandle, const struct XrtValueImage *,
     uint32_t optional_type, void *destination, uint32_t source_id);

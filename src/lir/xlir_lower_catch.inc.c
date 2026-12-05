@@ -92,7 +92,7 @@ static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,uint8_t *activ
         if (panic && lower_unreachable_panic_handler(c, f, &f->blocks[block])) panic=0;
         const XrXirInstruction *term=lower_term(c,f,block);
         if (!term) { good=false; break; }
-        uint32_t ordinary=(term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT || term->op==XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c,term) : edges[term->op];
+        uint32_t ordinary=(term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT || term->op==XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c,f,term) : edges[term->op];
         for (uint32_t e=0; e<ordinary+(panic!=0); ++e) {
             uint32_t next=e<ordinary ? term->targets[e] : panic;
             if (!active[next]) {
@@ -136,9 +136,7 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
         /* The terminator and handler PHI are the only uses of the released error edge. */
         if (jump->op==XR_XIR_CLEANUP_ERROR && uses[f->blocks[input[0]].first]!=2)
             return XR_XIR_UNIT;
-        if (call->op == XR_XIR_TASK_TIMEOUT) return call->type;
-        if (call->immediate<0 || (uint64_t)call->immediate>=c->source->function_count) return XR_XIR_UNIT;
-        return c->source->functions[call->immediate].error_type;
+        return lower_origin_error(c,f,call);
     }
     if (jump->op==XR_XIR_CLEANUP_ERROR)
         return lower_catch_local_throw(f,jump,input[1],uses);
@@ -314,7 +312,8 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirInstruction *term = lower_term(c, f, b);
         if (!term) return false;
-        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_TIMEOUT) {
+        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_TIMEOUT ||
+            (term->op == XR_XIR_TASK_AWAIT && lower_edge_count(c,f,term) == 2)) {
             uint32_t failed = term->targets[1];
             const XrXirInstruction *exit = lower_term(c, f, failed);
             if (!exit) return false;

@@ -629,6 +629,16 @@ add_test(NAME test_lir_cli_task_await
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Workers and scope members that throw a declared business error: await,
+# awaitResult, the first member error of a scope, and unobserved reporting.
+add_test(NAME test_lir_cli_task_errors
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_errors --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-errors)
+set_tests_properties(test_lir_cli_task_errors PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

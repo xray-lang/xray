@@ -464,15 +464,19 @@ XR_RBC_CASE(SCOPE_MEMBER) {
      * control entered between a spawn and its group. */
     return XR_RBC_INVALID;
 }
-XR_RBC_CASE(SCOPE_JOIN) {
+XR_RBC_CASE(SCOPE_JOIN)
+XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
         return XR_RBC_INVALID;
     XrtExecutionFailure failure = {0};
-    if (!rbc_scope_poll(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure)) {
+    bool typed = xr_rbc_word_op(instruction) == XR_RBC_SCOPE_JOIN_ERROR;
+    uint64_t error = 0;
+    if (!rbc_scope_poll_error(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure, typed ? &error : NULL)) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
     if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (typed) XR_RBC_REG(XR_RBC_B()) = error;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_DRAIN_SLEEP)
