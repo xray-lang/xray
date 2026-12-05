@@ -30,8 +30,11 @@
 
 enum { MULTI_TIMER_POLL_NS = 1000000 };
 /* The monitor samples twice this far apart before it calls a foreign call
- * long, and backs off to the maximum while nothing can be retaken. */
+ * long, and backs off to the maximum while nothing can be retaken. A
+ * foreign call does not wake it: like Go's sysmon, it finds a long call
+ * within its own period, so a short call costs no signal. */
 enum { MULTI_MONITOR_MIN_NS = 20000, MULTI_MONITOR_MAX_NS = 10000000 };
+enum { MULTI_MONITOR_DEEP = 1u, MULTI_MONITOR_CALLS = 2u };
 enum { MULTI_QUEUE_SLOTS = 256 };
 /* A runner looks at the shared queue and the timers once in this many turns
  * even while its own queue has work. */
@@ -160,8 +163,12 @@ struct XrtMultiRuntime {
      * sleeping entry also wants to hear when a runner goes idle, to test
      * whether the execution is still. */
     _Atomic(bool) entry_kick, entry_sleeping, entry_quiet;
-    /* Set while the monitor sleeps long; the next foreign call wakes it. */
-    _Atomic(bool) monitor_deep;
+    /* MULTI_MONITOR_DEEP while the monitor sleeps long: a thread that
+     * wants its processor back wakes it. MULTI_MONITOR_CALLS while its
+     * latest sample saw a call in flight: only then may a long call hold
+     * queued work up, and only then does a producer that finds every
+     * processor busy wake it. */
+    _Atomic(uint8_t) monitor_sleep;
     /* Serializes the ordinary steps of an execution whose tasks share one
      * interpreter owner, while more than one processor exists. Taken before
      * the scheduler lock, never under it. */
@@ -303,6 +310,15 @@ static void multi_signal(XrtMultiRuntime *m, xr_cond_t *cond, bool all) {
     if (all) xr_cond_broadcast(cond);
     else xr_cond_signal(cond);
     xr_mutex_unlock(&m->events);
+}
+
+/* Wakes a monitor whose sleep state holds every bit of want. Clearing DEEP
+ * first lets one waker signal. */
+static void multi_wake_monitor(XrtMultiRuntime *m, uint8_t want) {
+    if ((atomic_load_explicit(&m->monitor_sleep, memory_order_relaxed) & want) != want) return;
+    if (atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~MULTI_MONITOR_DEEP, memory_order_relaxed) &
+            MULTI_MONITOR_DEEP)
+        multi_signal(m, &m->monitor, false);
 }
 
 static void multi_pause_ns(uint64_t ns) {
@@ -714,8 +730,7 @@ static bool multi_reclaim_proc(XrtScheduler *s, XrtMultiWorker *self) {
             atomic_fetch_add_explicit(&m->spinning, 1u, memory_order_seq_cst);
             if (!multi_wake_idle(m)) atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
             if (!m->monitor_started) multi_ensure_monitor(s);
-            else if (atomic_exchange_explicit(&m->monitor_deep, false, memory_order_relaxed))
-                multi_signal(m, &m->monitor, false);
+            else multi_wake_monitor(m, MULTI_MONITOR_DEEP);
             multi_wait(m, &m->returning, 0);
         }
         atomic_fetch_sub_explicit(&m->wanted, 1u, memory_order_seq_cst);
@@ -751,13 +766,11 @@ static void multi_published(XrtScheduler *s) {
     multi_wakep(s);
     if (m->hold.solo) return;
     /* With every processor busy, a long foreign call may be what holds the
-     * work up: let a deeply sleeping monitor look now. */
+     * work up: let a deeply sleeping monitor that saw one look now. */
     if (!atomic_load_explicit(&m->idle, memory_order_relaxed) &&
         !atomic_load_explicit(&m->spinning, memory_order_relaxed) &&
-        !atomic_load_explicit(&m->free_count, memory_order_relaxed) &&
-        atomic_load_explicit(&m->monitor_deep, memory_order_relaxed) &&
-        atomic_exchange_explicit(&m->monitor_deep, false, memory_order_relaxed))
-        multi_signal(m, &m->monitor, false);
+        !atomic_load_explicit(&m->free_count, memory_order_relaxed))
+        multi_wake_monitor(m, MULTI_MONITOR_DEEP | MULTI_MONITOR_CALLS);
 }
 
 XR_FUNC void xrt_multi_enqueue(XrtScheduler *s, XrtTask *t, bool next) {
@@ -1037,7 +1050,7 @@ static XrtManagedStatus multi_prepare(XrtScheduler *s) {
     atomic_init(&m->entry_kick, false);
     atomic_init(&m->entry_sleeping, false);
     atomic_init(&m->entry_quiet, false);
-    atomic_init(&m->monitor_deep, false);
+    atomic_init(&m->monitor_sleep, 0u);
     m->entry = (XrtMultiWorker){.scheduler=s, .proc=&procs[0], .entry=true,
         .seed=(2654435761u ^ s->scheduler_seed * 40503u) | 1u};
     atomic_init(&m->entry.calls, 0);
@@ -1741,9 +1754,6 @@ XR_FUNC void xrt_blocking_enter(void *context) {
         uint32_t calls = atomic_load_explicit(&self->calls, memory_order_relaxed);
         XR_DCHECK(!(calls & 1u), "foreign calls on one runner do not nest");
         atomic_store_explicit(&self->calls, calls + 1u, memory_order_release);
-        if (atomic_load_explicit(&m->monitor_deep, memory_order_relaxed) &&
-            atomic_exchange_explicit(&m->monitor_deep, false, memory_order_relaxed))
-            multi_signal(m, &m->monitor, false);
         return;
     }
     call->eager = true;
@@ -1919,7 +1929,7 @@ static uint64_t multi_capacity(XrtScheduler *s, bool demand) {
 /* Gives the processor of each runner stuck in one foreign call since the
  * last sample to another thread, while work or a returning thread waits
  * for it. Returns true while such calls are open and wanted. */
-static bool multi_monitor_tick(XrtScheduler *s, uint64_t *hint) {
+static bool multi_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) {
     XrtMultiRuntime *m = s->multi;
     bool halted = m->failed || multi_halted(s);
     bool busy = !atomic_load_explicit(&m->idle, memory_order_relaxed) &&
@@ -1927,6 +1937,7 @@ static bool multi_monitor_tick(XrtScheduler *s, uint64_t *hint) {
     bool wanted = multi_proc_wanted(m);
     bool visible = !halted && (multi_work_visible(s) || xrt_sched_timer_armed(s));
     bool calling = false;
+    *any_open = false;
     unsigned retaken = 0;
     for (XrtMultiWorker *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
         uint32_t calls = atomic_load_explicit(&w->calls, memory_order_acquire);
@@ -1942,6 +1953,7 @@ static bool multi_monitor_tick(XrtScheduler *s, uint64_t *hint) {
             demand = false;
         }
         calling = calling || demand;
+        *any_open = *any_open || (open && !(calls & MULTI_CALL_RETAKEN));
         w->seen = calls;
     }
     while (retaken-- && multi_start_proc(s)) {}
@@ -1955,12 +1967,14 @@ static void *multi_monitor(void *context) {
     xrt_multi_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         uint64_t hint = 0;
-        bool hot = multi_monitor_tick(s, &hint);
+        bool open = false;
+        bool hot = multi_monitor_tick(s, &hint, &open);
         uint64_t sleep = m->monitor_sleep_ns;
         m->monitor_sleep_ns = hot ? MULTI_MONITOR_MIN_NS :
             sleep >= MULTI_MONITOR_MAX_NS / 2 ? MULTI_MONITOR_MAX_NS : sleep * 2;
         uint64_t wait = hint && hint < m->monitor_sleep_ns ? hint : m->monitor_sleep_ns;
-        atomic_store_explicit(&m->monitor_deep, wait > 4 * MULTI_MONITOR_MIN_NS, memory_order_relaxed);
+        atomic_store_explicit(&m->monitor_sleep, (wait > 4 * MULTI_MONITOR_MIN_NS ? MULTI_MONITOR_DEEP : 0u) |
+            (open ? MULTI_MONITOR_CALLS : 0u), memory_order_relaxed);
         multi_wait(m, &m->monitor, wait);
     }
     xrt_multi_unlock(m);
