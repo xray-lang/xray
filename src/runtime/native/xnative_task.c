@@ -1270,7 +1270,6 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     }
     binding_clear(s,&s->root_bindings);
     scope_dispose_all(s);
-    xrt_metadata_spare_dispose(s->billing, &s->channel_promise);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
     frames_free_all(s);
 #if XR_SCHEDULER_TRACE

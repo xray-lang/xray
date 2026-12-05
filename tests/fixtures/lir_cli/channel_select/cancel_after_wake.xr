@@ -1,0 +1,28 @@
+fn waiter(a: Receiver<i64>, b: Receiver<i64>, ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    var got = -1
+    select { n from a => { got = n } m from b => { got = m } }
+    return got
+}
+fn round(i: i64) {
+    const (ta, ra) = Channel<i64>(0)
+    // Nothing uses this sender, so b closes while the waiter is parked: that
+    // wake says only that an arm may be ready.
+    const (tb, rb) = Channel<i64>(0)
+    const (ready, started) = Channel<i64>(1)
+    var job = go waiter(ra, rb, ready)
+    started.recv()
+    if (i > 0) { job.cancel() }
+    const sent = match (ta.trySend(i)) { SendResult.Sent => true, _ => false }
+    // Both arms have closed by the time the waiter resumes. A cancellation
+    // that lost the race to the wake is delivered before the waiter polls
+    // again; only a value the send handed over wins against it.
+    const consistent = match (job.awaitResult()) {
+        TaskResult.Success { value } => sent && value == i,
+        TaskResult.Cancelled => !sent,
+        _ => false,
+    }
+    print(consistent)
+}
+round(1)
+round(2)

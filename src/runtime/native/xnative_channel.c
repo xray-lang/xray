@@ -57,6 +57,9 @@ struct XrtChannelWait {
     /* A held waiter belongs to a parked operation, not to the queue. */
     bool owns_value, watching, held;
     XrtChannelSelectWatch *offer;
+    /* A parked select's node: the scheduler whose processor caches it
+     * returns to. */
+    XrtScheduler *cache;
     uint32_t ordinal;
 };
 
