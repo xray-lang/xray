@@ -333,6 +333,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     if (lower_json_map_type(c, type)) return c->json_map;
     if (xr_xir_type_is_cell(c->source->types, type) &&
         lower_map_type(c, xr_xir_cell_element(c->source->types, type))) return XR_LIR_MAP_STRING_I64_CELL;
+    if (xr_xir_type_is_cell(c->source->types, type) &&
+        lower_json_map_type(c, xr_xir_cell_element(c->source->types, type))) return XR_LIR_MAP_JSON_CELL;
     if (lower_array_element(c, type)) return XR_LIR_ARRAY;
     if (xr_xir_type_is_cell(c->source->types, type) &&
         xr_lir_internal_array_family(lower_array_element(c, xr_xir_cell_element(c->source->types, type))) != UINT32_MAX)
@@ -1423,6 +1425,7 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     return xr_xir_type_is_cell(c->source->types, type) &&
         (lower_array_element(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
+         lower_json_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_set_type(c, xr_xir_cell_element(c->source->types, type)) ||
          xr_xir_cell_element(c->source->types, type) == XR_XIR_STRING);
 }
@@ -4325,9 +4328,10 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     } else {
         instruction.op = create ? XR_LIR_CELL_NEW :
             op->op == XR_XIR_CELL_READ ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE;
-        if (create) instruction.type = lower_set_type(c,xr_xir_cell_element(c->source->types,op->type)) ? XR_LIR_SET_I64_CELL : lower_map_type(c, xr_xir_cell_element(c->source->types, op->type)) ?
-            XR_LIR_MAP_STRING_I64_CELL : lower_array_element(c,
-            xr_xir_cell_element(c->source->types, op->type)) ? XR_LIR_ARRAY_CELL : XR_LIR_STRING_CELL;
+        if (create) {
+            XrXirType element = xr_xir_cell_element(c->source->types, op->type);
+            instruction.type = lower_array_element(c, element) ? XR_LIR_ARRAY_CELL : lower_type(c, op->type);
+        }
         if (!lower_value(f, op->args[0], &args[0]) ||
             (op->op == XR_XIR_CELL_WRITE && !lower_value(f, op->args[1], &args[1]))) return false;
         if (!create && c->module->functions[f->function.id - 1].values[args[0].id - 1].type == XR_LIR_ARRAY_REF)

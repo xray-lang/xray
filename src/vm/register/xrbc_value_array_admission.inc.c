@@ -33,7 +33,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
-    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap) return false;
+    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap && binding->kind != XR_LIR_HOME_BINDING_LOCAL)
+        return false;
     if (state_cap) {
         if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
             kind!=XRT_VALUE_SET_I64) ||
@@ -216,8 +217,10 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     }
     if (!rbc_value_binding_valid(module,code,function,value)) return false;
-    bool string=rbc_value_kind(module,code,value)==XRT_VALUE_STRING;
-    if (string || rbc_value_kind(module,code,value)==XRT_VALUE_MAP_STRING_I64 || rbc_value_kind(module,code,value)==XRT_VALUE_SET_I64) {
+    XrtValueKind type = rbc_value_kind(module,code,value);
+    bool string = type == XRT_VALUE_STRING;
+    if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
+        (type == XRT_VALUE_MAP_STRING_JSON_SCALAR && binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
             a.operation==XR_RBC_VALUE_BINDING_READ ? a.result : a.other;
         XrLirOwnershipFactKind kind=a.operation==XR_RBC_VALUE_BINDING_NEW ? XR_LIR_OWNERSHIP_BINDING_NEW :

@@ -35,6 +35,9 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_STRING) return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
 }
+static inline bool xr_lir_map_local_cell(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL;
+}
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
 static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;

@@ -46,7 +46,8 @@ static bool lir_plan_constructed_value(const XrLirModule *m, XrLirType type) {
 static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPlan *plan, XrLirType type) {
     switch (type) {
         case XR_LIR_I64_CELL: case XR_LIR_ARRAY_CELL:
-        case XR_LIR_MAP_STRING_I64_CELL: case XR_LIR_SET_I64_CELL: return XR_LIR_OWNERSHIP_UNMODELED_CELL;
+        case XR_LIR_MAP_STRING_I64_CELL: case XR_LIR_MAP_JSON_CELL:
+        case XR_LIR_SET_I64_CELL: return XR_LIR_OWNERSHIP_UNMODELED_CELL;
         case XR_LIR_STATE_REF: case XR_LIR_ARRAY_REF:
         case XR_LIR_MAP_STRING_I64_REF: case XR_LIR_SET_I64_REF: return XR_LIR_OWNERSHIP_UNMODELED_REFERENCE;
         case XR_LIR_STATE: return XR_LIR_OWNERSHIP_UNMODELED_STATE;

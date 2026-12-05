@@ -189,7 +189,7 @@ static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType
 }
 static bool lir_home_binding_type(LirHomeCompiler *c, uint32_t value, XrLirType type) {
     return type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
+        xr_lir_map_local_cell(type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF ||
         xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,value}) || lir_home_state_binding(c,value,type);
 }
@@ -243,6 +243,12 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
             if (xr_lir_array_shape_view(c->input,(XrLirValue){c->input,c->function.id,v},&shape) != XR_LIR_OK)
                 return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Array element");
             key = (XrLirValueLayoutKey){XR_LIR_ARRAY,shape.element,0};
+        } else if (type == XR_LIR_MAP_JSON_CELL) {
+            const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
+            const XrLirInstructionView *definition = xr_lir_internal_value_definition(function, v);
+            if (!definition || definition->op != XR_LIR_CELL_NEW || definition->operand_count != 1)
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "JSON Map binding has no local constructor");
+            key = (XrLirValueLayoutKey){function->values[definition->operands[0] - 1].type,0,0};
         } else if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_SET_I64,0,0};
         } else if (lir_home_state_binding(c,v,type)) {

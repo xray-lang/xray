@@ -89,7 +89,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
         const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window];
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
-            rbc_local_map_binding_slot(code->homes, args[0]) : 0;
+            rbc_local_map_binding_slot(xr_rbc_module_value_image(module), code->homes, args[0]) : 0;
         if (a.source != slot || a.other != (slot ? rbc_local_borrow_operand(code, args[1]) : 0))
             return false;
         bool landing=binding->kind==XR_LIR_HOME_BINDING_LANDING;

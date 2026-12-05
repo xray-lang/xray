@@ -342,7 +342,7 @@ def main() -> None:
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
                      "public_inspection", "partial_global", "partial_string", "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
-                     "owned_string_aggregate", "recursive_container", "recursive_array_append",
+                     "owned_string_aggregate", "recursive_container", "recursive_array_append", "recursive_map_local",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result"):
             source = json_fixtures / (name + ".xr")

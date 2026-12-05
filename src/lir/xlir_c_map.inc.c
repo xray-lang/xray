@@ -95,9 +95,10 @@ static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v) {
 static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
         v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
-        (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_MAP_STRING_I64_CELL) ||
-        (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_MAP_STRING_I64) ||
-        (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_MAP_STRING_I64_CELL);
+        (v->op == XR_LIR_CELL_NEW && xr_lir_map_local_cell(v->type)) ||
+        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 ||
+            xr_lir_json_map_element(c->request->module, v->type))) ||
+        (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c_value_type(c, v->operands[0])));
 }
 static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (role == XR_LIR_MAP_OP_NEW && xr_lir_json_map_element(c->request->module,v->type)) {
@@ -259,14 +260,18 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
     if (!landing) c_values_ensure(c, source);
     c_text(c, "    { bool removed = false;\n    ");
-    if (state) {
-        c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
-        c_value(c,v->operands[0]);
-        c_text(c, ", 0, &binding);\n");
-        c_array_require(c,source);
-        c_format(c, "    xrt_native_map_json_update_place((XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, "
-            "xrl_frame, %zu, &(XrtNativeMapJsonUpdate){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32
-            "), .operation=%s", workspace->first_owner,binding->type,operation);
+    if (state || c_value_type(c, v->operands[0]) == XR_LIR_MAP_JSON_CELL) {
+        if (state) {
+            c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
+            c_value(c,v->operands[0]);
+            c_text(c, ", 0, &binding);\n");
+            c_array_require(c,source);
+        }
+        c_text(c, "    xrt_native_map_json_update_place(");
+        if (state) c_text(c, "(XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}");
+        else c_value(c, v->operands[0]);
+        c_format(c, ", xrl_frame, %zu, &(XrtNativeMapJsonUpdate){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32
+            "), .operation=%s", workspace->first_owner, binding->type, operation);
         if (role != XR_LIR_MAP_OP_CLEAR) {
             c_text(c, ", .key=(const XrtStringBacking *)");
             c_value(c,v->operands[1]);
@@ -313,7 +318,7 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
         event_cursor=&c->array_stage_event_cursor;
         workspace_cursor=&c->array_stage_workspace_cursor;
     }
-    if ((type!=XR_LIR_MAP_STRING_I64 && !set && !array) ||
+    if ((type != XR_LIR_MAP_STRING_I64 && !xr_lir_json_map_element(c->request->module,type) && !set && !array) ||
         xr_lir_value_layouts_lookup(c->value_layouts,(XrLirValueLayoutKey){type,shape.element,0},&plan,&value_type)!=
             XR_LIR_VALUE_LAYOUT_OK || binding->type!=value_type || home->type!=binding->type ||
         !home->parameter || home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) {
@@ -445,8 +450,8 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     uint32_t role = c_map_role(c, v);
     if (role) { c_map_call(c, v, role, source); return; }
     bool binding_copy=v->op==XR_LIR_MAP_REF_WRITE ||
-        (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_MAP_STRING_I64_CELL) ||
-        (v->op==XR_LIR_CELL_WRITE && c_value_type(c,v->operands[0])==XR_LIR_MAP_STRING_I64_CELL);
+        (v->op==XR_LIR_CELL_NEW && xr_lir_map_local_cell(v->type)) ||
+        (v->op==XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c_value_type(c,v->operands[0])));
     if (binding_copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
         c_collection_binding_stage_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;

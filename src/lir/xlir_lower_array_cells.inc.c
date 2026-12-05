@@ -11,7 +11,7 @@
  *   remains at the original constructor and retires only on the selected path.
  */
 static bool lower_physical_cell(XrLirType type) {
-    return type == XR_LIR_ARRAY_CELL || type == XR_LIR_MAP_STRING_I64_CELL || type==XR_LIR_SET_I64_CELL;
+    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(type) || type==XR_LIR_SET_I64_CELL;
 }
 #include "xlir_lower_view_cells.inc.c"
 static void lower_array_cells_scan_body(LowerArrayCells *cells, uint32_t b, const XrLirBlockData *block) {
@@ -141,8 +141,9 @@ static bool lower_array_cells_release(LowerFunction *f, uint32_t from,
     for (uint32_t n = f->array_cells.count; n; --n) {
         uint32_t owner = n - 1;
         if (!lower_array_cell_drop_edge(f, from, source, edge, owner)) continue;
-        XrLirInstruction drop = {.op = lower_value_type(f, f->array_cells.owners[owner]) == XR_LIR_MAP_STRING_I64_CELL ?
-            XR_LIR_MAP_CELL_DROP : lower_value_type(f,f->array_cells.owners[owner])==XR_LIR_SET_I64_CELL?XR_LIR_SET_CELL_DROP:XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
+        XrLirType type = lower_value_type(f, f->array_cells.owners[owner]);
+        XrLirInstruction drop = {.op = xr_lir_map_local_cell(type) ? XR_LIR_MAP_CELL_DROP :
+            type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP : XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = &f->array_cells.owners[owner], .operand_count = 1, .source = term->source};
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, block, &drop))) return false;
     }

@@ -40,7 +40,7 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
     if (entry->operation == XR_LIR_MAP_OP_NEW)
         return !entry->parameter_count && xr_lir_json_map_element(m,entry->result);
     if (!entry->parameter_count) return false;
-    if (entry->parameters[0] == XR_LIR_STATE_REF) {
+    if (entry->parameters[0] == XR_LIR_STATE_REF || entry->parameters[0] == XR_LIR_MAP_JSON_CELL) {
         switch (entry->operation) {
         case XR_LIR_MAP_OP_SET:
             return entry->parameter_count == 3 && entry->parameters[1] == XR_LIR_STRING &&
