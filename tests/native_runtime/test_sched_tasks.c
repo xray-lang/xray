@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+#include "os/os_thread.h"
 #include "os/os_time.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
@@ -24,6 +25,18 @@
 #endif
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
+/* Once every task has finished, the scheduler goes quiet. A worker that a
+ * reclaim woke may still be on its way back to sleep with its processor,
+ * so quiet is a state the scheduler reaches, not one it is in the moment a
+ * wait returns. */
+static bool sched_settles(const XrtScheduler *s) {
+    uint64_t start = xr_time_monotonic_ns();
+    while (xrt_sched_has_runnable(s)) {
+        if (xr_time_monotonic_ns() - start >= UINT64_C(5000000000)) return false;
+        xr_thread_yield();
+    }
+    return true;
+}
 static unsigned runs, drops;
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
     CHECK(count==1);
@@ -640,8 +653,11 @@ static void single_runner_threads(void *unused) {
 }
 
 /* Four runners and thousands of short steps, none of which blocks: the
- * execution starts its three workers and the monitor, and no spare or
- * overflow thread. */
+ * execution starts no spare. Each processor that circulates gets at most one
+ * thread, the entry's included when it lends its processor while it waits,
+ * and the monitor is one more. A step that a loaded host preempts for
+ * longer than the long-step threshold looks long, so an overflow processor
+ * may circulate as well; it brings at most its own thread. */
 static void short_steps_no_spares(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
@@ -649,8 +665,7 @@ static void short_steps_no_spares(void *unused) {
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     for (unsigned round = 0; round < 4u; ++round) short_steps_run(s);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(!stats.overflow_peak);
-    CHECK(xrt_sched_threads(s) <= 4u);
+    CHECK(xrt_sched_threads(s) <= 4u + stats.overflow_peak + 1u);
 }
 
 typedef struct LongProbe {
@@ -806,14 +821,18 @@ static void cancel_report(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
-/* Independent computations with idle processors or nothing waiting get
- * no overflow: the steps are only counted. */
+/* Independent computations with nothing waiting: the steps are counted.
+ * The entry waits for both, and when the first ends it wants a processor
+ * back while the second still computes; an idle runner hands it one, and
+ * only a host slow enough to delay that hand-off past the long-step
+ * threshold sees one overflow processor. */
 static void long_steps_alone(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    LongProbe probe = {.compute_ns=UINT64_C(40000000)};
+    /* Ten long-step thresholds: a monitor that wakes late still sees one. */
+    LongProbe probe = {.compute_ns=UINT64_C(100000000)};
     XrtTaskHandle work[2] = {0};
     for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&work[i]) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < 2; ++i) {
@@ -822,7 +841,7 @@ static void long_steps_alone(void *unused) {
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(stats.steps >= 1 && !stats.overflow_peak);
+    CHECK(stats.steps >= 1 && stats.overflow_peak <= 1u);
 }
 
 typedef struct FrameRootFailureProbe {

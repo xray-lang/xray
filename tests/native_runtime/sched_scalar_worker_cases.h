@@ -53,7 +53,7 @@ static void scalar_handoff(void *unused) {
             CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK);
         }
         CHECK(xrt_sched_release(s,b)==XRT_MANAGED_OK);
-        CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK && !xrt_sched_has_runnable(s));
+        CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK && sched_settles(s));
         CHECK(scalar_thread_markers[0]!=scalar_thread_markers[1]);
     }
     /* No runner claims a between its spawn and its cancellation: the other
