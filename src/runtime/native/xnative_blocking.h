@@ -27,11 +27,9 @@ typedef struct XrtBlockingCall {
     const char *operation;
     XrtBlockingPolicy policy;
     uint32_t source_id;
-    /* The runtime and runner this call counts against, and whether it passed
-     * on a serial interpreter turn that it takes back on return. */
+    /* The runtime and runner this call counts against. */
     struct XrtSchedCore *core;
     struct XrtRunner *runner;
-    bool serial;
 } XrtBlockingCall;
 
 XR_FUNC void xrt_blocking_enter(void *call);

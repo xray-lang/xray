@@ -248,10 +248,6 @@ struct XrtSchedCore {
      * it, and nothing else does. */
     _Atomic(uint8_t) monitor_sleep;
     _Atomic(uint64_t) monitor_rounds;
-    /* Serializes the ordinary steps of an execution whose tasks share one
-     * interpreter owner, while more than one processor exists. Taken before
-     * the scheduler lock, never under it. */
-    xr_mutex_t serial;
     XrtExecutionLoan loan;
     /* Runner 0: the thread that started the execution, which runs its root. */
     XrtRunner entry;
@@ -265,13 +261,10 @@ struct XrtSchedCore {
      * without a processor. The thread limit beyond the processors is 0
      * until the first start reads the execution's limits. */
     unsigned started, calls_out, spares, spare_wakes, limit;
-    /* The root gave up its serial turn to drive; set and read only on the
-     * entry thread, it survives a failure that lands inside the drive. */
-    bool loaned, failed, monitor_started, entry_serial;
+    bool loaned, failed, monitor_started;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
 
-static XR_THREAD_LOCAL bool serial_held;
 static XR_THREAD_LOCAL XrtRunner *runner_self;
 static void main_host_post(XrtSchedCore *);
 

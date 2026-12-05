@@ -132,10 +132,6 @@ struct XrtScheduler {
      * temp_orphans, under the scheduler lock, until the execution ends. */
     _Atomic(bool) temp_claimed;
     struct XrtHostTempRetry *temp_orphans;
-    /* A register VM execution shares one interpreter owner between its tasks.
-     * With more than one processor its ordinary steps take turns; isolated
-     * scalar steps do not. */
-    bool serial_tasks;
     uint8_t requested_workers;
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
@@ -198,7 +194,6 @@ static XR_AINLINE void xrt_sched_lock(const XrtScheduler *s) {
 static XR_AINLINE void xrt_sched_unlock(const XrtScheduler *s) {
     if (s) xrt_core_unlock(s->core);
 }
-XR_FUNC void xrt_sched_serialize_tasks(XrtScheduler *);
 /* Threads the runtime has started besides the entry thread: workers, spares
  * and the monitor. */
 XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);

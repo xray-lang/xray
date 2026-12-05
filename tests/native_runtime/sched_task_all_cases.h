@@ -3,8 +3,16 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
+/* The references that hold a value, whichever band its count is in. */
+static int32_t held_references(const XrtManagedHeader *value) {
+    int32_t count=atomic_load(&value->references);
+    return count<0 ? -count : count;
+}
+
 /* Registration owns a single snapshot. Refusing the notification index or the
- * private promise keeps every original handle and every producer runnable. */
+ * private promise keeps every original handle and every producer runnable.
+ * A registration shares the snapshot with the runners that may finish it, so
+ * the array can leave the local band; it keeps the same references. */
 static void task_all_allocation_failure(void *unused) {
     (void)unused;
     XrtScheduler *s=xrt_execution_tasks();
@@ -18,7 +26,7 @@ static void task_all_allocation_failure(void *unused) {
     XrtManagedHeader *owner=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&owner)==XRT_MANAGED_OK);
     XrtBillingStats before=xrt_billing_owner_stats(s->billing);
-    int32_t refs=atomic_load(&owner->references);
+    int32_t refs=held_references(owner);
     for (size_t allowed=0; allowed<2; ++allowed) {
         XrtTaskHandle output=0;
         xrt_billing_owner_fail_after(s->billing,allowed);
@@ -26,12 +34,12 @@ static void task_all_allocation_failure(void *unused) {
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
         XrtBillingStats after=xrt_billing_owner_stats(s->billing);
         CHECK(!output && !watched(s) && xrt_sched_live(s)==1 && before.bytes==after.bytes && before.blocks==after.blocks);
-        CHECK(atomic_load(&owner->references)==refs);
+        CHECK(held_references(owner)==refs);
     }
     XrtTaskHandle abandoned=0, output=0;
     CHECK(xrt_native_task_all_i64_checked(owner,1,&abandoned)==XRT_MANAGED_OK);
     xrt_native_task_release(abandoned,1);
-    CHECK(!watched(s) && atomic_load(&owner->references)==refs);
+    CHECK(!watched(s) && held_references(owner)==refs);
     CHECK(xrt_native_task_all_i64_checked(owner,1,&output)==XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(s->billing,0);
     XrtTaskResult result={0};

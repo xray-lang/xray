@@ -1090,9 +1090,6 @@ static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatc
     *dispatch->frame_slot = frames;
     return previous;
 }
-static void sched_acquire_serial(XrtSchedCore *);
-static void sched_release_serial(XrtSchedCore *);
-static bool sched_serial(const XrtScheduler *);
 /* The caller does not hold the scheduler lock: the step runs and ends
  * without it. Every task owns its native
  * frame chain, so a continuation can resume on any runner. */
@@ -1110,10 +1107,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, &t->frame_root) == dispatch->idle_frames,
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
-    bool serial = !t->isolated_scalar && sched_serial(s);
-    if (serial) sched_acquire_serial(s->core);
     XrtTaskStep next=invoke(t);
-    if (serial) sched_release_serial(s->core);
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;
@@ -1622,7 +1616,7 @@ static void root_fail(RootLoop *r,XrtManagedStatus status) {
 static bool root_may_roam(const RootLoop *r) {
     const XrtScheduler *s=r->scheduler;
     const XrtSchedCore *m=s->core;
-    return s->root_roams && m && !s->main_thread && !s->serial_tasks &&
+    return s->root_roams && m && !s->main_thread &&
         !s->unobserved && s->fault == XRT_MANAGED_OK && xrt_execution_root_driver(s) &&
         !(r->previous_dispatch && r->previous_dispatch->task);
 }
