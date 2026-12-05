@@ -142,8 +142,7 @@ XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
 
 static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind second) {
-    return (first == XRT_VALUE_STRING && second == XRT_VALUE_I64) ||
-        (first == XRT_VALUE_I64 && second == XRT_VALUE_STRING);
+    return first == XRT_VALUE_I64 && second == XRT_VALUE_STRING;
 }
 
 /* The admitted sums have an exact active-arm owner plan. */
@@ -152,7 +151,7 @@ static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *s
     if (shape->kind != XRT_VALUE_SUM) return false;
     if (shape->json_scalar) return true;
     if (shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
-        !shape->sum.variants) return false;
+        !shape->sum.variants || shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
     XrtValuePlanSpec types[2];
     for (size_t i = 0; i < 2; ++i) {
         const XrtValueSlotSpec *field = &shape->fields[i];

@@ -1020,6 +1020,15 @@ static void path_segment_array_image(void) {
     STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
     CHECK(!plans);
     types[0].kind = XRT_VALUE_I64;
+    types[2].sum_tag_size = 2;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
+    types[2].sum_tag_size = 1;
+    fields[0].type = 2;
+    fields[1].type = 1;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    fields[1].type = 2;
     fields[0].type = 3;
     CHECK(!xrt_value_image_inline_array_element(&image, 2));
     fields[0].type = 1;

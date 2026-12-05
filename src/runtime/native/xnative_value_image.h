@@ -85,23 +85,35 @@ static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *im
         xrt_value_image_json_scalar_shape(image,row->element-1);
 }
 
-/* Plan admission also checks the physical size, offsets and owner walk. */
 static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
+    const size_t alignment = _Alignof(int64_t) > _Alignof(XrtManagedHeader *) ?
+        _Alignof(int64_t) : _Alignof(XrtManagedHeader *);
+    const size_t extent = sizeof(int64_t) > sizeof(XrtManagedHeader *) ?
+        sizeof(int64_t) : sizeof(XrtManagedHeader *);
     if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
+        row->sum_tag || row->sum_tag_size != 1 || row->sum_payload != alignment ||
+        row->alignment != alignment || row->size != xrt_value_sum_size(alignment + extent, alignment) ||
+        row->owned_count || row->dynamic_owners != 1 ||
         !image->slots || !image->variants || row->first_field > image->slot_count ||
         row->field_count > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
         row->variant_count > image->variant_count - row->first_variant) return false;
-    XrtValueKind kinds[2];
+    const XrtValueImageType *children[2];
     for (uint32_t i = 0; i < 2; ++i) {
         const XrtValueImageSlot *field = &image->slots[row->first_field + i];
         const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
-        if (variant->first_field != i || variant->field_count != 1 ||
+        if (variant->first_field != i || variant->field_count != 1 || field->offset != alignment ||
             !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
             return false;
-        kinds[i] = image->types[field->type - 1].kind;
+        children[i] = &image->types[field->type - 1];
     }
-    return xrt_value_path_segment_kinds(kinds[0], kinds[1]);
+    const XrtValueImageType *integer = children[0], *string = children[1];
+    return xrt_value_path_segment_kinds(integer->kind, string->kind) &&
+        integer->size == sizeof(int64_t) && integer->alignment == _Alignof(int64_t) &&
+        xrt_value_image_type_owner_free(integer) &&
+        string->size == sizeof(XrtManagedHeader *) && string->alignment == _Alignof(XrtManagedHeader *) &&
+        !string->dynamic_owners && string->owned_count == 1 && image->owned_offsets &&
+        string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {

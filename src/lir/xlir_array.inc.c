@@ -41,9 +41,7 @@ static bool lir_json_path_segment(const XrLirTypeData *data) {
     if (data->shape.kind != XR_LIR_TYPE_SUM || data->record.name || data->record.flags ||
         data->variant_count != 2 || data->variants[0].field_count != 1 ||
         data->variants[1].field_count != 1) return false;
-    XrLirType first = data->fields[0].type, second = data->fields[1].type;
-    return (first == XR_LIR_STRING && second == XR_LIR_I64) ||
-        (first == XR_LIR_I64 && second == XR_LIR_STRING);
+    return data->fields[0].type == XR_LIR_I64 && data->fields[1].type == XR_LIR_STRING;
 }
 static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
