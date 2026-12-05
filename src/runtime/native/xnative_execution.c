@@ -685,7 +685,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
-        XrtManagedStatus started = xrt_sched_start(tasks);
+        XrtManagedStatus started = xrt_sched_init(tasks);
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
         root(context);
         xrt_sched_require_host_uninstalled(tasks);

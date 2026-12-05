@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * single_blocking_cases.h - Nested host waits keep their original stacks
+ * sched_blocking_cases.h - Nested host waits keep their original stacks
  */
 #include "os/os_thread.h"
 #include "os/os_time.h"
@@ -33,7 +33,7 @@ static XrtTaskResult blocked_scalar(const int64_t *arguments, uint32_t count) {
 static void wait_for_blocking_compensation(XrtScheduler *scheduler) {
     XrtBlockingCall call = {.operation="scalar compensation probe", .source_id=1};
     xrt_blocking_enter(&call);
-    CHECK(call.multi);
+    CHECK(call.core);
     uint64_t start = xr_time_monotonic_ns();
     while (!atomic_load(&blocked_scalar_started)) {
         CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
@@ -83,7 +83,7 @@ static void long_call_compensation(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     LongCallProbe probe = {0};
     xr_mutex_init(&probe.lock);
     xr_cond_init(&probe.changed);
@@ -110,7 +110,7 @@ static void blocking_compensates_scalar(void *unused) {
     (void)unused;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
-    CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     int64_t arguments[] = {42, 1};
     atomic_store(&blocked_scalar_started, false);
     XrtTaskHandle task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1,NULL,0);
@@ -217,10 +217,10 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     if (role != BLOCKING_RELEASE) {
         XrtBlockingCall call = {.operation="probe_wait",.source_id=1};
         xrt_blocking_enter(&call);
-        CHECK(call.multi);
+        CHECK(call.core);
         blocking_probe_wait(probe, role, thread);
         xrt_blocking_leave(&call);
-            CHECK(!call.multi && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
+            CHECK(!call.core && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
     }
     XrtManagedHeader *kept = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &kept) == XRT_MANAGED_OK && kept == owned);
@@ -358,7 +358,7 @@ static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int6
     }
     XrtBlockingCall call = {.operation="probe_mutual_wait",.source_id=1};
     xrt_blocking_enter(&call);
-    CHECK(call.multi);
+    CHECK(call.core);
     xr_mutex_lock(&probe->lock);
     if (++probe->waiting == BLOCKING_SCALED_WAITERS) xr_cond_broadcast(&probe->change);
     const bool *released = role == 0 ? &probe->release_driver : &probe->driver_returned;
@@ -366,7 +366,7 @@ static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int6
     --probe->waiting;
     xr_mutex_unlock(&probe->lock);
     xrt_blocking_leave(&call);
-    CHECK(!call.multi && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
+    CHECK(!call.core && xr_thread_current_id() == thread && xrt_execution_tasks() == probe->scheduler);
 
     XrtManagedHeader *kept = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &kept) == XRT_MANAGED_OK && kept == owned);
@@ -415,5 +415,5 @@ static void blocking_without_work(void *unused) {
     CHECK(scheduler && !xrt_sched_threads(scheduler));
     xrt_blocking_enter(&call);
     xrt_blocking_leave(&call);
-    CHECK(!call.multi && !xrt_sched_threads(scheduler));
+    CHECK(!call.core && !xrt_sched_threads(scheduler));
 }

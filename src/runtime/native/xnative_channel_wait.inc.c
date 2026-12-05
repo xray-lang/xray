@@ -339,7 +339,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtScheduler *s, C
     if (!t) {
         /* The declined attempt changed nothing, so it simply runs again. A
          * failure below unwinds through this hold; its landing releases it. */
-        bool solo = !s->multi || xrt_sched_solo(s);
+        bool solo = xrt_sched_solo(s);
         if (!solo) channel_unlock(q);
         xrt_sched_lock(s);
         if (!solo) channel_lock(q);

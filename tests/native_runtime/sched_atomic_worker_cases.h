@@ -40,7 +40,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     const bool fail = context && *(const bool *)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtManagedRoot *entry = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(entry,1,&frame) == XRT_MANAGED_OK);
@@ -89,7 +89,7 @@ static void ordinary_atomic_argument_failure(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
-    CHECK(xrt_sched_start(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);

@@ -163,7 +163,7 @@ EXEMPT = {
     "E0701": "dead: coroutine failures report E0400/E0460/E0461 instead",
     "E0702": "dead: coroutine failures report E0400/E0460/E0461 instead",
     "E0703": "dead: coroutine failures report E0400/E0460/E0461 instead",
-    "E0704": "runtime-only: covered by native_single_task_exit and test_lir_cli_host_blocking",
+    "E0704": "runtime-only: covered by native_sched_task_exit and test_lir_cli_host_blocking",
     # -- Removed syntax (E08xx). The parser really does reject each of these
     # forms; only E0802 and E0804 reject them through a coded diagnostic.
     "E0801": "emitted with the code spliced into the message text -- `error: [E0801] ...` rather "
