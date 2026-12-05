@@ -189,6 +189,17 @@ XR_FUNC void xr_thread_sleep_ms(unsigned int ms);
 // The value is cached after the first successful query.
 XR_FUNC unsigned int xr_os_cpu_count(void);
 
+// How many CPUs this process may keep busy at once. `available` is the
+// online CPUs narrowed by the affinity mask. `limit` is `available` further
+// capped by a bandwidth limit: a Linux cgroup CPU quota rounded up, or a
+// Windows job object hard cap. Shares and weights do not count. Both are at
+// least 1 and are read again on every call, since limits change at run time.
+typedef struct XrOsCpuLimit {
+    unsigned int available;
+    unsigned int limit;
+} XrOsCpuLimit;
+XR_FUNC XrOsCpuLimit xr_os_cpu_limit(void);
+
 // Best-effort: pin the calling thread to a single CPU index.
 // `cpu_index` is taken modulo the result of xr_os_cpu_count().
 // Returns 0 on success, -1 if affinity APIs are unavailable on

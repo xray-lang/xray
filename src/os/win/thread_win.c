@@ -134,6 +134,42 @@ XR_FUNC unsigned int xr_os_cpu_count(void) {
     return detected;
 }
 
+/* Job object CPU rates count hundredths of a percent of all processors. Only
+ * hard caps limit how many CPUs the process may keep busy: a weight or an
+ * unenforced rate does not. */
+static unsigned int job_cpu_cap(unsigned int online) {
+#if defined(_WIN32_WINNT) && _WIN32_WINNT >= _WIN32_WINNT_WIN8
+    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION rate;
+    ZeroMemory(&rate, sizeof(rate));
+    if (!QueryInformationJobObject(NULL, JobObjectCpuRateControlInformation, &rate, sizeof(rate), NULL) ||
+        !(rate.ControlFlags & JOB_OBJECT_CPU_RATE_CONTROL_ENABLE)) return 0;
+    DWORD hundredths = 0;
+    if (rate.ControlFlags & JOB_OBJECT_CPU_RATE_CONTROL_MIN_MAX_RATE) hundredths = rate.MaxRate;
+    else if (rate.ControlFlags & JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP) hundredths = rate.CpuRate;
+    if (!hundredths) return 0;
+    unsigned long long cpus = ((unsigned long long) hundredths * online + 9999u) / 10000u;
+    return cpus ? (unsigned int) cpus : 1u;
+#else
+    (void) online;
+    return 0;
+#endif
+}
+
+XR_FUNC XrOsCpuLimit xr_os_cpu_limit(void) {
+    unsigned int online = xr_os_cpu_count();
+    XrOsCpuLimit result = {.available = online, .limit = online};
+    DWORD_PTR process_mask = 0, system_mask = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask) && process_mask) {
+        unsigned int bits = 0;
+        for (DWORD_PTR mask = process_mask; mask; mask &= mask - 1) ++bits;
+        if (bits < result.available) result.available = bits;
+    }
+    result.limit = result.available;
+    unsigned int cap = job_cpu_cap(online);
+    if (cap && cap < result.limit) result.limit = cap;
+    return result;
+}
+
 XR_FUNC int xr_thread_pin_to_cpu(unsigned int cpu_index) {
     unsigned int n = xr_os_cpu_count();
     unsigned int index = cpu_index % n;

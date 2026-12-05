@@ -19,14 +19,23 @@
 #endif
 #include "../os_thread.h"
 #include "../os_lock.h"
+#include "../../base/xchecks.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <time.h>
 #include <string.h>
 #include <unistd.h>  // sysconf
+
+#if defined(XR_OS_LINUX)
+#include <fcntl.h>
+#include "../cgroup_cpu.inc.c"
+#endif
 
 #if defined(XR_OS_MACOS)
 #include <sys/types.h>
@@ -172,6 +181,121 @@ unsigned int xr_os_cpu_count(void) {
                                                  memory_order_acquire))
         return expected;
     return detected;
+}
+
+#if defined(XR_OS_LINUX)
+/* Reads a whole procfs or cgroup file; false if it cannot be read or does
+ * not fit, in which case the caller applies no cgroup limit. */
+static bool cpu_limit_read(const char *path, char *buffer, size_t capacity, size_t *length) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    size_t total = 0;
+    bool ok = true;
+    for (;;) {
+        if (total == capacity) { ok = false; break; }
+        ssize_t n = read(fd, buffer + total, capacity - total);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { ok = n == 0; break; }
+        total += (size_t) n;
+    }
+    close(fd);
+    *length = total;
+    return ok;
+}
+
+static unsigned int linux_affinity_cpus(void) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) != 0) return 0;
+    int count = CPU_COUNT(&set);
+    return count > 0 ? (unsigned int) count : 0;
+}
+
+/* Streams /proc/self/mountinfo, which holds thousands of lines on container
+ * hosts, through a fixed buffer. A line longer than the buffer cannot be a
+ * cgroup mount with a usable path and is skipped. */
+static bool linux_cgroup_directory(XrCgroupVersion version, const char *cgroup, size_t cgroup_length,
+                                   char *out, size_t capacity) {
+    int fd = open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char buffer[16384];
+    size_t held = 0;
+    bool found = false, skipping = false;
+    for (;;) {
+        ssize_t n = read(fd, buffer + held, sizeof(buffer) - held);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            if (n == 0 && held && !skipping)
+                found = cgroup_mount_line(buffer, held, version, cgroup, cgroup_length, out, capacity);
+            break;
+        }
+        held += (size_t) n;
+        size_t start = 0;
+        for (char *newline; !found && (newline = memchr(buffer + start, '\n', held - start)) != NULL;) {
+            size_t end = (size_t) (newline - buffer);
+            if (!skipping)
+                found = cgroup_mount_line(buffer + start, end - start, version, cgroup, cgroup_length, out,
+                                          capacity);
+            skipping = false;
+            start = end + 1;
+        }
+        if (found) break;
+        memmove(buffer, buffer + start, held - start);
+        held -= start;
+        if (held == sizeof(buffer)) {
+            held = 0;
+            skipping = true;
+        }
+    }
+    close(fd);
+    return found;
+}
+
+/* The CPU bandwidth limit of the process's cgroup, rounded up; 0 when the
+ * cgroup sets none or cannot be read. */
+static unsigned int linux_cgroup_cpus(void) {
+    enum { SUFFIX_ROOM = 32 };
+    char cgroup[4096];
+    size_t cgroup_length = 0;
+    if (!cpu_limit_read("/proc/self/cgroup", cgroup, sizeof(cgroup), &cgroup_length)) return 0;
+    const char *path = NULL;
+    size_t path_length = 0;
+    XrCgroupVersion version = cgroup_cpu_path(cgroup, cgroup_length, &path, &path_length);
+    char directory[4096 + SUFFIX_ROOM];
+    if (version == XR_CGROUP_NONE ||
+        !linux_cgroup_directory(version, path, path_length, directory, sizeof(directory) - SUFFIX_ROOM))
+        return 0;
+    size_t base = strlen(directory);
+    char quota[64], period[64];
+    size_t quota_length = 0, period_length = 0;
+    unsigned int cpus = 0;
+    if (version == XR_CGROUP_V2) {
+        memcpy(directory + base, "/cpu.max", sizeof("/cpu.max"));
+        if (!cpu_limit_read(directory, quota, sizeof(quota), &quota_length) ||
+            !cgroup_v2_cpus(quota, quota_length, &cpus)) return 0;
+        return cpus;
+    }
+    memcpy(directory + base, "/cpu.cfs_quota_us", sizeof("/cpu.cfs_quota_us"));
+    bool quota_read = cpu_limit_read(directory, quota, sizeof(quota), &quota_length);
+    memcpy(directory + base, "/cpu.cfs_period_us", sizeof("/cpu.cfs_period_us"));
+    if (!quota_read || !cpu_limit_read(directory, period, sizeof(period), &period_length) ||
+        !cgroup_v1_cpus(quota, quota_length, period, period_length, &cpus)) return 0;
+    return cpus;
+}
+#endif
+
+XrOsCpuLimit xr_os_cpu_limit(void) {
+    unsigned int online = xr_os_cpu_count();
+    XrOsCpuLimit result = {.available = online, .limit = online};
+#if defined(XR_OS_LINUX)
+    unsigned int affinity = linux_affinity_cpus();
+    if (affinity && affinity < result.available) result.available = affinity;
+    result.limit = result.available;
+    unsigned int quota = linux_cgroup_cpus();
+    if (quota && quota < result.limit) result.limit = quota;
+#endif
+    XR_DCHECK(result.limit >= 1 && result.limit <= result.available, "a CPU limit lies within the available CPUs");
+    return result;
 }
 
 int xr_thread_pin_to_cpu(unsigned int cpu_index) {
