@@ -569,41 +569,67 @@ static void ordinary_worker_resume(void *unused) {
 
 typedef struct IdleMonitorProbe {
     XrtSleepWait sleep;
-    uint64_t started;
+    int64_t ms;
+    _Atomic(bool) sleeping;
 } IdleMonitorProbe;
+
+typedef struct IdleMonitorObserver {
+    const XrtScheduler *scheduler;
+    IdleMonitorProbe *probe;
+    uint64_t window;
+} IdleMonitorObserver;
 
 static XrtTaskStep idle_monitor_resume(void *context, XrtTaskResult result) {
     IdleMonitorProbe *probe = context;
     CHECK(result.kind == XRT_TASK_VALUE);
     xrt_native_sleep_finish(&probe->sleep,1);
-    uint64_t rounds = xrt_sched_monitor_rounds(xrt_execution_tasks()) - probe->started;
-    return (XrtTaskStep){.result.value=(int64_t)rounds};
+    return (XrtTaskStep){.result.value=1};
 }
 
 static XrtTaskStep idle_monitor_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args; (void)count;
     IdleMonitorProbe *probe = context;
-    probe->started = xrt_sched_monitor_rounds(xrt_execution_tasks());
-    xrt_native_sleep_begin(150,&probe->sleep,1);
+    xrt_native_sleep_begin(probe->ms,&probe->sleep,1);
+    atomic_store_explicit(&probe->sleeping, true, memory_order_release);
     return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=idle_monitor_resume,
         .frame=probe,.drop_frame=keep_main_probe};
 }
 
+/* Counts monitor rounds in a window well inside the sleep: from 40 ms after
+ * it starts, once the threads have settled, to 240 ms, long before the
+ * timer wakes a runner. */
+static void *idle_monitor_observe(void *context) {
+    IdleMonitorObserver *observer = context;
+    while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire)) xr_thread_yield();
+    xr_thread_sleep_ms(40);
+    uint64_t first = xrt_sched_monitor_rounds(observer->scheduler);
+    xr_thread_sleep_ms(200);
+    observer->window = xrt_sched_monitor_rounds(observer->scheduler) - first;
+    return NULL;
+}
+
 /* While the root waits and its only task sleeps, no running thread holds a
  * processor. The monitor parks instead of looking every 10 ms, and the
- * runner the timer wakes wakes it: a 150 ms sleep costs it a few rounds,
- * not fifteen. */
+ * runner the timer wakes wakes it. A parked monitor takes no round in the
+ * quiet window; one that kept looking would take about twenty. The window
+ * leaves out the settling after the sleep starts and the wake at its end,
+ * where a loaded host can stretch the monitor's quick backoff rounds. */
 static void idle_monitor_parks(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    IdleMonitorProbe probe = {0};
+    IdleMonitorProbe probe = {.ms=400};
+    atomic_init(&probe.sleeping, false);
+    IdleMonitorObserver observer = {.scheduler=s, .probe=&probe};
+    xr_thread_t thread;
+    CHECK(xr_thread_create(&thread, idle_monitor_observe, &observer));
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
-    int64_t rounds = xrt_native_task_await(id,1).value;
+    CHECK(xrt_native_task_await(id,1).value == 1);
+    CHECK(xr_thread_join(thread, NULL) == 0);
     CHECK(xrt_sched_monitor_rounds(s) > 0);
-    CHECK(rounds >= 0 && rounds <= 5);
+    CHECK(observer.window <= 2u);
     xrt_native_task_release(id,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
@@ -644,10 +670,11 @@ static void single_runner_threads(void *unused) {
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     short_steps_run(s);
-    IdleMonitorProbe probe = {0};
+    IdleMonitorProbe probe = {.ms=150};
+    atomic_init(&probe.sleeping, false);
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(id,1).value == 0);
+    CHECK(xrt_native_task_await(id,1).value == 1);
     xrt_native_task_release(id,1);
     CHECK(!xrt_sched_threads(s) && !xrt_sched_monitor_rounds(s));
 }
