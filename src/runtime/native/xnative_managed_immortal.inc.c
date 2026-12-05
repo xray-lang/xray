@@ -190,16 +190,29 @@ static XrtManagedStatus thaw_slot(XrtManagedPublication *seen, ThawCopies *copie
     ++copies->count;
     return publication_insert(seen, copy);
 }
+typedef struct ThawPayloadOwners {
+    XrtManagedPublication *seen;
+    ThawCopies *copies;
+} ThawPayloadOwners;
+static XrtManagedStatus thaw_payload_slot(void *context, XrtManagedHeader **slot) {
+    ThawPayloadOwners *thaw = context;
+    return thaw_slot(thaw->seen, thaw->copies, slot);
+}
 /* Shared objects are rewritten in place: every other thread of the execution
  * has finished, and each replaced child is an equal copy. */
 static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *copies, XrtManagedHeader *value) {
-    const XrtRuntimeTypeSpec *spec = &value->ops->plan->spec;
+    const XrtRuntimeTypePlan *plan = value->ops->plan;
+    const XrtRuntimeTypeSpec *spec = &plan->spec;
     size_t bytes, children;
     if (!allocation_extent(value->ops->plan, value, &bytes) || !allocation_owned_children(value, bytes, &children))
         return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = XRT_MANAGED_OK;
     for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child)
         status = thaw_slot(seen, copies, (XrtManagedHeader **)child_field(value, child));
+    if (status == XRT_MANAGED_OK && plan->payload_owners) {
+        ThawPayloadOwners thaw = {seen, copies};
+        status = plan->payload_owners(value, spec->code.context, thaw_payload_slot, &thaw);
+    }
     /* Values a destructor owns are known only to the type itself. */
     if (status == XRT_MANAGED_OK && spec->thaw_payload) status = spec->thaw_payload(value, spec->code.context);
     return status;

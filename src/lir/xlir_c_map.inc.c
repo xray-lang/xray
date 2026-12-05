@@ -180,6 +180,11 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     }
     if (xr_lir_map_reads_key(role) &&
         xr_lir_json_map_element(c->request->module,c_value_type(c,v->operands[0]))) {
+        const XrLirValueHome *result = &c->homes->values[v->result];
+        if (result->value_home) {
+            c_values_ensure(c, source);
+            c_value_drop_home(c, result->type, "xrl_payload", result->offset);
+        }
         if (role == XR_LIR_MAP_OP_INDEX) c_text(c,"    if (!");
         else {
             c_text(c,"    "); c_value(c,v->result);

@@ -23,6 +23,7 @@ struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
+    XrtManagedPayloadOwners payload_owners;
     size_t owned_tail_length_offset;
     bool synchronized;
     /* Objects of a value plan change only through a unique owner, so one that
@@ -431,7 +432,8 @@ static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t off
     return true;
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
-    size_t owned_tail_length_offset, bool synchronized, bool value, XrtRuntimeTypePlan **output) {
+    size_t owned_tail_length_offset, bool synchronized, bool value,
+    XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
     if (!owner || !output || *output || !type_spec_valid(spec)) return XRT_MANAGED_ARGUMENT;
     if (!prefix_count_offset_valid(spec, owned_tail_length_offset)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
@@ -443,6 +445,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     XrtRuntimeTypePlan *plan = memory;
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
+    plan->payload_owners = payload_owners;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
     plan->value = value;
@@ -457,23 +460,28 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 }
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     if (length_offset == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, false, false, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, false, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     /* Bulk release frees the storage directly: no destructor may own more. */
     if (!spec || spec->drop_payload) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, false, true, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, true, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
+    if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     if (!spec || spec->child_count || spec->tail_child_count) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, NULL, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);

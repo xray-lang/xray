@@ -39,17 +39,19 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(uint64_t);
     const size_t payload = alignment;
-    if (!xrt_value_image_json_scalar(row) || !xrt_value_image_type_owner_free(row) ||
-        row->variant_count != XR_XIR_JSON_F64_ARM + 1u || row->sum_tag || row->sum_tag_size != 1 ||
+    const bool string_arm = row->variant_count == XR_XIR_JSON_STRING_ARM + 1u;
+    const uint32_t last_arm = string_arm ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    if (!xrt_value_image_json_scalar(row) || row->owned_count || row->dynamic_owners != string_arm ||
+        row->variant_count != last_arm + 1u || row->sum_tag || row->sum_tag_size != 1 ||
         row->sum_payload != payload || row->alignment != alignment ||
         row->size != xrt_value_sum_size(payload + sizeof(uint64_t), alignment) ||
-        row->field_count != XR_XIR_JSON_F64_ARM || !image->variants || !image->slots ||
+        row->field_count != last_arm || !image->variants || !image->slots ||
         row->first_variant > image->variant_count || row->variant_count > image->variant_count - row->first_variant ||
         row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field)
         return false;
     const XrtValueImageVariant *variants = image->variants + row->first_variant;
     if (variants[XR_XIR_JSON_NULL_ARM].first_field || variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
-    for (uint32_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+    for (uint32_t arm = XR_XIR_JSON_BOOL_ARM; arm <= last_arm; ++arm) {
         uint32_t field = arm - XR_XIR_JSON_BOOL_ARM;
         const XrtValueImageSlot *slot = &image->slots[row->first_field + field];
         if (variants[arm].first_field != field || variants[arm].field_count != 1 ||
@@ -57,7 +59,12 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
             slot->flags || slot->name_offset || slot->name_length) return false;
         const XrtValueImageType *child = &image->types[slot->type - 1];
         const bool boolean = arm == XR_XIR_JSON_BOOL_ARM;
-        if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm) ||
+        if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm)) return false;
+        if (arm == XR_XIR_JSON_STRING_ARM) {
+            if (child->size != sizeof(XrtManagedHeader *) || child->alignment != _Alignof(XrtManagedHeader *) ||
+                child->dynamic_owners || child->owned_count != 1 || !image->owned_offsets ||
+                child->first_owned >= image->owned_count || image->owned_offsets[child->first_owned]) return false;
+        } else if (
             !xrt_value_image_type_owner_free(child) ||
             child->size != (boolean ? sizeof(uint8_t) : sizeof(uint64_t)) ||
             child->alignment != (boolean ? _Alignof(uint8_t) : alignment)) return false;

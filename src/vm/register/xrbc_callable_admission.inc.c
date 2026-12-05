@@ -195,7 +195,10 @@ static bool rbc_callable_home_parameter(const XrRbcModule *module, const XrRbcVa
     /* Inline rows can have zero or several owners. Array homes have one. */
     return home->type == type && home->parameter == parameter + 1 &&
         (!rbc_callable_home_type(image, type) || home->owner_count == 1) &&
-        !row->dynamic_owners && row->owned_count == home->owner_count && home->size == row->size &&
+        (!row->dynamic_owners || (!home->value_home && !home->temporary_value_home &&
+            !home->borrow_source && !home->byte_count && home->offset == SIZE_MAX &&
+            home->first_owner == SIZE_MAX)) &&
+        row->owned_count == home->owner_count && home->size == row->size &&
         code->locations[id].kind == XR_RBC_VALUE_NOWHERE;
 }
 static bool rbc_callable_metadata_valid(const XrRbcModule *m) {

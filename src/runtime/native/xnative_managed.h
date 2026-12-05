@@ -106,6 +106,12 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner 
  * through a unique owner. length_offset is SIZE_MAX or an owned-prefix count. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, size_t length_offset, XrtRuntimeTypePlan **);
+/* These children are owned by drop_payload. The same slots must be visible
+ * to graph publication and thaw, in the order selected by the value plan. */
+typedef XrtManagedStatus (*XrtManagedOwnerVisitor)(void *, XrtManagedHeader **);
+typedef XrtManagedStatus (*XrtManagedPayloadOwners)(XrtManagedHeader *, void *, XrtManagedOwnerVisitor, void *);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
 
 /* Collect a publication without touching any counts. The caller keeps the
  * roots and their local owned fields stable through commit or discard. Both

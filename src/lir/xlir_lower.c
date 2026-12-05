@@ -2122,7 +2122,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
     if (op->op == XR_XIR_JSON_VALUE_INJECT &&
-        xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f, op->args[0])) > XR_XIR_JSON_F64_ARM)
+        xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f, op->args[0])) > XR_XIR_JSON_STRING_ARM)
         return lower_unsupported(c, "JSON.Value injection outside the scalar carrier");
     if (op->op==XR_XIR_PHI && op->type==XR_XIR_ERROR) {
         if (lower_optional_error_join(c,c->block)) return true;

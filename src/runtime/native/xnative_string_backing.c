@@ -226,7 +226,7 @@ static int json_scalar_format_read(const void *context, XrValueFormatNode node, 
     const XrtValueImageType *type = &image->types[node.type - 1];
     const uint8_t *bytes = node.value;
     const uint8_t tag = bytes[type->sum_tag];
-    if (tag > XR_XIR_JSON_F64_ARM) return 0;
+    if (tag >= type->variant_count) return 0;
 
     XrValueFormatNode payload = {NULL, node.type};
     if (tag != XR_XIR_JSON_NULL_ARM) {

@@ -233,14 +233,20 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
     return owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
+static bool signature_payload_valid(const XrtValuePlan *plan) {
+    if (!plan || plan->class_payload_only) return false;
+    while (plan->view.dynamic_owners && plan->view.kind == XRT_VALUE_NULLABLE)
+        plan = plan->view.nullable.element;
+    return !plan->view.dynamic_owners || plan->view.json_scalar;
+}
 static bool signature_valid(const XrtValueSignatureSpec *signature) {
-    if (!signature->result || signature->result->class_payload_only || signature->result->view.dynamic_owners ||
+    if (!signature_payload_valid(signature->result) ||
         signature->throws ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
-        if (!parameter.type || parameter.type->class_payload_only || parameter.type->view.dynamic_owners ||
+        if (!signature_payload_valid(parameter.type) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             ((parameter.mode == XR_PARAM_REF) != (parameter.type->view.kind == XRT_VALUE_CELL))) return false;
@@ -393,10 +399,12 @@ static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
 }
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
-    if (sum->variant_count != XR_XIR_JSON_F64_ARM + 1u || sum->tag_size != 1 ||
-        spec->field_count != XR_XIR_JSON_F64_ARM || !xrt_value_spec_owner_free(spec) ||
+    const bool string_arm = sum->variant_count == XR_XIR_JSON_STRING_ARM + 1u;
+    const size_t last_arm = string_arm ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    if (sum->variant_count != last_arm + 1u || sum->tag_size != 1 ||
+        spec->field_count != last_arm || spec->owned_count || spec->dynamic_owners != string_arm ||
         sum->variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
-    for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+    for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= last_arm; ++arm) {
         size_t field = arm - XR_XIR_JSON_BOOL_ARM;
         if (sum->variants[arm].field_begin != field || sum->variants[arm].field_count != 1 ||
             spec->fields[field].type->view.kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm))
@@ -1081,6 +1089,23 @@ XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, voi
     if (!owner_tags_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
     owner_walk(plan, payload, visit, context);
     return XRT_MANAGED_OK;
+}
+typedef struct ManagedOwnerTraverse {
+    XrtManagedOwnerVisitor visit;
+    void *context;
+    XrtManagedStatus status;
+} ManagedOwnerTraverse;
+static bool managed_owner_traverse(void *context, XrtManagedHeader **owner) {
+    ManagedOwnerTraverse *walk = context;
+    walk->status = walk->visit(walk->context, owner);
+    return walk->status == XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *plan, void *payload,
+    XrtManagedOwnerVisitor visit, void *context) {
+    if (!visit) return XRT_MANAGED_ARGUMENT;
+    ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
+    XrtManagedStatus status = xrt_value_owners_visit(plan, payload, managed_owner_traverse, &walk);
+    return status == XRT_MANAGED_OK ? walk.status : status;
 }
 static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
     return xrt_managed_publication_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;

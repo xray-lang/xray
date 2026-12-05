@@ -140,6 +140,40 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame,
 static bool array_element_retain(void *element) { return xrt_value_plan_retain(element); }
 static void array_element_drop(void *element) { xrt_value_plan_drop(element); }
 
+static size_t array_inline_head_size(size_t alignment) {
+    return (sizeof(XrtArrayBacking) + alignment - 1) & ~(alignment - 1);
+}
+
+static unsigned char *array_inline_dynamic_rows(XrtManagedHeader *owner, const XrtValuePlan *plan, size_t *stride) {
+    XrtValuePlanSpec element;
+    XR_CHECK(xrt_value_plan_view(plan, &element) == XRT_MANAGED_OK && element.dynamic_owners,
+        "dynamic Array Ops own an element plan");
+    *stride = element.size;
+    return (unsigned char *)owner + array_inline_head_size(element.alignment);
+}
+
+static void array_inline_dynamic_drop(XrtManagedHeader *owner, void *plan) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    size_t stride;
+    unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
+    /* Construction can abort after retaining rows but before publishing length. */
+    for (size_t i = 0; i < array->capacity; ++i)
+        xrt_value_drop(plan, row + i * stride);
+}
+
+static XrtManagedStatus array_inline_dynamic_owners(XrtManagedHeader *owner, void *plan,
+    XrtManagedOwnerVisitor visit, void *context) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    size_t stride;
+    unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
+    for (size_t i = 0; i < array->length; ++i) {
+        XrtManagedStatus status = xrt_value_owners_traverse(plan, row + i * stride, visit, context);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billing,
     const XrtValuePlan *element, XrtManagedOps **empty) {
     XrtValuePlanSpec shape;
@@ -148,13 +182,19 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
         return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {
-        .fixed_size = (sizeof(XrtArrayBacking) + alignment - 1) & ~(alignment - 1), .alignment = alignment,
+        .fixed_size = array_inline_head_size(alignment), .alignment = alignment,
         .capacity_offset = offsetof(XrtArrayBacking, capacity), .stride = shape.size,
         .code = {(void *)element, array_element_retain, array_element_drop},
         .tail_child_offsets = shape.owned_offsets, .tail_child_count = shape.owned_count
     };
     XrtRuntimeTypePlan *plan = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new_value(billing, &spec, SIZE_MAX, &plan);
+    XrtManagedStatus status;
+    if (shape.dynamic_owners) {
+        spec.drop_payload = array_inline_dynamic_drop;
+        status = xrt_runtime_type_plan_new_dynamic(billing, &spec, array_inline_dynamic_owners, &plan);
+    } else {
+        status = xrt_runtime_type_plan_new_value(billing, &spec, SIZE_MAX, &plan);
+    }
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
     xrt_runtime_type_plan_drop(plan);
     return status;

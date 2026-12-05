@@ -340,7 +340,7 @@ def main() -> None:
         assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
         json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection", "nullable_layers",
+                     "public_inspection", "partial_global", "partial_string", "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result"):
@@ -398,8 +398,6 @@ def main() -> None:
             (exported, b"comptime result must belong to an admitted closed value family"),
             (json_fixtures / "bad_mode_ref.xr", b"JSON.value requires one READ value and at most one type argument"),
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
-            (json_fixtures / "partial_string.xr",
-             b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
             (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),

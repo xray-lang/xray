@@ -500,7 +500,9 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     c_value(c,v->operands[0]); c_text(c,".environment");
     if (owned) {
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_format(c,", (XrlLandingValue_%" PRIu32 "){xrl_frame, %zu, %zu,\n",home->type,home->first_owner,home->temporary_first_owner);
+        c_format(c,", (XrlLandingValue_%" PRIu32 "){xrl_frame, ",home->type);
+        if (home->value_home) c_text(c, "SIZE_MAX, SIZE_MAX,\n");
+        else c_format(c, "%zu, %zu,\n", home->first_owner, home->temporary_first_owner);
         c_format(c,"        (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
             home->offset,home->temporary_offset);
     }

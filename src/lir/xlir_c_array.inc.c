@@ -183,14 +183,19 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     if (shape->operation != XR_LIR_ARRAY_OP_GET) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"inline Array operation has no target receiver"); return;
     }
-    const bool owns_row = c->homes->values[v->result].owner_count != 0;
-    if (owns_row) c_values_ensure(c,source);
+    const XrLirValueHome *result = &c->homes->values[v->result];
+    if (result->owner_count || result->value_home) c_values_ensure(c,source);
     const XrLirValueHome *array = &c->homes->values[v->operands[0]];
     c_text(c,"    { const void *row = xrt_native_array_inline_at("); c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), ",array->type);
     c_value(c,v->operands[1]);
     c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
-    if (owns_row) {
+    if (result->value_home) {
+        c_value_drop_home(c, result->type, "xrl_payload", result->offset);
+        c_value_copy_open(c, result->type);
+        c_format(c, "row, (unsigned char *)xrl_payload + %zu", result->offset);
+        c_value_copy_close(c, source);
+    } else if (result->owner_count) {
         c_values_replace_begin(c,v->result,source); c_text(c,"row"); c_values_replace_end(c,source);
     } else {
         c_text(c,"    memcpy(&"); c_value(c,v->result); c_text(c,", row, sizeof(");

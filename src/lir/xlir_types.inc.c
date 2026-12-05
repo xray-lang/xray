@@ -357,16 +357,17 @@ static const XrLirRecordIdentity lir_json_scalar_identity = {
     .module = "builtin:json", .module_length = sizeof("builtin:json") - 1,
     .name = "JSON.Value", .name_length = sizeof("JSON.Value") - 1, .flags = LIR_SUM_JSON_SCALAR};
 static const XrLirRecordField lir_json_scalar_fields[] = {
-    {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64},
+    {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64}, {.type = XR_LIR_STRING},
 };
 static const XrLirSumVariant lir_json_scalar_variants[] = {
     [XR_XIR_JSON_NULL_ARM] = {.name = "Null", .name_length = sizeof("Null") - 1},
     [XR_XIR_JSON_BOOL_ARM] = {.name = "Bool", .name_length = sizeof("Bool") - 1, .field_count = 1},
     [XR_XIR_JSON_I64_ARM] = {.name = "I64", .name_length = sizeof("I64") - 1, .field_begin = 1, .field_count = 1},
     [XR_XIR_JSON_F64_ARM] = {.name = "F64", .name_length = sizeof("F64") - 1, .field_begin = 2, .field_count = 1},
+    [XR_XIR_JSON_STRING_ARM] = {.name = "String", .name_length = sizeof("String") - 1, .field_begin = 3, .field_count = 1},
 };
-_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == 4,
-    "the JSON scalar carrier has four governed arms");
+_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == XR_XIR_JSON_STRING_ARM + 1,
+    "the JSON scalar carrier includes the governed String arm");
 
 static bool lir_json_scalar_key(const XrLirRecordIdentity *identity) {
     return identity && identity->module && identity->name &&
