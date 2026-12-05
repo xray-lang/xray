@@ -1594,6 +1594,10 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle id, XrtTaskRes
     }
     xrt_execution_rethrow_take(&failure);
 }
+_Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult result, uint32_t source) {
+    xrt_native_task_check_result(result, source);
+    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+}
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_t milliseconds, uint32_t source,
     void *fresh_frame, XrtTaskFrameDrop drop) {
     XrtScheduler *s = xrt_execution_tasks();

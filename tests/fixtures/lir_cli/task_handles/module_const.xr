@@ -1,0 +1,4 @@
+// A module const holds the owner of the task its initializer spawned.
+fn body() -> i64 { return 41 }
+const task = go body()
+print(await task + 1)

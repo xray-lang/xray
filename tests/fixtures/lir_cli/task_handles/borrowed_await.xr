@@ -1,0 +1,12 @@
+// A Task parameter borrows its caller's owner: each await reads the same
+// result, and the caller still owns the handle afterwards.
+fn waiting() -> i64 { return 7 }
+fn middle(task: Task<i64>) -> i64 {
+    const v = await task
+    return v + 1
+}
+fn outer(task: Task<i64>) -> i64 { return middle(task) + 100 }
+var task = go waiting()
+print(middle(task))
+print(outer(task))
+print(await task)

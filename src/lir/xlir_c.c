@@ -1261,6 +1261,11 @@ static void c_signature(LirC *c, bool definition) {
                         type, p, p, type, p);
                     continue;
                 }
+                if (xr_lir_task_handle(c->view.parameter_types[p])) {
+                    c_format(c, "    XrtTaskHandle p%" PRIu32 " = args ? args[%" PRIu32 "].as.task : NULL; (void)p%" PRIu32 ";\n",
+                        p, p, p);
+                    continue;
+                }
                 bool owner = xr_lir_channel_endpoint(c->view.parameter_types[p]) || c->view.parameter_types[p] == XR_LIR_STRING ||
                     xr_lir_task_key_argument(c->request->module,c->view.parameter_types[p]);
                 if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
@@ -1937,7 +1942,8 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
             c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type))
+            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
+                !xr_lir_internal_task_borrowed(&body->values[id - 1]))
                 c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
         c_text(c, "        frame = next;\n");
         c_task_save(c, site);
@@ -2050,7 +2056,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type))
+            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
+                !xr_lir_internal_task_borrowed(&body->values[id - 1]))
                 c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
         c_text(c, "        frame = next;\n");
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");

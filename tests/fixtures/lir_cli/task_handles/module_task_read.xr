@@ -1,0 +1,5 @@
+// A module task read outside the initializer would need shared module storage.
+fn body() -> i64 { return 41 }
+const task = go body()
+fn read() -> i64 { return await task }
+print(read())

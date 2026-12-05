@@ -199,15 +199,16 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64
+    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
-    union { int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; } as;
+    union { int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; XrtTaskHandle task; } as;
 } XrtTaskArgument;
 /* The worker borrows an ordered snapshot of count tagged arguments for its
- * first turn. Every managed argument occurrence retains one reference, including
- * repeated handles. A parked worker saves any still-live values itself. */
+ * first turn. Every managed argument occurrence retains one reference, and
+ * every Task handle one owner, including repeated handles. A parked worker
+ * saves any still-live values itself. */
 XRAY_API void xrt_native_task_drop_managed_argument(void *);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_endpoint(XrtTaskScope *, XrtNativeTaskOwnedStart,
     struct XrtManagedHeader *, uint32_t source_id);
@@ -258,6 +259,8 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle, XrtTaskResult *output, ui
  * Task. A cancelled waiter has its own outcome even if the child is pending. */
 XRAY_API bool xrt_native_task_await_probe(XrtTaskHandle, XrtTaskResult *output, uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
+/* Raise an awaited failure through a borrowed handle, which stays with its owner. */
+_Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */
 XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);

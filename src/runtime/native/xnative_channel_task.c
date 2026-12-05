@@ -55,6 +55,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
 }
 
 typedef struct ChannelTaskArguments {
+    XrtScheduler *scheduler;
     XrtBillingOwner *billing;
     size_t bytes;
     _Alignas(XrtTaskArgument) uint32_t initialized;
@@ -103,8 +104,12 @@ static void drop_task_arguments(void *context) {
         AtomicTaskArguments *atomic = (AtomicTaskArguments *)(values + owner->initialized);
         xrt_execution_failure_drop(&atomic->failure);
     }
-    for (uint32_t i = 0; i < owner->initialized; ++i)
-        if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.managed);
+    for (uint32_t i = 0; i < owner->initialized; ++i) {
+        if (values[i].kind == XRT_TASK_ARGUMENT_TASK) {
+            XrtManagedStatus status = xrt_sched_unwind_release(owner->scheduler, values[i].as.task);
+            XR_CHECK(status == XRT_MANAGED_OK, "a Task argument releases the owner it retained");
+        } else if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.managed);
+    }
     xrt_managed_metadata_free(owner->billing,owner,owner->bytes);
 }
 
@@ -144,11 +149,17 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing,bytes,&memory);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     ChannelTaskArguments *owner = memory;
-    *owner = (ChannelTaskArguments){.billing=s->billing,.bytes=bytes};
+    *owner = (ChannelTaskArguments){.scheduler=s,.billing=s->billing,.bytes=bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
-        if (value.kind != XRT_TASK_ARGUMENT_I64) {
+        if (value.kind == XRT_TASK_ARGUMENT_TASK) {
+            status = xrt_sched_retain(s, value.as.task);
+            if (status != XRT_MANAGED_OK) {
+                drop_task_arguments(values);
+                xrt_native_managed_failure(status,source);
+            }
+        } else if (value.kind != XRT_TASK_ARGUMENT_I64) {
             if (!task_managed_argument_matches(value)) status = XRT_MANAGED_ARGUMENT;
             else if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
@@ -175,7 +186,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     if (s->requested_workers > 1) {
         XrtManagedPublication publication = {.billing=s->billing};
         for (uint32_t i = 0; i < count; ++i)
-            if (values[i].kind != XRT_TASK_ARGUMENT_I64)
+            if (values[i].kind != XRT_TASK_ARGUMENT_I64 && values[i].kind != XRT_TASK_ARGUMENT_TASK)
                 (void)xrt_managed_publication_add(&publication, values[i].as.managed);
         status = xrt_managed_publication_commit(&publication);
         if (status != XRT_MANAGED_OK) {

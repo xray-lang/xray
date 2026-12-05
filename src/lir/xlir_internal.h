@@ -218,6 +218,11 @@ static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirInstructionView *definition = &block->instructions[value->instruction].view;
     return definition->result == id ? definition : NULL;
 }
+/* A task parameter borrows its caller's owner, or the spawn arguments that
+ * retain the handle for a worker, for the whole activation. */
+static inline bool xr_lir_internal_task_borrowed(const XrLirValueData *value) {
+    return value->parameter && !value->block && xr_lir_task_handle(value->type);
+}
 /* The business error a task handle's worker may return, or zero. A handle is
  * defined in the function that observes it, and only a go names a worker. */
 static inline XrLirType xr_lir_internal_task_error(const XrLirModule *m,

@@ -1085,7 +1085,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
         if (xr_lir_task_key_argument(c->input,type) || xr_lir_failure_snapshot(type) || xr_lir_channel_endpoint(type) ||
-            type == XR_LIR_ARRAY || type == XR_LIR_STRING || type == XR_LIR_ATOMIC_I64) return true;
+            xr_lir_task_handle(type) || type == XR_LIR_ARRAY || type == XR_LIR_STRING || type == XR_LIR_ATOMIC_I64) return true;
     }
     return false;
 }
@@ -1638,7 +1638,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_TASK_AWAIT_DISCARD_GUARD:
         return rbc_lir_emit(c, XR_RBC_TASK_AWAIT_DISCARD_GUARD, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_TASK_AWAIT_RAISE:
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT_RAISE, c->slots[i->operands[0]], 0, 0, 0);
+        return rbc_lir_emit(c, i->bits == XR_LIR_AWAIT_BORROWED ? XR_RBC_TASK_AWAIT_RAISE_BORROWED : XR_RBC_TASK_AWAIT_RAISE,
+            c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_WAIT_RESULT:
         return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
             rbc_lir_edge(c, i->edges[0], 1);
@@ -2667,6 +2668,16 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
             xr_free(c.aggregate_parameters);xr_free(c.aggregate_arguments);
             xr_free(pool.mapping);
             return c.status;
+        }
+        /* A spawn that hands over only Task owners and scalars needs typed
+         * code even when no value of the module needs a physical home. */
+        if (c.value_code && !p->value_codes) {
+            p->value_codes = xr_calloc(p->module.function_count,sizeof(*p->value_codes));
+            if (!p->value_codes) {
+                rbc_lir_value_code_free(c.value_code);
+                xr_free(pool.mapping);
+                return rbc_lir_error(d,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own typed function directory",(XrLirSource){0});
+            }
         }
         if (c.value_code) p->value_codes[f] = c.value_code;
         if (!f) {

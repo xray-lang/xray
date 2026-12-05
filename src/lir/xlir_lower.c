@@ -1138,7 +1138,7 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
-        if (xr_lir_task_handle(physical.payload) && slot->module == d->root_module && slot->mutable) {
+        if (xr_lir_task_handle(physical.payload) && slot->module == d->root_module) {
             if (!c->initializer_tasks)
                 c->initializer_tasks = lower_alloc(c, d->slot_count, sizeof(*c->initializer_tasks));
             if (!c->initializer_tasks) return false;
@@ -1199,9 +1199,10 @@ static bool lower_state_layout(Lower *c) {
     return true;
 }
 
-/* A script-local Task cell can use its producing SSA owner only if the Closed
- * program cannot observe the cell's identity or a later write. Check every
- * physical slot reference, including references from unselected functions. */
+/* A script-local Task slot, or the Cell of a mutable one, can use its
+ * producing SSA owner only if the Closed program cannot observe the storage's
+ * identity or a later write. Check every physical slot reference, including
+ * references from unselected functions. */
 static bool lower_initializer_task_uses(Lower *c) {
     if (!c->initializer_tasks) return true;
     const XrXirDeclarations *d = c->source->declarations;
@@ -1286,8 +1287,19 @@ static bool lower_state_constructors(Lower *c) {
                     good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }
-                if (!d->slots[slot].mutable) continue;
                 uint32_t value = group ? function->operands[op->args[0] + n] : op->args[0];
+                if (!d->slots[slot].mutable) {
+                    /* An immutable task slot publishes its go's owner directly. */
+                    if (!c->initializer_tasks || !c->initializer_tasks[slot]) continue;
+                    if (group || value < function->parameter_count || value - function->parameter_count >= i ||
+                        !xr_xir_op_is_spawn(function->instructions[value - function->parameter_count].op) ||
+                        xr_xir_op_is_scoped_spawn(function->instructions[value - function->parameter_count].op)) {
+                        good = lower_unsupported(c, "module task without direct go owner");
+                        break;
+                    }
+                    c->initializer_tasks[slot] = function->parameter_count + i + 1;
+                    continue;
+                }
                 if (value < function->parameter_count ||
                     value - function->parameter_count >= function->instruction_count) {
                     good = lower_unsupported(c, "module Cell constructor identity");
@@ -2072,7 +2084,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
             bool atomic = formal == XR_LIR_ATOMIC_I64 && c->worker_modes[target] == 1 + XR_LIR_GO_SYNC;
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING || atomic ||
+            /* A Task argument gives the worker an owner of its own. Only the
+             * go that produced a handle names its worker's business error. */
+            bool task = xr_lir_task_handle(formal) && lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER;
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING || atomic || task ||
                 (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
@@ -2421,9 +2436,11 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     XR_DCHECK(c->active[function], "only executable functions enter admission");
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
+    /* A parameter borrows a handle. Only the go that produced a handle names
+     * its worker's business error, so a typed handle stays with that go. */
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_task_handle(lower_type(c, f->parameters[p])))
-            return lower_unsupported(c, "task handle passed across a function boundary");
+        if (xr_lir_task_handle(lower_type(c, f->parameters[p])) && lower_task_error(c, f->parameters[p]) != XR_XIR_NEVER)
+            return lower_unsupported(c, "task handle whose worker may throw passed across a function boundary");
     if (!lower_timeout_error_types(c,f) || !lower_class_calls_plan(c,function) ||
         !lower_receive_type(c, f->result)) return false;
     if (lower_function_error(c,function)) {
@@ -4215,6 +4232,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         const XrXirSlot *slot = &c->source->declarations->slots[op->immediate];
         if (c->initializer_tasks && c->initializer_tasks[op->immediate]) {
             if (op->op == XR_XIR_SLOT_INIT) {
+                if (!slot->mutable) return lower_value(f, op->args[0], &f->values[result]);
                 const XrXirInstruction *cell = lower_place_definition(f->source, op->args[0]);
                 return cell && lower_value(f, cell->args[0], &f->values[result]);
             }

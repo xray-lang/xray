@@ -1137,6 +1137,8 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
     XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
+    for (uint32_t p = 0; awaiting && p < f->source->parameter_count; ++p)
+        if (f->values[p].id == probe->operands[0].id) raise.bits = XR_LIR_AWAIT_BORROWED;
     if (scope_sleep || scope_join) {
         raise.operands = scope_sleep ? &group : probe->operands;
         raise.operand_count = 1;

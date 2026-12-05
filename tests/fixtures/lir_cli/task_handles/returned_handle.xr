@@ -1,0 +1,5 @@
+// A borrowed handle cannot leave as a return value.
+fn value() -> i64 { return 3 }
+fn same(task: Task<i64, Never>) -> Task<i64, Never> { return task }
+var task = go value()
+print(await same(task))

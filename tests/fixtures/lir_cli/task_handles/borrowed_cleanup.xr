@@ -1,0 +1,11 @@
+// Awaiting a borrowed unit task with a cleanup pending: the handle stays
+// with its owner on both the normal and the raising path.
+fn work() { print("work") }
+fn join(task: Task<null>) {
+    defer { print("cleanup") }
+    await task
+}
+var task = go work()
+join(task)
+join(task)
+print("done")

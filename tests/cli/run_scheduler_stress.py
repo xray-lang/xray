@@ -52,6 +52,7 @@ DEFAULT_FIXTURES = (
     "task_await",
     "task_check_cancelled",
     "task_errors",
+    "task_handles",
     "task_scope",
     "time_sleep",
 )

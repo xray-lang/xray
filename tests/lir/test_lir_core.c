@@ -2595,9 +2595,66 @@ static void task_owner_branches(void) {
     }
 }
 
+/* A Task parameter borrows its caller's owner: the callee may await it and
+ * pass it on, but never retires it, and only a raise that leaves the handle
+ * with that owner may take it. */
+static void task_owner_borrowed(void) {
+    enum { AWAIT, PASS, RELEASE, RAISE_BORROWED, RAISE_UNMARKED, RAISE_LOCAL_MARKED };
+    for (unsigned variant = AWAIT; variant <= RAISE_LOCAL_MARKED; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction worker = test_function(m, "worker", NULL, 0, XR_LIR_I64);
+        XrLirBlock body = test_block(m, worker, NULL, 0);
+        OK(xr_lir_set_entry(m, worker, body));
+        test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
+        XrLirType handle = XR_LIR_TASK_I64;
+        XrLirFunction reader = test_function(m, "reader", &handle, 1, XR_LIR_I64);
+        XrLirBlock entry = test_block(m, reader, NULL, 0);
+        OK(xr_lir_set_entry(m, reader, entry));
+        XrLirValue task;
+        OK(xr_lir_function_parameter(m, reader, 0, &task));
+        if (variant == RAISE_LOCAL_MARKED) {
+            XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+            OK(xr_lir_emit_value(m, entry, &spawn, &task));
+        }
+        if (variant >= RAISE_BORROWED) {
+            XrLirInstruction raise = {.op=XR_LIR_TASK_AWAIT_RAISE, .type=XR_LIR_UNIT, .operands=&task,
+                .operand_count=1, .bits=variant == RAISE_UNMARKED ? 0u : (uint32_t)XR_LIR_AWAIT_BORROWED};
+            CHECK(xr_lir_set_terminator(m, entry, &raise) == (variant == RAISE_BORROWED ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        XrLirValue result;
+        if (variant == PASS) {
+            XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=reader, .operands=&task, .operand_count=1};
+            OK(xr_lir_emit_value(m, entry, &call, &result));
+            test_return(m, entry, result);
+        } else {
+            if (variant == RELEASE) {
+                XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
+                OK(xr_lir_emit_effect(m, entry, &release));
+            }
+            XrLirType received = XR_LIR_I64;
+            XrLirBlock next = test_block(m, reader, &received, 1);
+            XrLirInstruction await = {.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task, .operand_count=1,
+                .edges={{.target=next}}, .edge_count=1};
+            OK(xr_lir_set_terminator(m, entry, &await));
+            OK(xr_lir_block_parameter(m, next, 0, &result));
+            test_return(m, next, result);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant == RELEASE) {
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "borrowed task handle cannot be retired or stored"));
+        } else CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     task_owner_protocol();
     task_owner_branches();
+    task_owner_borrowed();
     range_catalog_receivers();
     callable_type_owners();
     callable_type_rejections();

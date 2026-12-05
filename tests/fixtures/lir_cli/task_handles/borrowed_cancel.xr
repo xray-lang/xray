@@ -1,0 +1,11 @@
+// A worker that awaits a cancelled handle it was handed sees the cancellation.
+import time
+fn waiting() -> i64 {
+    time.sleep(86400000)
+    return 7
+}
+fn middle(task: Task<i64>) -> i64 { return await task }
+var task = go waiting()
+var waiter = go middle(task)
+task.cancel()
+print(await waiter)

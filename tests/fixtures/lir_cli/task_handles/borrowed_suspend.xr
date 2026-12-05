@@ -1,0 +1,14 @@
+// The borrowing activation suspends before and after its await.
+import time
+fn slow() -> i64 {
+    time.sleep(20)
+    return 5
+}
+fn middle(task: Task<i64>) -> i64 {
+    time.sleep(5)
+    const v = await task
+    time.sleep(5)
+    return v * 2
+}
+var task = go slow()
+print(middle(task))

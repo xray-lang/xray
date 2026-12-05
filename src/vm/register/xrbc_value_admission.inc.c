@@ -248,7 +248,24 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
         rbc_value_inline(module,code,value,false);
 }
 
-/* Each formal receives its own retained header or its complete scalar bits. */
+/* A worker without typed values takes scalar words, at least one of them a
+ * Task handle that the spawn retains for the worker's run. */
+static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
+    const XrRbcFunction *function, const XrRbcFunction *worker, XrRbcValueAccess a, uint32_t logical, uint32_t hidden) {
+    if ((hidden && !module->state_spec) || !worker->register_kinds || logical != a.count || worker->spill_parameter_count ||
+        worker->capture_count || worker->state_capture || worker->cleanup_only ||
+        worker->aggregate_parameter_count || worker->aggregate_result_type || worker->result_kind != XR_RBC_BITS) return false;
+    const uint32_t *args = rbc_value_arguments(caller, a);
+    bool task = false;
+    for (uint32_t p = 0; p < a.count; ++p) {
+        XrRbcRegisterKind kind = worker->register_kinds[p];
+        if ((kind != XR_RBC_BITS && !xr_rbc_task_handle(kind)) || !rbc_value_scalar(caller, function, args[p], kind)) return false;
+        task |= kind != XR_RBC_BITS;
+    }
+    return task && rbc_value_scalar(caller, function, a.result, worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
+}
+
+/* Each formal receives its own retained header, Task owner or complete scalar bits. */
 static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
     const XrRbcFunction *function, XrRbcValueAccess a) {
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) ||
@@ -259,7 +276,8 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     if (worker->parameter_count > worker->register_count) return false;
     uint32_t logical = rbc_worker_arguments(worker);
     uint32_t hidden = worker->parameter_count - logical;
-    if ((hidden && !module->state_spec) || !callee || (callee->parameter_count && !callee->parameters) ||
+    if (!callee) return rbc_task_spawn_handles_valid(module, caller, function, worker, a, logical, hidden);
+    if ((hidden && !module->state_spec) || (callee->parameter_count && !callee->parameters) ||
         callee->parameter_count != (uint64_t)a.count + hidden ||
         worker->capture_count || worker->state_capture || worker->cleanup_only ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
@@ -277,6 +295,12 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         uint32_t param = callee->parameters[p];
         if (rbc_value_scalar(callee, worker, param, XR_RBC_BITS)) {
             if (!rbc_value_scalar(caller, function, args[p], XR_RBC_BITS)) return false;
+            continue;
+        }
+        XrRbcRegisterKind task = worker->register_kinds && p < worker->register_count ? worker->register_kinds[p] : XR_RBC_BITS;
+        if (xr_rbc_task_handle(task) && rbc_value_scalar(callee, worker, param, task)) {
+            if (!rbc_value_scalar(caller, function, args[p], task)) return false;
+            managed = true;
             continue;
         }
         const XrLirValueHome *home = rbc_value_home(callee, param);

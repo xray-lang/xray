@@ -1,0 +1,13 @@
+// A borrowed task's panic raised from an await with a cleanup pending runs
+// the cleanup first.
+fn boom() {
+    var a = [1]
+    print(a[5])
+}
+fn join(task: Task<null>) {
+    defer { print("cleanup") }
+    await task
+}
+var task = go boom()
+join(task)
+print("unreachable")

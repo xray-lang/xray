@@ -971,7 +971,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
-        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->bits)
+        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
@@ -1094,7 +1094,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
-        if (!xr_lir_task_handle(task) || v->type != result || v->bits || v->edge_count) goto invalid;
+        uint32_t borrowed = v->op == XR_LIR_TASK_AWAIT_RAISE && xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1]) ?
+            XR_LIR_AWAIT_BORROWED : 0;
+        if (!xr_lir_task_handle(task) || v->type != result || v->bits != borrowed || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
@@ -1167,8 +1169,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count) goto invalid;
             bool atomic = actual->type == XR_LIR_ATOMIC_I64 && !(v->bits & XR_LIR_GO_MAY_SUSPEND);
-            if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || atomic || xr_lir_task_key_argument(m,actual->type)) &&
-                xr_lir_task_mixed_parameters(m, arguments,worker->parameter_types))) continue;
+            if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || atomic || xr_lir_task_handle(actual->type) ||
+                xr_lir_task_key_argument(m,actual->type)) && xr_lir_task_mixed_parameters(m, arguments,worker->parameter_types))) continue;
             if (arguments != 1 || (v->bits & XR_LIR_GO_MAY_SUSPEND) || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }
@@ -1768,9 +1770,11 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             !lir_scope_body(m, f, function, g, value->block - 1)))
             return xr_lir_internal_error(d, "task group requires its registered lexical body and drain",
                 function, value->block, value->instruction + 1, NULL);
-        count += xr_lir_task_handle(value->type);
+        count += xr_lir_task_handle(value->type) && !xr_lir_internal_task_borrowed(value);
     }
-    if (!count && !groups) return XR_LIR_OK;
+    bool borrows = false;
+    for (uint32_t p = 0; p < f->parameter_count; ++p) borrows |= xr_lir_internal_task_borrowed(&f->values[p]);
+    if (!count && !groups && !borrows) return XR_LIR_OK;
     size_t bytes = count / 8 + (count % 8 != 0);
     /* Byte zero marks a block's incoming row as initialized. The last row
      * is scratch, so a backedge never compares against a mutated entry. */
@@ -1784,7 +1788,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
     }
     uint32_t ordinal = 0;
     for (uint32_t id = 0; id < f->value_count; ++id)
-        if (xr_lir_task_handle(f->values[id].type)) bits[id] = ordinal++;
+        if (xr_lir_task_handle(f->values[id].type) && !xr_lir_internal_task_borrowed(&f->values[id])) bits[id] = ordinal++;
     rows[(size_t)g->entry * stride] = 1;
     uint8_t *live = rows + (size_t)g->count * stride;
     XrLirStatus status = XR_LIR_OK;
@@ -1866,6 +1870,19 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     continue;
                 }
                 if (!xr_lir_task_handle(f->values[id].type)) continue;
+                if (xr_lir_internal_task_borrowed(&f->values[id])) {
+                    /* The caller's owner outlives this activation, which may
+                     * observe the handle, pass it on or copy it into an
+                     * Array that owns its elements, but never retires it. */
+                    if (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD &&
+                        !xr_lir_task_timeout(v->op) && v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
+                        v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO &&
+                        array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
+                        v->op != XR_LIR_CHECKED_TASK_AGGREGATE &&
+                        !(v->op == XR_LIR_TASK_AWAIT_RAISE && v->bits == XR_LIR_AWAIT_BORROWED))
+                        error = "borrowed task handle cannot be retired or stored";
+                    continue;
+                }
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
@@ -1880,6 +1897,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && !xr_lir_task_timeout(v->op) &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
                     array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
+                    v->op != XR_LIR_CALL && !(v->op == XR_LIR_GO || (v->op == XR_LIR_SCOPED_GO && a)) &&
                     v->op != XR_LIR_CHECKED_TASK_AGGREGATE))
                     error = "task read requires its live local owner";
                 if (release) live[bit / 8] &= (uint8_t)~mask;

@@ -152,6 +152,8 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
 /* GO publishes independent Checked suspension and affinity facts in bits. */
 enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2 };
 enum { XR_LIR_SCOPE_CHECKED = 1 };
+/* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
+enum { XR_LIR_AWAIT_BORROWED = 1 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,

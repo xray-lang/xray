@@ -1,0 +1,18 @@
+// Task handles passed to workers, alone and beside scalar and String
+// arguments, and passed on again by a worker that borrowed one.
+fn value() -> i64 { return 4 }
+fn combine(scale: i64, task: Task<i64>, label: string) -> i64 {
+    print(label)
+    return await task * scale
+}
+fn middle(task: Task<i64>) -> i64 { return await task * 2 }
+fn launch(task: Task<i64>) -> i64 {
+    var waiter = go middle(task)
+    return await waiter + 1
+}
+var task = go value()
+var mixed = go combine(10, task, "mixed")
+print(await mixed)
+print(launch(task))
+print(launch(task))
+print(await task)

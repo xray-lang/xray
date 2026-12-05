@@ -10,8 +10,11 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_CELL_OWNED, RBC_EMPTY, RBC_STATE_BORROWED, RBC_STATE_REFERENCE,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
-       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED };
+       RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED,
+       RBC_TASK_BORROWED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
+/* A task parameter, or a call argument, borrows an owner that outlives it. */
+static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || state == RBC_TASK_BORROWED; }
 /* A held view register borrows the backing of an owner that stays in its home.
  * Only hold and growth produce it, MOV copies it between bits registers, and
  * each held word requires its element width. Any other write ends it. */
@@ -130,6 +133,12 @@ static bool rbc_strings_value(RbcStringAdmission *s, XrRbcOperands v) {
             return true;
         }
 
+        if (rbc_task_state(state[v.b])) {
+            if (rbc_register_kind(s->function, v.a) != XR_RBC_CALL_WINDOW || !rbc_bits_destination(s, v.a)) return false;
+            state[v.a] = RBC_TASK_BORROWED;
+            s->origin[v.a] = v.b + 1;
+            return true;
+        }
         if (state[v.b] == RBC_STATE_BORROWED || state[v.b] == RBC_STATE_REFERENCE) {
             XrRbcRegisterKind kind = rbc_register_kind(s->function, v.a);
             if (state[v.a] == RBC_STRING_OWNED || state[v.a] == RBC_CELL_OWNED) return false;
@@ -359,20 +368,23 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.a] != RBC_BITS) return false;
             break;
         case XR_RBC_TASK_AWAIT:
-            if (s->state[v.b] != RBC_TASK_OWNED || (!v.c && !rbc_bits_destination(s,v.a))) return false;
+            if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
         case XR_RBC_TASK_TIMEOUT_UNIT:
-            if (s->state[v.b] != RBC_TASK_OWNED || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
+            if (!rbc_task_state(s->state[v.b]) || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
         case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
-            if (s->state[v.b] != RBC_TASK_OWNED || !rbc_bits_destination(s,v.a)) return false;
+            if (!rbc_task_state(s->state[v.b]) || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
         case XR_RBC_TASK_AWAIT_RAISE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
+            return rbc_string_exit(s);
+        case XR_RBC_TASK_AWAIT_RAISE_BORROWED:
+            if (s->state[v.a] != RBC_TASK_BORROWED) return false;
             return rbc_string_exit(s);
         case XR_RBC_SLEEP_GUARD:
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
@@ -385,7 +397,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return rbc_string_exit(s);
         case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: break;
         case XR_RBC_TASK_CANCEL:
-            if (s->state[v.a] != RBC_TASK_OWNED) return false;
+            if (!rbc_task_state(s->state[v.a])) return false;
             break;
         case XR_RBC_TASK_RELEASE: case XR_RBC_TASK_UNWIND_RELEASE:
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
@@ -581,7 +593,7 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         }
         if ((to->state[r] == RBC_STRING_BORROWED || rbc_cell_state(to->state[r]) ||
              rbc_function_state(to->state[r]) || to->state[r] == RBC_STATE_REFERENCE ||
-             (xr_rbc_task_kind(kind) && to->state[r]==RBC_TASK_OWNED)) &&
+             (xr_rbc_task_kind(kind) && rbc_task_state(to->state[r]))) &&
             to->origin[r] != from->origin[r]) return false;
     }
     for (uint32_t i=0; i<from->function->spill_count; ++i) {
@@ -815,6 +827,10 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
         }
         if (r < f->parameter_count && rbc_managed_kind(kind)) g->work.state[r] = RBC_STRING_BORROWED;
         if (r < f->parameter_count && kind == XR_RBC_STATE) g->work.state[r] = RBC_STATE_BORROWED;
+        if (r < f->parameter_count && xr_rbc_task_handle(kind)) {
+            g->work.state[r] = RBC_TASK_BORROWED;
+            g->work.origin[r] = r + 1;
+        }
 
         if (r < f->parameter_count && (kind == XR_RBC_STRING_CELL || rbc_array_cell_kind(kind))) {
             g->work.state[r] = RBC_CELL_BORROWED;

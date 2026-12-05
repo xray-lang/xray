@@ -1,0 +1,17 @@
+// An Array owns its elements, so a borrowed handle may be copied into one.
+fn value(n: i64) -> i64 { return n }
+fn total(task: Task<i64, Never>) -> i64 {
+    var all = [task]
+    all.push(task)
+    var sum: i64 = 0
+    for (v in Task.all(all)) { sum += v }
+    return sum
+}
+fn unused(task: Task<i64, Never>) -> i64 {
+    var all = [task]
+    return 1
+}
+var task = go value(4)
+print(total(task))
+print(unused(task))
+print(await task)

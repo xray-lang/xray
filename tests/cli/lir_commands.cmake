@@ -639,6 +639,16 @@ add_test(NAME test_lir_cli_task_errors
 set_tests_properties(test_lir_cli_task_errors PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Task handles as values: parameters that borrow the caller's owner, workers
+# handed a handle, Arrays that copy one, and module consts holding a task.
+add_test(NAME test_lir_cli_task_handles
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_handles --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-handles)
+set_tests_properties(test_lir_cli_task_handles PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

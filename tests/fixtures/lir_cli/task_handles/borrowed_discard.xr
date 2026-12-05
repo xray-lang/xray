@@ -1,0 +1,7 @@
+// Awaiting a borrowed unit task for its completion alone.
+fn work() { print("work") }
+fn join(task: Task<null>) { await task }
+var task = go work()
+join(task)
+join(task)
+print("done")
