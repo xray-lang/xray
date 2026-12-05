@@ -10,6 +10,7 @@
 #include "xnative_timer.h"
 #include "xnative_managed.h"
 #include "os/os_lock.h"
+#include "os/os_thread.h"
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
@@ -133,6 +134,13 @@ struct XrtScheduler {
     _Atomic(bool) temp_claimed;
     struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
+    /* When the run names no worker count, the count follows the CPU limit,
+     * which cpu_limit reads. The core then makes worker_capacity base
+     * processors, of which requested_workers circulate first, and the
+     * monitor reads the limit again once a second to move base processors
+     * into or out of circulation. Without cpu_limit the count is fixed. */
+    uint8_t worker_capacity;
+    XrOsCpuLimit (*cpu_limit)(void);
     /* With several processors, the fixed value plans every runner reads are
      * built by the first spawn, while the spawning activity is still the only
      * one running guest code, and never rebuilt. A program that spawns
@@ -214,6 +222,16 @@ typedef struct XrtSchedLongStats {
     unsigned overflow_live, overflow_peak;
 } XrtSchedLongStats;
 XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *);
+/* Base processors: those the core made, those the CPU limit lets
+ * circulate, and those circulating now, which reaches the quota once their
+ * holders have taken their next turn. */
+typedef struct XrtSchedProcStats {
+    unsigned capacity, quota, circulating;
+} XrtSchedProcStats;
+XR_FUNC XrtSchedProcStats xrt_sched_proc_stats(const XrtScheduler *);
+/* Moves base processors into or out of circulation for this CPU limit, as
+ * the monitor does once a second when the count follows the limit. */
+XR_FUNC void xrt_sched_follow_cpu_limit(XrtScheduler *, XrOsCpuLimit);
 /* How deep this thread holds the scheduler lock. */
 static inline uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
     if (!s) return 0;

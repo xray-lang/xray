@@ -802,24 +802,32 @@ static unsigned environment_unsigned(const char *name) {
 
 /* XRAY_WORKERS names the processor count. Without it, or with a value that
  * is not a positive decimal, the count follows the CPUs this process may use. */
-static uint8_t configured_workers(void) {
+/* The worker count the run names, used as given, or else the CPU limit's.
+ * A count that follows the limit has room for every available CPU, and the
+ * scheduler reads the limit again while the execution runs. */
+static void configure_workers(XrtScheduler *tasks) {
     char setting[32];
     const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
     char *end = NULL;
     long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
-    if (requested >= 1 && end && !*end)
-        return (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
+    if (requested >= 1 && end && !*end) {
+        tasks->requested_workers = (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
+        return;
+    }
     XrOsCpuLimit cpus = xr_os_cpu_limit();
-    return xrt_sched_default_workers(cpus.available, cpus.limit);
+    tasks->requested_workers = xrt_sched_default_workers(cpus.available, cpus.limit);
+    tasks->worker_capacity = xrt_sched_default_workers(cpus.available, cpus.available);
+    tasks->cpu_limit = xr_os_cpu_limit;
 }
 
 static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
-    XrtScheduler tasks = {.values=strings,.sources=map,.requested_workers=configured_workers(),
+    XrtScheduler tasks = {.values=strings,.sources=map,
         .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
         .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),
             .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},
         .exit_on_blocking_exhaustion=hooks.exit_on_blocking_exhaustion};
+    configure_workers(&tasks);
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
     hooks.result_guard = &result_guard;

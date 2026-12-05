@@ -39,6 +39,9 @@ enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u, SCHED_MONITOR_PARKED =
  * while work waits and no processor is free, the monitor puts one more
  * processor into circulation for it, at most one per base processor. */
 #define SCHED_LONG_NS UINT64_C(10000000)
+/* A core whose processor count follows the CPU limit has the monitor read
+ * the limit again this often. */
+#define SCHED_QUOTA_NS UINT64_C(1000000000)
 /* A task still running this long after its cancellation was requested is
  * reported once, with where it started. */
 #define SCHED_CANCEL_REPORT_NS UINT64_C(100000000)
@@ -194,16 +197,25 @@ struct XrtSchedCore {
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
     /* proc_count base processors, then as many overflow ones while there
-     * are two or more. An overflow processor circulates only while a long
-     * computation holds a base one; proc_live counts those circulating. */
+     * are two or more. proc_quota base processors circulate, all of them
+     * unless the count follows a CPU limit that allows fewer. An overflow
+     * processor circulates only while a long computation holds a base one;
+     * proc_live counts every processor circulating. */
     XrtProc *procs;
-    unsigned proc_count, proc_total;
+    unsigned proc_count, proc_total, proc_quota;
     _Atomic(unsigned) proc_live;
     /* Overflow processors out of circulation, under the lock, and how many
      * circulating ones their holders should retire at their next turn. */
     XrtProc *overflow_spare;
     unsigned overflow_live, overflow_peak;
     _Atomic(unsigned) overflow_excess;
+    /* Likewise for the CPU limit: base processors it keeps out of
+     * circulation, under the lock, and how many circulating ones their
+     * holders should withhold at their next turn. The monitor last read the
+     * limit at quota_read_ns. */
+    _Atomic(unsigned) quota_excess;
+    XrtProc *quota_spare;
+    uint64_t quota_read_ns;
     /* Steps the monitor found running past SCHED_LONG_NS, counted once each. */
     uint64_t long_steps;
     /* Under the lock: running tasks whose cancellation was requested, copied

@@ -122,7 +122,7 @@ static XrtTask *sched_take_shared(XrtScheduler *s, XrtRunQueue *q) {
     /* A batch in the ring is there for thieves. With one processor there
      * are none, and taking one at a time spreads the walk of the cold
      * list over the runs instead of stalling on it all at once. */
-    unsigned take = m->proc_count == 1 ? 1u : n / m->proc_count + 1u;
+    unsigned take = m->proc_count == 1 ? 1u : n / m->proc_quota + 1u;
     if (take > n) take = n;
     if (take > SCHED_QUEUE_SLOTS / 2) take = SCHED_QUEUE_SLOTS / 2;
     /* Only the holder fills its ring, so the room seen now only grows. */
@@ -320,19 +320,24 @@ static void sched_overflow_add(XrtScheduler *s, XrtRunner *held) {
     (void)sched_start_proc(s);
 }
 
-/* Under the lock: a processor goes out of circulation, its queue shared. */
-static void sched_overflow_put(XrtScheduler *s, XrtProc *p) {
+/* Under the lock: a processor goes out of circulation into a pool, its
+ * queue shared. */
+static void sched_proc_withdraw(XrtScheduler *s, XrtProc *p, XrtProc **pool) {
     XrtSchedCore *m = s->core;
     bool shared = false;
     for (XrtTask *t; (t = queue_get(&p->queue, false));) {
         sched_share(s, t);
         shared = true;
     }
-    p->next_free = m->overflow_spare;
-    m->overflow_spare = p;
-    --m->overflow_live;
+    p->next_free = *pool;
+    *pool = p;
     atomic_fetch_sub_explicit(&m->proc_live, 1u, memory_order_seq_cst);
     if (shared) sched_wakep(s);
+}
+
+static void sched_overflow_put(XrtScheduler *s, XrtProc *p) {
+    --s->core->overflow_live;
+    sched_proc_withdraw(s, p, &s->core->overflow_spare);
 }
 
 /* Under the lock: a marked step ended, so one circulating processor is
@@ -361,15 +366,18 @@ static void sched_long_ended(XrtScheduler *s, XrtRunner *self) {
     xrt_core_unlock(m);
 }
 
-/* At a turn of a worker while processors are owed back: this worker's
- * goes out of circulation with its queue shared, and the worker waits as
- * a spare. Any processor will do; their timers and records stay valid. */
-static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
+/* At a turn of a worker while processors are owed back, to the CPU limit
+ * or to the overflow: this worker's goes out of circulation with its queue
+ * shared, and the worker waits as a spare. Any processor will do; their
+ * timers and records stay valid. */
+static void sched_proc_retire(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    unsigned excess = atomic_load_explicit(&m->overflow_excess, memory_order_relaxed);
-    if (excess) atomic_store_explicit(&m->overflow_excess, excess - 1u, memory_order_relaxed);
-    if (excess && self->proc && m->overflow_live) {
+    unsigned quota = atomic_load_explicit(&m->quota_excess, memory_order_relaxed);
+    unsigned excess = quota ? 0u : atomic_load_explicit(&m->overflow_excess, memory_order_relaxed);
+    if (quota) atomic_store_explicit(&m->quota_excess, quota - 1u, memory_order_relaxed);
+    else if (excess) atomic_store_explicit(&m->overflow_excess, excess - 1u, memory_order_relaxed);
+    if (self->proc && (quota || (excess && m->overflow_live))) {
         XrtProc *p = self->proc;
         runner_proc_set(self, NULL);
         if (self->spinning) {
@@ -377,8 +385,57 @@ static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
             atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
         }
         sched_park_begin(m, self);
-        sched_overflow_put(s, p);
+        if (quota) sched_proc_withdraw(s, p, &m->quota_spare);
+        else sched_overflow_put(s, p);
     }
+    xrt_core_unlock(m);
+}
+
+/* ---- the CPU limit ------------------------------------------------- */
+
+/* Under the lock: base processors circulate up to the count this limit
+ * gives, within the capacity. One the limit no longer allows leaves at
+ * once if it is free; otherwise a worker withholds the one it holds at its
+ * next turn, and a sleeping one is woken for that. A raise first cancels
+ * what is still owed, then returns withheld processors to the pool, with
+ * a thread for each while work waits. */
+static void sched_quota_follow(XrtScheduler *s, XrOsCpuLimit cpus) {
+    XrtSchedCore *m = s->core;
+    if (m->proc_count < 2 || atomic_load_explicit(&m->closing, memory_order_relaxed)) return;
+    unsigned target = xrt_sched_default_workers(cpus.available, cpus.limit);
+    if (target > m->proc_count) target = m->proc_count;
+    unsigned raised = 0;
+    for (; m->proc_quota < target; ++m->proc_quota) {
+        unsigned owed = atomic_load_explicit(&m->quota_excess, memory_order_relaxed);
+        if (owed) {
+            atomic_store_explicit(&m->quota_excess, owed - 1u, memory_order_relaxed);
+            continue;
+        }
+        XrtProc *p = m->quota_spare;
+        m->quota_spare = p->next_free;
+        p->next_free = NULL;
+        atomic_fetch_add_explicit(&m->proc_live, 1u, memory_order_seq_cst);
+        sched_release_proc(m, p);
+        ++raised;
+    }
+    while (raised-- && sched_work_visible(s) && sched_start_proc(s)) {}
+    for (; m->proc_quota > target; --m->proc_quota) {
+        if (m->free_procs && atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+                atomic_load_explicit(&m->wanted, memory_order_relaxed)) {
+            sched_proc_withdraw(s, sched_acquire_proc(m), &m->quota_spare);
+            continue;
+        }
+        atomic_fetch_add_explicit(&m->quota_excess, 1u, memory_order_seq_cst);
+        atomic_fetch_add_explicit(&m->spinning, 1u, memory_order_seq_cst);
+        if (!sched_wake_idle(m)) atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
+    }
+}
+
+XR_FUNC void xrt_sched_follow_cpu_limit(XrtScheduler *s, XrOsCpuLimit cpus) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    if (!m) return;
+    xrt_core_lock(m);
+    sched_quota_follow(s, cpus);
     xrt_core_unlock(m);
 }
 
@@ -536,13 +593,21 @@ XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *s) {
     return total;
 }
 
+/* The base processors a core makes, and how many of them circulate first.
+ * A count that follows the CPU limit makes room for the limit to rise. */
+static unsigned sched_core_size(const XrtScheduler *s, unsigned *quota) {
+    unsigned count = s->requested_workers ? s->requested_workers : 1u;
+    *quota = count;
+    return count >= 2 && s->cpu_limit && s->worker_capacity > count ? s->worker_capacity : count;
+}
+
 /* The core is the execution's own machinery, like its thread stacks:
  * creating it charges nothing to the guest's managed budget. The thread
  * that creates it is runner 0 and holds processor 0. */
 static XrtManagedStatus core_create(XrtScheduler *s) {
     if (!s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
     if (s->fault != XRT_MANAGED_OK) return s->fault;
-    unsigned count = s->requested_workers ? s->requested_workers : 1u;
+    unsigned quota = 0, count = sched_core_size(s, &quota);
     XrtSchedCore *m = xr_calloc(1, sizeof(*m));
     if (!m) return XRT_MANAGED_OOM;
     unsigned total = count >= 2 ? 2u * count : count;
@@ -555,17 +620,21 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
         return XRT_MANAGED_OOM;
     }
     *m = (XrtSchedCore){.hold={.solo=true}, .procs=procs, .proc_count=count, .proc_total=total,
-        .wheels=wheels, .entry_thread=xr_thread_current_id(), .started=1};
+        .proc_quota=quota, .wheels=wheels, .entry_thread=xr_thread_current_id(), .started=1,
+        .quota_read_ns=xr_time_monotonic_ns()};
     for (unsigned i = 0; i < total; ++i) {
         atomic_init(&wheels[i], NULL);
         procs[i].frames.owner = s;
         procs[i].ledger.home = &s->billing;
     }
     s->frames.owner = s;
-    atomic_init(&m->proc_live, count);
+    atomic_init(&m->proc_live, quota);
     atomic_init(&m->overflow_excess, 0u);
+    atomic_init(&m->quota_excess, 0u);
     for (unsigned i = count; i < total; ++i) procs[i].next_free = i + 1 < total ? &procs[i + 1] : NULL;
     m->overflow_spare = total > count ? &procs[count] : NULL;
+    for (unsigned i = quota; i < count; ++i) procs[i].next_free = i + 1 < count ? &procs[i + 1] : NULL;
+    m->quota_spare = count > quota ? &procs[quota] : NULL;
     if (xrt_execution_tasks() == s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
@@ -593,9 +662,9 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     atomic_init(&m->entry.steps, 1u);
     atomic_init(&m->entry.long_held, false);
     xr_cond_init(&m->entry.wake);
-    for (unsigned i = 1; i < count; ++i) procs[i].next_free = i + 1 < count ? &procs[i + 1] : NULL;
-    m->free_procs = count > 1 ? &procs[1] : NULL;
-    atomic_store_explicit(&m->free_count, count - 1u, memory_order_relaxed);
+    for (unsigned i = 1; i < quota; ++i) procs[i].next_free = i + 1 < quota ? &procs[i + 1] : NULL;
+    m->free_procs = quota > 1 ? &procs[1] : NULL;
+    atomic_store_explicit(&m->free_count, quota - 1u, memory_order_relaxed);
     xr_mutex_init(&m->events);
     xr_mutex_init(&m->idle_lock);
     xr_cond_init(&m->spare);
@@ -634,8 +703,8 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     if (!s) return XRT_MANAGED_ARGUMENT;
     XrtSchedCore *m = s->core;
     if (!m) return core_create(s);
-    unsigned count = s->requested_workers ? s->requested_workers : 1u;
-    if (m->proc_count == count) return XRT_MANAGED_OK;
+    unsigned quota = 0, count = sched_core_size(s, &quota);
+    if (m->proc_count == count && m->proc_quota == quota) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");
     sched_retire(s);
     record_caches_drain(s);
@@ -899,8 +968,9 @@ static void sched_worker_steps(void *context) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = runner_self;
     while (!atomic_load_explicit(&m->closing, memory_order_acquire)) {
-        if (XR_UNLIKELY(atomic_load_explicit(&m->overflow_excess, memory_order_relaxed)) && self->proc)
-            sched_overflow_retire(s, self);
+        if (XR_UNLIKELY(atomic_load_explicit(&m->overflow_excess, memory_order_relaxed) |
+                atomic_load_explicit(&m->quota_excess, memory_order_relaxed)) && self->proc)
+            sched_proc_retire(s, self);
         if (!self->proc && !sched_take_proc(s, self)) continue;
         /* A processor runs at least one task for each thread it reaches,
          * then goes to a thread that wants it back. */
@@ -1238,6 +1308,16 @@ XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *s) {
     xrt_core_lock(m);
     XrtSchedLongStats stats = {.steps=m->long_steps, .overflow_live=m->overflow_live,
         .overflow_peak=m->overflow_peak};
+    xrt_core_unlock(m);
+    return stats;
+}
+
+XR_FUNC XrtSchedProcStats xrt_sched_proc_stats(const XrtScheduler *s) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    if (!m) return (XrtSchedProcStats){0};
+    xrt_core_lock(m);
+    XrtSchedProcStats stats = {.capacity=m->proc_count, .quota=m->proc_quota,
+        .circulating=atomic_load_explicit(&m->proc_live, memory_order_relaxed) - m->overflow_live};
     xrt_core_unlock(m);
     return stats;
 }
