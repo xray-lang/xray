@@ -328,6 +328,93 @@ XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *s) {
     xrt_sched_unlock(s);
     raise_unobserved(s);
 }
+
+/* Deadlock reports are taken under the scheduler lock while the execution
+ * is still: nothing runs, is queued or is timed, so every record holds
+ * steady while it is read. */
+static bool deadlock_before(const XrtDeadlockTask *a, const XrtDeadlockTask *b) {
+    return a->top_level != b->top_level ? a->top_level : a->id < b->id;
+}
+static void deadlock_add(XrtDeadlockReport *r, const XrtDeadlockTask *row) {
+    ++r->waiting;
+    uint32_t at = r->listed;
+    if (at == XRT_DEADLOCK_LISTED) {
+        if (!deadlock_before(row, &r->tasks[at - 1])) return;
+        --at;
+    } else ++r->listed;
+    for (; at && deadlock_before(row, &r->tasks[at - 1]); --at) r->tasks[at] = r->tasks[at - 1];
+    r->tasks[at] = *row;
+}
+static XrtDeadlockWait deadlock_wait(const XrtTask *dependency, XrtParkRevoke revoke, const void *context,
+    uint32_t *awaiting) {
+    if (!dependency) return xrt_channel_park_wait(revoke, context);
+    *awaiting = dependency->id;
+    return atomic_load_explicit(&dependency->state, memory_order_relaxed) == TASK_PROMISE ?
+        XRT_DEADLOCK_EVENT : XRT_DEADLOCK_AWAIT;
+}
+static bool deadlock_waits(const XrtTask *t) {
+    TaskState state = atomic_load_explicit(&t->state, memory_order_relaxed);
+    return state != TASK_DONE && state != TASK_PROMISE && state != TASK_RESOLVING && state != TASK_FREE;
+}
+static void deadlock_visit(XrtScheduler *s, XrtTask *t, void *context) {
+    (void)s;
+    if (!deadlock_waits(t)) return;
+    XrtDeadlockTask row = {.id=t->id, .top_level=t->root_continuation,
+        .at=xrt_execution_location(t->step.wait_source)};
+    row.wait = deadlock_wait(t->dependency, t->park_revoke, t->park_context, &row.awaiting);
+    if (!row.top_level) {
+        row.start = xrt_execution_location(t->start.source_id);
+        size_t length = t->start.name ? t->start.name_length : 0;
+        if (length > XRT_DEADLOCK_NAME) length = XRT_DEADLOCK_NAME;
+        if (length) memcpy(row.name, t->start.name, length);
+        row.name_length = (uint8_t)length;
+    }
+    deadlock_add(context, &row);
+}
+/* Under the lock, on the entry thread, which waits for until, for the
+ * root's private wakeup when root, or for nothing once the top-level code
+ * ended. Without memory the failure reports exhaustion instead. */
+static void deadlock_take(XrtScheduler *s, const XrtTask *until, bool root, bool ended) {
+    XrtDeadlockReport *r = s->deadlock ? s->deadlock : xr_malloc(sizeof(*r));
+    s->deadlock = r;
+    if (!r) return;
+    *r = (XrtDeadlockReport){.ended=ended};
+    XrtDeadlockTask top = {.top_level=true, .at=xrt_execution_location(s->root_wait_source)};
+    if (root) {
+        top.wait = deadlock_wait(NULL, s->root_revoke, s->root_revoke_context, &top.awaiting);
+        deadlock_add(r, &top);
+    } else if (until && !until->root_continuation) {
+        top.wait = deadlock_wait(until, NULL, NULL, &top.awaiting);
+        deadlock_add(r, &top);
+    }
+    live_each(s, deadlock_visit, r);
+}
+static void deadlock_any(XrtScheduler *s, XrtTask *t, void *context) {
+    (void)s;
+    if (deadlock_waits(t)) *(bool *)context = true;
+}
+XR_FUNC void xrt_sched_require_finished(XrtScheduler *s) {
+    bool waiting = false;
+    xrt_sched_lock(s);
+    live_each(s, deadlock_any, &waiting);
+    if (waiting) deadlock_take(s, NULL, false, true);
+    xrt_sched_unlock(s);
+    if (waiting) xrt_sched_raise_deadlock(s, 0);
+}
+XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *s, uint32_t source) {
+    XrtDeadlockReport *report = NULL;
+    if (s && s->core) {
+        xrt_sched_lock(s);
+        report = s->deadlock;
+        s->deadlock = NULL;
+        xrt_sched_unlock(s);
+    }
+    if (!report) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    /* A wait outside any task step learns its place only from its caller. */
+    if (report->listed && report->tasks[0].top_level && !report->tasks[0].at)
+        report->tasks[0].at = xrt_execution_location(source);
+    xrt_deadlock_failure_take(&report);
+}
 /* Adds one to a count that the caller's own reference keeps above zero. */
 static XrtManagedStatus count_retain(_Atomic(uint32_t) *count) {
     uint32_t seen=atomic_load_explicit(count,memory_order_relaxed);
@@ -1271,6 +1358,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     binding_clear(s,&s->root_bindings);
     scope_dispose_all(s);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
+    xr_free(s->deadlock);
     frames_free_all(s);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_dispose(s);
@@ -1683,7 +1771,9 @@ static void root_body(void *context) {
         xrt_sched_unlock(s);
         r->waiting=true;
         r->dispatch.driving=true;
+        s->root_wait_source=step.wait_source;
         XrtManagedStatus status=drive_tasks(s,dependency,!dependency);
+        s->root_wait_source=0;
         r->dispatch.driving=false;
         raise_unobserved(s);
         xrt_sched_lock(s);

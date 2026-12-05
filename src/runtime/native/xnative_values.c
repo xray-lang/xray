@@ -105,6 +105,7 @@ XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id) {
 }
 XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source_id) {
     XR_CHECK(status != XRT_MANAGED_OK, "managed failure preserves a real failing kernel result");
+    if (status == XRT_MANAGED_DEADLOCK) xrt_sched_raise_deadlock(xrt_execution_tasks(), source_id);
     xrt_value_failure(xrt_managed_value_status(status), source_id);
 }
 

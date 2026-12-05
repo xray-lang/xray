@@ -1,0 +1,9 @@
+fn stuck(inbox: Receiver<i64>) -> i64 {
+    return match (inbox.recv()) { Recv.Value { value: v } => v, _ => -1 }
+}
+fn run(tx: Sender<i64>, rx: Receiver<i64>) {
+    const t = go stuck(rx)
+    print("top-level done")
+}
+const (tx, rx) = Channel<i64>(0)
+run(tx, rx)

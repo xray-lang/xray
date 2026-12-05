@@ -1,0 +1,14 @@
+fn relay(inbox: Receiver<i64>, peer: Sender<i64>) -> i64 {
+    const n = match (inbox.recv()) { Recv.Value { value: v } => v, _ => -1 }
+    peer.send(n)
+    return n
+}
+fn run() -> i64 {
+    const (ta, ra) = Channel<i64>(0)
+    const (tb, rb) = Channel<i64>(0)
+    const first = go relay(ra, tb)
+    const second = go relay(rb, ta)
+    return await first
+}
+print("before")
+print(run())

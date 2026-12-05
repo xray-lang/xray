@@ -591,7 +591,8 @@ typedef enum {
     XR_RBC_MESSAGE_PANIC,
     XR_RBC_TRY_ASSERT,
     XR_RBC_UNCAUGHT_ERROR,
-    XR_RBC_TEMP_FAILURE
+    XR_RBC_TEMP_FAILURE,
+    XR_RBC_DEADLOCK
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every
@@ -711,6 +712,7 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 /* The failure owns its error payload and source through outcome destruction. */
 XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome *);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
+XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
 XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_try_trace_at(const XrRbcOutcome *,size_t);
 XR_FUNC const char *xr_rbc_dispatch_name(void);

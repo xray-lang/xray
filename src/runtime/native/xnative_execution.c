@@ -563,7 +563,14 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
     }
     if (source->kind == XRT_FAILURE_MESSAGE_PANIC && !xrt_managed_retain(source->detail.message.message))
         return false;
+    XrtDeadlockReport *deadlock = NULL;
+    if (source->kind == XRT_FAILURE_DEADLOCK) {
+        deadlock = xr_malloc(sizeof(*deadlock));
+        if (!deadlock) return false;
+        *deadlock = *source->detail.deadlock;
+    }
     *empty = *source;
+    if (deadlock) empty->detail.deadlock = deadlock;
     return true;
 }
 
@@ -573,7 +580,9 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     XrtErrorSnapshot *error = NULL;
     if (failure->kind == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
     if (failure->kind == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
+    XrtDeadlockReport *deadlock = failure->kind == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
     *failure = (XrtExecutionFailure){0};
+    xr_free(deadlock);
     xrt_managed_drop(message);
     if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing=error->billing;
@@ -635,6 +644,25 @@ XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned) {
     *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id};
     XRT_LONGJMP(*binding->target);
 }
+XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id) {
+    const XrtExecutionBinding *binding = current_execution;
+    return binding && source_id && source_id <= binding->map.count ? &binding->map.locations[source_id - 1] : NULL;
+}
+XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && owned && *owned, "a deadlock report ends the active execution");
+    XrtDeadlockReport *report = *owned; *owned = NULL;
+    if (binding->target) {
+        *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_DEADLOCK, .detail.deadlock=report};
+        XRT_LONGJMP(*binding->target);
+    }
+    if (!xrt_deadlock_report(report)) {
+        static const char fallback[] = "XR_RUN_6005: cannot render deadlock\n";
+        (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
+    }
+    xr_free(report);
+    _Exit(1);
+}
 XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t code, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target && (code == 434 || code == 445) && source_id <= binding->map.count && owned && *owned,
@@ -693,7 +721,10 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
             XrtManagedStatus drained=xrt_sched_drain(tasks);
             if (drained!=XRT_MANAGED_OK) xrt_native_managed_failure(drained,0);
         }
-        if (xrt_sched_live(tasks)) xrt_sched_report_shutdown(tasks);
+        if (xrt_sched_live(tasks)) {
+            xrt_sched_report_shutdown(tasks);
+            xrt_sched_require_finished(tasks);
+        }
         result = XRT_EXECUTION_COMPLETED;
     } else {
         landing_restore(tasks,0);
@@ -1273,6 +1304,14 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
         if (!xrt_uncaught_error_report(failure->detail.error)) {
             static const char fallback[]="XR_RUN_6005: cannot render uncaught error\n";
             (void)xrt_io_write(2,fallback,sizeof(fallback)-1);
+        }
+        xrt_execution_failure_drop(failure);
+        _Exit(1);
+    }
+    if (failure->kind == XRT_FAILURE_DEADLOCK) {
+        if (!xrt_deadlock_report(failure->detail.deadlock)) {
+            static const char fallback[] = "XR_RUN_6005: cannot render deadlock\n";
+            (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
         }
         xrt_execution_failure_drop(failure);
         _Exit(1);

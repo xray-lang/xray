@@ -145,6 +145,9 @@ XR_FUNC void xrt_sched_unpin(XrtScheduler *, XrtTask *);
 /* Frees a held channel waiter that no queue links: a task's when its record
  * is destroyed, the root's when the scheduler is. */
 XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);
+/* What a parked registration waits for, for a deadlock report: a channel
+ * operation or a select, by the revocation that armed it. */
+XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke, const void *context);
 
 /* A ready task joins the run queue of the processor this thread holds, or
  * the shared queue elsewhere; next puts it in the processor's slot. */

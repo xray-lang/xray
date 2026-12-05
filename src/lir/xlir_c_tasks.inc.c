@@ -872,8 +872,8 @@ static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const c
     if (c->task_parks_frame) c_task_save_frame(c, site);
     else c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=frame->%s.ready, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=%s};\n",
-        member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, masked);
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=%s, .wait_source=%" PRIu32 "};\n",
+        member, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, masked, site);
 }
 
 /* Prepare all fallible work before the scheduler owns the continuation. Its
@@ -906,8 +906,8 @@ static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
     if (group) c_format(c,"        frame->group = v%u;\n",group);
     c_format(c, "        frame->sleep = pending;\n"
         "        return (XrtTaskStep){.wait_for=pending.ready, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
-        " .cancel_masked=xrt_native_task_cancel_masked()};\n",
-        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
+        " .cancel_masked=xrt_native_task_cancel_masked(), .wait_source=%u};\n",
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
 }
 
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -1115,7 +1115,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_format(c,"        { XrtManagedStatus status = xrt_managed_frame_suspend(xrl_root,xrl_frame,&frame->owned); "
             "if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,%u); }\n",site);
     c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
-        ".cancel_masked=true}; } }\n",c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id);
+        ".cancel_masked=true,.wait_source=%u}; } }\n",c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,
+        c->function.id,site);
     for (uint32_t id=1; id<=f->value_count; ++id)
         if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_handle(f->values[id-1].type))
             c_format(c,"    if (frame) frame->v%u = 0;\n    xrt_native_task_release(v%u,%u);\n",id,id,site);
@@ -1127,8 +1128,8 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         group, site, group);
     c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=wait, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=true};\n      } }\n",
-        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=true, .wait_source=%" PRIu32 "};\n      } }\n",
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
     c_format(c, "    xrt_native_scope_finish(v%" PRIu32 ", dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n"
         "xrl_resume%" PRIu32 ": ;\n    { XrtTaskScope *done = frame->group; frame->group = 0; "
         "xrt_native_scope_finish(done, dependency, %" PRIu32 "); }\n",
@@ -1162,9 +1163,9 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         "{ xrt_native_channel_i64_wait_drop(&frame->wait); goto xrl_scope_abort%u; }\n",group,site,group);
     c_format(c,"      frame->group = v%u;\n"
         "      return (XrtTaskStep){.wait_for=frame->wait.ready,.frame=frame,.drop_frame=xrl_task_drop%u,"
-        ".resume=%s%u,.cancel_masked=xrt_native_task_cancel_masked()};\n"
+        ".resume=%s%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n"
         "xrl_resume%u: ;\n      frame->group = NULL;\n",group,c->function.id,
-        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id,c->task_pc);
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id,site,c->task_pc);
     if (managed) {
         c_text(c,"      { XrtManagedFrameLocations homes = {0}; xrl_root = frame->root;\n");
         c_format(c,"        XrtManagedStatus status = xrt_managed_frame_resume(xrl_root,&frame->owned,&homes);\n"
@@ -1210,8 +1211,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             "      if (join) { frame = storage; frame->group = v%u;\n",group,site,group);
         c_task_save(c, site);
         c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
-            ".cancel_masked=true}; } }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
-            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,c->task_pc,c->task_pc);
+            ".cancel_masked=true,.wait_source=%u}; } }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
+            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,site,c->task_pc,c->task_pc);
         c_task_restore_values(c,site);
         c_format(c,"xrl_ready%u: ;\n",c->task_pc);
         if (checking) c_format(c,"    v%u = dependency.kind != XRT_TASK_VALUE || dependency.failure;\n",v->result);
@@ -1297,8 +1298,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    frame->timeout_wait = xrt_native_task_timeout_start(v%u, v%u, %u, saved ? NULL : frame, xrl_task_drop%u);\n",
             v->operands[0],v->operands[1],site,c->function.id);
         c_format(c,"    return (XrtTaskStep){.wait_for=frame->timeout_wait, .resume=%s%u, .frame=frame,"
-            " .drop_frame=xrl_task_drop%u, .cancel_masked=xrt_native_task_cancel_masked()};\n",
-            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id);
+            " .drop_frame=xrl_task_drop%u, .cancel_masked=xrt_native_task_cancel_masked(), .wait_source=%u};\n",
+            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,site);
         c_format(c,"xrl_resume%u: ;\n"
             "    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
         bool scalar = v->op == XR_LIR_TASK_TIMEOUT_I64;
@@ -1428,8 +1429,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         if (c->task_parks_frame) c_task_save_frame(c, site);
         else c_task_save(c, site);
         c_format(c, "        return (XrtTaskStep){.wait_for=v%u, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
-            " .cancel_masked=xrt_native_task_cancel_masked()};\n    }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",
-            arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, c->task_pc, c->task_pc);
+            " .cancel_masked=xrt_native_task_cancel_masked(), .wait_source=%u};\n    }\n    goto xrl_ready%u;\n"
+            "xrl_resume%u: ;\n", arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id,
+            site, c->task_pc, c->task_pc);
         if (c->task_parks_frame) c_task_resume_homes(c, site);
         else c_task_restore_values(c, site);
         const char *kind = c_task_owner_kind(xr_lir_task_payload(c_value_type(c, arg)));
@@ -1477,9 +1479,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         observing ? "xrt_native_task_is_ready" : "xrt_native_task_try_ready", arg, observing ? "" : "&dependency, ", site, site);
     c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=v%" PRIu32 ", .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=xrt_native_task_cancel_masked()%s};\n    }\n    goto xrl_ready%" PRIu32 ";\n",
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=xrt_native_task_cancel_masked()%s"
+        ", .wait_source=%" PRIu32 "};\n    }\n    goto xrl_ready%" PRIu32 ";\n",
         arg, c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id,
-        observing ? ", .completion_only=true" : "", c->task_pc);
+        observing ? ", .completion_only=true" : "", site, c->task_pc);
     c_task_restore(c, site);
     uint32_t target = v->edges[0].target;
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);

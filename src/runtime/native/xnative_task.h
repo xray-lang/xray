@@ -120,6 +120,11 @@ struct XrtScheduler {
      * root continuation takes over with it. */
     XrtParkRevoke root_revoke;
     void *root_revoke_context;
+    /* Taken by the entry thread when a wait of its own can no longer
+     * complete; the failure that reports it takes it over. */
+    struct XrtDeadlockReport *deadlock;
+    /* Where the entry thread's own wait is, while it drives the root's. */
+    uint32_t root_wait_source;
     bool exit_on_blocking_exhaustion;
     /* Set by the first task whose temporary-path rollback fails, which the
      * execution's receiver takes. Rollbacks that fail after it wait in
@@ -319,5 +324,11 @@ XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC void xrt_sched_checkpoint(XrtScheduler *, uint32_t source_id);
 XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *);
+/* After the drain and the shutdown report, on the entry thread: ends the
+ * execution with a deadlock report when a task is still waiting. */
+XR_FUNC void xrt_sched_require_finished(XrtScheduler *);
+/* Ends the execution with the report the scheduler took when a wait of the
+ * entry thread returned XRT_MANAGED_DEADLOCK; source names that wait. */
+XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *, uint32_t source_id);
 XR_FUNC void xrt_sched_dispose(XrtScheduler *);
 #endif
