@@ -58,15 +58,17 @@ static XrtManagedStatus task_array_setup(XrtScheduler *s, XrtValueKind kind, Xrt
     unsigned index = kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
     XrtManagedStatus status = prepare(s);
     if (status != XRT_MANAGED_OK) return status;
-    if ((*out = s->task_arrays[index])) return XRT_MANAGED_OK;
+    if ((*out = atomic_load_explicit(&s->task_arrays[index], memory_order_acquire))) return XRT_MANAGED_OK;
     xrt_sched_lock(s);
     status = task_array_create(s,kind,index,out);
     xrt_sched_unlock(s);
     return status;
 }
+/* Under the lock. A domain is published once; readers that find it skip the
+ * lock. */
 static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, unsigned index,
     XrtTaskArrayDomain **out) {
-    if ((*out = s->task_arrays[index])) return XRT_MANAGED_OK;
+    if ((*out = atomic_load_explicit(&s->task_arrays[index], memory_order_relaxed))) return XRT_MANAGED_OK;
     if (!xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskArrayDomain),&block);
@@ -86,16 +88,20 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
     status = xrt_runtime_type_plan_new(s->billing,&spec,&plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(s->billing,plan,&domain->ops);
     if (plan) xrt_runtime_type_plan_drop(plan);
-    if (status == XRT_MANAGED_OK) *out=s->task_arrays[index]=domain;
-    else task_array_domain_drop(domain);
+    /* Stored and returned apart: MSVC gives an assignment to an atomic object
+     * the value the object held before. */
+    if (status == XRT_MANAGED_OK) {
+        atomic_store_explicit(&s->task_arrays[index], domain, memory_order_release);
+        *out = domain;
+    } else task_array_domain_drop(domain);
     return status;
 }
 static void task_array_detach(XrtScheduler *s) {
     for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i) {
-        XrtTaskArrayDomain *domain = s->task_arrays[i];
+        XrtTaskArrayDomain *domain = atomic_load_explicit(&s->task_arrays[i], memory_order_relaxed);
         if (!domain) continue;
         domain->scheduler=NULL;
-        s->task_arrays[i]=NULL;
+        atomic_store_explicit(&s->task_arrays[i], NULL, memory_order_relaxed);
         xrt_managed_ops_drop(domain->ops);
         domain->ops=NULL;
         task_array_domain_drop(domain);
@@ -121,8 +127,10 @@ XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *owner, XrtValueKind
 }
 static const XrtArrayBacking *task_array_backing(XrtScheduler *s, const XrtManagedHeader *owner) {
     if (!s || !owner) return NULL;
-    for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i)
-        if (s->task_arrays[i] && owner->ops==s->task_arrays[i]->ops) return (const XrtArrayBacking *)owner;
+    for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i) {
+        const XrtTaskArrayDomain *domain = atomic_load_explicit(&s->task_arrays[i], memory_order_acquire);
+        if (domain && owner->ops==domain->ops) return (const XrtArrayBacking *)owner;
+    }
     return NULL;
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(XrtManagedFrame *frame, size_t slot,
