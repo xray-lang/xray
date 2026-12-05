@@ -36,6 +36,7 @@
 #include "xnative_module_state.h"
 #include "base/xmalloc.h"
 #include "base/xchecks.h"
+#include "base/xplatform.h"
 #include "shared/xr_atomic_order.h"
 #include <string.h>
 
@@ -174,7 +175,8 @@ XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetad
     MetadataSpill *spill = memory;
     *spill = (MetadataSpill){.owner=*slot};
     *slot = (XrOsFileMetadataOwner){0};
-    while (atomic_exchange_explicit(&values->spill_lock, true, memory_order_acquire)) {}
+    while (atomic_exchange_explicit(&values->spill_lock, true, memory_order_acquire))
+        while (atomic_load_explicit(&values->spill_lock, memory_order_relaxed)) XR_CPU_PAUSE();
     spill->next = values->spilled;
     values->spilled = spill;
     atomic_store_explicit(&values->spill_lock, false, memory_order_release);
