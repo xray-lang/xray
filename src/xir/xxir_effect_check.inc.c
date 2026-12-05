@@ -1055,7 +1055,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             build->status = XR_XIR_BAD_STRUCTURE;
             return false;
         }
-        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL};
+        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING};
         for (size_t r = 0; r < sizeof(results) / sizeof(*results); ++r) {
             uint32_t target;
             build->status = xir_json_codec_select_reader(site, results[r], &target);
@@ -1527,7 +1527,8 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
                     return false;
                 }
                 XrXirType result = roots->type_argument[row.type_first];
-                if (result != XR_XIR_I64 && result != XR_XIR_F64 && result != XR_XIR_BOOL) {
+                if (result != XR_XIR_I64 && result != XR_XIR_F64 && result != XR_XIR_BOOL &&
+                    result != XR_XIR_STRING) {
                     build->status = XR_XIR_UNSUPPORTED;
                     return false;
                 }

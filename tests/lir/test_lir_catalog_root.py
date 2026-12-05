@@ -92,7 +92,8 @@ def run_json_parse(args, work, fixtures):
     provider = root / "provider"
     (provider / "time").mkdir(parents=True)
     run_case(args, work / "json-parse", root, "native", provider,
-             b"42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n", closure="json-parse")
+             "42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n中文🦀\nA🚀界\nInvalidSyntax\nTypeMismatch\n".encode("utf-8"),
+             closure="json-parse")
 
 
 def run_invoke_defaults(args, work, fixtures):

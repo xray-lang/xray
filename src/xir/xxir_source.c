@@ -3661,10 +3661,12 @@ static bool source_json_parse_readers(SourceContext *ctx) {
     SourceName *integer = find_name(ctx, ctx->names[owner], "jsonParseIntegerDocument");
     SourceName *floating = find_name(ctx, ctx->names[owner], "jsonParseFloatDocument");
     SourceName *boolean = find_name(ctx, ctx->names[owner], "jsonParseBoolDocument");
+    SourceName *string_reader = find_name(ctx, ctx->names[owner], "jsonParseStringDocument");
     if (!wrapper || wrapper->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, wrapper) ||
         !integer || integer->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, integer) ||
         !floating || floating->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, floating) ||
         !boolean || boolean->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, boolean) ||
+        !string_reader || string_reader->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, string_reader) ||
         !ctx->json_types_module)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its declared scalar readers");
     SourceName *policy = find_name(ctx, ctx->names[ctx->json_types_module - 1], "UnknownFields");
@@ -3680,14 +3682,15 @@ static bool source_json_parse_readers(SourceContext *ctx) {
         generic->constraints[0].interface_count)
         return source_fail(ctx, wrapper->node, XR_XIR_BAD_TYPE, "JSON.parse requires its declared generic signature");
     ctx->json_parse = (XrXirJsonCodecSite){
-        wrapper->index, UINT32_MAX, integer->index, floating->index, boolean->index};
+        wrapper->index, UINT32_MAX, integer->index, floating->index, boolean->index, string_reader->index};
     if (source_owned_checked(&ctx->graph->specs[owner])) {
         for (const SourceLibraryUnit *unit = ctx->library_units; unit; unit = unit->next) {
             if (!source_request_poll(ctx, NULL)) return false;
             if (unit->has_json_parse && unit->json_parse.caller == wrapper->index &&
                 unit->json_parse.integer_reader == integer->index &&
                 unit->json_parse.float_reader == floating->index &&
-                unit->json_parse.bool_reader == boolean->index) return true;
+                unit->json_parse.bool_reader == boolean->index &&
+                unit->json_parse.string_reader == string_reader->index) return true;
         }
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "checked JSON scalar reader has no verified selection");
     }

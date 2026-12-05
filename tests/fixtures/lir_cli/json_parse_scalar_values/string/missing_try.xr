@@ -1,0 +1,5 @@
+fn parseString() -> string {
+    return JSON.parse<string>("\"value\"")
+}
+
+print(parseString())

@@ -1,6 +1,7 @@
 import {jsonInteger, jsonNumberEnd} from "./number-decoding"
 import {jsonParseFloatToken} from "./float-decoding"
 import {jsonScalarEnd, jsonValid, jsonWhitespaceEnd} from "./syntax"
+import {jsonUnquote} from "./string-decoding"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
@@ -59,4 +60,23 @@ export fn jsonParseBoolDocument(text: string) throws(JSON.ParseError) -> bool {
     }
     if (jsonValid(text)) { throw JSON.ParseError.TypeMismatch }
     throw JSON.ParseError.InvalidSyntax
+}
+
+export fn jsonParseStringDocument(text: string) throws(JSON.ParseError) -> string {
+    const bytes = text.copyBytes()
+    const start = jsonWhitespaceEnd(bytes, 0)
+    const end = jsonScalarEnd(bytes, start)
+    if (end <= start || jsonWhitespaceEnd(bytes, end) != len(bytes)) {
+        if (jsonValid(text)) { throw JSON.ParseError.TypeMismatch }
+        throw JSON.ParseError.InvalidSyntax
+    }
+    if (bytes[start] != 34) { throw JSON.ParseError.TypeMismatch }
+    var token = text
+    if (start != 0 || end != len(bytes)) {
+        // The quotes delimit complete UTF-8 scalars at these byte offsets.
+        token = try! string.fromUtf8(bytes[start:end])
+    }
+    const decoded = jsonUnquote(token)
+    if (decoded == null) { throw JSON.ParseError.InvalidSyntax }
+    return decoded!
 }

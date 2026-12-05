@@ -35,6 +35,7 @@
     "test_lir_cli_json_scalar",
     "test_lir_cli_json_parse_numbers",
     "test_lir_cli_json_parse_bool",
+    "test_lir_cli_json_parse_string",
     "test_xir_json_domain_cli",
     "test_xir_stages",
     "test_xir_interfaces",

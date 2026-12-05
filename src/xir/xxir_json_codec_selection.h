@@ -16,7 +16,7 @@
 /* Ordinals refer to the owning Checked module before specialization. */
 typedef struct XrXirJsonCodecSite {
     uint32_t caller, instruction;
-    uint32_t integer_reader, float_reader, bool_reader;
+    uint32_t integer_reader, float_reader, bool_reader, string_reader;
 } XrXirJsonCodecSite;
 
 /* The producer records the site before publishing its construction owner. */

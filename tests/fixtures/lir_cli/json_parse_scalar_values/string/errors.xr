@@ -1,0 +1,25 @@
+fn check(text: string, expected: JSON.ParseError) {
+    var caught = false
+    try {
+        JSON.parse<string>(text)
+    } catch (error: JSON.ParseError) {
+        assert(error == expected)
+        print(error == JSON.ParseError.InvalidSyntax ? "InvalidSyntax" : "TypeMismatch")
+        caught = true
+    }
+    assert(caught)
+}
+
+check("", JSON.ParseError.InvalidSyntax)
+check("\"line\nbreak\"", JSON.ParseError.InvalidSyntax)
+check("\"\\q\"", JSON.ParseError.InvalidSyntax)
+check("\"\\u00XZ\"", JSON.ParseError.InvalidSyntax)
+check("\"\\uD800\"", JSON.ParseError.InvalidSyntax)
+check("\"\\uDC00\"", JSON.ParseError.InvalidSyntax)
+check("\"valid\" garbage", JSON.ParseError.InvalidSyntax)
+check("null", JSON.ParseError.TypeMismatch)
+check("true", JSON.ParseError.TypeMismatch)
+check("1e309", JSON.ParseError.TypeMismatch)
+check("[]", JSON.ParseError.TypeMismatch)
+check("{\"ok\":true}", JSON.ParseError.TypeMismatch)
+print(try! JSON.parse<string>("\"recovered\""))

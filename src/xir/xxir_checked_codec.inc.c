@@ -694,6 +694,7 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         site.integer_reader = checked_u32(c, site.integer_reader);
         site.float_reader = checked_u32(c, site.float_reader);
         site.bool_reader = checked_u32(c, site.bool_reader);
+        site.string_reader = checked_u32(c, site.string_reader);
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;
             owner->has_json_parse = true;

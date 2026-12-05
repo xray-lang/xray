@@ -1,0 +1,15 @@
+{
+  "success": {
+    "exit": 0,
+    "stdout": "中文🦀\nA🚀界\na\n\t\"\\/b\n\u0000\nempty and NUL\n42\n-0.0\nfalse\n",
+    "stderr": ""
+  },
+  "errors": {
+    "exit": 0,
+    "stdout": "InvalidSyntax\nInvalidSyntax\nInvalidSyntax\nInvalidSyntax\nInvalidSyntax\nInvalidSyntax\nInvalidSyntax\nTypeMismatch\nTypeMismatch\nTypeMismatch\nTypeMismatch\nTypeMismatch\nrecovered\n",
+    "stderr": ""
+  },
+  "missing_try": {
+    "source_error": ":2:17: error: E0330: throwing call requires try or a try body"
+  }
+}

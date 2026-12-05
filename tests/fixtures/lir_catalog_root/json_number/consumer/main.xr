@@ -22,3 +22,26 @@ try {
 }
 assert(rejected)
 print("TypeMismatch")
+
+print(try! provider.stringDocument("\"中文🦀\""))
+print(try! provider.stringDocument(" \t\"A\\uD83D\\uDE80\\u754C\" \r\n"))
+
+var invalidString = false
+try {
+    provider.stringDocument("\"\\uD800\"")
+} catch (error: JSON.ParseError) {
+    assert(error == JSON.ParseError.InvalidSyntax)
+    invalidString = true
+}
+assert(invalidString)
+print("InvalidSyntax")
+
+var wrongStringType = false
+try {
+    provider.stringDocument("{\"ok\":true}")
+} catch (error: JSON.ParseError) {
+    assert(error == JSON.ParseError.TypeMismatch)
+    wrongStringType = true
+}
+assert(wrongStringType)
+print("TypeMismatch")

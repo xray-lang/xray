@@ -1,0 +1,20 @@
+fn forward<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return try JSON.parse<T>(text)
+}
+
+print(try! forward<string>("\"中文🦀\""))
+print(try! JSON.parse<string>(" \t\"A\\uD83D\\uDE80\\u754C\" \r\n", unknown: JSON.UnknownFields.Ignore))
+
+const escaped = try! JSON.parse<string>("\"a\\n\\t\\\"\\\\\\/b\"")
+assert(escaped == "a\n\t\"\\/b")
+print(escaped)
+
+const empty = try! JSON.parse<string>("\"\"")
+assert(empty == "")
+const nul = try! JSON.parse<string>("\"\\u0000\"")
+print(nul)
+print("empty and NUL")
+
+print(try! forward<i64>("42"))
+print(try! forward<f64>("-1e-400"))
+print(try! forward<bool>("false"))

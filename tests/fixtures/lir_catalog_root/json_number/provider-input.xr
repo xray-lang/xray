@@ -13,3 +13,7 @@ export fn overflows() throws(JSON.ParseError) -> f64 {
 export fn boolean(text: string) throws(JSON.ParseError) -> bool {
     return try JSON.parse<bool>(text)
 }
+
+export fn stringDocument(text: string) throws(JSON.ParseError) -> string {
+    return try JSON.parse<string>(text, unknown: JSON.UnknownFields.Ignore)
+}

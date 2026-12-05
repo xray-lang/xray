@@ -94,7 +94,9 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         !json_codec_reader(module, site->float_reader, owner, XR_XIR_F64,
             body->error_type, "jsonParseFloatDocument") ||
         !json_codec_reader(module, site->bool_reader, owner, XR_XIR_BOOL,
-            body->error_type, "jsonParseBoolDocument"))
+            body->error_type, "jsonParseBoolDocument") ||
+        !json_codec_reader(module, site->string_reader, owner, XR_XIR_STRING,
+            body->error_type, "jsonParseStringDocument"))
         return XR_XIR_BAD_TYPE;
     return XR_XIR_OK;
 }
@@ -111,6 +113,9 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
         return XR_XIR_OK;
     case XR_XIR_BOOL:
         *selected = site->bool_reader;
+        return XR_XIR_OK;
+    case XR_XIR_STRING:
+        *selected = site->string_reader;
         return XR_XIR_OK;
     default:
         return XR_XIR_UNSUPPORTED;
