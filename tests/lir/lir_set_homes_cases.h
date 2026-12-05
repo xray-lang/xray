@@ -17,7 +17,7 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
     XrtManagedRoot *root=NULL; XrtManagedFrame *incoming=NULL,*frame=NULL;
     MANAGED(xrt_managed_root_new(billing,&root)); MANAGED(xrt_managed_frame_enter(root,1,&incoming));
     MANAGED(xrt_managed_frame_enter_layout(root,&homes->frame,&frame));
-    const int64_t key=7; MANAGED(xrt_set_backing_create(incoming,0,&types,&key,1));
+    const int64_t key=7; MANAGED(SLOT_INTO(incoming, 0, xrt_set_backing_create(&types,&key,1, &slot_out)));
     XrtManagedHeader *formal=NULL; MANAGED(xrt_managed_slot_borrow(incoming,0,&formal));
     int32_t references=atomic_load(&formal->references);
     XrtPlaceEdge edges[2]={0}; XrtManagedHeader *previous[2]={0};
@@ -26,7 +26,7 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
         const XrLirHomeWorkspace *stage=&homes->workspaces[transfer.borrowed_owner_workspace];
         const XrLirValueHome *target=&homes->values[transfer.target];
         int64_t old_key=90+(int64_t)p;
-        MANAGED(xrt_set_backing_create(frame,target->first_owner,&types,&old_key,1));
+        MANAGED(SLOT_INTO(frame, target->first_owner, xrt_set_backing_create(&types,&old_key,1, &slot_out)));
         MANAGED(xrt_managed_slot_borrow(frame,target->first_owner,&previous[p]));
         edges[p]=(XrtPlaceEdge){
             .destination={.frame=frame,.slot=target->first_owner,.nulls=XRT_PLACE_NULLABLE},

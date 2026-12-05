@@ -20,13 +20,13 @@
 /* Keys are admitted live String borrows. Equal bytes replace the value while
  * preserving the first stored key and its insertion position. Hashing uses the
  * existing deterministic FNV64 content seed, with no new per-instance seed. */
-XR_FUNC XrtManagedStatus xrt_map_backing_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, XrtStringBacking *const *keys, const int64_t *, size_t count);
+XR_FUNC XrtManagedStatus xrt_map_backing_create(
+    const XrtBackingTypes *, XrtStringBacking *const *keys, const int64_t *, size_t count, XrtManagedHeader **empty);
 /* Explicit entries remain distinct from overwriting spreads. Duplicate output
  * changes only on DUPLICATE_KEY and names the first and second explicit input
  * ordinals. All failures preserve the old slot and retire this pending value. */
-XR_FUNC XrtManagedStatus xrt_map_backing_literal_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *);
+XR_FUNC XrtManagedStatus xrt_map_backing_literal_create(
+    const XrtBackingTypes *, const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *, XrtManagedHeader **empty);
 /* Synchronous constructor pins precede every allocator callback. Retain either
  * holds all inputs or refunds its prefix; release consumes that complete hold.
  * The caller still supplies real typed borrows, not arbitrary pointer bytes. */
@@ -38,8 +38,8 @@ XR_FUNC XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *,
     const XrtStringBacking *, int64_t *value, bool *found);
 /* The caller holds an independent Map pin before preparing backing types and
  * until the Array commits or aborts. Keys retain their own String references. */
-XR_FUNC XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtMapBacking *, bool keys);
+XR_FUNC XrtManagedStatus xrt_map_backing_snapshot_held(
+    const XrtBackingTypes *, const XrtMapBacking *, bool keys, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_map_backing_display_held(
     const XrtBackingTypes *, const XrtMapBacking *, XrtManagedHeader **empty);
 
@@ -58,8 +58,8 @@ XR_FUNC XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *,
  * borrows remain live through that commit; failure preserves the old binding
  * and retires only this call's pending candidate. Call try_update first to avoid
  * allocating a candidate for an already complete no-op. */
-XR_FUNC XrtManagedStatus xrt_map_backing_update_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtMapBacking *, const XrtMapUpdate *, bool *removed);
+XR_FUNC XrtManagedStatus xrt_map_backing_update_create(
+    const XrtBackingTypes *, const XrtMapBacking *, const XrtMapUpdate *, bool *removed, XrtManagedHeader **empty);
 /* The caller already owns mutation authority for this exact String/I64 Map
  * binding. REPLACE and a distinct empty workspace are reserved together; no
  * extra source retain forces COW. Publication precedes old-owner retirement,
@@ -73,13 +73,13 @@ XR_FUNC XrtManagedStatus xrt_map_string_value_ops(XrtBillingOwner *, XrtManagedO
 XR_FUNC bool xrt_map_string_value_matches(const XrtManagedHeader *);
 XR_FUNC bool xrt_map_string_ops_match(const XrtManagedOps *);
 /* Both input arrays remain live and unchanged through the synchronous call. */
-XR_FUNC XrtManagedStatus xrt_map_string_create(XrtManagedFrame *, size_t, XrtManagedOps *,
-    XrtStringBacking *const *, XrtStringBacking *const *, size_t);
+XR_FUNC XrtManagedStatus xrt_map_string_create(XrtManagedOps *,
+    XrtStringBacking *const *, XrtStringBacking *const *, size_t, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_map_string_literal_inputs_retain(const XrtMapLiteral *,
     const XrtMapStringLiteralInput *, size_t *);
 XR_FUNC void xrt_map_string_literal_inputs_drop(const XrtMapLiteral *, const XrtMapStringLiteralInput *);
-XR_FUNC XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
-    const XrtMapLiteral *, const XrtMapStringLiteralInput *, XrtMapLiteralDuplicate *);
-XR_FUNC XrtManagedStatus xrt_map_string_get(XrtManagedFrame *, size_t,
-    const XrtMapBacking *, const XrtStringBacking *, bool *);
+XR_FUNC XrtManagedStatus xrt_map_string_literal_create(XrtManagedOps *,
+    const XrtMapLiteral *, const XrtMapStringLiteralInput *, XrtMapLiteralDuplicate *, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_map_string_get(
+    const XrtMapBacking *, const XrtStringBacking *, bool *, XrtManagedHeader **empty);
 #endif // XNATIVE_MAP_BACKING_H

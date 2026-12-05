@@ -19,7 +19,7 @@ static void set_order(const XrtSetBacking *set, const int64_t *values, size_t co
 static void set_values_and_transactions(void) {
     Fixture f; fixture_init(&f,SIZE_MAX);
     int64_t input[]={0,INT64_MIN,INT64_MAX,0}, order[]={0,INT64_MIN,INT64_MAX};
-    OK(xrt_set_backing_create(f.frame,0,&f.types,input,4));
+    OK(SLOT_INTO(f.frame, 0, xrt_set_backing_create(&f.types,input,4, &slot_out)));
     XrtSetBacking *first=(XrtSetBacking *)borrow(&f,0); set_order(first,order,3);
     XrtPlace binding={.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL}; bool removed=true;
     XrtSetUpdate edit={XRT_SET_UPDATE_REMOVE,INT64_MIN};
@@ -64,7 +64,7 @@ static void set_values_and_transactions(void) {
 }
 static void set_growth_and_lifetimes(void) {
     Fixture f; fixture_init(&f,SIZE_MAX);
-    OK(xrt_set_backing_create(f.frame,0,&f.types,NULL,0));
+    OK(SLOT_INTO(f.frame, 0, xrt_set_backing_create(&f.types,NULL,0, &slot_out)));
     XrtPlace binding={.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL}; bool removed=false;
     for (int64_t n=0;n<512;++n) {
         XrtSetUpdate edit={XRT_SET_UPDATE_ADD,n}; OK(xrt_set_update_place(binding,f.frame,1,&f.types,&edit,&removed));

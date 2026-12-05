@@ -7,6 +7,7 @@
  * test_lir_binding_homes.c - Stable binding owners and instruction-local pending slots
  */
 #include "lir/xlir_value_homes.h"
+#include "../native_runtime/slot_support.h"
 #include "lir/xlir_state.h"
 #include "lir/xlir_cell.h"
 #include "lir/xlir_value_image.h"

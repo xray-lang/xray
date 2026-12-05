@@ -171,35 +171,35 @@ static void map_literal_finish(void *context) {
     construction->pinned = false;
     map_literal_drop_prefix(construction->literal, construction->inputs, construction->literal->count);
 }
-static XrtManagedStatus map_literal_create(XrtManagedFrame *frame, size_t slot,
+static XrtManagedStatus map_literal_create(
     XrtManagedOps *ops, const XrtMapLiteral *literal, MapLiteralInputs inputs,
-    XrtMapLiteralDuplicate *duplicate) {
+    XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
     if (!ops || !duplicate) return XRT_MANAGED_ARGUMENT;
     size_t capacity = 0;
     XrtManagedStatus status = map_literal_inputs_pin(literal, inputs, &capacity);
     if (status != XRT_MANAGED_OK) return status;
     MapLiteralConstruction context = {.literal=literal, .inputs=inputs, .pinned=true};
     XrtManagedSlotConstruction construction = {map_literal_initialize, map_literal_finish, &context};
-    status = xrt_managed_slot_construct(frame, slot, ops,
-        sizeof(XrtMapBacking) + capacity * sizeof(XrtMapBackingRow), &construction);
-    /* A rejected slot entry ran no allocator callback, so the caller's
+    status = xrt_managed_construct(ops,
+        sizeof(XrtMapBacking) + capacity * sizeof(XrtMapBackingRow), &construction, empty);
+    /* A rejected construction entry ran no allocator callback, so the caller's
      * original borrows still own every pin that was not finished inside it. */
     map_literal_finish(&context);
     if (status == XRT_MANAGED_DUPLICATE_KEY) *duplicate = context.duplicate;
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_backing_literal_create(XrtManagedFrame *frame, size_t slot,
+XR_FUNCDEF XrtManagedStatus xrt_map_backing_literal_create(
     const XrtBackingTypes *types, const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs,
-    XrtMapLiteralDuplicate *duplicate) {
+    XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
     if (!types || xrt_map_string_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
-    return map_literal_create(frame, slot, types->map, literal,
-        (MapLiteralInputs){.scalar=inputs}, duplicate);
+    return map_literal_create(types->map, literal,
+        (MapLiteralInputs){.scalar=inputs}, duplicate, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *frame, size_t slot,
+XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_create(
     XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs,
-    XrtMapLiteralDuplicate *duplicate) {
+    XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
     if (!xrt_map_string_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
-    return map_literal_create(frame, slot, ops, literal,
-        (MapLiteralInputs){.strings=inputs,.uses_strings=true}, duplicate);
+    return map_literal_create(ops, literal,
+        (MapLiteralInputs){.strings=inputs,.uses_strings=true}, duplicate, empty);
 }

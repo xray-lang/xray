@@ -168,7 +168,7 @@ static void map_place_updates(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     XrtStringBacking *keys[5]; int64_t values[] = {1, 2, 3, 4};
     for (size_t i = 0; i < 5; ++i) { char key = (char)('a' + i); keys[i] = map_key(&f, i + 3, &key, 1); }
-    OK(xrt_map_backing_create(f.frame, 0, &f.types, keys, values, 4));
+    OK(SLOT_INTO(f.frame, 0, xrt_map_backing_create(&f.types, keys, values, 4, &slot_out)));
     XrtPlace binding = {.frame=f.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
     XrtManagedHeader *original = borrow(&f, 0);
     XrtMapUpdate edit = {XRT_MAP_UPDATE_SET, keys[0], 42}; bool removed = true;
@@ -241,7 +241,7 @@ static void map_local_edits(void) {
     OK(xrt_managed_frame_enter_locations(f.root, &spec, &locations));
     XrtManagedFrame *frame = locations.frame;
     int64_t value = 7;
-    OK(xrt_map_backing_create(frame, 0, &f.types, keys, &value, 1));
+    OK(SLOT_INTO(frame, 0, xrt_map_backing_create(&f.types, keys, &value, 1, &slot_out)));
     XrtManagedHeader *owner = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &owner));
     XrtMapBacking *map = (XrtMapBacking *)owner;
@@ -318,7 +318,7 @@ static XrtManagedStatus array_field_guard(void *context, XrtPlaceAction action) 
 static void map_place_guards(void) {
     Fixture source, destination; fixture_init(&source, SIZE_MAX); fixture_init(&destination, SIZE_MAX);
     XrtStringBacking *key = map_key(&source, 3, "key", 3);
-    OK(xrt_map_backing_create(source.frame, 0, &source.types, NULL, NULL, 0));
+    OK(SLOT_INTO(source.frame, 0, xrt_map_backing_create(&source.types, NULL, NULL, 0, &slot_out)));
     ArrayFieldGuard field = {.ready=true}; OK(xrt_managed_slot_take(source.frame, 0, &field.owner));
     XrtExternalOwner external = {&field.owner, &field.busy, array_field_guard, &field, NULL};
     XrtPlace binding = {.external=&external, .nulls=XRT_PLACE_NONNULL};

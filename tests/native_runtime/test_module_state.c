@@ -425,7 +425,7 @@ static void family_borrows(void) {
     OK(SLOT_INTO(frame, 2, xrt_array_backing_string_create(&setup,&key,1,3, &slot_out)));
     OK(SLOT_INTO(frame, 3, xrt_array_backing_u8_create(&setup,&u8,1,2, &slot_out)));
     OK(SLOT_INTO(frame, 4, xrt_array_backing_u64_create(&setup,&u64,1,2, &slot_out)));
-    OK(xrt_map_backing_create(frame,5,&setup,&key,&number,1));
+    OK(SLOT_INTO(frame, 5, xrt_map_backing_create(&setup,&key,&number,1, &slot_out)));
     XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){5,6,7,8,9},5,true);
     XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
     OK(xrt_module_begin(state,0)); XrtModuleRef *references[5] = {0};

@@ -83,8 +83,11 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
     if (status != XRT_MANAGED_OK && held) { xrt_map_literal_inputs_drop(literal, inputs); held = false; }
     if (entered) xrt_managed_domain_leave(guard);
     XrtMapLiteralDuplicate duplicate = {0};
-    if (status == XRT_MANAGED_OK)
-        status = xrt_map_backing_literal_create(frame, slot, types, literal, inputs, &duplicate);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) {
+        status = xrt_map_backing_literal_create(types, literal, inputs, &duplicate, &made);
+        status = xrt_managed_slot_deliver(frame, slot, status, made);
+    }
     XrtManagedHeader *message = NULL;
     if (status == XRT_MANAGED_DUPLICATE_KEY)
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
@@ -117,8 +120,11 @@ XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
     xrt_managed_domain_leave(guard);
     XrtMapLiteralDuplicate duplicate = {0};
-    if (status == XRT_MANAGED_OK)
-        status = xrt_map_string_literal_create(frame, slot, ops, literal, inputs, &duplicate);
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK) {
+        status = xrt_map_string_literal_create(ops, literal, inputs, &duplicate, &made);
+        status = xrt_managed_slot_deliver(frame, slot, status, made);
+    }
     XrtManagedHeader *message = NULL;
     if (status == XRT_MANAGED_DUPLICATE_KEY)
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
@@ -138,7 +144,9 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlot
     if (status != XRT_MANAGED_OK) return status;
     if (places.current && !xrt_backing_string_matches(places.current)) return XRT_MANAGED_ARGUMENT;
     bool found = false;
-    status = xrt_map_string_get(output->frame, output->temporary, map, key, &found);
+    XrtManagedHeader *made = NULL;
+    status = xrt_map_string_get(map, key, &found, &made);
+    if (found) status = xrt_managed_slot_deliver(output->frame, output->temporary, status, made);
     return status == XRT_MANAGED_OK ? xrt_host_nullable_publish(&places, found) : status;
 }
 XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *call, uint32_t source_id) {

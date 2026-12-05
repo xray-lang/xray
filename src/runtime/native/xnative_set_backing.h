@@ -13,8 +13,8 @@
 #include "xray_native_set.h"
 /* Callers admit the exact fixed Set plan before borrowing a backing or Place.
  * Shape checks below validate that admitted representation, not foreign types. */
-XR_FUNC XrtManagedStatus xrt_set_backing_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const int64_t *, size_t count);
+XR_FUNC XrtManagedStatus xrt_set_backing_create(
+    const XrtBackingTypes *, const int64_t *, size_t count, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_set_backing_contains(const XrtSetBacking *, int64_t, bool *found);
 /* Select the live insertion ordinal without scanning all earlier holes.
  * Output changes only on success. This is not a new Source operation. */
@@ -27,8 +27,8 @@ XR_FUNC XrtManagedStatus xrt_set_backing_display_held(
  * Duplicate ADD, absent REMOVE and empty CLEAR do not detach a snapshot. */
 XR_FUNC XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *,
     const XrtSetUpdate *, bool *applied, bool *removed);
-XR_FUNC XrtManagedStatus xrt_set_backing_update_create(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, const XrtSetBacking *, const XrtSetUpdate *, bool *removed);
+XR_FUNC XrtManagedStatus xrt_set_backing_update_create(
+    const XrtBackingTypes *, const XrtSetBacking *, const XrtSetUpdate *, bool *removed, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_set_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtBackingTypes *, const XrtSetUpdate *, bool *removed);
 #endif // XNATIVE_SET_BACKING_H

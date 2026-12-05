@@ -1017,7 +1017,7 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_managed_slot_borrow(frame, 1, &value));
     XrtStringBacking *keys[] = {(XrtStringBacking *)key};
     XrtStringBacking *values[] = {(XrtStringBacking *)value};
-    MANAGED(xrt_map_string_create(frame, 2, map_ops, keys, values, 1));
+    MANAGED(SLOT_INTO(frame, 2, xrt_map_string_create(map_ops, keys, values, 1, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 2, &map));
     XrtManagedHeader *copy = NULL, *moved = NULL;
     MANAGED(xrt_value_copy_empty(owned_plan, &map, &copy));

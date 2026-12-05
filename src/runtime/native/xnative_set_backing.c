@@ -18,9 +18,13 @@
 typedef struct SetProbe { uint64_t hash; size_t bucket, entry; bool found; } SetProbe;
 typedef struct SetEdit { SetProbe probe; size_t length, capacity; bool noop; } SetEdit;
 typedef struct SetDelete { size_t end, last_bucket; } SetDelete;
+/* A Set candidate is either a frameless pending token published into a
+ * true-empty output, or the pending body of a registered place replacement. */
 typedef struct SetDestination {
-    XrtManagedFrame *frame; size_t slot; const XrtBackingTypes *types;
+    const XrtBackingTypes *types;
     const XrtManagedSlotReservation *reservation;
+    XrtManagedHeader **empty;
+    XrtManagedPending pending;
 } SetDestination;
 static bool set_shape(const XrtSetBacking *set) {
     return set && ((!set->capacity && !set->length && !set->order_count) ||
@@ -99,24 +103,29 @@ static XrtManagedStatus set_append(XrtSetBacking *set, int64_t key, uint64_t has
     }
     return XRT_MANAGED_ARGUMENT;
 }
-static XrtManagedStatus set_prepare(const SetDestination *to, size_t capacity, XrtSetBacking **output) {
+static XrtManagedStatus set_prepare(SetDestination *to, size_t capacity, XrtSetBacking **output) {
     if (!to->types || !to->types->set) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *payload=NULL;
     size_t bytes=sizeof(XrtSetBacking)+capacity*sizeof(XrtSetBackingRow);
-    XrtManagedStatus status=to->reservation ?
-        xrt_managed_slot_reserved_prepare(to->reservation,to->types->set,bytes,&payload) :
-        xrt_managed_slot_prepare(to->frame,to->slot,to->types->set,bytes,&payload);
+    XrtManagedStatus status;
+    if (to->reservation) {
+        status=xrt_managed_slot_reserved_prepare(to->reservation,to->types->set,bytes,&payload);
+    } else {
+        status=to->empty && !*to->empty ? xrt_managed_prepare(to->types->set,bytes,&to->pending) : XRT_MANAGED_ARGUMENT;
+        payload=to->pending.value;
+    }
     if (status==XRT_MANAGED_OK) *output=(XrtSetBacking *)payload;
     return status;
 }
-static XrtManagedStatus set_finish(const SetDestination *to, XrtManagedStatus status) {
-    if (status==XRT_MANAGED_OK) status=to->reservation ? xrt_managed_slot_reserved_commit(to->reservation) :
-        xrt_managed_slot_commit(to->frame,to->slot);
-    if (status!=XRT_MANAGED_OK) {
-        XrtManagedStatus cleanup=to->reservation ? xrt_managed_slot_reserved_abort(to->reservation) :
-            xrt_managed_slot_abort(to->frame,to->slot);
-        XR_CHECK(cleanup==XRT_MANAGED_OK,"only this Set candidate is aborted");
+static XrtManagedStatus set_finish(SetDestination *to, XrtManagedStatus status) {
+    if (!to->reservation) {
+        if (status==XRT_MANAGED_OK) status=xrt_managed_commit(&to->pending,to->empty);
+        if (status!=XRT_MANAGED_OK) xrt_managed_abort(&to->pending);
+        return status;
     }
+    if (status==XRT_MANAGED_OK) status=xrt_managed_slot_reserved_commit(to->reservation);
+    if (status!=XRT_MANAGED_OK)
+        XR_CHECK(xrt_managed_slot_reserved_abort(to->reservation)==XRT_MANAGED_OK,"only this Set candidate is aborted");
     return status;
 }
 static XrtManagedStatus set_edit(const XrtSetBacking *set, const XrtSetUpdate *update, SetEdit *output) {
@@ -184,12 +193,12 @@ static void set_delete_publish(XrtSetBacking *set, SetProbe probe, SetDelete pla
     set->rows[last].key=0; set->rows[last].hash=0; set->rows[last].entry_order=0;
     if (!--set->length) set->order_count=0;
 }
-XR_FUNCDEF XrtManagedStatus xrt_set_backing_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const int64_t *values, size_t count) {
+XR_FUNCDEF XrtManagedStatus xrt_set_backing_create(
+    const XrtBackingTypes *types, const int64_t *values, size_t count, XrtManagedHeader **empty) {
     if (count && !values) return XRT_MANAGED_ARGUMENT;
     size_t capacity=0; XrtManagedStatus status=set_capacity(0,count,&capacity);
     if (status!=XRT_MANAGED_OK) return status;
-    XrtSetBacking *set=NULL; SetDestination to={frame,slot,types,NULL};
+    XrtSetBacking *set=NULL; SetDestination to={.types=types,.empty=empty};
     status=set_prepare(&to,capacity,&set); if (status!=XRT_MANAGED_OK) return status;
     for (size_t n=0;n<count;++n) {
         SetProbe probe={0}; status=set_probe(set,values[n],&probe);
@@ -271,7 +280,7 @@ XR_FUNCDEF XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *set,
     else { memset(set->rows,0,set->capacity*sizeof(*set->rows)); set->length=set->order_count=0; }
     *applied=true; *removed=update->operation==XRT_SET_UPDATE_REMOVE; return XRT_MANAGED_OK;
 }
-static XrtManagedStatus set_update_create(const SetDestination *to, const XrtSetBacking *source,
+static XrtManagedStatus set_update_create(SetDestination *to, const XrtSetBacking *source,
     const XrtSetUpdate *update, bool *removed) {
     if (!removed) return XRT_MANAGED_ARGUMENT;
     SetEdit edit={0}; XrtManagedStatus status=set_edit(source,update,&edit);
@@ -299,9 +308,9 @@ static XrtManagedStatus set_update_create(const SetDestination *to, const XrtSet
     if (status==XRT_MANAGED_OK) *removed=did_remove;
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_set_backing_update_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtSetBacking *source, const XrtSetUpdate *update, bool *removed) {
-    SetDestination to={frame,slot,types,NULL}; return set_update_create(&to,source,update,removed);
+XR_FUNCDEF XrtManagedStatus xrt_set_backing_update_create(
+    const XrtBackingTypes *types, const XrtSetBacking *source, const XrtSetUpdate *update, bool *removed, XrtManagedHeader **empty) {
+    SetDestination to={.types=types,.empty=empty}; return set_update_create(&to,source,update,removed);
 }
 typedef struct SetBindingUpdate { const XrtSetUpdate *update; XrtSetBacking *source; bool applied, removed; } SetBindingUpdate;
 static XrtManagedStatus set_binding_try(XrtManagedHeader *value, void *context) {
@@ -316,7 +325,7 @@ XR_FUNCDEF XrtManagedStatus xrt_set_update_place(XrtPlace binding, XrtManagedFra
     SetBindingUpdate edit={.update=update};
     status=xrt_managed_slot_reserved_apply(&replacement,set_binding_try,&edit);
     if (status==XRT_MANAGED_OK && !edit.applied) {
-        SetDestination to={frame,workspace,types,&replacement};
+        SetDestination to={.types=types,.reservation=&replacement};
         status=set_update_create(&to,edit.source,update,&edit.removed);
         if (status==XRT_MANAGED_OK) status=xrt_place_replacement_publish(&replacement);
     }

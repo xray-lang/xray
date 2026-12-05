@@ -170,7 +170,7 @@ static XrtCaptureType *type_new(Fixture *f,const XrtValuePlan *plan) {
 static XrtMapBacking *make_map(Fixture *f,size_t slot,int64_t value) {
     OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types,"key",3,0, &slot_out)));
     XrtStringBacking *keys[]={(XrtStringBacking *)borrow(f,0)};
-    OK(xrt_map_backing_create(f->frame,slot,&f->types,keys,&value,1)); return (XrtMapBacking *)borrow(f,slot);
+    OK(SLOT_INTO(f->frame, slot, xrt_map_backing_create(&f->types,keys,&value,1, &slot_out))); return (XrtMapBacking *)borrow(f,slot);
 }
 static int64_t map_value(const XrtMapBacking *map) {
     CHECK(map->length==1);

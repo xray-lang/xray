@@ -68,7 +68,9 @@ static XrtManagedStatus rbc_value_map_new(XrRbcStack *stack,RbcValueActivation *
         memcpy(&values[p/2],&value->bits,8);
     }
     const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-    XrtManagedStatus status=xrt_map_backing_create(activation->frame,home->temporary_first_owner,types,keys,values,count);
+    XrtManagedHeader *made=NULL;
+    XrtManagedStatus status=xrt_map_backing_create(types,keys,values,count,&made);
+    status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
     return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
 }
 static inline const XrtManagedHeader *rbc_map_borrow_local_slot(
