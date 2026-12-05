@@ -63,12 +63,13 @@
 
 `JSON.parseValue` 和 `JSON.parseObject` 均声明 `throws(JSON.ParseError)`。每层对象在当前对象范围内按解码后的成员名判重，重复时抛 `DuplicateField`。整数词形进入 `i64`，含小数点或指数的词形进入 `f64`，超出对应类别范围时抛 `OutOfRange`。坏文法抛 `InvalidSyntax`，`JSON.parseObject` 接到可解码的非对象根时抛 `TypeMismatch`。`JSON.isValid` 只检查文法。
 
+公开 `JSON.stringify<T: JSON.Encodable>(value, indent?)` 声明 `throws(JSON.EncodeError)`。任意层的 NaN、正无穷或负无穷均使整次调用抛出 `JSON.EncodeError.NonFiniteNumber`，编码结果在完整成功后才返回。JSON 空值编码为 `null`。有限 `f64` 在可按位回读并保留浮点种类与零符号的合法表示中，选择最短的完整词形，长度计入符号、小数点和完整指数。示例包括 `1e15`、`1.0`、`0.0` 和 `-0.0`，整数 `1` 编码为 `1`。
+
 下列是静态旧行为线索，不是本任务已选的新规则，也不是动态验证结论；只就冲突／空缺补齐最小决定，不能重问第 2 节。
 
 | 接缝 | 当前事实及需冻结的边界 |
 |---|---|
 | 数值范围与类别 | 继续核对其它 typed 数值目标的范围及 int／float 类别的转换。动态解析沿用已明确的七种类别。 |
-| 负零、非有限与序列化 | 旧路径用 strtod 和 `%g`，`-0` 走整数路径会丢负号，`-0.0` 属浮点；旧 stringify 将 NaN／Infinity 写 null。规范七 arm 未精确定义全部往返词形与非有限策略。冻结 `-0/-0.0/1/1.0` 的 kind／数值／输出预期及非有限是拒绝还是既定转换；不能凭宿主 libc 输出反推新黄金。 |
 | 精确业务失败 | 明确 parse／typed mismatch／require／set 的 error enum 与签名，既有 Optional 失配规则保持；真正资源失败、取消和 panic 独立。不从旧 wrapper 的 PanicInfo 运输推定目标错误 API。 |
 
 递归类型不等于循环对象合法；按现有容器／JSON mutation 与 stringify 的实际环规则核对。旧 stringify 有环与深度拒绝逻辑，不得无界递归、默默输出 null 或以“用了 RC”承诺环回收；不得借此新增通用 GC／owner 框架。

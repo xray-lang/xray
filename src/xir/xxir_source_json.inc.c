@@ -97,6 +97,27 @@ static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,
         .element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE},output);
 }
+/* A literal at an explicit JSON encoding boundary can request the exact carrier. */
+static bool source_json_encoding_hint(SourceContext *ctx, AstNode *node, SourceExpectedType *hint) {
+    while (node && node->type == AST_GROUPING) {
+        if (!source_request_poll(ctx, node)) return false;
+        node = node->as.grouping;
+    }
+    if (!node) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON encoding lacks an input expression");
+    switch (node->type) {
+    case AST_LITERAL_NULL:
+        *hint = (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE};
+        return true;
+    case AST_ARRAY_LITERAL:
+        hint->present = true;
+        return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE}, &hint->type);
+    case AST_MAP_LITERAL:
+        hint->present = true;
+        return source_json_object_type(ctx, &hint->type);
+    default:
+        return true;
+    }
+}
 static bool source_json_path_type(SourceContext *ctx,XrXirType *output) {
     XrXirCallableParameter *members=source_alloc(ctx,2,sizeof(*members));
     if(!members)return false;

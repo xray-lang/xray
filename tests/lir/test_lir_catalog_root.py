@@ -287,9 +287,9 @@ def dynamic_compile_command(args, generated, binary):
     return command
 
 
-def run_public_json_dynamic_document(args, work):
+def run_public_json_document(args, work, fixture_name):
     work.mkdir()
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.xr"
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / (fixture_name + ".xr")
     expected = fixture.with_suffix(".out").read_bytes()
     binary = work / ("public-json.exe" if os.name == "nt" else "public-json")
     vm = invoke(work, "vm", [args.binary, "run", fixture])
@@ -503,7 +503,8 @@ def main():
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
-    run_public_json_dynamic_document(args, work / "public-json")
+    run_public_json_document(args, work / "public-json", "public_dynamic_parse")
+    run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     print(f"Catalog root execution controls passed in {work}")
 
 

@@ -95,7 +95,8 @@ typedef struct SourceCallPlan {
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
-    bool named_arguments;
+    bool named_arguments, json_encoding;
+    SourceExpectedType json_input;
     SourceValue *ordered_values;
     XrHirCallBinding binding;
     /* Synchronous borrow of the active argument worker, never published. */
@@ -396,6 +397,11 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
             else if (!source_substitute(ctx,&plan->substitution,formal,0,&expected.type)) return false;
         }
     }
+    bool encode = plan->json_encoding && parameter == 0;
+    if (encode) {
+        expected = plan->json_input;
+        if (!expected.present && !source_json_encoding_hint(ctx, argument->syntax, &expected)) return false;
+    }
     SourceValue *value=&plan->values[a+plan->value_offset];
     argument->expected=expected;
     SourceExpressionPlan *previous_argument = ctx->effect_argument;
@@ -424,6 +430,15 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     bool completed = source_plan_complete(ctx,argument,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
+    if (encode) {
+        XrHirConversion conversion;
+        SourceExpectedType carrier = {.present=true, .type=XR_XIR_JSON_VALUE};
+        const char *reason = NULL;
+        XrXirStatus status = source_conversion_check_bound(ctx, argument->syntax, value->type,
+            carrier, false, true, &conversion, &reason);
+        if (status != XR_XIR_OK) return source_fail(ctx, argument->syntax, status, reason);
+        if (!source_conversion_emit(ctx, &conversion, value)) return false;
+    }
     XrHirBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
         (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;

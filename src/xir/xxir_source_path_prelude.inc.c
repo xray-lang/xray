@@ -178,6 +178,8 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
                 source_text_same(scan->ctx, node, member->name, "decodeObject")) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_json_dynamic_declaration(scan->ctx, member->name))
                 scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "stringify"))
+                scan->json_owners |= SOURCE_JSON_ENCODE | SOURCE_JSON_TYPES;
             if (source_json_inspector(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_INSPECTION;
             scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         }

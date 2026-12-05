@@ -22,8 +22,9 @@ enum {
     SOURCE_JSON_INSPECTION = 4,
     SOURCE_JSON_PARSE = 8,
     SOURCE_JSON_DYNAMIC = 16,
+    SOURCE_JSON_ENCODE = 32,
     SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION |
-        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC,
+        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_ENCODE,
 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
@@ -342,6 +343,8 @@ static bool source_json_discover(SourceContext *ctx) {
     }
     if ((used & SOURCE_JSON_DYNAMIC) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", &ctx->json_dynamic_module)) return false;
+    if ((used & SOURCE_JSON_ENCODE) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_ENCODE, "json/dynamic-encoding.xr", &ctx->json_encode_module)) return false;
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
     if (ctx->json_parse_module) {
