@@ -102,7 +102,7 @@ static void scope_owned_body_failure(XrtScheduler *s) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"scope panic",11,1);
+    slot_keep(frame, 0, xrt_native_string_create("scope panic",11,1));
     XrtExecutionFailure body = {.kind=XRT_FAILURE_MESSAGE_PANIC,.detail.message={.code=434,.source_id=1}};
     CHECK(xrt_managed_slot_take(frame,0,&body.detail.message.message) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);

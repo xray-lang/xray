@@ -19,7 +19,7 @@ static void assertion_root(void *context) {
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
     managed_require(xrt_managed_frame_enter(root,1,&frame));
-    xrt_native_string_create(frame,0,call->bytes,call->length,1);
+    slot_keep(frame, 0, xrt_native_string_create(call->bytes,call->length,1));
     XrtManagedHeader *message=NULL;
     managed_require(xrt_managed_slot_borrow(frame,0,&message));
     call->ready=true;

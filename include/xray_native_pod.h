@@ -43,11 +43,11 @@ typedef struct XrtPodDisplay {
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* The active execution supplies its own String backing descriptor. The
- * destination is a true-empty stable owner slot; failure returns from pending
- * preparation and cleanup before entering nonlocal execution recovery. */
-XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *, size_t slot,
-    const XrtPodDisplay *, const void *bytes, uint32_t source_id);
+/* The active execution supplies its own String backing descriptor. The new
+ * String is returned to the caller; failure records the status and returns
+ * NULL after its pending preparation is retired. */
+XRAY_API XrtManagedHeader *xrt_native_pod_display_create(const XrtPodDisplay *, const void *bytes,
+    uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

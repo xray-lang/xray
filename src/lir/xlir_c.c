@@ -2436,7 +2436,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "extern bool xrt_native_host_path_pair_bool(uint32_t, "
             "const XrtStringBacking *, const XrtStringBacking *, uint32_t);\n\n");
     if (c->json_displays)
-        c_text(c, "extern void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t, "
+        c_text(c, "extern XrtManagedHeader *xrt_native_json_scalar_display_create("
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
     c_constructed_types(c);
     c_values_landing_types(c);

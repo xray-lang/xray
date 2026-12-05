@@ -14,6 +14,7 @@
 #ifndef XRAY_TEST_SLOT_SUPPORT_H
 #define XRAY_TEST_SLOT_SUPPORT_H
 #include "xray_native_managed_root.h"
+#include <stdlib.h>
 
 static _Thread_local XrtManagedHeader *slot_out;
 static _Thread_local XrtManagedStatus slot_made;
@@ -23,6 +24,11 @@ static inline XrtManagedStatus slot_store(XrtManagedFrame *frame, size_t slot, X
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
     xrt_managed_drop(made);
     return status;
+}
+/* A public producer returns its owner, or NULL after recording a failure on
+ * the execution. A returned owner replaces the slot's committed owner. */
+static inline void slot_keep(XrtManagedFrame *frame, size_t slot, XrtManagedHeader *made) {
+    if (made && slot_store(frame, slot, XRT_MANAGED_OK, made) != XRT_MANAGED_OK) abort();
 }
 /* CALL names slot_out as its true-empty output. The comma operators order the
  * reset, the producer and the store. */

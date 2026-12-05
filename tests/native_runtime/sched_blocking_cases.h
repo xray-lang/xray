@@ -187,7 +187,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
 
@@ -346,7 +346,7 @@ static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int6
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
 

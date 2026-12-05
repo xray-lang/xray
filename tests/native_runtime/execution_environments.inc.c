@@ -174,7 +174,7 @@ static void cell_factory_root(void *context) {
     input.type=4; input.initial.map=empty; xrt_native_cell_create(frame,3,&input,1);
     XrtManagedHeader *cell = NULL; managed_require(xrt_managed_slot_borrow(frame,3,&cell));
     xrt_native_cell_map_read_copy(frame,4,cell,1);
-    xrt_native_string_create(frame,2,"key",3,1);
+    slot_keep(frame, 2, xrt_native_string_create("key",3,1));
     XrtManagedHeader *key = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&key));
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,(const XrtStringBacking *)key,42}; bool removed = true;
     xrt_native_cell_map_update(cell,frame,5,&update,&removed,1); CHECK(!removed);

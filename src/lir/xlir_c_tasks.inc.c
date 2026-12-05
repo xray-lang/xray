@@ -1441,8 +1441,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_PANIC_INFO_MESSAGE) {
         c_values_ensure(c, site);
-        c_text(c, "    xrt_native_panic_info_message("); c_value(c, arg);
-        c_format(c, ", xrl_frame, %zu, UINT32_C(%" PRIu32 "));\n", c->homes->values[v->result].first_owner, site);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_panic_info_message("); c_value(c, arg);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", site);
         return;
     }
     if (v->op == XR_LIR_PANIC_INFO_CODE) {

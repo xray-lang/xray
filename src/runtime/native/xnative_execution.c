@@ -1353,13 +1353,11 @@ XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *failure,uint32_t fi
     return true;
 }
 
-XR_FUNC XrtManagedStatus xrt_try_assert_message_create(XrtManagedFrame *frame, size_t slot, const XrtBackingTypes *types,
-    const XrtTryAssertFailure *failure) {
+XR_FUNC XrtManagedStatus xrt_try_assert_message_create(const XrtBackingTypes *types,
+    const XrtTryAssertFailure *failure, XrtManagedHeader **empty) {
     XrValueFormatReader reader = {failure,error_snapshot_read,error_snapshot_child};
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_string_backing_format_prefixed_create(types, reader, (XrValueFormatNode){failure,0},
-        XR_XIR_TRY_ASSERT_MESSAGE, &made);
-    return xrt_managed_slot_deliver(frame, slot, status, made);
+    return xrt_string_backing_format_prefixed_create(types, reader, (XrValueFormatNode){failure,0},
+        XR_XIR_TRY_ASSERT_MESSAGE, empty);
 }
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *failure, const XrValueFormatSink *sink) {
     XrValueFormatReader reader={failure,error_snapshot_read,error_snapshot_child};

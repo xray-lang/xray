@@ -177,7 +177,7 @@ static void main_host_wakes(void *unused) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"driver",6,1);
+    slot_keep(frame, 0, xrt_native_string_create("driver",6,1));
     XrtManagedHeader *driver = NULL, *restored = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&driver) == XRT_MANAGED_OK && driver);
 

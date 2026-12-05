@@ -1201,8 +1201,10 @@ static XrtManagedStatus rbc_value_literal_factory(const XrRbcModule *module, Rbc
         return rbc_value_literal_find(module,activation,access.result,source,&string);
     }
     XrRbcLiteral literal=module->literals[access.index];
-    return xrt_native_literal_place(xrt_value_root_current(source),activation->frame,home->first_owner,
-        module->literals,(uint32_t)module->literal_count,access.index+1,literal.bytes,literal.length);
+    XrtManagedHeader *kept=NULL;
+    XrtManagedStatus status=xrt_native_literal_acquire(xrt_value_root_current(source),module->literals,
+        (uint32_t)module->literal_count,access.index+1,literal.bytes,literal.length,&kept);
+    return rbc_value_store_owner(activation,home->first_owner,status,kept);
 }
 static XrtManagedStatus rbc_value_factory(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
@@ -1970,9 +1972,9 @@ static XrtManagedStatus rbc_value_string_replace(RbcValueActivation *activation,
     if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.index, &replacement);
     if (status != XRT_MANAGED_OK) return status;
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    xrt_native_string_replace_create(activation->frame, home->temporary_first_owner, text, search,
-        replacement, access.first != 0, source);
-    return rbc_value_publish_leaf(activation, access.result);
+    XrtManagedHeader *made = xrt_native_string_replace_create(text, search, replacement, access.first != 0, source);
+    status = rbc_value_store_owner(activation, home->temporary_first_owner, XRT_MANAGED_OK, made);
+    return status == XRT_MANAGED_OK ? rbc_value_publish_leaf(activation, access.result) : status;
 }
 
 static XrtManagedStatus rbc_value_string_slice(XrRbcStack *stack, RbcValueActivation *activation,
@@ -1987,8 +1989,9 @@ static XrtManagedStatus rbc_value_string_slice(XrRbcStack *stack, RbcValueActiva
     memcpy(&start, &first->bits, sizeof(start));
     memcpy(&end, &last->bits, sizeof(end));
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    xrt_native_string_slice_create(activation->frame, home->temporary_first_owner, &text->managed, start, end, source);
-    return rbc_value_publish_leaf(activation, access.result);
+    XrtManagedHeader *made = xrt_native_string_slice_create(&text->managed, start, end, source);
+    status = rbc_value_store_owner(activation, home->temporary_first_owner, XRT_MANAGED_OK, made);
+    return status == XRT_MANAGED_OK ? rbc_value_publish_leaf(activation, access.result) : status;
 }
 
 static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStack *stack,
@@ -2626,7 +2629,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status != XRT_MANAGED_OK) break;
         if (access.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE) {
             const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
-            xrt_native_panic_info_message(owner, activation->frame, home->first_owner, source);
+            status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK,
+                xrt_native_panic_info_message(owner, source));
         } else {
             XrRbcRegister *output = rbc_value_register(stack,activation,access.result);
             if (!output) return XR_RBC_INVALID;

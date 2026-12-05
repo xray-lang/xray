@@ -325,8 +325,8 @@ struct XrValueFormatSink;
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 struct XrtBackingTypes;
-XR_FUNC XrtManagedStatus xrt_try_assert_message_create(XrtManagedFrame *, size_t, const struct XrtBackingTypes *,
-    const XrtTryAssertFailure *);
+XR_FUNC XrtManagedStatus xrt_try_assert_message_create(const struct XrtBackingTypes *,
+    const XrtTryAssertFailure *, XrtManagedHeader **empty);
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *, size_t, const XrtSourceLocation *,

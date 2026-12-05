@@ -10,6 +10,7 @@
  *   External ownership survives longjmp without consulting abandoned C activations.
  */
 #include "runtime/native/xnative_managed_root.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_values.h"
@@ -731,12 +732,12 @@ static void fixed_execution_root(void *context) {
     fixed_require(xrt_managed_frame_enter(root, 3, &parent));
     XrtManagedHeader *value = make_value(call->fixture, 70);
     OK(xrt_managed_slot_adopt(parent, 0, &value)); CHECK(!value);
-    xrt_native_string_create(parent, 1, "fixed\0text", 10, 1);
+    slot_keep(parent, 1, xrt_native_string_create("fixed\0text", 10, 1));
     XrtManagedHeader *header = NULL;
     OK(xrt_managed_slot_borrow(parent, 1, &header));
     const XrtStringBacking *text = (const XrtStringBacking *)header;
     CHECK(text->length == 10 && text->runes == 10 && !memcmp(text->bytes, "fixed\0text", 10));
-    xrt_native_string_concat_create(parent, 2, header, header, 1);
+    slot_keep(parent, 2, xrt_native_string_concat_create(header, header, 1));
     XrtManagedHeader *concatenated = NULL;
     OK(xrt_managed_slot_borrow(parent, 2, &concatenated));
     const XrtStringBacking *joined = (const XrtStringBacking *)concatenated;
@@ -758,7 +759,7 @@ static void fixed_execution_root(void *context) {
         OK(xrt_managed_slot_borrow(parent, 0, &parent_owner));
         CHECK(xrt_managed_retain(parent_owner)); pending->child = parent_owner;
         static const unsigned char invalid[] = {0xff};
-        xrt_native_string_create(parent, 1, (const char *)invalid, sizeof(invalid), 1);
+        slot_keep(parent, 1, xrt_native_string_create((const char *)invalid, sizeof(invalid), 1));
         CHECK(false);
     }
     ++call->after;

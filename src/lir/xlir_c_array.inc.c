@@ -349,8 +349,8 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_value(c,v->operands[0]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
         c_values_publish_leaf(c,v->result,source); return;
     case XR_LIR_ARRAY_OP_DISPLAY:
-        c_format(c,"    xrt_native_array_display(xrl_frame, %zu, ",home->temporary_first_owner); c_value(c,v->operands[0]);
-        c_format(c,", %s, UINT32_C(%" PRIu32 "));\n",kind,source); c_values_publish_leaf(c,v->result,source); return;
+        c_frame_home_store(c,home->temporary_first_owner); c_text(c,"xrt_native_array_display("); c_value(c,v->operands[0]);
+        c_format(c,", %s, UINT32_C(%" PRIu32 ")));\n",kind,source); c_values_publish_leaf(c,v->result,source); return;
     default: c_error(c,XR_LIR_C_UNSUPPORTED,"Array operation has no target receiver"); return;
     }
 }

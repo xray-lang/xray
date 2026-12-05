@@ -58,8 +58,8 @@ static void main_widget_handler(void *context) {
     if (call->event->value == -1) {
         XrtManagedFrame *owned = NULL;
         CHECK(xrt_managed_frame_enter(probe->root,2,&owned) == XRT_MANAGED_OK);
-        xrt_native_string_create(owned,0,"temporary",9,1);
-        xrt_native_string_create(owned,1,"callback panic",14,1);
+        slot_keep(owned, 0, xrt_native_string_create("temporary",9,1));
+        slot_keep(owned, 1, xrt_native_string_create("callback panic",14,1));
         XrtManagedHeader *message = NULL;
         CHECK(xrt_managed_slot_take(owned,1,&message) == XRT_MANAGED_OK);
         probe->panic_message = message;
@@ -84,7 +84,7 @@ static void main_callback_probe_begin(MainCallbackProbe *probe) {
     probe->widget = (FakeWidget){.on_change=main_widget_trampoline,.context=probe};
     probe->root = xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter(probe->root,1,&probe->driver) == XRT_MANAGED_OK);
-    xrt_native_string_create(probe->driver,0,"driver",6,1);
+    slot_keep(probe->driver, 0, xrt_native_string_create("driver",6,1));
     CHECK(xrt_managed_slot_borrow(probe->driver,0,&probe->driver_value) == XRT_MANAGED_OK && probe->driver_value);
 }
 

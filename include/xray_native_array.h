@@ -125,8 +125,8 @@ XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind
  * new owner in the caller's temporary slot, preserving the slot on failure. */
 XRAY_API void xrt_native_array_string_read_copy(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *, int64_t index, uint32_t source_id);
-XRAY_API void xrt_native_array_display(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
+    uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * The workspace is distinct and true-empty; no source retain forces COW. */

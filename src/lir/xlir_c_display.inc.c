@@ -21,10 +21,10 @@ static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32
             "a verified inline display uses its exact common physical type");
         c_values_ensure(c, source);
         const char *helper = json_scalar ? "xrt_native_json_scalar_display_create" : "xrt_native_tuple_display_create";
-        c_format(c, "    %s(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), &",
-            helper, c->homes->values[v->result].temporary_first_owner, input->type);
+        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_format(c, "%s(&xrl_value_image, UINT32_C(%" PRIu32 "), &", helper, input->type);
         c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         c_values_publish_leaf(c, v->result, source);
         return;
     }
@@ -40,11 +40,12 @@ static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32
         type = shape->element; ++depth;
     }
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_pod_display_create(xrl_frame, %zu, &(XrtPodDisplay){(XrPodScalar)%u, UINT32_C(%" PRIu32 "),\n",
-        c->homes->values[v->result].temporary_first_owner, (unsigned)lir_pod_scalar(type), depth);
+    c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+    c_format(c, "xrt_native_pod_display_create(&(XrtPodDisplay){(XrPodScalar)%u, UINT32_C(%" PRIu32 "),\n",
+        (unsigned)lir_pod_scalar(type), depth);
     c_format(c, "        {UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}}, &",
         (uint64_t)physical.size, physical.alignment, physical.scalar_count);
     c_value(c, v->operands[0]);
-    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+    c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
     c_values_publish_leaf(c, v->result, source);
 }

@@ -77,15 +77,16 @@ XR_FUNC void xrt_native_values_borrow_literals(XrtValueRoot *, XrtLiteralRegistr
  * value root or of the State sharing its bill. count is the set's size. */
 XR_FUNC XrtManagedStatus xrt_native_literal_find(XrtValueRoot *, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed);
-XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFrame *, size_t slot,
-    const void *key, uint32_t count, uint32_t ordinal, const char *bytes, size_t length);
+/* Acquire one more real reference to the literal for a true-empty owner. */
+XR_FUNC XrtManagedStatus xrt_native_literal_acquire(XrtValueRoot *, const void *key, uint32_t count,
+    uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **empty);
 /* The billed bytes and blocks observed in the execution's literal tables.
  * The registry holds these owners until the execution drains. Quiescent
  * callers can use the totals to account for allocations kept between calls. */
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 /* Generated C borrows the executing image until the String is published. */
-XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
+XR_FUNC XrtManagedHeader *xrt_native_json_scalar_display_create(const XrtValueImage *, uint32_t type,
+    const void *bytes, uint32_t source_id);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
 /* The scheduler calls this before publishing a retained scalar cell. */
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);

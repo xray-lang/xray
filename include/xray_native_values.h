@@ -189,11 +189,10 @@ _Noreturn XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirector
 _Noreturn XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStatus, uint32_t source_id,
     XrtNativeDirectoryStatus close);
 #endif
-/* The frame is an active stable frame in this execution. Success publishes one
- * complete String owner into its empty slot; failure ends this execution with
- * the original status and source id. Bytes are borrowed until return only. */
-XRAY_API void xrt_native_string_create(XrtManagedFrame *, size_t slot,
-    const char *bytes, size_t length, uint32_t source_id);
+/* String producers return one new complete owner that the caller stores. A
+ * failure records the original status and source id on the execution and
+ * returns NULL. Inputs are borrowed until return only. */
+XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t length, uint32_t source_id);
 /* One program's or module's String literals. The set's address names it in
  * an execution; count bounds the one-based literal ordinals. */
 typedef struct XrtLiteralSet { uint32_t count; } XrtLiteralSet;
@@ -201,21 +200,17 @@ typedef struct XrtLiteralSet { uint32_t count; } XrtLiteralSet;
  * bytes the first time the execution uses that literal and released when it
  * drains; strings are immutable and carry no identity, so every use may
  * share it. Borrowing returns that String, valid until the execution drains.
- * Keeping gives an active stable frame's slot one more reference to it,
- * replacing what the slot held. Failure ends this execution with the
- * original status and source id. */
+ * Keeping returns one more reference to it for the caller to store. Failure
+ * records the original status and source id on the execution. */
 XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
-XRAY_API void xrt_native_literal_keep(XrtManagedFrame *, size_t slot, const XrtLiteralSet *set,
-    uint32_t ordinal, const char *bytes, size_t length, uint32_t source_id);
-/* Format the admitted scalar with the shared integer text kernel and publish
- * one complete String in the true-empty stable destination slot. */
-XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *, size_t slot,
-    int64_t value, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
+    const char *bytes, size_t length, uint32_t source_id);
+/* Format the admitted scalar with the shared integer text kernel. */
+XRAY_API XrtManagedHeader *xrt_native_string_i64_create(int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
  * kernel. No floating-point arithmetic or host formatting is performed. */
-XRAY_API void xrt_native_string_f64_create(XrtManagedFrame *, size_t slot,
-    uint64_t bits, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_f64_create(uint64_t bits, uint32_t source_id);
 /* Parse the complete UTF-8 byte span of a live admitted String borrow.
  * Success writes the scalar. Invalid syntax or range leaves output unchanged. */
 XRAY_API bool xrt_native_string_try_parse_i64(const XrtStringBacking *, int64_t *output);
@@ -234,22 +229,21 @@ XRAY_API int64_t xrt_native_string_last_index_of(const XrtStringBacking *, const
  * ordinal: 0 contains, 1 starts with, 2 ends with. */
 XRAY_API bool xrt_native_string_test(const XrtStringBacking *, const XrtStringBacking *,
     uint32_t test, uint32_t source_id);
-/* Inputs are live admitted String borrows, including aliases. The destination
- * slot is empty. Publication preserves both input objects and their owners. */
-XRAY_API void xrt_native_string_concat_create(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *left, const XrtManagedHeader *right, uint32_t source_id);
+/* Inputs are live admitted String borrows, including aliases; the caller
+ * keeps them alive until the result is stored. */
+XRAY_API XrtManagedHeader *xrt_native_string_concat_create(const XrtManagedHeader *left,
+    const XrtManagedHeader *right, uint32_t source_id);
 /* Replaces occurrences of one live String borrow inside another into a new
  * String backing; an empty search or no match copies the receiver. */
-XRAY_API void xrt_native_string_replace_create(XrtManagedFrame *, size_t slot,
-    const XrtStringBacking *, const XrtStringBacking *, const XrtStringBacking *, bool all,
-    uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_replace_create(const XrtStringBacking *,
+    const XrtStringBacking *, const XrtStringBacking *, bool all, uint32_t source_id);
 /* Copies the admitted half-open rune range into its own String backing. */
-XRAY_API void xrt_native_string_slice_create(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *receiver, int64_t start, int64_t end, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_slice_create(const XrtManagedHeader *receiver,
+    int64_t start, int64_t end, uint32_t source_id);
 /* The generated image and all its vectors are immutable static storage. The
  * exact admitted Tuple bytes and their backing owners are live until return. */
-XRAY_API void xrt_native_tuple_display_create(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *, uint32_t type,
+    const void *bytes, uint32_t source_id);
 /* Consume the admitted MOVE input into the result with no extra retain. All
  * rejecting work precedes publication; callbacks observe complete owner fields
  * and cannot retire the participating Frame while this transaction is active. */

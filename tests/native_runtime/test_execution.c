@@ -129,7 +129,7 @@ static void host_path_root(void *context) {
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
     const char path[] = "native-execution-test-missing-parent/child";
-    xrt_native_string_create(frame, 0, path, sizeof(path) - 1, 1);
+    slot_keep(frame, 0, xrt_native_string_create(path, sizeof(path) - 1, 1));
     XrtManagedHeader *text = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 0, &text));
     xrt_billing_owner_fail_after(call->billing, call->allowance);
@@ -441,7 +441,7 @@ static void host_file_root(void *context) {
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    xrt_native_string_create(frame, 2, call->path, strlen(call->path), 1);
+    slot_keep(frame, 2, xrt_native_string_create(call->path, strlen(call->path), 1));
     XrtManagedHeader *text = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 2, &text));
     bool invalid_data = call->mode == HOST_FILE_WRONG_BACKING || call->mode == HOST_FILE_INVALID_LENGTH;
@@ -740,7 +740,7 @@ static void host_file_read_native_abi(void *context) {
     XrtManagedFrame *file_frame = NULL, *read_frame = NULL;
     void *file_payload = NULL, *read_payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &file_frame, &file_payload));
-    xrt_native_string_create(file_frame, FILE_ABI_PATH, call->path, strlen(call->path), 1);
+    slot_keep(file_frame, FILE_ABI_PATH, xrt_native_string_create(call->path, strlen(call->path), 1));
     const XrtManagedHeader *path = host_file_borrow(file_frame, FILE_ABI_PATH);
     size_t temporary = file_read_abi_offsets[FILE_ABI_STAGE];
     const XrtNativeFileOpenRead open = {.output={file_frame, FILE_ABI_RESULT, FILE_ABI_STAGE, 0},
@@ -943,7 +943,7 @@ static void host_environment_publication(void *context) {
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    xrt_native_string_create(frame, NAME, key, strlen(key), 1);
+    slot_keep(frame, NAME, xrt_native_string_create(key, strlen(key), 1));
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     uint8_t *tag = payload;
     const XrtNativeEnvironmentGet call = {frame, RESULT, STAGE, 0, offsets[STAGE], &image, 2, name};
@@ -1078,15 +1078,15 @@ static void managed_root(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     CHECK(root && root != call->outer && xrt_value_root_current(1) == call->owner);
     XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
-    xrt_native_string_create(frame,0,"ab\0\xc3\xa9",5,1);
+    slot_keep(frame, 0, xrt_native_string_create("ab\0\xc3\xa9",5,1));
     XrtManagedHeader *text = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&text));
-    xrt_native_string_concat_create(frame,1,text,text,1);
+    slot_keep(frame, 1, xrt_native_string_concat_create(text,text,1));
     XrtManagedHeader *joined = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&joined));
     const XrtStringBacking *bytes = (const XrtStringBacking *)joined;
     CHECK(bytes->length == 10 && bytes->runes == 8 && !memcmp(bytes->bytes,"ab\0\xc3\xa9" "ab\0\xc3\xa9",10));
     managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL},
         (XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},NULL));
-    if (call->mode == 1) xrt_native_string_create(frame,0,"\xff",1,1);
+    if (call->mode == 1) slot_keep(frame, 0, xrt_native_string_create("\xff",1,1));
     if (call->mode == 2) xrt_arithmetic_panic(422,1);
     if (call->mode == 3) managed_require(xrt_managed_slot_take(frame,2,&call->escaped));
     if (call->mode == 5) xrt_print_string(bytes->bytes,bytes->length,1);
@@ -1115,7 +1115,7 @@ static void managed_root(void *context) {
         managed_require(xrt_managed_slot_borrow(frame,1,&preserved));
         CHECK(preserved == joined && ((const XrtStringBacking *)preserved)->length == 10);
         managed_require(xrt_managed_slot_drop(frame,0));
-        xrt_native_string_create(frame,0,"continued",9,1);
+        slot_keep(frame, 0, xrt_native_string_create("continued",9,1));
     }
     managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
 }
@@ -1186,10 +1186,10 @@ static void literal_root(void *context) {
     XrtBillingStats held = {0};
     for (unsigned round = 0; round < 2; ++round) {
         XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
-        if (call->mode == 1) xrt_native_literal_keep(frame,0,&literal_set,2,"\xff",1,1);
-        xrt_native_literal_keep(frame,0,&literal_set,1,"key\xc3\xa9",5,1);
-        xrt_native_literal_keep(frame,1,&literal_set,1,"key\xc3\xa9",5,1);
-        xrt_native_literal_keep(frame,2,&literal_set,2,"",0,1);
+        if (call->mode == 1) slot_keep(frame, 0, xrt_native_literal_keep(&literal_set,2,"\xff",1,1));
+        slot_keep(frame, 0, xrt_native_literal_keep(&literal_set,1,"key\xc3\xa9",5,1));
+        slot_keep(frame, 1, xrt_native_literal_keep(&literal_set,1,"key\xc3\xa9",5,1));
+        slot_keep(frame, 2, xrt_native_literal_keep(&literal_set,2,"",0,1));
         XrtManagedHeader *first = NULL, *second = NULL, *empty = NULL;
         managed_require(xrt_managed_slot_borrow(frame,0,&first));
         managed_require(xrt_managed_slot_borrow(frame,1,&second));
@@ -1259,7 +1259,7 @@ static void message_root(void *context) {
     MessageCall *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
-    xrt_native_string_create(frame, 0, "owned\0\xc3\xa9", 8, 1);
+    slot_keep(frame, 0, xrt_native_string_create("owned\0\xc3\xa9", 8, 1));
     managed_require(xrt_managed_slot_take(frame, 0, &call->taken));
     managed_require(xrt_managed_frame_leave(root, frame));
     xrt_message_panic_take(&call->taken, 434, 1);
@@ -1381,7 +1381,7 @@ static void state_string_root(void *context, XrtModuleState *state) {
     xrt_native_string_binding_prepare(1);
     const XrtBackingTypes *types = NULL;
     managed_require(xrt_native_values_backings(xrt_value_root_current(1), &types));
-    xrt_native_string_create(frame,0,"state",5,1); XrtManagedHeader *first = NULL;
+    slot_keep(frame, 0, xrt_native_string_create("state",5,1)); XrtManagedHeader *first = NULL;
     managed_require(xrt_managed_slot_borrow(frame,0,&first));
     xrt_module_require(xrt_module_begin(state,0),1); XrtModuleRef *reference = NULL;
     xrt_module_require(xrt_module_construct(state,0,&first,&reference),1);
@@ -1390,7 +1390,7 @@ static void state_string_root(void *context, XrtModuleState *state) {
     managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},
         (XrtPlace){.external=&source,.nulls=XRT_PLACE_NONNULL},NULL));
     managed_require(xrt_managed_slot_drop(frame,0));
-    xrt_native_string_create(frame,0,"new",3,1); XrtManagedHeader *replacement = NULL;
+    slot_keep(frame, 0, xrt_native_string_create("new",3,1)); XrtManagedHeader *replacement = NULL;
     managed_require(xrt_managed_slot_borrow(frame,0,&replacement));
     xrt_module_require(xrt_module_replace(reference,&replacement),1);
     XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&snapshot));
@@ -1398,7 +1398,7 @@ static void state_string_root(void *context, XrtModuleState *state) {
     CHECK(old->length == 5 && !memcmp(old->bytes,"state",5));
     const void *binding = NULL; xrt_module_require(xrt_module_borrow(reference,&binding),1);
     CHECK(*(XrtManagedHeader *const *)binding == replacement);
-    xrt_native_string_create(frame,2,"!",1,1);
+    slot_keep(frame, 2, xrt_native_string_create("!",1,1));
     XrtManagedHeader *suffix = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&suffix));
     XrtPlace place = {.external=&source,.nulls=XRT_PLACE_NONNULL};
     xrt_native_string_append_place(place,frame,3,(const XrtStringBacking *)suffix,1);
@@ -1527,8 +1527,8 @@ static void *publish_literal(void *context) {
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root,1,&frame));
     for (unsigned i = 0; i < 64; ++i)
-        managed_require(xrt_native_literal_place(&publisher->root,frame,0,&racing_literal_key,RACING_LITERAL_SLOTS,1,
-            racing_literal,sizeof(racing_literal)-1));
+        managed_require(SLOT_INTO(frame,0,xrt_native_literal_acquire(&publisher->root,&racing_literal_key,
+            RACING_LITERAL_SLOTS,1,racing_literal,sizeof(racing_literal)-1,&slot_out)));
     managed_require(xrt_managed_frame_leave(root,frame));
     return NULL;
 }

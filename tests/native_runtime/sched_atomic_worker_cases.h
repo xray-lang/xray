@@ -19,7 +19,7 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
     atomic_worker_roots[role] = (uintptr_t)root;
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"atomic step",11,1);
+    slot_keep(frame, 0, xrt_native_string_create("atomic step",11,1));
     CHECK(xr_signed_rc_read(&phase->references)<0);
     if (!role) xrt_native_atomic_i64_store(phase,1,XR_ORDER_RELEASE,1);
     uint64_t start = xr_time_monotonic_ns();
@@ -94,7 +94,7 @@ static void ordinary_atomic_argument_failure(void *unused) {
     CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);
     XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
     CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,1,"not atomic",10,1);
+    slot_keep(frame, 1, xrt_native_string_create("not atomic",10,1));
     XrtManagedHeader *wrong = NULL;
     CHECK(xrt_managed_slot_borrow(frame,1,&wrong) == XRT_MANAGED_OK && wrong);
     CHECK(xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);

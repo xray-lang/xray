@@ -29,12 +29,14 @@ RECOVERY = r'''
 #include <stdlib.h>
 #include <stdio.h>
 static size_t constructions;
-static void watched_create(XrtManagedFrame *frame, size_t slot, const char *bytes, size_t length, uint32_t source) {
-    xrt_native_string_create(frame, slot, bytes, length, source); ++constructions;
+static XrtManagedHeader *watched_create(const char *bytes, size_t length, uint32_t source) {
+    XrtManagedHeader *made = xrt_native_string_create(bytes, length, source); ++constructions;
+    return made;
 }
-static void watched_concat(XrtManagedFrame *frame, size_t slot, const XrtManagedHeader *left,
-    const XrtManagedHeader *right, uint32_t source) {
-    xrt_native_string_concat_create(frame, slot, left, right, source); ++constructions;
+static XrtManagedHeader *watched_concat(const XrtManagedHeader *left, const XrtManagedHeader *right,
+    uint32_t source) {
+    XrtManagedHeader *made = xrt_native_string_concat_create(left, right, source); ++constructions;
+    return made;
 }
 #define xrt_native_string_create watched_create
 #define xrt_native_string_concat_create watched_concat

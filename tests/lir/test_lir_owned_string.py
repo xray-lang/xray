@@ -173,22 +173,22 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
 '''
     if watch_f64:
         text += r'''static unsigned negative_zero_created;
-static void observed_f64(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
+static XrtManagedHeader *observed_f64(uint64_t bits, uint32_t source) {
     XrtBillingOwner *billing = NULL;
     if (xrt_native_values_prepare(xrt_value_root_active(), &billing) != XRT_MANAGED_OK) abort();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    xrt_native_string_f64_create(frame, slot, bits, source);
+    XrtManagedHeader *header = xrt_native_string_f64_create(bits, source);
     if (bits == UINT64_C(0x8000000000000000)) {
-        XrtManagedHeader *header = NULL;
-        if (xrt_managed_slot_borrow(frame, slot, &header) != XRT_MANAGED_OK || !header) abort();
+        if (!header) abort();
         const XrtStringBacking *value = (const XrtStringBacking *)header;
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         if (value->length != 4 || memcmp(value->bytes, "-0.0", 4) ||
             after.bytes <= before.bytes || after.blocks <= before.blocks) abort();
         ++negative_zero_created;
     }
+    return header;
 }
-#define xrt_native_string_f64_create(frame,slot,bits,source) observed_f64((frame),(slot),(bits),(source))
+#define xrt_native_string_f64_create(bits,source) observed_f64((bits),(source))
 '''
     text += ('#define xrt_managed_frame_enter(root,slots,out) observed_enter((root),(slots),(out))\n'
              '#define xrt_managed_frame_enter_payload(root,spec,out,payload) observed_payload((root),(spec),(out),(payload))\n'
@@ -559,10 +559,10 @@ def main():
                 observer.write_text('#include "xray_native_values.h"\n#include <string.h>\n#include <stdlib.h>\n'
                     'unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\n'
                     'static XrtManagedHeader *suffix_literal;\n'
-                    'static void observe_keep(XrtManagedFrame *frame,size_t slot,const XrtLiteralSet *set,uint32_t ordinal,\n'
+                    'static XrtManagedHeader *observe_keep(const XrtLiteralSet *set,uint32_t ordinal,\n'
                     '    const char *bytes,size_t length,uint32_t source){\n'
                     ' ++observed_literals;\n if(length)abort();\n ++observed_empty;\n'
-                    ' xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source);}\n'
+                    ' return xrt_native_literal_keep(set,ordinal,bytes,length,source);}\n'
                     'static XrtManagedHeader *observe_borrow(const XrtLiteralSet *set,uint32_t ordinal,\n'
                     '    const char *bytes,size_t length,uint32_t source){\n'
                     ' ++observed_literals;\n if(length!=3 || memcmp(bytes,"\\303\\251\\0",3))abort();\n ++observed_suffix;\n'
@@ -574,8 +574,8 @@ def main():
                     '    const XrtStringBacking *suffix,uint32_t source){\n'
                     ' if(!suffix_literal || suffix!=(const XrtStringBacking *)suffix_literal)abort();\n'
                     ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
-                    '#define xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source) \\\n'
-                    '    observe_keep((frame),(slot),(set),(ordinal),(bytes),(length),(source))\n'
+                    '#define xrt_native_literal_keep(set,ordinal,bytes,length,source) \\\n'
+                    '    observe_keep((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_literal_borrow(set,ordinal,bytes,length,source) \\\n'
                     '    observe_borrow((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_string_append_place observe_append\n'

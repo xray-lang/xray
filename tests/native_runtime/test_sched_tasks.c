@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "os/os_thread.h"
+#include "slot_support.h"
 #include "os/os_time.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
@@ -251,7 +252,7 @@ static XrtTaskResult complete_string(const int64_t *args, uint32_t count) {
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "done", 4, 1);
+    slot_keep(frame, 0, xrt_native_string_create("done", 4, 1));
     CHECK(xrt_managed_slot_take(frame, 0, &owned) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return (XrtTaskResult){.kind=XRT_TASK_STRING, .string=owned};
@@ -543,7 +544,7 @@ static void ordinary_worker_resume(void *unused) {
     OrdinaryDriveProbe probe = {.entry=xr_thread_current_id(),.root=xrt_native_managed_root(1)};
     XrtManagedFrame *entry = NULL;
     CHECK(xrt_managed_frame_enter(probe.root,1,&entry) == XRT_MANAGED_OK);
-    xrt_native_string_create(entry,0,"entry",5,1);
+    slot_keep(entry, 0, xrt_native_string_create("entry",5,1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(entry,0,&owned) == XRT_MANAGED_OK && owned);
     atomic_store(&scalar_started,false);
@@ -887,7 +888,7 @@ static XrtTaskStep worker_frame_failure(void *context, uint32_t role, const int6
     CHECK(root != probe->entry && !probe->deny);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"failed task",11,1);
+    slot_keep(frame, 0, xrt_native_string_create("failed task",11,1));
     probe->entered = true;
     xrt_arithmetic_panic(420,1);
 }
@@ -899,7 +900,7 @@ static void ordinary_frame_root_failure(void *context) {
     FrameRootFailureProbe probe = {.entry=xrt_native_managed_root(1),.deny=context && *(const bool *)context};
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(probe.entry,1,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"entry",5,1);
+    slot_keep(frame, 0, xrt_native_string_create("entry",5,1));
     XrtManagedHeader *before = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&before) == XRT_MANAGED_OK && before);
     XrtTaskHandle task = 0;
@@ -944,7 +945,7 @@ static void *parallel_frame_body(void *context) {
     CHECK(xrt_native_managed_root_checked(&root) == XRT_MANAGED_OK && root && root == owned);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame,0,"first",5,1);
+    slot_keep(frame, 0, xrt_native_string_create("first",5,1));
     xr_mutex_lock(&probe->lock);
     probe->roots[call->lane] = root;
     probe->threads[call->lane] = xr_thread_current_id();
@@ -952,7 +953,7 @@ static void *parallel_frame_body(void *context) {
     xr_cond_broadcast(&probe->changed);
     while (!probe->release) CHECK(xr_cond_wait_for_ns(&probe->changed,&probe->lock,UINT64_C(5000000000)));
     xr_mutex_unlock(&probe->lock);
-    xrt_native_string_create(frame,1,"second",6,1);
+    slot_keep(frame, 1, xrt_native_string_create("second",6,1));
     CHECK(xrt_native_managed_root(1) == root && xrt_managed_frame_boundary(root) == frame);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
     (void)xrt_value_root_bind(previous);

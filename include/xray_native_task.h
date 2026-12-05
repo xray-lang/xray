@@ -19,8 +19,7 @@ extern "C" {
 typedef struct XrtTask *XrtTaskHandle;
 struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
-XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
-    uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader *, uint32_t source_id);
 struct XrtValueImage;
 XRAY_API void xrt_native_task_poll_into(XrtTaskHandle, const struct XrtValueImage *,
     uint32_t optional_type, void *destination, uint32_t source_id);

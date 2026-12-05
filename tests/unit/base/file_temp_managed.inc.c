@@ -49,8 +49,8 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     void *payload = NULL;
     CHECK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload) == XRT_MANAGED_OK);
     const size_t length = witness->length ? witness->length : strlen(witness->path);
-    xrt_native_string_create(frame, PATH, witness->path, length, 1);
-    xrt_native_string_create(frame, RESULT, "before", 6, 1);
+    slot_keep(frame, PATH, xrt_native_string_create(witness->path, length, 1));
+    slot_keep(frame, RESULT, xrt_native_string_create("before", 6, 1));
     uint8_t *tag = payload;
     *tag = 1;
     const XrtHostNullableSlots output = {frame, RESULT, SCRATCH, 0, offsets[SCRATCH]};

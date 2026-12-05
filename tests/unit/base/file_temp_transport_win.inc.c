@@ -61,8 +61,8 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     void *payload = NULL;
     CHECK(xrt_managed_frame_enter_payload(managed, &spec, &frame, &payload) == XRT_MANAGED_OK);
     ++probe->entered;
-    xrt_native_string_create(frame, NAME, probe->root, strlen(probe->root), 1);
-    xrt_native_string_create(frame, RESULT, "previous", 8, 1);
+    slot_keep(frame, NAME, xrt_native_string_create(probe->root, strlen(probe->root), 1));
+    slot_keep(frame, RESULT, xrt_native_string_create("previous", 8, 1));
     *(uint8_t *)payload = 1;
     const XrtManagedHeader *name = NULL, *old = NULL;
     XrtPlace result = {.frame=frame,.slot=RESULT,.nulls=XRT_PLACE_NULLABLE};

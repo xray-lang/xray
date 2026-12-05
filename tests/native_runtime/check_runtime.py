@@ -56,16 +56,21 @@ def header_clients(build, logs, libraries):
 #include "xray_native_place.h"
 #include <string.h>
 #define REQUIRE(call) do { if ((call) != XRT_MANAGED_OK) return 0; } while (0)
+static XrtManagedStatus keep(XrtManagedFrame *frame, size_t slot, XrtManagedHeader *made) {
+    XrtManagedStatus status = made ? xrt_managed_slot_replace(frame, slot, &made) : XRT_MANAGED_ARGUMENT;
+    xrt_managed_drop(made);
+    return status;
+}
 int xray_header_values(void) {
     XrtManagedRoot *root = xrt_native_managed_root(0);
     XrtManagedFrame *frame = NULL;
     REQUIRE(xrt_managed_frame_enter(root, 8, &frame));
-    xrt_native_string_create(frame, 0, "head", 4, 0);
-    xrt_native_string_i64_create(frame, 1, 7, 0);
+    REQUIRE(keep(frame, 0, xrt_native_string_create("head", 4, 0)));
+    REQUIRE(keep(frame, 1, xrt_native_string_i64_create(7, 0)));
     XrtManagedHeader *head = NULL, *number = NULL, *joined = NULL, *empty = NULL;
     REQUIRE(xrt_managed_slot_borrow(frame, 0, &head));
     REQUIRE(xrt_managed_slot_borrow(frame, 1, &number));
-    xrt_native_string_concat_create(frame, 2, head, number, 0);
+    REQUIRE(keep(frame, 2, xrt_native_string_concat_create(head, number, 0)));
     XrtPlace source = {frame, 2, NULL, XRT_PLACE_NONNULL};
     XrtPlace copied = {frame, 3, NULL, XRT_PLACE_NULLABLE};
     XrtPlace moved = {frame, 4, NULL, XRT_PLACE_NULLABLE};
@@ -79,7 +84,7 @@ int xray_header_values(void) {
     REQUIRE(xrt_managed_slot_drop(frame, 3));
     const XrtMapInput input = {NULL, NULL, 0};
     xrt_native_map_create(frame, 5, &input, 0);
-    xrt_native_string_create(frame, 6, "key", 3, 0);
+    REQUIRE(keep(frame, 6, xrt_native_string_create("key", 3, 0)));
     XrtManagedHeader *key = NULL, *map = NULL;
     REQUIRE(xrt_managed_slot_borrow(frame, 6, &key));
     const XrtStringBacking *key_value = (const XrtStringBacking *)key;

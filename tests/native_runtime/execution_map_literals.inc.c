@@ -9,8 +9,8 @@ static void map_literal_root(void *context) {
     MapLiteralCall *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 4, &frame));
-    xrt_native_string_create(frame, 0, call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1, 1);
-    xrt_native_string_create(frame, 1, "y", 1, 1);
+    slot_keep(frame, 0, xrt_native_string_create(call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1, 1));
+    slot_keep(frame, 1, xrt_native_string_create("y", 1, 1));
     XrtManagedHeader *x = NULL, *y = NULL, *spread = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 0, &x));
     managed_require(xrt_managed_slot_borrow(frame, 1, &y));
