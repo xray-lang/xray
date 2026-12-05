@@ -421,6 +421,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(shaped_dependency(set, fields[f].type, fields[f].array_element), &child) != XRT_MANAGED_OK || !child.size)
             return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        spec->dynamic_owners |= child.dynamic_owners;
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size, child.alignment) || !extent_add(&spec->size, child.size, 1) ||
             !extent_add(&spec->owned_count, child.owned_count, 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;

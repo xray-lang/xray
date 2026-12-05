@@ -3,28 +3,105 @@
  */
 typedef struct MapJsonScalar {
     uint8_t tag;
-    union { uint8_t boolean; int64_t integer; double decimal; } payload;
+    union { uint8_t boolean; int64_t integer; double decimal; XrtManagedHeader *string; } payload;
 } MapJsonScalar;
 
-static XrtValuePlan *json_map_scalar_plan(XrtBillingOwner *billing, bool json) {
+static XrtValuePlan *json_scalar_plan(XrtBillingOwner *billing, bool json, bool string_arm) {
     XrtValuePlan *boolean = inline_array_leaf(billing, XRT_VALUE_BOOL, 1, 1, false);
     XrtValuePlan *integer = inline_array_leaf(billing, XRT_VALUE_I64, sizeof(int64_t), _Alignof(int64_t), false);
     XrtValuePlan *decimal = inline_array_leaf(billing, XRT_VALUE_F64, sizeof(double), _Alignof(double), false);
+    XrtValuePlan *string = string_arm ? inline_array_leaf(billing, XRT_VALUE_STRING,
+        sizeof(XrtManagedHeader *), _Alignof(XrtManagedHeader *), true) : NULL;
     const size_t offset = offsetof(MapJsonScalar, payload);
     const XrtValueSlotSpec fields[] = {
-        {.type=boolean, .offset=offset}, {.type=integer, .offset=offset}, {.type=decimal, .offset=offset}
+        {.type=boolean, .offset=offset}, {.type=integer, .offset=offset},
+        {.type=decimal, .offset=offset}, {.type=string, .offset=offset}
     };
-    const XrtValueSumVariantSpec variants[] = {{0, 0}, {0, 1}, {1, 1}, {2, 1}};
+    const XrtValueSumVariantSpec variants[] = {{0, 0}, {0, 1}, {1, 1}, {2, 1}, {3, 1}};
     const XrtValuePlanSpec shape = {
         .kind=XRT_VALUE_SUM, .size=sizeof(MapJsonScalar), .alignment=_Alignof(MapJsonScalar),
-        .fields=fields, .field_count=3, .sum={0, 1, offset, variants, 4}, .json_scalar=json
+        .fields=fields, .field_count=string_arm ? 4 : 3,
+        .sum={0, 1, offset, variants, string_arm ? 5 : 4}, .json_scalar=json, .dynamic_owners=string_arm
     };
     XrtValuePlan *plan = NULL;
     OK(xrt_value_plan_new(billing, &shape, &plan));
+    xrt_value_plan_drop(string);
     xrt_value_plan_drop(decimal);
     xrt_value_plan_drop(integer);
     xrt_value_plan_drop(boolean);
     return plan;
+}
+
+static XrtValuePlan *json_map_scalar_plan(XrtBillingOwner *billing, bool json) {
+    return json_scalar_plan(billing, json, false);
+}
+
+typedef struct JsonArrayAllocation {
+    XrtManagedRoot *source;
+    XrtManagedRoot *destination;
+    size_t callbacks;
+} JsonArrayAllocation;
+
+static void json_array_allocation(void *context, void *memory, bool allocating) {
+    (void)memory;
+    if (allocating) {
+        JsonArrayAllocation *watch = context;
+        ++watch->callbacks;
+        BAD(xrt_managed_root_drain(watch->destination));
+        OK(xrt_managed_root_drain(watch->source));
+    }
+}
+
+static void json_array_string_inputs_stay_live(void) {
+    Fixture source, destination;
+    fixture_init(&source, SIZE_MAX);
+    fixture_init(&destination, SIZE_MAX);
+    XrtValuePlan *element = json_scalar_plan(destination.billing, true, true);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(destination.billing, element, &ops));
+    OK(xrt_array_backing_inline_create(destination.frame, 0, ops, NULL, 0, 0));
+    XrtManagedHeader *prior = borrow(&destination, 0);
+    XrtManagedHeader *text = &map_key(&source, 0, "snow", 4)->managed;
+    MapJsonScalar rows[] = {
+        {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=text},
+        {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=prior}
+    };
+    XrtBillingStats before = xrt_billing_owner_stats(destination.billing);
+    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
+    rows[1].payload.string = NULL;
+    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
+    rows[1] = (MapJsonScalar){.tag=XR_XIR_JSON_BOOL_ARM, .payload.boolean=2};
+    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
+    rows[1].payload.boolean = 1;
+    xrt_billing_owner_fail_after(destination.billing, 0);
+    CHECK(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(destination.billing, SIZE_MAX);
+    CHECK(xr_signed_rc_read(&text->references) == 1 && borrow(&destination, 0) == prior);
+    same_bill(destination.billing, before);
+
+    JsonArrayAllocation watch = {source.root, destination.root, 0};
+    destination.audit.observer = &watch;
+    destination.audit.observe = json_array_allocation;
+    OK(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
+    destination.audit.observe = NULL;
+    CHECK(watch.callbacks == 1 && xr_signed_rc_read(&text->references) == 1);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)borrow(&destination, 0);
+    const void *row = NULL;
+    OK(xrt_array_backing_inline_at(array, element, 0, &row));
+    const MapJsonScalar *value = row;
+    CHECK(value->tag == XR_XIR_JSON_STRING_ARM && value->payload.string == text &&
+        !memcmp(((const XrtStringBacking *)text)->bytes, "snow", 4));
+    row = NULL;
+    OK(xrt_array_backing_inline_at(array, element, 1, &row));
+    value = row;
+    CHECK(value->tag == XR_XIR_JSON_BOOL_ARM && value->payload.boolean == 1);
+
+    fixture_retire(&source);
+    CHECK(!atomic_load(&source.audit.finalized));
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(element);
+    fixture_done(&destination);
+    CHECK(atomic_load(&source.audit.finalized) == 1);
 }
 
 typedef struct MapJsonRecord {

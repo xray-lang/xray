@@ -49,7 +49,7 @@ static XrtMapLiteralSource map_literal_source(MapLiteralInputs inputs, size_t n)
     return inputs.scalar[n].source;
 }
 static XrtManagedHeader *map_literal_value_owner(MapLiteralInputs inputs, size_t n) {
-    if (inputs.json_raw) return NULL;
+    if (inputs.json_raw) return map_json_scalar_string(inputs.json_values[n].value);
     if (inputs.json_plan) return inputs.json[n].value;
     if (inputs.uses_strings) return (XrtManagedHeader *)inputs.strings[n].value;
     return NULL;
@@ -106,6 +106,8 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
             count = source.spread->length;
         } else {
             if (!map_literal_key(source.key)) return XRT_MANAGED_ARGUMENT;
+            if (inputs.json_raw && map_json_scalar_has_string(inputs.json_values[n].value) &&
+                !xrt_backing_string_matches(map_literal_value_owner(inputs, n))) return XRT_MANAGED_ARGUMENT;
             if (inputs.json_box_ops) {
                 MapJsonBoxInput snapshot;
                 if (!map_json_box_input(inputs.json_box_ops, inputs.json_values[n].value, &snapshot))

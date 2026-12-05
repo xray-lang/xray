@@ -77,17 +77,26 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_update_place(XrtPlace place, XrtManaged
         return XRT_MANAGED_ARGUMENT;
     /* Resolving a cold image may run the allocator before the box is made. */
     uint64_t scalar[2];
+    XrtManagedHeader *value_owner = NULL;
     if (input.operation == XRT_MAP_UPDATE_SET) {
         if (!input.scalar || (uintptr_t)input.scalar % _Alignof(uint64_t)) return XRT_MANAGED_ARGUMENT;
         memcpy(scalar, input.scalar, sizeof(scalar));
+        value_owner = map_json_scalar_string(scalar);
+        if (map_json_scalar_has_string(scalar) && !xrt_backing_string_matches(value_owner))
+            return XRT_MANAGED_ARGUMENT;
     }
     XrtPlaceReplacement replacement = {0};
     XrtManagedStatus status = xrt_place_replacement_begin(place,frame,workspace,&replacement);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *held_key = NULL;
+    XrtManagedHeader *held_value = NULL;
     /* A callback can retire a different Root that currently owns this key. */
     if (input.operation != XRT_MAP_UPDATE_CLEAR) {
         if (xrt_managed_retain(key)) held_key = key;
+        else status = XRT_MANAGED_REFCOUNT;
+    }
+    if (status == XRT_MANAGED_OK && value_owner) {
+        if (xrt_managed_retain(value_owner)) held_value = value_owner;
         else status = XRT_MANAGED_REFCOUNT;
     }
     XrtBoundJsonMap binding = {0};
@@ -108,6 +117,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_update_place(XrtPlace place, XrtManaged
         }
     }
     xrt_managed_drop(box);
+    xrt_managed_drop(held_value);
     xrt_managed_drop(held_key);
     XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
         "the JSON Map update releases its binding and workspace after cleanup");
