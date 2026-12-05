@@ -125,7 +125,7 @@ typedef struct XrLirTypeData {
     uint32_t inline_array_ordinal;
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
     bool inline_display;
-    bool class_payload_only; /* A row with immutable inline optional integer fields. */
+    bool class_payload_only; /* A row with fields admitted only in class payloads. */
 } XrLirTypeData;
 struct XrLirModule {
     XrLirTypeData *types;
@@ -333,7 +333,7 @@ XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const X
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return xr_lir_internal_optional_i64_field(m, type) ||
+    return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }

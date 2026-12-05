@@ -10,8 +10,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrRbcFunction *function,uint32_t value) {
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
-    bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_SET_I64;
+    bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -32,8 +32,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
+    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap) return false;
     if (state_cap) {
-        if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_SET_I64) ||
+        if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+            kind!=XRT_VALUE_SET_I64) ||
             !rbc_value_scalar(code,function,value,XR_RBC_STATE_REF)) return false;
     } else if (code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
     if (binding->kind==XR_LIR_HOME_BINDING_LOCAL)
@@ -364,8 +366,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             image->types[home->type - 1].kind != XRT_VALUE_ARRAY_INLINE) return false;
         uint32_t element = image->types[home->type - 1].element;
         if (!element || element >= home->type) return false;
-        const XrtValueImageType *row = &image->types[element - 1];
-        if (!xrt_value_inline_array_element_supported(row->kind, row->class_storage)) return false;
+        if (!xrt_value_image_inline_array_element(image, element - 1)) return false;
         if (create) {
             for (uint32_t p = 0; p < a.count; ++p)
                 if (!rbc_value_inline_operand(module,code,function,args[p],element,false)) return false;

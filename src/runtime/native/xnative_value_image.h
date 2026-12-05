@@ -65,6 +65,24 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     return true;
 }
 
+/* Call with an already bounded element index from the Array row. */
+/* Cold images carry an exact earlier scalar Sum for their one Map owner. */
+static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return row->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !row->flags && !row->dynamic_owners &&
+        row->size == sizeof(XrtManagedHeader *) && row->alignment == _Alignof(XrtManagedHeader *) &&
+        row->owned_count == 1 && row->first_owned < image->owned_count && image->owned_offsets &&
+        !image->owned_offsets[row->first_owned] && row->element && row->element <= index &&
+        xrt_value_image_json_scalar_shape(image,row->element-1);
+}
+
+static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
+        xrt_value_image_json_scalar_shape(image, index);
+}
+
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
     return xrt_value_kind_is_display_leaf(type->kind) ||
         ((type->kind == XRT_VALUE_TUPLE || type->kind == XRT_VALUE_NULLABLE) &&
@@ -95,6 +113,11 @@ typedef struct XrtBoundInlineArray {
     const XrtValuePlan *element;
     XrtManagedOps *ops;
 } XrtBoundInlineArray;
+typedef struct XrtBoundJsonMap {
+    const XrtValuePlan *element;
+    XrtManagedOps *ops, *boxes;
+} XrtBoundJsonMap;
+XR_FUNC XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *, uint32_t id, XrtBoundJsonMap *);
 typedef struct XrtBoundClass {
     const XrtValuePlan *plan;
     XrtManagedOps *ops;
