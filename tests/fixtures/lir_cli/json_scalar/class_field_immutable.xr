@@ -1,0 +1,14 @@
+final class Snapshot {
+    private const saved: JSON.Value
+
+    init(value: JSON.Value) {
+        this.saved = value
+    }
+
+    replace(value: JSON.Value) {
+        this.saved = value
+    }
+}
+
+const object = Snapshot(JSON.value(1))
+object.replace(JSON.value(2))
