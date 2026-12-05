@@ -130,6 +130,7 @@
     "test_parser_recoverable",
     "test_parser_arrow_syntax",
     "test_fmt_roundtrip",
+    "test_format_owner",
     "test_value_arrow_syntax",
     "spec_snippets_cn",
     "spec_snippets_en"
