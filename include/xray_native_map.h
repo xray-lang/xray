@@ -7,7 +7,7 @@
  * xray_native_map.h - Fixed String-key Map storage with typed row owners
  *
  * KEY CONCEPT:
- *   Each row owns its key. String-valued maps also own the value. Empty rows
+ *   Each row owns its key. Managed values also occupy an owner slot. Empty rows
  *   have null owners. Bucket, order and rank indexes are scalars.
  */
 #ifndef XRAY_NATIVE_MAP_H
@@ -58,7 +58,7 @@ typedef struct XrtMapLiteralDuplicate { size_t first, second; } XrtMapLiteralDup
 #ifndef __cplusplus
 struct XrtMapBackingRow {
     XrtStringBacking *key;
-    union { int64_t value; XrtStringBacking *string_value; };
+    union { int64_t value; XrtStringBacking *string_value; XrtManagedHeader *value_owner; };
     uint64_t hash;
     size_t entry_order, bucket, order, rank;
 };
@@ -77,7 +77,7 @@ struct XrtMapBacking {
 _Static_assert(offsetof(XrtMapBacking, length) == 16 && offsetof(XrtMapBacking, capacity) == 24 &&
     offsetof(XrtMapBacking, order_count) == 32 && offsetof(XrtMapBacking, rows) == 40 &&
     sizeof(XrtMapBacking) == 40 && sizeof(XrtMapBackingRow) == 56 && offsetof(XrtMapBackingRow, key) == 0 &&
-    offsetof(XrtMapBackingRow, string_value) == 8,
+    offsetof(XrtMapBackingRow, string_value) == 8 && offsetof(XrtMapBackingRow, value_owner) == 8,
     "Map has a fixed prefix and fixed offsets for each potential row owner");
 #endif
 #ifdef __cplusplus

@@ -1,0 +1,73 @@
+/* Copyright (c) 2026 Xinglei Xu. MIT License.
+ * Boxed scalar JSON values keep Map rows on the existing key/order layout.
+ */
+typedef struct MapJsonBoxInput {
+    const XrtValuePlan *plan;
+    uint64_t bytes[2];
+} MapJsonBoxInput;
+
+static bool map_json_is_box(const XrtRuntimeTypeSpec *spec) {
+    return spec->capacity_offset == SIZE_MAX &&
+        spec->fixed_size == sizeof(XrtManagedHeader) + sizeof(((MapJsonBoxInput *)0)->bytes) && !spec->child_count;
+}
+
+static bool map_json_box_matches(const XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_producer_borrow(owner, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_json_is_box(spec) && spec->code.context == plan;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_box_bind(XrtBillingOwner *billing,
+    const XrtValuePlan *plan, XrtManagedOps **output) {
+    XrtValuePlanSpec value;
+    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !value.json_scalar)
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedLease identity = {(void *)plan, xrt_map_json_plan_retain, xrt_map_json_plan_drop};
+    return xrt_inline_payload_backing_bind(billing, &value, NULL, identity, output);
+}
+
+static XrtManagedStatus map_json_box_initialize(XrtManagedHeader *pending, void *context) {
+    const MapJsonBoxInput *input = context;
+    return xrt_value_copy_empty(input->plan, input->bytes, pending + 1);
+}
+
+static void map_json_box_finish(void *context) {
+    (void)context;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_box_create(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const void *bytes) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    if (xrt_managed_ops_producer_borrow(ops, xrt_map_json_plan_retain, xrt_map_json_plan_drop, &spec) != XRT_MANAGED_OK ||
+        !map_json_is_box(spec)) return XRT_MANAGED_ARGUMENT;
+    XrtValuePlanSpec value;
+    const XrtValuePlan *plan = spec->code.context;
+    MapJsonBoxInput input = {.plan=plan};
+    if (xrt_value_plan_view(plan, &value) != XRT_MANAGED_OK || !bytes || (uintptr_t)bytes % value.alignment ||
+        value.size != sizeof(input.bytes) || value.alignment > _Alignof(uint64_t)) return XRT_MANAGED_ARGUMENT;
+    memcpy(input.bytes, bytes, value.size);
+    const uint8_t *snapshot = (const uint8_t *)input.bytes;
+    uint32_t tag = xrt_value_sum_tag(&value, snapshot);
+    if (tag >= value.sum.variant_count) return XRT_MANAGED_ARGUMENT;
+    if (tag == XR_XIR_JSON_BOOL_ARM && snapshot[value.fields[0].offset] > 1)
+        return XRT_MANAGED_ARGUMENT;
+
+    const XrtManagedSlotConstruction construction = {map_json_box_initialize, map_json_box_finish, &input};
+    return xrt_managed_slot_construct(frame, slot, ops, spec->fixed_size, &construction);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_get(const XrtMapBacking *map, const XrtValuePlan *plan,
+    const XrtStringBacking *key, void *output, bool *found) {
+    if (!xrt_map_json_value_matches((const XrtManagedHeader *)map, plan) || !map_shape(map) ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)key) || !output || !found)
+        return XRT_MANAGED_ARGUMENT;
+
+    const XrtMapBackingRow *match = NULL;
+    XrtManagedStatus status = map_find(map, key, NULL, &match);
+    if (status == XRT_MANAGED_OK && match) {
+        if (!map_json_box_matches(match->value_owner, plan)) return XRT_MANAGED_ARGUMENT;
+        status = xrt_value_copy_empty(plan, match->value_owner + 1, output);
+    }
+    if (status == XRT_MANAGED_OK) *found = match != NULL;
+    return status;
+}
