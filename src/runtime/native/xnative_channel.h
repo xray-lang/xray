@@ -79,7 +79,7 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_deadline(XrtManagedHeader *, bool send
 /* Take the outcome of a completed held operation and recycle its waiter in
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
-XR_FUNC bool xrt_channel_i64_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
+XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take_string(XrtChannelWait *, XrtManagedHeader **empty,
     bool *ready, bool *sending, XrtChannelResult *);
 XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *, XrtManagedHeader *, bool sending,
