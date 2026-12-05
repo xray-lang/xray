@@ -302,7 +302,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                     a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
                 const XrXirJsonCodecSite *site = xir_json_codec_site_at(owner->construction, origin->function, i);
                 uint32_t reader;
-                XrXirStatus status = xir_json_codec_select_reader(site, origin->arguments[0], &reader);
+                XrXirStatus status = xir_json_codec_select_reader(c->destination->types, site, origin->arguments[0], &reader);
                 if (status != XR_XIR_OK) return status;
                 invocation = *a;
                 invocation.op = XR_XIR_INVOKE;

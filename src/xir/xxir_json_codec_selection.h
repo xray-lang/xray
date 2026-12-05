@@ -17,6 +17,7 @@
 typedef struct XrXirJsonCodecSite {
     uint32_t caller, instruction;
     uint32_t integer_reader, float_reader, bool_reader, string_reader;
+    uint32_t string_array_reader; /* One-based, zero for a scalar-only artifact. */
 } XrXirJsonCodecSite;
 
 /* The producer records the site before publishing its construction owner. */
@@ -34,7 +35,7 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
     const XrXirModule *module, const XrXirJsonCodecSite *site);
 
 /* Selection retains the verified operands and both ordinary invoke edges. */
-XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirJsonCodecSite *site,
+XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
 
 #endif // XXIR_JSON_CODEC_SELECTION_H

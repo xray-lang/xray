@@ -92,7 +92,8 @@ def run_json_parse(args, work, fixtures):
     provider = root / "provider"
     (provider / "time").mkdir(parents=True)
     run_case(args, work / "json-parse", root, "native", provider,
-             "42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n中文🦀\nA🚀界\nInvalidSyntax\nTypeMismatch\n".encode("utf-8"),
+             ("42\n-0.0\nOutOfRange\nfalse\nTypeMismatch\n中文🦀\nA🚀界\nInvalidSyntax\nTypeMismatch\n"
+              "2\n雪\n🚀\nTypeMismatch\n").encode("utf-8"),
              closure="json-parse")
 
 
@@ -505,6 +506,7 @@ def main():
     run_cold_json_dynamic_document(args, work)
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
+    run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 
 

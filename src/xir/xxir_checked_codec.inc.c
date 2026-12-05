@@ -684,9 +684,11 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    uint32_t parse = checked_u32(c, c->reading ? 0 : owner->has_json_parse);
+    /* Scalar-only packets keep their original receiver contract. */
+    uint32_t parse = checked_u32(c, c->reading || !owner->has_json_parse ? 0 :
+        owner->json_parse.string_array_reader ? 2 : 1);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 1) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > 2) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -695,6 +697,10 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         site.float_reader = checked_u32(c, site.float_reader);
         site.bool_reader = checked_u32(c, site.bool_reader);
         site.string_reader = checked_u32(c, site.string_reader);
+        if (parse == 2) {
+            site.string_array_reader = checked_u32(c, site.string_array_reader);
+            if (!site.string_array_reader) c->status = XR_XIR_BAD_STRUCTURE;
+        }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;
             owner->has_json_parse = true;

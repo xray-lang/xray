@@ -1056,10 +1056,18 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             build->status = XR_XIR_BAD_STRUCTURE;
             return false;
         }
-        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING};
-        for (size_t r = 0; r < sizeof(results) / sizeof(*results); ++r) {
+        XrXirType array = XR_XIR_UNIT;
+        if (site->string_array_reader) {
+            if (site->string_array_reader > build->module->function_count) {
+                build->status = XR_XIR_BAD_STRUCTURE;
+                return false;
+            }
+            array = build->module->functions[site->string_array_reader - 1].result;
+        }
+        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING, array};
+        for (size_t r = 0; r < sizeof(results) / sizeof(*results) && results[r] != XR_XIR_UNIT; ++r) {
             uint32_t target;
-            build->status = xir_json_codec_select_reader(site, results[r], &target);
+            build->status = xir_json_codec_select_reader(build->module->types, site, results[r], &target);
             if (build->status != XR_XIR_OK ||
                 !effect_check_call(build, row.root, target, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
             uint32_t call = build->roots->node[row.root].last_call;
@@ -1518,6 +1526,7 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             uint32_t input = row.first + element.source - source.first;
             if (!effect_check_element(build, output, element.field, input)) return false;
         }
+        bool json_dispatch = false, json_selected = false;
         for (uint32_t c = original.calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
             /* A template admits all reader effects. An instance owns only the
@@ -1528,12 +1537,9 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
                     return false;
                 }
                 XrXirType result = roots->type_argument[row.type_first];
-                if (result != XR_XIR_I64 && result != XR_XIR_F64 && result != XR_XIR_BOOL &&
-                    result != XR_XIR_STRING) {
-                    build->status = XR_XIR_UNSUPPORTED;
-                    return false;
-                }
+                json_dispatch = true;
                 if (call.json_parse_result != result) continue;
+                json_selected = true;
             }
             uint32_t first = roots->arguments;
             for (uint32_t p = 0; p < call.count; ++p) {
@@ -1545,6 +1551,10 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
                     call.type_count, &call.type_first) || !effect_check_call_record(build, output, call)) return false;
             if (call.protocol == 4 && call.instruction < row.values - row.parameters)
                 roots->node[row.first + row.parameters + call.instruction].cleanup_call = roots->node[output].last_call;
+        }
+        if (json_dispatch && !json_selected) {
+            build->status = XR_XIR_UNSUPPORTED;
+            return false;
         }
     }
     roots->function[function].pending_first = roots->pending_count;
