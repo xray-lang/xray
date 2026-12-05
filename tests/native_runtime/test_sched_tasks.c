@@ -5,6 +5,7 @@
  */
 #include "os/os_thread.h"
 #include "os/os_time.h"
+#include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
@@ -336,7 +337,10 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_retain(a.string));
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
+    /* One owner remains. A result made on another processor was published,
+     * and a published count is negative. */
+    int32_t owners = xr_signed_rc_read(&a.string->references);
+    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && (owners == 1 || owners == -1));
     xrt_managed_drop(a.string);
 }
 typedef struct StringObserver {
@@ -695,6 +699,103 @@ static void short_steps_no_spares(void *unused) {
     CHECK(xrt_sched_threads(s) <= 4u + stats.overflow_peak + 1u);
 }
 
+static uint64_t long_now(void);
+static _Atomic(unsigned) quota_limit;
+
+static XrOsCpuLimit quota_reader(void) {
+    return (XrOsCpuLimit){.available=4u, .limit=atomic_load_explicit(&quota_limit, memory_order_relaxed)};
+}
+
+/* Short steps spawned before the limit changes and awaited after. */
+static void quota_steps_across(XrtScheduler *s, unsigned limit) {
+    static XrtTaskHandle tasks[SHORT_STEPS];
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        int64_t seed = (int64_t)i + 1;
+        tasks[i] = 0;
+        CHECK(xrt_sched_spawn(s,short_step,NULL,0,&seed,1,&tasks[i]) == XRT_MANAGED_OK);
+    }
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=limit});
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        uint64_t value = (uint64_t)i + 1;
+        for (unsigned k = 0; k < 256u; ++k) value = value * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        CHECK(xrt_native_task_await(tasks[i],1).value == (int64_t)(value >> 1));
+        xrt_native_task_release(tasks[i],1);
+    }
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+}
+
+/* Runs short steps until the base processors circulating reach the quota
+ * and the quota is the one wanted, or two seconds pass. Workers withhold
+ * what is owed at their next turn, and the monitor reads the limit only
+ * while something runs. */
+static XrtSchedProcStats quota_settle(XrtScheduler *s, unsigned quota, uint64_t within_ns) {
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    for (uint64_t deadline = long_now() + within_ns;
+            (stats.quota != quota || stats.circulating != quota) && long_now() < deadline;
+            stats = xrt_sched_proc_stats(s))
+        short_steps_run(s);
+    return stats;
+}
+
+/* A count that follows the CPU limit. The core makes a base processor for
+ * each available CPU and circulates as many as the limit allows. A raise
+ * returns withheld processors at once; a cut withdraws free ones at once
+ * and the rest at their holders' next turn, with their queues shared, so
+ * work spawned before a change completes after it. The monitor reads the
+ * limit again on its own within a second or so. */
+static void cpu_limit_follows(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    atomic_store_explicit(&quota_limit, 2u, memory_order_relaxed);
+    s->requested_workers = 2;
+    s->worker_capacity = 4;
+    s->cpu_limit = quota_reader;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    CHECK(stats.capacity == 4u && stats.quota == 2u && stats.circulating == 2u);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=4u});
+    stats = xrt_sched_proc_stats(s);
+    CHECK(stats.quota == 4u && stats.circulating == 4u);
+    short_steps_run(s);
+    /* Workers that ran the steps sleep holding their processors. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=2u});
+    CHECK(xrt_sched_proc_stats(s).quota == 2u);
+    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    /* A limit above the capacity, or below two, stays within the bounds. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=8u, .limit=8u});
+    CHECK(xrt_sched_proc_stats(s).quota == 4u);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=1u});
+    CHECK(xrt_sched_proc_stats(s).quota == 2u);
+    for (unsigned round = 0; round < 8u; ++round) quota_steps_across(s, round % 2u ? 2u : 4u);
+    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    /* The monitor follows the reader by itself. */
+    atomic_store_explicit(&quota_limit, 3u, memory_order_relaxed);
+    stats = quota_settle(s, 3u, UINT64_C(5000000000));
+    CHECK(stats.quota == 3u && stats.circulating == 3u);
+    atomic_store_explicit(&quota_limit, 2u, memory_order_relaxed);
+    stats = quota_settle(s, 2u, UINT64_C(5000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    XrtSchedLongStats overflow = xrt_sched_long_stats(s);
+    CHECK(xrt_sched_threads(s) <= 4u + overflow.overflow_peak + 1u);
+}
+
+/* One processor never follows a limit: the core stays single. */
+static void cpu_limit_single(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    s->worker_capacity = 4;
+    s->cpu_limit = quota_reader;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=4u});
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    CHECK(stats.capacity == 1u && stats.quota == 1u && stats.circulating == 1u);
+    short_steps_run(s);
+    CHECK(!xrt_sched_threads(s));
+}
+
 typedef struct LongProbe {
     _Atomic(bool) flag;
     _Atomic(uint64_t) set_at;
@@ -703,7 +804,13 @@ typedef struct LongProbe {
     unsigned setter_after;
     XrtTaskHandle setter;
     uint64_t compute_ns;
+    /* Past compute_ns, keep computing until the monitor has counted a long
+     * step, for at most LONG_COUNT_NS: a loaded host may keep the monitor
+     * from sampling within any fixed span. */
+    bool until_counted;
 } LongProbe;
+
+#define LONG_COUNT_NS UINT64_C(2000000000)
 
 static uint64_t long_now(void) {
     return xr_time_monotonic_ns();
@@ -717,9 +824,16 @@ static XrtTaskStep long_compute(void *context, uint32_t role, const int64_t *arg
     LongProbe *probe = context;
     if (atomic_fetch_add_explicit(&probe->started, 1u, memory_order_acq_rel) + 1u == probe->setter_after)
         CHECK(xrt_sched_spawn(xrt_execution_tasks(),long_set,probe,0,NULL,0,&probe->setter) == XRT_MANAGED_OK);
-    uint64_t start = long_now();
-    while (!atomic_load_explicit(&probe->flag, memory_order_acquire) &&
-        (!probe->compute_ns || long_now() - start < probe->compute_ns)) {}
+    uint64_t start = long_now(), polled = 0;
+    while (!atomic_load_explicit(&probe->flag, memory_order_acquire)) {
+        uint64_t now = long_now();
+        if (!probe->compute_ns || now - start < probe->compute_ns) continue;
+        if (!probe->until_counted || now - start >= LONG_COUNT_NS) break;
+        /* The count takes the scheduler lock, which the monitor needs. */
+        if (now - polled < UINT64_C(1000000)) continue;
+        polled = now;
+        if (xrt_sched_long_stats(xrt_execution_tasks()).steps) break;
+    }
     return (XrtTaskStep){.result.value=1};
 }
 
@@ -848,20 +962,21 @@ static void cancel_report(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
-/* Independent computations with nothing waiting: the steps are counted.
- * The entry waits for both, and when the first ends it wants a processor
- * back while the second still computes; an idle runner hands it one. A
- * loaded host can delay that hand-off, or the entry's own wait before the
- * second computation starts, past the long-step threshold, and each such
- * delay lends one overflow processor. No more than one per base processor
- * ever circulates. */
+/* Independent computations with nothing waiting: the steps are counted,
+ * however late a loaded host lets the monitor sample them. The entry waits
+ * for both, and when the first ends it wants a processor back while the
+ * second still computes; an idle runner hands it one. A loaded host can
+ * delay that hand-off, or the entry's own wait before the second
+ * computation starts, past the long-step threshold, and each such delay
+ * lends one overflow processor. No more than one per base processor ever
+ * circulates. */
 static void long_steps_alone(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    /* Ten long-step thresholds: a monitor that wakes late still sees one. */
-    LongProbe probe = {.compute_ns=UINT64_C(100000000)};
+    /* Ten long-step thresholds at least, then until the monitor counts one. */
+    LongProbe probe = {.compute_ns=UINT64_C(100000000), .until_counted=true};
     XrtTaskHandle work[2] = {0};
     for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&work[i]) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < 2; ++i) {
@@ -870,7 +985,8 @@ static void long_steps_alone(void *unused) {
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(stats.steps >= 1 && stats.overflow_peak <= 2u);
+    CHECK(stats.steps >= 1);
+    CHECK(stats.overflow_peak <= 2u);
 }
 
 typedef struct FrameRootFailureProbe {
@@ -1010,6 +1126,10 @@ static void ordinary_worker_allocation_failure(void *context) {
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
     CHECK(!s->billing && xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
+    /* The plans a first spawn shares are built beforehand, so the injected
+     * failure reaches the worker rather than them. */
+    CHECK(!s->values_shared && xrt_native_values_share(s->values) == XRT_MANAGED_OK);
+    s->values_shared = true;
     /* The spawn writes the record; the worker that would follow it is
      * refused. */
     xrt_billing_owner_fail_after(s->billing,1);
@@ -1110,6 +1230,7 @@ static void main_task_worker_allocation_failure(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     s->blocking_limits = (XrtBlockingLimits){.initial=4,.maximum=4};
     MainPressureProbe probe = {.waiting.scheduler=s};
     xr_mutex_init(&probe.waiting.lock);
@@ -1167,8 +1288,19 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
+/* Without a configured count the processors follow the CPUs the process may
+ * use: at least two unless one CPU is all there is, capped at the limit. */
+static void default_workers(void) {
+    CHECK(xrt_sched_default_workers(1u, 1u) == 1u);
+    CHECK(xrt_sched_default_workers(8u, 1u) == 2u);
+    CHECK(xrt_sched_default_workers(8u, 3u) == 3u);
+    CHECK(xrt_sched_default_workers(8u, 8u) == 8u);
+    CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
+}
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
+    default_workers();
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
@@ -1202,6 +1334,8 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,short_steps_no_spares,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_overflow,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_alone,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,cpu_limit_follows,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,cpu_limit_single,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,timer_steal,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,cancel_report,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,NULL)==XRT_EXECUTION_COMPLETED);

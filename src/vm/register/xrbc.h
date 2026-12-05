@@ -577,6 +577,10 @@ typedef struct {
     /* Immutable provenance shares the authentic code owner's lifetime. */
     const struct XrtMapLiteral *map_literals;
     size_t map_literal_count;
+    /* The program reaches no go(main) and no function bound to the main
+     * thread, so once its root first waits another worker may continue it.
+     * False keeps the root on the entry thread. */
+    bool root_roams;
 } XrRbcModule;
 
 typedef enum {

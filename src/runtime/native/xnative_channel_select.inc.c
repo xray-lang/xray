@@ -86,6 +86,8 @@ static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtC
         end->sender != (input->kind == XRT_CHANNEL_ARM_SEND) || input->element != end->queue->element ||
         (!end->sender && input->message) || (end->sender && end->queue->stride && !input->message))
         return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus shared = endpoint_share(end);
+    if (shared != XRT_MANAGED_OK) return shared;
     if (!xrt_managed_retain(&end->header)) return XRT_MANAGED_REFCOUNT;
     OwnedArm *arm = selection_arms(s) + i;
     arm->endpoint = end;

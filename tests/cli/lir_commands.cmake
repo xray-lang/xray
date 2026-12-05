@@ -668,12 +668,18 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     endfunction()
     xray_add_task_probe(test_native_task_frame_counts task_await/root_scalar_adapter task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
-    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # The first await must find its task unfinished: with more processors
+    # another worker may run it to completion before the root gets there.
+    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
+        ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_task_frame_memory suspended_task_memory task_frame_memory_probe.c)
     target_include_directories(test_native_task_frame_memory PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME test_native_task_frame_memory COMMAND test_native_task_frame_memory)
-    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # The bill read around the spawn must hold only the spawn's own record:
+    # with more processors the spawn may also start a runner on that bill.
+    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
+        ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
     xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)
@@ -682,6 +688,9 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_channel_pending_frames COMMAND test_native_channel_pending_frames)
     set_tests_properties(test_native_channel_ready_frames test_native_channel_pending_frames
         PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # Both sides must park: with more processors the producer may already
+    # wait in its send when the root receives, and that receive spills nothing.
+    set_tests_properties(test_native_channel_pending_frames PROPERTIES ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_checked_channel_rollback channel_select/guarded_channel_fault channel_checked_fault_probe.c)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -702,5 +711,8 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_task_string_ownership
         COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/task_string_probe.py"
             $<TARGET_FILE:test_native_task_string_resume> $<TARGET_FILE:test_native_task_string_unwind>)
-    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+    # The counts expect every await to suspend: with more processors the
+    # awaited task may finish first, and that await moves nothing.
+    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership"
+        ENVIRONMENT "XRAY_WORKERS=1")
 endif()

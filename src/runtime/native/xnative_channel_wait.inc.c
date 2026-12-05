@@ -110,6 +110,16 @@ static void wait_notify(XrtChannelWait *w) {
     }
 }
 
+/* A waiter the peer completes is released on the peer's runner, and so is
+ * a selection it keeps alive. With several processors the endpoint such a
+ * waiter holds therefore takes a shared count first. A held waiter is
+ * recycled by its own parker and needs none. */
+static XrtManagedStatus endpoint_share(ChannelEndpoint *end) {
+    const XrtScheduler *s = xrt_execution_tasks();
+    if (!s || s->requested_workers < 2) return XRT_MANAGED_OK;
+    return xrt_managed_publish(end->queue->billing, &end->header);
+}
+
 static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan, const void *message,
     XrtChannelWake wake, XrtChannelWait **empty) {
     if (!end || !empty || *empty || plan != end->queue->element ||
@@ -126,7 +136,8 @@ static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan,
         bytes = offset + q->stride;
     }
     void *block = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate_aligned(q->billing, bytes, alignment, &block);
+    XrtManagedStatus status = endpoint_share(end);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate_aligned(q->billing, bytes, alignment, &block);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_managed_retain(&end->header)) {
         xrt_managed_metadata_free_aligned(q->billing, block, bytes, alignment);

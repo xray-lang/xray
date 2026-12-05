@@ -247,6 +247,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
 static void nested_blocking_handoff(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     BlockingProbeMode mode = context ? *(const BlockingProbeMode *)context : BLOCKING_HANDOFF;
     if (mode == BLOCKING_GROWTH || mode == BLOCKING_BACKPRESSURE || mode == BLOCKING_EXHAUSTION)
         scheduler->blocking_limits = (XrtBlockingLimits){.initial=1,.increment=1,
@@ -386,6 +387,7 @@ static void scaled_blocking_growth(void *unused) {
     (void)unused;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     scheduler->blocking_limits = (XrtBlockingLimits){.initial=BLOCKING_SCALED_INITIAL,
         .increment=BLOCKING_SCALED_INCREMENT,.maximum=BLOCKING_SCALED_MAXIMUM,
         .stalled_ns=blocking_scaled_stalled_ns,.exhausted_ns=blocking_probe_deadline_ns};

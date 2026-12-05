@@ -10,6 +10,7 @@
 #include "xnative_timer.h"
 #include "xnative_managed.h"
 #include "os/os_lock.h"
+#include "os/os_thread.h"
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
@@ -115,8 +116,18 @@ struct XrtScheduler {
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
     /* The root continuation while it holds the root's step: the exhaustion
-     * report counts it as the root, not among the tasks waiting. */
+     * report counts it as the root, not among the tasks waiting. Set and
+     * cleared under the scheduler lock. */
     struct XrtTask *_Atomic root_task;
+    /* An unobserved panic recorded while a root continuation holds the
+     * root's execution recalls the continuation: at its next wait it hands
+     * that wait back to the entry thread instead of waiting, and the tasks
+     * halt only once the entry thread holds the execution again. Set under
+     * the scheduler lock; any runner tests it. */
+    _Atomic(bool) root_recall;
+    /* The wait a recalled continuation handed back, under the lock. */
+    bool root_returned;
+    XrtTaskStep root_return;
     /* The revocation of the root's latest private registration, which a
      * root continuation takes over with it. */
     XrtParkRevoke root_revoke;
@@ -133,6 +144,18 @@ struct XrtScheduler {
     _Atomic(bool) temp_claimed;
     struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
+    /* When the run names no worker count, the count follows the CPU limit,
+     * which cpu_limit reads. The core then makes worker_capacity base
+     * processors, of which requested_workers circulate first, and the
+     * monitor reads the limit again once a second to move base processors
+     * into or out of circulation. Without cpu_limit the count is fixed. */
+    uint8_t worker_capacity;
+    XrOsCpuLimit (*cpu_limit)(void);
+    /* With several processors, the fixed value plans every runner reads are
+     * built by the first spawn, while the spawning activity is still the only
+     * one running guest code, and never rebuilt. A program that spawns
+     * nothing never pays for them. */
+    bool values_shared;
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
@@ -209,6 +232,16 @@ typedef struct XrtSchedLongStats {
     unsigned overflow_live, overflow_peak;
 } XrtSchedLongStats;
 XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *);
+/* Base processors: those the core made, those the CPU limit lets
+ * circulate, and those circulating now, which reaches the quota once their
+ * holders have taken their next turn. */
+typedef struct XrtSchedProcStats {
+    unsigned capacity, quota, circulating;
+} XrtSchedProcStats;
+XR_FUNC XrtSchedProcStats xrt_sched_proc_stats(const XrtScheduler *);
+/* Moves base processors into or out of circulation for this CPU limit, as
+ * the monitor does once a second when the count follows the limit. */
+XR_FUNC void xrt_sched_follow_cpu_limit(XrtScheduler *, XrOsCpuLimit);
 /* How deep this thread holds the scheduler lock. */
 static inline uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
     if (!s) return 0;
@@ -220,6 +253,10 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
  * runs the root; nothing else uses a scheduler before it. A core that
  * nothing has used yet is made again for a different count. */
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *);
+/* The processor count when the run configuration names none: the CPUs the
+ * process may keep busy (`limit`, within `available`), at least two unless
+ * only one CPU is available, and at most the runtime's worker limit. */
+XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit);
 typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *, size_t size, void **empty);
@@ -310,6 +347,12 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
+/* Drives a program root's step to its end, as xrt_native_task_drive_step
+ * does for a compiled root. native_frames: the frames the step leaves on the
+ * root's chain are native calls that a root continuation takes over; false
+ * for a root whose execution keeps frames there across waits and unwinds
+ * them itself. */
+XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool native_frames);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);

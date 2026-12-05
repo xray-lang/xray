@@ -450,3 +450,8 @@ target_include_directories(test_native_sched_timers PRIVATE "${PROJECT_SOURCE_DI
 target_link_libraries(test_native_sched_timers PRIVATE xray_native_runtime)
 add_test(NAME native_sched_timers COMMAND test_native_sched_timers)
 set_tests_properties(native_sched_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)
+
+# Each case states its processor count: one unless it asks for more before
+# its first task. Without this the count would follow the host's CPUs.
+get_property(native_runtime_tests DIRECTORY PROPERTY TESTS)
+set_property(TEST ${native_runtime_tests} APPEND PROPERTY ENVIRONMENT "XRAY_WORKERS=1")

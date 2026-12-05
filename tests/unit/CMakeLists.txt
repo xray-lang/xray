@@ -851,6 +851,15 @@ set_tests_properties(test_xtp_fuzz_evidence_runner PROPERTIES
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
 add_xray_unit_test(test_lock os/test_lock.c)
+# The CPU limit query lives with the production thread wrapper.
+if(WIN32)
+    add_xray_unit_test(test_cpu_limit os/test_cpu_limit.c ${CMAKE_SOURCE_DIR}/src/os/win/thread_win.c)
+else()
+    add_xray_unit_test(test_cpu_limit os/test_cpu_limit.c ${CMAKE_SOURCE_DIR}/src/os/unix/thread_unix.c)
+    find_package(Threads REQUIRED)
+    target_link_libraries(test_cpu_limit PRIVATE Threads::Threads)
+endif()
+set_tests_properties(test_cpu_limit PROPERTIES LABELS "unit;os" TIMEOUT 30)
 
 add_executable(test_cgen_verify_output aot/test_cgen_verify_output.c)
 target_include_directories(test_cgen_verify_output PRIVATE ${XRAY_COMMON_INCLUDES})

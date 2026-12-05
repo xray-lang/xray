@@ -93,12 +93,26 @@ class TraceOracleTests(unittest.TestCase):
                 self.assertEqual(row["status"], status)
                 self.assertEqual((self.root / "run.stdout").read_bytes(), output)
 
-    def test_two_legal_but_different_engine_traces_fail_both(self):
+    def test_two_legal_but_different_engine_traces_each_pass(self):
+        outputs = [b"alpha\nbeta\n", b"beta\nalpha\n"]
+        rows = self.rows(outputs)
+        self.assertEqual(smoke.verify_pairs([self.case, self.native], rows), [])
+        self.assertTrue(all(row["status"] == "pass" for row in rows))
+        self.assertEqual([row["trace_pair"]["raw_sha256"] for row in rows],
+                         [hashlib.sha256(output).hexdigest() for output in outputs])
+
+    def test_exact_output_pairs_still_require_identical_bytes(self):
+        for case in (self.case, self.native):
+            case.pop("stdout_traces")
         rows = self.rows([b"alpha\nbeta\n", b"beta\nalpha\n"])
-        changed = smoke.verify_pairs([self.case, self.native], rows)
-        self.assertEqual(len(changed), 2)
-        self.assertTrue(all(row["status"] == "fail" for row in rows))
+        self.assertEqual(len(smoke.verify_pairs([self.case, self.native], rows)), 2)
         self.assertTrue(all("bytes differ" in row["reason"] for row in rows))
+        self.native["stdout_traces"] = "traces.json"
+        rows[0].update(status="pass")
+        rows[1].update(status="pass")
+        rows[0].pop("reason")
+        rows[1].pop("reason")
+        self.assertEqual(len(smoke.verify_pairs([self.case, self.native], rows)), 2)
 
     def test_identical_raw_traces_have_one_shared_hash(self):
         rows = self.rows([b"beta\nalpha\n"] * 2)
@@ -191,7 +205,7 @@ class ChannelOracleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source identity"):
             self.load()
 
-    def test_execute_uses_channel_oracle_and_pair_still_requires_raw_equality(self):
+    def test_execute_uses_channel_oracle_and_pair_accepts_each_legal_trace(self):
         actual = self.output([(2, i) for i in range(9)])
         result = smoke.proc.ProcResult(("unit protocol stub",), 0, actual, b"", False)
         with patch.object(smoke.proc, "run", return_value=result):
@@ -204,4 +218,7 @@ class ChannelOracleTests(unittest.TestCase):
             logs.mkdir()
             (logs / "run.stdout").write_bytes(output)
             rows.append({"id": case["id"], "status": "pass", "executed": True, "log_directory": str(logs)})
-        self.assertEqual(len(smoke.verify_pairs([self.case, self.native], rows)), 2)
+        self.assertEqual(smoke.verify_pairs([self.case, self.native], rows), [])
+        self.assertNotEqual(rows[0]["trace_pair"], rows[1]["trace_pair"])
+        rows[1]["status"] = "fail"
+        self.assertEqual(len(smoke.verify_pairs([self.case, self.native], rows)), 1)

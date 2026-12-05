@@ -1241,21 +1241,60 @@ static void xr_rbc_dispatch_task(void *context) {
         execution->pending->locations, &execution->pending->value, execution->entries);
 }
 
-static void rbc_root_complete_waits(void *context) {
-    XrRbcExecution *execution = context;
-    do {
-        XrtTaskResult completed = {0};
-        rbc_task_status(xrt_sched_await(execution->stack.scheduler,
-            execution->stack.task_wait, &completed), execution->stack.task_wait_source);
-        if (execution->stack.guarded_wait) execution->stack.guarded_dependency = completed;
-        xr_rbc_dispatch_task(execution);
-    } while (execution->pending->status == XR_RBC_OK && execution->stack.task_wait);
+typedef struct RbcRootResume {
+    XrRbcExecution *execution;
+    XrtTaskResult dependency;
+} RbcRootResume;
+
+static void rbc_root_dispatch(void *context) {
+    RbcRootResume *resume = context;
+    XrRbcExecution *execution = resume->execution;
+    if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
+    xr_rbc_dispatch_task(execution);
+}
+
+/* A root step dropped while it waits gives up the waits it holds, before the
+ * record that parked them goes. The execution outlives every step: its
+ * caller retires it. */
+static void rbc_root_drop(void *frame) {
+    XrRbcExecution *execution = frame;
+    rbc_drop_waits(&execution->stack);
+}
+
+static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency);
+
+/* Each wait of the root is a task step over the same execution. Where the
+ * program lets its root roam, the root continuation resumes it on whichever
+ * runner its wakeup reaches, so the root and its partners share a worker
+ * instead of handing each turn to the entry thread. */
+static XrtTaskStep rbc_root_step(XrRbcExecution *execution) {
+    XrRbcStack *stack = &execution->stack;
+    if (execution->pending->status != XR_RBC_OK || !stack->task_wait)
+        return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+    return (XrtTaskStep){.wait_for=stack->task_wait, .frame=execution, .resume=rbc_root_resume,
+        .drop_frame=rbc_root_drop, .completion_only=stack->await_result,
+        .cancel_masked=stack->group_wait || rbc_task_cancel_masked(execution->module, stack),
+        .wait_source=stack->task_wait_source};
+}
+
+/* A step may resume on a runner other than the entry thread: it runs in the
+ * execution's own value context there, as on the entry thread. */
+static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
+    RbcRootResume resume = {frame, dependency};
+    XrtExecutionFailure failure = {0};
+    if (!xrt_execution_task_step(&resume.execution->values, rbc_root_dispatch, &resume, &failure))
+        xrt_execution_rethrow_take(&failure);
+    return rbc_root_step(resume.execution);
 }
 
 static void rbc_root_run(void *context) {
     XrRbcExecution *execution = context;
+    if (execution->module->root_roams) xrt_native_task_root_unpin();
     xr_rbc_dispatch_task(execution);
-    if (execution->pending->status == XR_RBC_OK && execution->stack.task_wait) rbc_root_complete_waits(execution);
+    XrtTaskStep step = rbc_root_step(execution);
+    /* Activations keep their frames on the root's chain across waits, and
+     * the execution unwinds them itself. */
+    if (step.wait_for) (void)xrt_sched_drive_root(step, step.wait_source, false);
 }
 static void rbc_root_unwind_groups(void *context) {
     XrRbcExecution *execution = context;
