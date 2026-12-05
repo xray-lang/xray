@@ -40,6 +40,9 @@ typedef XrOsIoStatus (*XrtMetadataCloser)(struct XrOsFileMetadataOwner *);
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding);
 /* Use the active task's owned frame chain while borrowing the same caches. */
 XR_FUNC struct XrtManagedRoot **xrt_value_frame_root_bind(struct XrtManagedRoot **frames);
+/* The calling thread's frame-chain binding. A runner that rebinds it around
+ * every task step keeps this address, which lasts as long as the thread. */
+XR_FUNC struct XrtManagedRoot ***xrt_value_frame_root_slot(void);
 XR_FUNC XrtValueRoot *xrt_value_root_active(void);
 XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus, uint32_t source_id);

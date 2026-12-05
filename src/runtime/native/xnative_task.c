@@ -998,6 +998,13 @@ static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
     return t;
 }
 
+/* Rebinds this thread's frame chain without a thread-local lookup. */
+static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatch, XrtManagedRoot **frames) {
+    if (XR_UNLIKELY(!dispatch->frame_slot)) dispatch->frame_slot = xrt_value_frame_root_slot();
+    XrtManagedRoot **previous = *dispatch->frame_slot;
+    *dispatch->frame_slot = frames;
+    return previous;
+}
 static void multi_acquire_serial(XrtMultiRuntime *);
 static void multi_release_serial(XrtMultiRuntime *);
 static bool multi_serial(const XrtScheduler *);
@@ -1014,14 +1021,14 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     /* Choose at entry: a parked native continuation can name its frame root
      * when another worker resumes it. VM children bind their own value root. */
     if (!t->isolated_scalar) t->own_frame_root = true;
-    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(&t->frame_root) == dispatch->idle_frames,
+    if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, &t->frame_root) == dispatch->idle_frames,
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     bool serial = !t->isolated_scalar && multi_serial(s);
     if (serial) multi_acquire_serial(s->multi);
     XrtTaskStep next=invoke(t);
     if (serial) multi_release_serial(s->multi);
-    if (t->own_frame_root) XR_CHECK(xrt_value_frame_root_bind(dispatch->idle_frames) == &t->frame_root,
+    if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;
     if (next.result.failure) {
@@ -1046,7 +1053,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     if (t && t->own_frame_root) {
         XR_CHECK(xrt_managed_frame_unwind(t->frame_root,t->root_continuation ? s->root_frame_base : NULL) ==
             XRT_MANAGED_OK, "task failure unwinds only the task's own native frame chain");
-        XR_CHECK(xrt_value_frame_root_bind(dispatch->idle_frames) == &t->frame_root,
+        XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
             "failed task steps restore the native frame binding");
     }
     dispatch->task = NULL;
