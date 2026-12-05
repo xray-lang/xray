@@ -363,7 +363,7 @@ static XrtTaskStep run_mixed(void *context) {
 }
 static void spawn_mixed(void *context) {
     MixedSpawn *attempt = context;
-    attempt->child = xrt_native_task_spawn_arguments(run_mixed,attempt->arguments,5,1);
+    attempt->child = xrt_native_task_spawn_arguments(run_mixed,attempt->arguments,5,1,NULL,0);
 }
 static void mixed_worker_arguments(Fixture *f) {
     new_pair(f,2);

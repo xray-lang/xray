@@ -39,7 +39,10 @@ typedef struct TaskStart {
     XrtNativeTaskOwnedStart owned;
     XrtTaskFrameDrop drop_context;
     void *context;
-    uint32_t worker_id, source_id;
+    /* The worker's static name for diagnostics, NULL when it has none. It
+     * is set before the task is published and never changes. */
+    const char *name;
+    uint32_t worker_id, source_id, name_length;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
@@ -96,12 +99,10 @@ struct XrtTask {
             union { void *context; bool timeout_expired; };
         } promise;
     } registration;
-    uint32_t name_length;
     bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;
     /* Continues the root on any worker: it is in the main domain, borrows the
      * root's frame chain and hands the root's bindings back when it ends. */
     bool root_continuation;
-    const char *name;
     XrtManagedRoot *frame_root;
     TaskStart start;
     /* The copied arguments: inline after the record, or in their own block

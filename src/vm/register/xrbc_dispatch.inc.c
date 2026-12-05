@@ -534,8 +534,6 @@ XR_RBC_CASE(TASK_SPAWN_MAIN) {
     if (status == XRT_MANAGED_OK)
         status = rbc_submit_scalar_task(module,stack,worker,arguments,count,source,group ? group->handle : NULL,&id,main);
     rbc_scope_submit_status(group,status,source);
-    if (id && module->functions[worker].task_name_length)
-        xrt_native_task_name(id, module->functions[worker].task_name, module->functions[worker].task_name_length);
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_task_bits(id);
     if (group) ++pc;
     XR_RBC_NEXT();

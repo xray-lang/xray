@@ -113,7 +113,7 @@ static void blocking_compensates_scalar(void *unused) {
     CHECK(xrt_sched_start(scheduler) == XRT_MANAGED_OK);
     int64_t arguments[] = {42, 1};
     atomic_store(&blocked_scalar_started, false);
-    XrtTaskHandle task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1);
+    XrtTaskHandle task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1,NULL,0);
     wait_for_blocking_compensation(scheduler);
     CHECK(xrt_native_task_await(task, 1).value == 42);
     xrt_native_task_release(task, 1);

@@ -186,28 +186,29 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *s, XrtTaskEntry worker, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty) {
-    return xrt_sched_spawn_at(s,worker,context,worker_id,arguments,count,0,NULL,empty);
+    return xrt_sched_spawn_at(s,worker,context,worker_id,arguments,count,0,NULL,0,NULL,empty);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_at(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskScope *scope,
-    XrtTaskHandle *empty) {
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, const char *name,
+    uint32_t name_length, XrtTaskScope *scope, XrtTaskHandle *empty) {
     if (!worker) return XRT_MANAGED_ARGUMENT;
-    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},
-        arguments,count,empty,TASK_ROUTE_WORKER,scope);
+    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source,
+        .name=name,.name_length=name_length},arguments,count,empty,TASK_ROUTE_WORKER,scope);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_at(XrtScheduler *s, XrtTaskEntry worker, void *context,
-    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskScope *scope,
-    XrtTaskHandle *empty) {
+    uint32_t worker_id, const int64_t *arguments, uint32_t count, uint32_t source, const char *name,
+    uint32_t name_length, XrtTaskScope *scope, XrtTaskHandle *empty) {
     if (!worker) return XRT_MANAGED_ARGUMENT;
-    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source},
-        arguments,count,empty,TASK_ROUTE_MAIN,scope);
+    return submit(s,(TaskStart){.worker=worker,.context=context,.worker_id=worker_id,.source_id=source,
+        .name=name,.name_length=name_length},arguments,count,empty,TASK_ROUTE_MAIN,scope);
 }
 
 static XrtManagedStatus spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker, void *context,
-    XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *empty,
-    TaskRoute route) {
-    TaskStart start={.owned=worker,.context=context,.drop_context=drop,.worker_id=worker_id,.source_id=source};
+    XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, const char *name, uint32_t name_length,
+    XrtTaskScope *scope, XrtTaskHandle *empty, TaskRoute route) {
+    TaskStart start={.owned=worker,.context=context,.drop_context=drop,.worker_id=worker_id,.source_id=source,
+        .name=name,.name_length=name_length};
     XrtManagedStatus status = worker && drop ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && s && s->requested_workers > 1 && drop == xrt_native_task_drop_managed_argument) {
         status = prepare(s);
@@ -218,22 +219,24 @@ static XrtManagedStatus spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart wor
     return status;
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskScope *scope,
-    XrtTaskHandle *empty) {
-    return spawn_owned(s,worker,context,drop,worker_id,source,scope,empty,TASK_ROUTE_WORKER);
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, const char *name,
+    uint32_t name_length, XrtTaskScope *scope, XrtTaskHandle *empty) {
+    return spawn_owned(s,worker,context,drop,worker_id,source,name,name_length,scope,empty,TASK_ROUTE_WORKER);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, XrtTaskScope *scope,
-    XrtTaskHandle *empty) {
-    return spawn_owned(s,worker,context,drop,worker_id,source,scope,empty,TASK_ROUTE_MAIN);
+    void *context, XrtTaskFrameDrop drop, uint32_t worker_id, uint32_t source, const char *name,
+    uint32_t name_length, XrtTaskScope *scope, XrtTaskHandle *empty) {
+    return spawn_owned(s,worker,context,drop,worker_id,source,name,name_length,scope,empty,TASK_ROUTE_MAIN);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_scalar_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *empty) {
-    return spawn_owned(s,worker,context,drop,0,source,scope,empty,TASK_ROUTE_SCALAR);
+    void *context, XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length,
+    XrtTaskScope *scope, XrtTaskHandle *empty) {
+    return spawn_owned(s,worker,context,drop,0,source,name,name_length,scope,empty,TASK_ROUTE_SCALAR);
 }
 XR_FUNC XrtManagedStatus xrt_sched_spawn_atomic_owned(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
-    void *context, XrtTaskFrameDrop drop, uint32_t source, XrtTaskHandle *empty) {
-    return spawn_owned(s,worker,context,drop,0,source,NULL,empty,TASK_ROUTE_ATOMIC);
+    void *context, XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length,
+    XrtTaskHandle *empty) {
+    return spawn_owned(s,worker,context,drop,0,source,name,name_length,NULL,empty,TASK_ROUTE_ATOMIC);
 }
 static void drop_start_context(TaskStart *start) {
     if (!start->drop_context) return;
@@ -284,16 +287,16 @@ static void report_unobserved(XrtScheduler *s,XrtTask *t) {
     char message[144];
     const char *kind=r.kind==XRT_TASK_PANIC ? "Panic" : "Error";
     int length;
-    if (t->name_length) {
+    if (t->start.name_length) {
         length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32 " (",kind,t->id);
         if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
-        xrt_diagnostic_write_escaped(t->name,t->name_length);
+        xrt_diagnostic_write_escaped(t->start.name,t->start.name_length);
         length=snprintf(message,sizeof(message),"), result %" PRId64,r.value);
     } else length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32
         ", worker %" PRIu32 ", result %" PRId64,kind,t->id,t->start.worker_id,r.value);
     if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
     report_task_source(s,t->start.source_id," at ");
-    if (t->name_length && r.kind == XRT_TASK_PANIC) report_task_source(s,r.source_id,"\n    panic at ");
+    if (t->start.name_length && r.kind == XRT_TASK_PANIC) report_task_source(s,r.source_id,"\n    panic at ");
     (void)xrt_io_write(2,"\n",1);
     if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
         /* The root takes the failure over; this may revive a task whose last
@@ -1263,42 +1266,44 @@ static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t c
     check_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),source);
     return id;
 }
-XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
-    return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_WORKER);
+XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
+    const char *name,uint32_t name_length) {
+    return native_spawn((TaskStart){.leaf=worker,.source_id=source,.name=name,.name_length=name_length},
+        args,count,source,TASK_ROUTE_WORKER);
 }
-XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
-    return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_SCALAR);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
+    const char *name,uint32_t name_length) {
+    return native_spawn((TaskStart){.leaf=worker,.source_id=source,.name=name,.name_length=name_length},
+        args,count,source,TASK_ROUTE_SCALAR);
 }
-XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
-    return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source,TASK_ROUTE_WORKER);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source,
+    const char *name,uint32_t name_length) {
+    return native_spawn((TaskStart){.native=worker,.source_id=source,.name=name,.name_length=name_length},
+        args,count,source,TASK_ROUTE_WORKER);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, void *context,
-    XrtTaskFrameDrop drop, uint32_t source) {
+    XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length) {
     XrtTaskHandle id=0;
-    check_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,NULL,&id),source);
+    check_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,NULL,&id),
+        source);
     return id;
 }
-XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source) {
-    return native_spawn((TaskStart){.leaf=worker,.source_id=source},args,count,source,TASK_ROUTE_MAIN);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
+    const char *name,uint32_t name_length) {
+    return native_spawn((TaskStart){.leaf=worker,.source_id=source,.name=name,.name_length=name_length},
+        args,count,source,TASK_ROUTE_MAIN);
 }
-XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,uint32_t source) {
-    return native_spawn((TaskStart){.native=worker,.source_id=source},args,count,source,TASK_ROUTE_MAIN);
+XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart worker,const int64_t *args,uint32_t count,
+    uint32_t source,const char *name,uint32_t name_length) {
+    return native_spawn((TaskStart){.native=worker,.source_id=source,.name=name,.name_length=name_length},
+        args,count,source,TASK_ROUTE_MAIN);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart worker,void *context,
-    XrtTaskFrameDrop drop,uint32_t source) {
+    XrtTaskFrameDrop drop,uint32_t source,const char *name,uint32_t name_length) {
     XrtTaskHandle id=0;
-    check_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,NULL,&id),source);
+    check_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,
+        NULL,&id),source);
     return id;
-}
-/* Another runner can already have claimed the task, so it is found by id. */
-XRAY_API void xrt_native_task_name(XrtTaskHandle id, const char *bytes, uint32_t length) {
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    xrt_sched_lock(scheduler);
-    XrtTask *task = task_of(scheduler,id);
-    XR_CHECK(task && !task->private_event && bytes && length, "name belongs to a just-submitted worker");
-    task->name = bytes;
-    task->name_length = length;
-    xrt_sched_unlock(scheduler);
 }
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_cancel(xrt_execution_tasks(),id,source),source);
