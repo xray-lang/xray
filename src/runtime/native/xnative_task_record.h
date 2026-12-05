@@ -123,10 +123,17 @@ struct XrtTask {
 /* Records are made a slab at a time and released with the scheduler. A
  * slab is parked memory: each record is charged while a task uses it. */
 #define XRT_TASK_SLAB_RECORDS 32u
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4200) /* C11 flexible array member */
+#endif
 typedef struct XrtTaskSlab {
     struct XrtTaskSlab *next;
     XrMaxAlignment records[];
 } XrtTaskSlab;
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #define XRT_TASK_SLAB_BYTES (sizeof(XrtTaskSlab) + XRT_TASK_SLAB_RECORDS * XRT_TASK_RECORD_BYTES)
 static inline XrtTask *xrt_task_slab_record(XrtTaskSlab *slab, uint32_t at) {
     return (XrtTask *)((char *)slab->records + (size_t)at * XRT_TASK_RECORD_BYTES);

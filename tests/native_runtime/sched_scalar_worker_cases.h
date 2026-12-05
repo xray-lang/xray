@@ -217,8 +217,10 @@ static void scalar_cancel_published(void *unused) {
     CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK);
 }
 
+/* Each owned start is dropped by whichever worker ran its task, so the
+ * count the fixtures share is atomic. */
 typedef struct ScalarOwnedFixture {
-    unsigned *drops;
+    _Atomic(unsigned) *drops;
     int64_t value;
 } ScalarOwnedFixture;
 static XrtTaskStep scalar_owned_test_start(void *context) {
@@ -227,10 +229,10 @@ static XrtTaskStep scalar_owned_test_start(void *context) {
 }
 static void scalar_owned_test_drop(void *context) {
     ScalarOwnedFixture *f=context;
-    ++*f->drops;
+    atomic_fetch_add_explicit(f->drops,1,memory_order_relaxed);
     xrt_native_task_frame_free(f);
 }
-static ScalarOwnedFixture *scalar_owned_prepare(XrtScheduler *s,unsigned *retired_activations,int64_t value) {
+static ScalarOwnedFixture *scalar_owned_prepare(XrtScheduler *s,_Atomic(unsigned) *retired_activations,int64_t value) {
     void *frame=NULL;
     CHECK(xrt_sched_frame_allocate(s,sizeof(ScalarOwnedFixture),&frame)==XRT_MANAGED_OK);
     ScalarOwnedFixture *f=frame;
@@ -242,12 +244,12 @@ static void scalar_owned_rollback(void *unused) {
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    unsigned retired_activations=0;
+    _Atomic(unsigned) retired_activations=0;
     ScalarOwnedFixture *f=scalar_owned_prepare(s,&retired_activations,17);
     XrtTaskHandle task=0;
     xrt_billing_owner_fail_after(s->billing,0);
     CHECK(xrt_sched_spawn_scalar_owned(s,scalar_owned_test_start,f,scalar_owned_test_drop,1,NULL,0,NULL,&task)==XRT_MANAGED_OOM);
-    CHECK(!task && !xrt_sched_frames_held(s) && !xrt_sched_live(s) && !s->first && retired_activations==1);
+    CHECK(!task && !xrt_sched_frames_held(s) && !xrt_sched_live(s) && !s->first && atomic_load(&retired_activations)==1);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskHandle pending=0;
     /* No runner claims the pending task before its cancellation. */
@@ -264,5 +266,5 @@ static void scalar_owned_rollback(void *unused) {
     CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK && xrt_sched_release(s,task)==XRT_MANAGED_OK);
     /* A worker resolves its waiter before its own run ends. */
     CHECK(xrt_sched_drain(s)==XRT_MANAGED_OK);
-    CHECK(!xrt_sched_frames_held(s) && !xrt_sched_live(s) && retired_activations==3);
+    CHECK(!xrt_sched_frames_held(s) && !xrt_sched_live(s) && atomic_load(&retired_activations)==3);
 }
