@@ -1537,8 +1537,8 @@ static void c_awaited_owner(LirC *c, const XrLirBlockView *target, uint32_t sour
     if (term->op != XR_LIR_TASK_AWAIT || !c_task_owner_kind(term->type)) return;
     c->array_frame_block = 0;
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_task_copy_managed(dependency, %s, xrl_frame, %zu, %u);\n", c_task_owner_kind(term->type),
-        c->homes->values[target->parameters[0]].first_owner, source);
+    c_frame_home_store(c, c->homes->values[target->parameters[0]].first_owner);
+    c_format(c, "xrt_native_task_copy_managed(dependency, %s, %u));\n", c_task_owner_kind(term->type), source);
 }
 
 static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
@@ -1969,10 +1969,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             } else if (forward) {
                 c_text(c, "    return ");
             } else {
-                c_text(c, "    ");
-                if (owner_kind) c_text(c, "xrt_native_task_take_managed(");
-                else if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-                else c_text(c, "(void)");
+                if (owner_kind) {
+                    c_frame_home_store(c, c->homes->values[v->result].first_owner);
+                    c_text(c, "xrt_native_task_take_managed(");
+                } else {
+                    c_text(c, "    ");
+                    if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+                    else c_text(c, "(void)");
+                }
                 c_text(c, "xrt_native_task_drive_step(");
             }
             if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
@@ -2002,8 +2006,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
                 if (forward) c_text(c, ");\n");
-                else if (owner_kind) c_format(c, "), %u), %s, xrl_frame, %zu, %u);\n", site, owner_kind,
-                    c->homes->values[v->result].first_owner, site);
+                else if (owner_kind) c_format(c, "), %u), %s, %u));\n", site, owner_kind, site);
                 else c_format(c, "), %" PRIu32 ").value;\n", site);
                 if (cleanup) c_text(c, "    }\n");
                 return;
@@ -2029,16 +2032,18 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
             "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
             owner_kind ? owner_kind : "XRT_TASK_VALUE", site);
-        if (owner_kind) c_format(c, "    xrt_native_task_take_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
-            c->homes->values[v->result].first_owner, site);
+        if (owner_kind) {
+            c_frame_home_store(c, c->homes->values[v->result].first_owner);
+            c_format(c, "xrt_native_task_take_managed(dependency, %s, %u));\n", owner_kind, site);
+        }
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
         if (parks_sleep_failure) c_text(c, "    xrl_sleep_failure = frame->sleep_failure;\n");
         if (owner_kind) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
-            c_format(c, "    xrt_native_task_copy_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
-                c->homes->values[v->result].first_owner, site);
+            c_frame_home_store(c, c->homes->values[v->result].first_owner);
+            c_format(c, "xrt_native_task_copy_managed(dependency, %s, %u));\n", owner_kind, site);
         }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);

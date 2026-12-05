@@ -1462,29 +1462,22 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
     (void)xrt_task_result_fail(exec,result,source);
     xrt_exec_bridge(exec);
 }
-/* Moves the result's reference into the slot; on failure the reference is
- * dropped. */
-static XrtStatus task_take_managed(XrtExec *exec, XrtTaskResult result, XrtManagedFrame *frame, size_t slot,
+XRAY_API XrtManagedHeader *xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected,
     uint32_t source) {
-    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &result.managed);
-    if (status == XRT_MANAGED_OK) return XRT_STATUS_OK;
-    xrt_managed_drop(result.managed);
-    return xrt_fail_managed(exec, status, source);
-}
-XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    (void)source;
     XRT_PROVEN(xrt_task_managed_kind(expected) && result.kind == expected && result.managed,
         "a managed task result has the awaited kind");
-    XrtExec *exec = xrt_exec_current();
-    (void)task_take_managed(exec, result, frame, slot, source);
-    xrt_exec_bridge(exec);
+    return result.managed;
 }
-XRAY_API void xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKind expected,
+    uint32_t source) {
     XRT_PROVEN(xrt_task_managed_kind(expected) && result.kind == expected && result.managed,
         "a managed task result has the awaited kind");
+    if (xrt_managed_retain(result.managed)) return result.managed;
     XrtExec *exec = xrt_exec_current();
-    if (!xrt_managed_retain(result.managed)) (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
-    else (void)task_take_managed(exec, result, frame, slot, source);
+    (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
     xrt_exec_bridge(exec);
+    return NULL;
 }
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle id, uint32_t source) {
     bool ready = false;

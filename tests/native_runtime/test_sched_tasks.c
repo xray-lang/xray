@@ -273,9 +273,9 @@ static void array_result_promise(void *context) {
     CHECK(xrt_sched_resolve(scheduler, promise, result) == XRT_MANAGED_OK);
     xrt_managed_drop(result.managed);
     XrtTaskResult observed = xrt_native_task_await(promise, 1);
-    xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, frame, 1, 1);
+    slot_keep(frame, 1, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
     CHECK(xrt_native_task_try_ready(promise, &observed, 1));
-    xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, frame, 2, 1);
+    slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
     xrt_native_task_release(promise, 1);
     CHECK(xr_signed_rc_read(&observed.managed->references) == (context ? -2 : 2));
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
