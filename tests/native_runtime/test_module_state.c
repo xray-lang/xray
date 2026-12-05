@@ -651,7 +651,10 @@ static void metadata_and_rejection(void) {
     CHECK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout) == XRT_MANAGED_CLOSED);
     same_bill(billing,baseline); xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
-    Audit quota = {0}; billing = billing_new(&quota,128);
+    /* Room for the owner itself and nothing that a layout needs. */
+    Audit quota = {0}; billing = billing_new(&quota,SIZE_MAX);
+    size_t owner_bytes = xrt_billing_owner_stats(billing).bytes; xrt_billing_owner_drop(billing);
+    billing = billing_new(&quota,owner_bytes + 16);
     CHECK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout) == XRT_MANAGED_LIMIT && !layout);
     xrt_billing_owner_drop(billing); CHECK(!quota.leases && !quota.blocks);
     puts("raw descriptions retire independently; invalid layout, cycles, closed and quota preserve output");

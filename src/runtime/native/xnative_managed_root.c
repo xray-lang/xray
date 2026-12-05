@@ -121,8 +121,6 @@ static void root_dispose(XrtManagedHeader *value, void *context) {
         XrtManagedFrame *frame = root->parked[--root->parked_count];
         xrt_managed_parked_free(&frame->header, frame_bytes(frame));
     }
-    xrt_managed_ops_drop(root->frame_ops);
-    root->frame_ops = NULL;
 }
 static bool root_begin(XrtManagedRoot *root) {
     if (!root || root->busy) return false;
@@ -138,44 +136,35 @@ static bool slot_empty(XrtManagedFrame *frame, XrtManagedSlot *slot) {
     return !*frame_owner(frame, slot) && !slot->pending.value && !slot->pending.allocation_bytes;
 }
 
+/* Roots and frames are kinds of their billing owner: a Root costs one
+ * allocation and borrows both descriptors for as long as it lives. */
+static const XrtRuntimeTypeSpec root_spec = {.fixed_size=sizeof(XrtManagedRoot),
+    .alignment=alignof(XrtManagedRoot), .capacity_offset=SIZE_MAX, .drop_payload=root_dispose};
+static const XrtRuntimeTypeSpec frame_spec = {.fixed_size=sizeof(XrtManagedFrame),
+    .alignment=alignof(XrMaxAlignment), .capacity_offset=offsetof(XrtManagedFrame, tail_bytes),
+    .stride=1, .drop_payload=frame_dispose};
 XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     XrtManagedRoot **output) {
     if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
-    const XrtRuntimeTypeSpec root_spec = {.fixed_size=sizeof(XrtManagedRoot),
-        .alignment=alignof(XrtManagedRoot), .capacity_offset=SIZE_MAX, .drop_payload=root_dispose};
-    const XrtRuntimeTypeSpec frame_spec = {.fixed_size=sizeof(XrtManagedFrame),
-        .alignment=alignof(XrMaxAlignment), .capacity_offset=offsetof(XrtManagedFrame, tail_bytes),
-        .stride=1, .drop_payload=frame_dispose};
-    XrtRuntimeTypePlan *root_plan = NULL, *frame_plan = NULL;
-    XrtManagedOps *root_ops = NULL, *frame_ops = NULL;
     XrtManagedPending pending = {0};
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &root_spec, &root_plan);
-    if (status == XRT_MANAGED_OK) status = xrt_runtime_type_plan_new(billing, &frame_spec, &frame_plan);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, root_plan, &root_ops);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, frame_plan, &frame_ops);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(root_ops, sizeof(XrtManagedRoot), &pending);
-    if (status == XRT_MANAGED_OK) {
-        XrtManagedRoot *root = (XrtManagedRoot *)pending.value;
-        root->top = NULL;
-        root->detached = NULL;
-        root->parked_count = 0;
-        root->busy = false;
-        root->reservation = NULL;
-        root->reserved_frame = NULL;
-        root->reserved_index = 0;
-        root->reserved_binding = (XrtManagedSlotLocation){0};
-        root->reserved_phase = 0;
-        root->frame_ops = frame_ops;
-        frame_ops = NULL;
-        XrtManagedHeader *committed = NULL;
-        status = xrt_managed_commit(&pending, &committed);
-        if (status == XRT_MANAGED_OK) *output = (XrtManagedRoot *)committed;
-    }
+    XrtManagedStatus status = xrt_managed_prepare(xrt_billing_kind_ops(billing, XRT_OWNER_KIND_ROOT, &root_spec),
+        sizeof(XrtManagedRoot), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedRoot *root = (XrtManagedRoot *)pending.value;
+    root->top = NULL;
+    root->detached = NULL;
+    root->parked_count = 0;
+    root->busy = false;
+    root->reservation = NULL;
+    root->reserved_frame = NULL;
+    root->reserved_index = 0;
+    root->reserved_binding = (XrtManagedSlotLocation){0};
+    root->reserved_phase = 0;
+    root->frame_ops = xrt_billing_kind_ops(billing, XRT_OWNER_KIND_FRAME, &frame_spec);
+    XrtManagedHeader *committed = NULL;
+    status = xrt_managed_commit(&pending, &committed);
+    if (status == XRT_MANAGED_OK) *output = (XrtManagedRoot *)committed;
     xrt_managed_abort(&pending);
-    xrt_managed_ops_drop(frame_ops);
-    xrt_managed_ops_drop(root_ops);
-    xrt_runtime_type_plan_drop(frame_plan);
-    xrt_runtime_type_plan_drop(root_plan);
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *root) {
