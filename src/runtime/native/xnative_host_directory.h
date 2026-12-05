@@ -13,13 +13,14 @@
 #include "xray_native_managed.h"
 #include <stdatomic.h>
 #include <stdbool.h>
+#include "os/os_lock.h"
 
 typedef struct XrtHostDirectory XrtHostDirectory;
 /* The cursors one value root owns. Tasks on different runners open, read
  * and close cursors of the same root at once: the list and each cursor's
  * busy mark change only under the lock, and no host call runs under it. */
 typedef struct XrtHostDirectories {
-    _Atomic(bool) lock;
+    xr_lock_t lock;
     XrtHostDirectory *first;
 } XrtHostDirectories;
 typedef struct XrtHostDirectoryName {

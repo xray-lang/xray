@@ -21,19 +21,18 @@ foreach(target IN ITEMS test_resolver)
 endforeach()
 
 # Real OS operations keep their existing platform implementations.
-foreach(target IN ITEMS test_fs_atomic test_mutex test_numeric_core test_os_core)
+foreach(target IN ITEMS test_fs_atomic test_lock test_numeric_core test_os_core)
     target_link_libraries(${target} PRIVATE xray_xir_source)
 endforeach()
 if(WIN32)
     target_sources(test_fs_atomic PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/temp_win.c")
     target_sources(test_os_core PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/proc_win.c"
         "${PROJECT_SOURCE_DIR}/src/os/win/pipe_win.c")
-    target_link_libraries(test_mutex PRIVATE synchronization)
 else()
     target_sources(test_fs_atomic PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/temp_unix.c")
     target_sources(test_os_core PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/proc_unix.c"
         "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c")
-    foreach(target IN ITEMS test_math_core test_numeric_core test_compare_core test_truthy_core test_typed_ops test_mutex test_os_core)
+    foreach(target IN ITEMS test_math_core test_numeric_core test_compare_core test_truthy_core test_typed_ops test_lock test_os_core)
         target_link_libraries(${target} PRIVATE m pthread)
     endforeach()
 endif()

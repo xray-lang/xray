@@ -28,7 +28,7 @@ static void record_count_add(XrtProc *p, int32_t delta) {
 /* Takes a free record off the shared list, refilling the caller's cache
  * with up to a batch more. */
 static XrtTask *record_take_shared(XrtScheduler *s, XrtProc *p) {
-    spin_lock(&s->records_locked);
+    xr_lock_acquire(&s->records_locked);
     XrtTask *t = s->free_records;
     if (t) {
         XrtTask *rest = t->next, *last = NULL;
@@ -45,7 +45,7 @@ static XrtTask *record_take_shared(XrtScheduler *s, XrtProc *p) {
         } else s->free_records = rest;
         s->free_count -= 1u + moved;
     }
-    spin_unlock(&s->records_locked);
+    xr_lock_release(&s->records_locked);
     return t;
 }
 /* Makes a slab of free records, keeps the first for the caller and caches
@@ -65,7 +65,7 @@ static XrtManagedStatus record_slab(XrtScheduler *s, XrtProc *p, XrtTask **out) 
     *out = first;
     first = first->next;
     const uint32_t rest = XRT_TASK_SLAB_RECORDS - 1u;
-    spin_lock(&s->records_locked);
+    xr_lock_acquire(&s->records_locked);
     slab->next = atomic_load_explicit(&s->slabs, memory_order_relaxed);
     atomic_store_explicit(&s->slabs, slab, memory_order_release);
     s->record_count += XRT_TASK_SLAB_RECORDS;
@@ -74,7 +74,7 @@ static XrtManagedStatus record_slab(XrtScheduler *s, XrtProc *p, XrtTask **out) 
         s->free_records = first;
         s->free_count += rest;
     }
-    spin_unlock(&s->records_locked);
+    xr_lock_release(&s->records_locked);
     if (p) {
         last->next = p->records;
         p->records = first;
@@ -122,11 +122,11 @@ static void record_rest(XrtScheduler *s, XrtTask *t) {
         p->records = last->next;
         record_count_add(p, 1 - (int32_t)RECORD_BATCH);
     }
-    spin_lock(&s->records_locked);
+    xr_lock_acquire(&s->records_locked);
     last->next = s->free_records;
     s->free_records = first;
     s->free_count += count;
-    spin_unlock(&s->records_locked);
+    xr_lock_release(&s->records_locked);
 }
 /* A retired task's record, already emptied, stops counting against the
  * execution's budget and waits for the next task. */
@@ -147,19 +147,19 @@ static void record_caches_drain(XrtScheduler *s) {
             last = last->next;
             ++count;
         }
-        spin_lock(&s->records_locked);
+        xr_lock_acquire(&s->records_locked);
         last->next = s->free_records;
         s->free_records = first;
         s->free_count += count;
-        spin_unlock(&s->records_locked);
+        xr_lock_release(&s->records_locked);
         p->records = NULL;
         atomic_store_explicit(&p->record_count, 0u, memory_order_relaxed);
     }
 }
 XR_FUNC size_t xrt_sched_live(XrtScheduler *s) {
-    spin_lock(&s->records_locked);
+    xr_lock_acquire(&s->records_locked);
     size_t live = s->record_count - s->free_count;
-    spin_unlock(&s->records_locked);
+    xr_lock_release(&s->records_locked);
     XrtSchedCore *m = s->core;
     for (unsigned at = 0; at < m->proc_total; ++at)
         live -= atomic_load_explicit(&m->procs[at].record_count, memory_order_relaxed);
@@ -191,9 +191,9 @@ static void frames_free_all(XrtScheduler *s) {
 }
 
 static bool frames_listed(XrtFrameList *list) {
-    spin_lock(&list->locked);
+    xr_lock_acquire(&list->locked);
     bool listed = list->first != NULL;
-    spin_unlock(&list->locked);
+    xr_lock_release(&list->locked);
     return listed;
 }
 

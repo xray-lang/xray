@@ -62,6 +62,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include "os/os_lock.h"
 
 typedef struct XirPageRecord XirPageRecord;
 struct XrXirDomain {

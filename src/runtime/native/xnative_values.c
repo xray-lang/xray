@@ -39,6 +39,7 @@
 #include "base/xplatform.h"
 #include "shared/xr_atomic_order.h"
 #include <string.h>
+#include "os/os_lock.h"
 
 typedef struct NativeEnvironmentImage {
     struct NativeEnvironmentImage *next;
@@ -78,7 +79,7 @@ struct XrtNativeValues {
     XrtHostDirectories directories;
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
-    _Atomic(bool) spill_lock;
+    xr_lock_t spill_lock;
     bool retired;
 };
 typedef struct MetadataSpill {
@@ -176,11 +177,10 @@ XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetad
     MetadataSpill *spill = memory;
     *spill = (MetadataSpill){.owner=*slot};
     *slot = (XrOsFileMetadataOwner){0};
-    while (atomic_exchange_explicit(&values->spill_lock, true, memory_order_acquire))
-        while (atomic_load_explicit(&values->spill_lock, memory_order_relaxed)) XR_CPU_PAUSE();
+    xr_lock_acquire(&values->spill_lock);
     spill->next = values->spilled;
     values->spilled = spill;
-    atomic_store_explicit(&values->spill_lock, false, memory_order_release);
+    xr_lock_release(&values->spill_lock);
 }
 
 XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {

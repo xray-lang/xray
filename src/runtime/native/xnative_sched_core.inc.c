@@ -177,12 +177,8 @@ struct XrtMainHost;
 struct XrtSchedCore {
     /* First, for the inline holds. */
     XrtSchedHold hold;
-    /* The scheduler lock word: 0 free, 1 held, 2 held while a thread may
-     * sleep for it. Contenders sleep on parked under park. */
-    _Atomic(uint32_t) lock;
+    xr_lock_t lock;
     _Atomic(uint64_t) owner;
-    xr_mutex_t park;
-    xr_cond_t parked;
     /* Parked spare threads wait on spare, threads that want a processor
      * back on returning, the monitor on monitor and the exhaustion report
      * on report, each under events, a leaf mutex its signallers also take. */
@@ -274,29 +270,12 @@ static XR_THREAD_LOCAL bool serial_held;
 static XR_THREAD_LOCAL XrtRunner *runner_self;
 static void main_host_post(XrtSchedCore *);
 
-/* Holds are short: spin briefly before sleeping. A thread that sleeps
- * marks the word 2, so the release that follows wakes one sleeper. */
 static void sched_lock_word(XrtSchedCore *m) {
-    uint32_t free = 0;
-    if (atomic_compare_exchange_strong_explicit(&m->lock, &free, 1u, memory_order_acquire, memory_order_relaxed))
-        return;
-    for (unsigned turn = 0; turn < 256; ++turn) {
-        XR_CPU_PAUSE();
-        free = 0;
-        if (!atomic_load_explicit(&m->lock, memory_order_relaxed) &&
-            atomic_compare_exchange_weak_explicit(&m->lock, &free, 1u, memory_order_acquire, memory_order_relaxed))
-            return;
-    }
-    xr_mutex_lock(&m->park);
-    while (atomic_exchange_explicit(&m->lock, 2u, memory_order_acquire)) xr_cond_wait(&m->parked, &m->park);
-    xr_mutex_unlock(&m->park);
+    xr_lock_acquire(&m->lock);
 }
 
 static void sched_unlock_word(XrtSchedCore *m) {
-    if (atomic_exchange_explicit(&m->lock, 0u, memory_order_release) != 2u) return;
-    xr_mutex_lock(&m->park);
-    xr_cond_signal(&m->parked);
-    xr_mutex_unlock(&m->park);
+    xr_lock_release(&m->lock);
 }
 
 XR_FUNC void xrt_core_lock_slow(XrtSchedCore *m) {
@@ -338,9 +317,7 @@ XR_FUNC bool xrt_core_lock_held(const XrtSchedCore *m) {
 static void sched_leave_solo(XrtSchedCore *m) {
     if (!m->hold.solo) return;
     XR_CHECK(m->hold.depth, "a thread starts under the scheduler lock");
-    uint32_t free = 0;
-    XR_CHECK(atomic_compare_exchange_strong_explicit(&m->lock, &free, 1u, memory_order_acquire,
-        memory_order_relaxed), "nobody holds the lock of a solo runtime");
+    XR_CHECK(xr_lock_try_acquire(&m->lock), "nobody holds the lock of a solo runtime");
     atomic_store_explicit(&m->owner, xr_thread_current_id(), memory_order_relaxed);
     m->hold.solo = false;
 }
