@@ -90,16 +90,14 @@ static XrtManagedStatus plan_finish(XrtPlanI64Run *run, XrtManagedHeader **retir
     return XRT_MANAGED_OK;
 }
 
-static void plan_batch_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
-    const XrtPlanI64Run *run = context;
-    XR_DCHECK(lane < run->length, "each active Plan lane owns its admitted state index");
-    run->request->callback(run->request->context, lane, run->states[lane], begin, end);
-}
+typedef XrtManagedStatus (*XrtPlanDispatchOperation)(XrtScheduler *, XrtPlanI64Run *, int64_t workers,
+    void *context, XrtExecutionFailure *);
 
-XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPlanI64Dispatch *request,
+static XrtManagedStatus plan_dispatch(XrtScheduler *scheduler, const XrtPlanI64Dispatch *request,
+    XrtPlanDispatchOperation operation, void *context,
     int64_t *result, XrtExecutionFailure *failure) {
     if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || !request ||
-        !request->callback || request->count < 0 || request->workers < 0 ||
+        request->count < 0 || request->workers < 0 ||
         !result || !failure || failure->kind) return XRT_MANAGED_ARGUMENT;
     XrtPlanI64Run run = {.request=request};
     int64_t disposition = PLAN_DISPATCH_COMPLETE;
@@ -111,8 +109,7 @@ XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPl
     if (run.held_empty) {
         int64_t limit = (int64_t)run.length;
         if (request->workers && request->workers < limit) limit = request->workers;
-        status = xrt_sched_batch(scheduler, (uint64_t)request->count, 128, limit,
-            plan_batch_lane, &run, failure);
+        status = operation(scheduler, &run, limit, context, failure);
         XrtManagedHeader *retired = NULL;
         xrt_core_lock(core);
         const XrtManagedStatus cleanup = plan_finish(&run, &retired);
@@ -122,5 +119,62 @@ XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPl
         if (status == XRT_MANAGED_OK && !failure->kind) status = cleanup;
     }
     if (status == XRT_MANAGED_OK && !failure->kind) *result = disposition;
+    return status;
+}
+
+static void plan_batch_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    const XrtPlanI64Run *run = context;
+    XR_DCHECK(lane < run->length, "each active Plan lane owns its admitted state index");
+    run->request->callback(run->request->context, lane, run->states[lane], begin, end);
+}
+
+static XrtManagedStatus plan_for_each(XrtScheduler *scheduler, XrtPlanI64Run *run, int64_t workers,
+    void *context, XrtExecutionFailure *failure) {
+    (void)context;
+    return xrt_sched_batch(scheduler, (uint64_t)run->request->count, 128, workers,
+        plan_batch_lane, run, failure);
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPlanI64Dispatch *request,
+    int64_t *result, XrtExecutionFailure *failure) {
+    if (!request || !request->callback) return XRT_MANAGED_ARGUMENT;
+    return plan_dispatch(scheduler, request, plan_for_each, NULL, result, failure);
+}
+
+typedef struct XrtPlanReduceRun {
+    const XrtPlanI64Reduce *request;
+    const XrtPlanI64Run *plan;
+    int64_t result;
+} XrtPlanReduceRun;
+
+static int64_t plan_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    const XrtPlanReduceRun *run = context;
+    XR_DCHECK(lane < run->plan->length, "each reduction lane owns its admitted Plan state index");
+    return run->request->lane(run->request->context, lane, run->plan->states[lane], begin, end);
+}
+
+static int64_t plan_reduce_combine(void *context, int64_t left, int64_t right) {
+    const XrtPlanReduceRun *run = context;
+    return run->request->combine(run->request->context, left, right);
+}
+
+static XrtManagedStatus plan_reduce(XrtScheduler *scheduler, XrtPlanI64Run *plan, int64_t workers,
+    void *context, XrtExecutionFailure *failure) {
+    XrtPlanReduceRun *run = context;
+    run->plan = plan;
+    const XrtBatchI64Reduce batch = {.count=(uint64_t)plan->request->count, .grain=128,
+        .requested=workers, .initial=run->request->initial, .lane=plan_reduce_lane,
+        .combine=plan_reduce_combine, .context=run};
+    return xrt_sched_reduce_i64(scheduler, &batch, &run->result, failure);
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_i64(XrtScheduler *scheduler, const XrtPlanI64Reduce *request,
+    int64_t *disposition, int64_t *result, XrtExecutionFailure *failure) {
+    if (!request || !request->lane || !request->combine || !result || result == disposition)
+        return XRT_MANAGED_ARGUMENT;
+    XrtPlanReduceRun run = {.request=request, .result=request->initial};
+    XrtManagedStatus status = plan_dispatch(scheduler, &request->dispatch, plan_reduce, &run, disposition, failure);
+    if (status == XRT_MANAGED_OK && !failure->kind && *disposition == PLAN_DISPATCH_COMPLETE)
+        *result = run.result;
     return status;
 }

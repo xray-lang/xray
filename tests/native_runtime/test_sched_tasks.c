@@ -198,9 +198,10 @@ typedef struct ReductionProbe {
     bool rendezvous, fail_lane, fail_merge;
 } ReductionProbe;
 
-static int64_t reduction_lane(void *context, uint64_t begin, uint64_t end) {
+static int64_t reduction_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     ReductionProbe *probe = context;
-    CHECK(begin < end && end <= 17);
+    const uint64_t boundaries[] = {0, 5, 9, 13, 17};
+    CHECK(lane < 4 && begin == boundaries[lane] && end == boundaries[lane + 1]);
     atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_release);
     if (probe->rendezvous) {
         const uint64_t start = xr_time_monotonic_ns();

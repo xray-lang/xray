@@ -154,7 +154,7 @@ typedef struct XrtBatchI64Partials {
 static void batch_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     XrtBatchI64Partials *partials = context;
     XR_DCHECK(lane < XR_MAX_WORKERS && begin < end, "each reduction lane owns one nonempty span");
-    partials->values[lane] = partials->request->lane(partials->request->context, begin, end);
+    partials->values[lane] = partials->request->lane(partials->request->context, lane, begin, end);
 }
 
 static void batch_reduce_merge(void *context) {
@@ -192,7 +192,8 @@ typedef struct XrtNativeI64Reduce {
     uintptr_t body_environment, combine_environment;
 } XrtNativeI64Reduce;
 
-static int64_t native_reduce_lane(void *context, uint64_t begin, uint64_t end) {
+static int64_t native_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    (void)lane;
     const XrtNativeI64Reduce *reduce = context;
     int64_t result = reduce->body(reduce->body_environment, reduce->start + (int64_t)begin);
     for (uint64_t index = begin + 1; index < end; ++index) {

@@ -1744,7 +1744,8 @@ static void rbc_parallel_reduce_dispatch(void *context) {
     work->subtotal = subtotal;
 }
 
-static int64_t rbc_parallel_reduce_lane(void *context, uint64_t begin, uint64_t end) {
+static int64_t rbc_parallel_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    (void)lane;
     RbcParallelReduce *reduce = context;
     XrRbcExecution *execution = rbc_parallel_prepare(&reduce->body, 1, &reduce->combine);
     RbcParallelPartial work = {reduce, execution, begin, end, 0};
