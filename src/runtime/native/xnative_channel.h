@@ -78,6 +78,13 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const
     XrtChannelWake, XrtChannelWait **empty);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
     void *empty, bool *ready, XrtChannelResult *);
+/* One owned byte-array receive in its active scheduler and billing domain.
+ * A pending begin sets the private wake token. Finish consumes the token
+ * and transfers one owner on Value. Unwinding drops the same wait token. */
+XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *, XrtManagedHeader **empty, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *,
+    XrtManagedHeader **empty, XrtChannelResult *);
 typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
