@@ -174,7 +174,10 @@ fn test_parse_throws_on_no_root() throws(XmlError) {
     try {
         try xml.parse("just text, no element")
     } catch (e: XmlError) {
-        threw = true
+        threw = match (e) {
+            XmlError.InvalidTag { line, column, message } => line == 1 && column == 22 && message == "No root element",
+            _ => false,
+        }
     }
     assertEqual(threw, true)
 }

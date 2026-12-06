@@ -18,7 +18,7 @@ intentional_semantic_changes = [
   "XML parse/stringify/builder semantics are owned by stdlib/xml/xml.xr as the sole source",
   "the node model is the typed XmlNode enum (Document/Element/Text/Comment/CData/PI), not a Json tree",
   "element names are the typed XmlName (prefix/local) and attributes are ordered XmlAttribute values",
-  "parse failures raise typed XmlError; recoverable diagnostics use XmlDiagnostic keyed by XmlErrorKind",
+  "strict parse failures use a typed XmlError variant with line, column, and message; recovery returns XmlDiagnostic keyed by XmlErrorKind",
 ]
 known_legacy_bugs = [
   "the pre-migration Json node tree used a string type discriminator and could not separate namespace from local name",

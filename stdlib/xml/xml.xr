@@ -170,8 +170,37 @@ export class XmlDiagnostic {
 }
 
 export enum XmlError {
-    Parse { diagnostic: XmlDiagnostic },
+    InvalidTag { line: i64, column: i64, message: string },
+    MismatchedTag { line: i64, column: i64, message: string },
+    UnclosedTag { line: i64, column: i64, message: string },
+    InvalidAttr { line: i64, column: i64, message: string },
+    UnterminatedAttr { line: i64, column: i64, message: string },
+    UnterminatedComment { line: i64, column: i64, message: string },
+    UnterminatedCData { line: i64, column: i64, message: string },
+    UnterminatedPI { line: i64, column: i64, message: string },
+    UnterminatedDoctype { line: i64, column: i64, message: string },
+    InvalidEntity { line: i64, column: i64, message: string },
+    MaxDepthExceeded { line: i64, column: i64, message: string },
     Io { message: string }
+}
+
+fn _strictError(diagnostic: XmlDiagnostic) -> XmlError {
+    var line = diagnostic.line
+    var column = diagnostic.column
+    var message = diagnostic.message
+    return match (diagnostic.kind) {
+        XmlErrorKind.InvalidTag => XmlError.InvalidTag { line: line, column: column, message: message },
+        XmlErrorKind.MismatchedTag => XmlError.MismatchedTag { line: line, column: column, message: message },
+        XmlErrorKind.UnclosedTag => XmlError.UnclosedTag { line: line, column: column, message: message },
+        XmlErrorKind.InvalidAttr => XmlError.InvalidAttr { line: line, column: column, message: message },
+        XmlErrorKind.UnterminatedAttr => XmlError.UnterminatedAttr { line: line, column: column, message: message },
+        XmlErrorKind.UnterminatedComment => XmlError.UnterminatedComment { line: line, column: column, message: message },
+        XmlErrorKind.UnterminatedCData => XmlError.UnterminatedCData { line: line, column: column, message: message },
+        XmlErrorKind.UnterminatedPI => XmlError.UnterminatedPI { line: line, column: column, message: message },
+        XmlErrorKind.UnterminatedDoctype => XmlError.UnterminatedDoctype { line: line, column: column, message: message },
+        XmlErrorKind.InvalidEntity => XmlError.InvalidEntity { line: line, column: column, message: message },
+        XmlErrorKind.MaxDepthExceeded => XmlError.MaxDepthExceeded { line: line, column: column, message: message },
+    }
 }
 
 // ===== Options =====
@@ -933,8 +962,7 @@ fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64
 
 // ===== Public API =====
 
-// parse is strict: any recoverable diagnostic or a missing root element enters
-// the typed error channel via `throw XmlError.Parse { diagnostic: value }`.
+// Strict parsing throws the first diagnostic with its kind, location, and message.
 export fn parse(data: string, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
@@ -947,11 +975,10 @@ export fn parse(data: string, preserveWhitespace: bool = false,
     })
     var doc = parser.parseDocument()
     if (len(parser.errors) > 0) {
-        throw XmlError.Parse { diagnostic: parser.errors[0] }
+        throw _strictError(parser.errors[0])
     }
     if (doc == null) {
-        throw XmlError.Parse { diagnostic: XmlDiagnostic(XmlErrorKind.InvalidTag, parser.line, parser.column,
-                                           "No root element") }
+        throw XmlError.InvalidTag { line: parser.line, column: parser.column, message: "No root element" }
     }
     return doc!
 }

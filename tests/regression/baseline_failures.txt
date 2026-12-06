@@ -160,8 +160,6 @@ tests/regression/10_stdlib/1037_cross_module_owned_transfer_summary.xr
 tests/regression/10_stdlib/1038_cross_module_return_ownership_summary.xr
 tests/regression/10_stdlib/1150_string_byte_ops.xr
 tests/regression/10_stdlib/1207_runtime_stress.xr
-tests/regression/10_stdlib/1308_xml_basic.xr
-tests/regression/10_stdlib/1309_xml_advanced.xr
 tests/regression/14_typed_array/1413_shared_provenance_imported_readonly_function_value_param.xr
 tests/regression/14_typed_array/1414_shared_provenance_reexported_readonly_function_value_param.xr
 tests/regression/13_types/1436_param_mode_imported_contracts.xr
