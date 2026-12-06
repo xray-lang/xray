@@ -71,8 +71,10 @@ XRAY_API XrtManagedHeader *xrt_native_map_literal_create(
     if (status == XRT_MANAGED_DUPLICATE_KEY)
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
     if (held) xrt_map_literal_inputs_drop(literal, inputs);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
-    if (message) xrt_message_panic_take(&message, 434, source_id);
+    XrtExec *exec = xrt_exec_current();
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    else if (message) (void)xrt_fail_message_take(exec, &message, 434, source_id);
+    xrt_exec_bridge(exec);
     return made;
 }
 
@@ -98,8 +100,10 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
         status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
     xrt_map_string_literal_inputs_drop(literal, inputs);
     xrt_managed_ops_drop(ops);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
-    if (message) xrt_message_panic_take(&message, 434, source_id);
+    XrtExec *exec = xrt_exec_current();
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    else if (message) (void)xrt_fail_message_take(exec, &message, 434, source_id);
+    xrt_exec_bridge(exec);
     return made;
 }
 

@@ -547,6 +547,11 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
         XrtManagedStatus shared = xrt_native_values_share(s->values);
         if (shared != XRT_MANAGED_OK) return shared;
     }
+    /* A deadlock ends the execution with a report; finding one must not
+     * need memory, so the report is allocated with the core. A core made
+     * again keeps the report. */
+    if (!s->deadlock) s->deadlock = xr_malloc(sizeof(*s->deadlock));
+    if (!s->deadlock) return XRT_MANAGED_OOM;
     XrtSchedCore *m = xr_calloc(1, sizeof(*m));
     if (!m) return XRT_MANAGED_OOM;
     unsigned total = count >= 2 ? 2u * count : count;

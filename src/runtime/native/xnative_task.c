@@ -377,10 +377,10 @@ static void deadlock_visit(XrtScheduler *s, XrtTask *t, void *context) {
 }
 /* Under the lock, on the entry thread, which waits for until, for the
  * root's private wakeup when root, or for nothing once the top-level code
- * ended. Without memory the failure reports exhaustion instead. */
+ * ended. The report was allocated with the core, so taking it allocates
+ * nothing; one already handed to a failure leaves exhaustion to report. */
 static void deadlock_take(XrtScheduler *s, const XrtTask *until, bool root, bool ended) {
-    XrtDeadlockReport *r = s->deadlock ? s->deadlock : xr_malloc(sizeof(*r));
-    s->deadlock = r;
+    XrtDeadlockReport *r = s->deadlock;
     if (!r) return;
     *r = (XrtDeadlockReport){.ended=ended};
     XrtDeadlockTask top = {.top_level=true, .at=xrt_execution_location(s->root_wait_source)};
@@ -418,11 +418,6 @@ XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *exec, XrtScheduler *s, uint32
     if (report->listed && report->tasks[0].top_level && !report->tasks[0].at)
         report->tasks[0].at = xrt_execution_location(source);
     return xrt_fail_deadlock_take(exec, &report);
-}
-XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *s, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_sched_fail_deadlock(exec, s, source);
-    xrt_exec_raise(exec);
 }
 /* Adds one to a count that the caller's own reference keeps above zero. */
 static XrtManagedStatus count_retain(_Atomic(uint32_t) *count) {

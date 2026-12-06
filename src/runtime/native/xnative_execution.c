@@ -748,11 +748,6 @@ XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *exec, XrtTempFailure *owned) {
     owned->owner = NULL;
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id});
 }
-XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_temp_take(exec, owned);
-    xrt_exec_raise(exec);
-}
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     return binding && source_id && source_id <= binding->map.count ? &binding->map.locations[source_id - 1] : NULL;
@@ -761,11 +756,6 @@ XR_FUNC XrtStatus xrt_fail_deadlock_take(XrtExec *exec, XrtDeadlockReport **owne
     XR_CHECK(exec && owned && *owned, "a deadlock report ends the active execution");
     XrtDeadlockReport *report = *owned; *owned = NULL;
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_DEADLOCK, .detail.deadlock=report});
-}
-XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_deadlock_take(exec, owned);
-    xrt_exec_raise(exec);
 }
 XR_FUNC XrtStatus xrt_fail_message_take(XrtExec *exec, XrtManagedHeader **owned, uint32_t code,
     uint32_t source_id) {

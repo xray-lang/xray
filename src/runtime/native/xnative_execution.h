@@ -261,7 +261,6 @@ XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
 XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *, XrtTempFailure *owned);
-XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned);
 
 // I/O helpers have already restored their OS state before this transfer.
 XR_FUNC XrtStatus xrt_fail_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
@@ -339,7 +338,6 @@ XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
 /* Ends the current execution with the report, which the failure owns. A
  * deadlock is fatal: no panic handler takes it. */
 XR_FUNC XrtStatus xrt_fail_deadlock_take(XrtExec *, XrtDeadlockReport **owned);
-XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned);
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);
 #endif // XNATIVE_EXECUTION_H

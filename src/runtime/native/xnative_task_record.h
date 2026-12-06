@@ -208,11 +208,6 @@ static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtSc
     return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
         .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
 }
-static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_sched_fail_wait_cancelled(exec, s, source);
-    xrt_exec_raise(exec);
-}
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
  * instead of a promise. The id is never assigned to a task. The running task
