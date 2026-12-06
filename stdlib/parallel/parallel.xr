@@ -20,7 +20,7 @@ fn _checkOptions(options: Options) throws(ParallelError) {
 }
 
 fn _planLaneCount(requested: i64) -> i64 {
-    assert(false, "parallel plan lane count requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.Plan lane count")
     return 0
 }
 export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
@@ -29,7 +29,7 @@ export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Opti
 }
 
 fn _runRangeBatch(start: i64, count: i64, workers: i64, body: nosuspend fn(i64)) {
-    assert(false, "parallel range batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.forEach")
 }
 
 export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
@@ -38,7 +38,7 @@ export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: 
 }
 
 fn _runMapBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T) -> Array<T> {
-    assert(false, "parallel map batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.map")
     return []
 }
 export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T,
@@ -49,7 +49,7 @@ export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspe
 
 fn _runMapIntoBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T,
                                 output: ref Array<T>) {
-    assert(false, "parallel mapInto batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.mapInto")
 }
 export fn reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options: Options = Options()) throws(ParallelError) -> A {
     try _checkOptions(options)
@@ -57,7 +57,7 @@ export fn reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(i64) 
 }
 
 fn _runReduceBatch<A: Sendable>(start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
-    assert(false, "parallel reduce batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.reduce")
     return initial
 }
 
@@ -131,22 +131,22 @@ export final class Plan<S> {
 }
 
 fn _runPlanForEach<S>(plan: Plan<S>, start: i64, count: i64, workers: i64, body: nosuspend fn(S, i64)) -> i64 {
-    assert(false, "parallel plan batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.Plan.forEach")
     return 0
 }
 
 fn _runPlanReduce<S, A: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
-    assert(false, "parallel plan reduce requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.Plan.reduce")
     return initial
 }
 
 fn _runPlanMap<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
                                body: nosuspend fn(S, i64) -> T) -> Array<T> {
-    assert(false, "parallel plan map requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.Plan.map")
     return []
 }
 
 fn _runPlanMapInto<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
                                    body: nosuspend fn(S, i64) -> T, output: ref Array<T>) {
-    assert(false, "parallel plan mapInto requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.Plan.mapInto")
 }
