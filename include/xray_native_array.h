@@ -111,8 +111,8 @@ XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtManagedFrame *, size
 XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type);
 /* Append through a verified local binding in the active execution frame. */
-XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
-    const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
+XRAY_API void xrt_native_array_inline_append(XrtPlace, size_t temporary,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 XRAY_API void xrt_native_array_json_append(XrtPlace, size_t temporary,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,

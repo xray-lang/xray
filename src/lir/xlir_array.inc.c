@@ -33,8 +33,9 @@ XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *m, XrLirType typ
         ? m->types[type - XR_LIR_TYPE_COUNT].inline_array_ordinal : 0;
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_inline_array_ordinal(m, element) && (xr_lir_json_scalar_type(m, element) ||
-        (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));
+    if (!xr_lir_inline_array_ordinal(m, element)) return false;
+    XrLirTypeKind kind = m->types[element - XR_LIR_TYPE_COUNT].shape.kind;
+    return kind == XR_LIR_TYPE_SUM || (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, element));
 }
 static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];

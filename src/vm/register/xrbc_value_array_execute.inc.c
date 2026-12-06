@@ -170,7 +170,8 @@ static XrtManagedStatus rbc_value_inline_push(const XrRbcModule *module, XrRbcSt
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
     const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
     uint32_t element = activation->image->types[receiver->type - 1].element;
-    bool json = xrt_value_image_json_scalar(&activation->image->types[element - 1]);
+    const XrtValueImageType *item_type = &activation->image->types[element - 1];
+    bool json = xrt_value_image_json_scalar(item_type);
     uint64_t snapshot[2];
     XrtJsonArrayInputs input = {0};
     XrtManagedSlotLocation guard = {0};
@@ -198,14 +199,13 @@ static XrtManagedStatus rbc_value_inline_push(const XrRbcModule *module, XrRbcSt
     }
     if (status != XRT_MANAGED_OK) return status;
 
-    RbcValueOrigin origin = rbc_value_origin(activation, args[1]);
-    const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
-    const XrtManagedHeader *item = NULL;
-    status = rbc_value_borrow_header(origin, home, &item);
+    RbcValuePayload row;
+    status = rbc_value_payload(module, stack, rbc_value_origin(activation, args[1]), &row);
     if (status != XRT_MANAGED_OK) return status;
+    if (!row.address || row.lanes || row.size != item_type->size) return XRT_MANAGED_ARGUMENT;
 
     return xrt_array_backing_inline_append(binding, activation->frame, workspace->first_owner, array.ops,
-        array.element, &item);
+        array.element, row.address);
 }
 
 static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcStack *stack,

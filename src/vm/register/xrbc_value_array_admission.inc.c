@@ -29,7 +29,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
                 owner->values != image) return false;
             const XrtValueImageType *element = &image->types[type->element - 1];
             if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
-                !xrt_value_image_json_scalar_shape(image, type->element - 1)) return false;
+                !(element->kind == XRT_VALUE_SUM && xrt_value_image_inline_array_element(image, type->element - 1)))
+                return false;
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
@@ -300,6 +301,7 @@ static bool rbc_value_inline_push_valid(const XrRbcModule *module, const XrRbcVa
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t element = image->types[binding->type - 1].element;
     if (!rbc_value_exact_home(module, code, args[1], element, false)) return false;
+    if (xrt_value_image_type_owner_free(&image->types[element - 1])) return true;
     const XrLirValueHomes *homes = code->homes;
     const XrLirValueHome *item = rbc_value_home(code, args[1]);
     const XrLirHomeWorkspace *workspace = &homes->workspaces[access.window];

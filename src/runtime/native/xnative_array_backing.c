@@ -508,6 +508,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_append(XrtPlace binding,
         XrtManagedHeader *item = NULL;
         memcpy(&item, row, sizeof(item));
         if (!xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
+    } else if (shape.kind == XRT_VALUE_SUM && !shape.json_scalar) {
+        if (xrt_value_sum_tag(&shape, row) >= shape.sum.variant_count) return XRT_MANAGED_ARGUMENT;
     } else if (shape.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
     return inline_array_append(binding, frame, temporary, ops, (InlineArrayAppend){.layout=layout, .row=row});
 }
