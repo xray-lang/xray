@@ -7,6 +7,7 @@
  * xnative_host_pipe.c - Host handles stay behind their execution's endpoint tokens
  */
 #include "xnative_host_pipe.h"
+#include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_values.h"
 #include "xray_native_runtime.h"
@@ -44,7 +45,8 @@ static void pipe_link(XrtHostPipes *pipes, XrtHostPipe *pipe) {
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
     XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
     XrtValueRoot *root = xrt_value_root_current(source);
-    if (root->implicit) return false;
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    if (root->implicit || (control && !control->current(control->context))) return false;
     XrtBillingOwner *billing = NULL;
     if (xrt_native_values_prepare(root, &billing) != XRT_MANAGED_OK) return false;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, NULL);
@@ -62,7 +64,8 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
     XrtHostPipe *pipe = memory;
     *pipe = (XrtHostPipe){0};
     bool opened = false;
-    XrOsIoStatus status = xr_os_io_pipe_open(&policy, NULL, &pipe->owner, &opened);
+    const XrOsPipeQuery query = {control ? control->context : NULL, control ? control->current : NULL};
+    XrOsIoStatus status = xr_os_io_pipe_open(&policy, control ? &query : NULL, &pipe->owner, &opened);
     if (status != XR_OS_IO_OK || !opened) {
         bool disposed = false;
         (void)xr_os_io_pipe_dispose(&pipe->owner, &disposed);
