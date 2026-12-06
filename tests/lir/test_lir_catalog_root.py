@@ -430,10 +430,11 @@ def run_json_public_controls(args, work):
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
                                          b"JSON encoding requires an accessible field"),
-        "decode-inline-json-array": (b'struct R { items: Array<JSON.Value> }\n'
-                                      b'const input: JSON.Object = {"items": JSON.value<Array<JSON.Value>>([1])}\n'
-                                      b'const value = JSON.decodeObject<R>(input)\n',
-                                      b"JSON record field has no admitted value decoder"),
+        "decode-nested-json-array": (b'struct R { items: Array<Array<JSON.Value>> }\n'
+                                     b'const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>([1])]\n'
+                                     b'const input: JSON.Object = {"items": JSON.value(items)}\n'
+                                     b'const value = JSON.decodeObject<R>(input)\n',
+                                     b"JSON record field has no admitted value decoder"),
         "unhandled": (b'var root: JSON.Object = {"a": 1}\nJSON.remove(root, ["a"])\n',
                       b"E0330: throwing call requires try or a try body"),
     }
@@ -918,6 +919,8 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-scalars-parse", "public_nullable_scalars_parse")
     run_public_json_document(args, work / "public-json-dynamic-generic-parse", "public_dynamic_generic_parse")
     run_public_json_document(args, work / "public-json-value-array-parse", "public_value_array_parse")
+    run_public_json_document(args, work / "public-json-value-array-record", "public_value_array_record")
+    run_public_json_document(args, work / "public-json-value-array-record-decode", "public_value_array_record_decode")
     run_public_json_document(args, work / "public-json-dynamic-record-parse", "public_dynamic_record_parse")
 
 
@@ -934,7 +937,6 @@ def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-class-rest", "public_nullable_class_parse_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
-    run_public_json_document(args, work / "public-json-value-array-record-decode", "public_value_array_record_decode")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
