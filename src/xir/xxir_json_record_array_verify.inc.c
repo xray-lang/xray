@@ -426,7 +426,7 @@ static XrXirStatus json_class_array_constructor_fields(const XrXirCompileContext
         if (status != XR_XIR_OK) break;
         XrXirType type = nominal->fields[f].type;
         const XrXirInstruction *field = row + f + 1;
-        if (!xr_xir_json_implicit_scalar(type) || field->op != XR_XIR_TUPLE_FIELD || field->type != type ||
+        if (field->op != XR_XIR_TUPLE_FIELD || field->type != type ||
             field->immediate != f || field->args[0] != json_array_reader_id(body, row) || parameters[f] >= fields ||
             body->operands[call->args[0] + parameters[f]] != json_array_reader_id(body, field)) status = XR_XIR_BAD_TYPE;
     }

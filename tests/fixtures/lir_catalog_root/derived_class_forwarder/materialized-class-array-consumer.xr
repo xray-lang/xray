@@ -1,15 +1,22 @@
 import {Parcel, constructions, decode} from "./generic-forward"
 
 fn verify() {
-    const first = try! JSON.parseValue("[{\"name\":\"箱\",\"ready\":true,\"weight\":1.5,\"sequence\":2}]")
+    const first = try! JSON.parseValue("[{\"name\":\"箱\",\"parts\":[4,8],\"ready\":true,\"weight\":1.5,\"sequence\":2}]")
     const current = decode<Array<Parcel>>(first, JSON.UnknownFields.Reject)
     print(current![0].name)
+    print(current![0].parts[1])
+    var edited = current![0].parts
+    edited[0] = 99
+    assertEqual(edited[0], 99)
+    assertEqual(current![0].parts[0], 4)
     print(current![0].ready)
     print(current![0].weight)
     print(current![0].sequence)
-    const bad = try! JSON.parseValue("[{\"name\":\"good\",\"ready\":true,\"weight\":1.5,\"sequence\":2},{\"name\":\"bad\",\"ready\":false,\"weight\":1,\"sequence\":3}]")
+    const bad = try! JSON.parseValue("[{\"name\":\"good\",\"parts\":[4,8],\"ready\":true,\"weight\":1.5,\"sequence\":2},{\"name\":\"bad\",\"parts\":[4,8],\"ready\":false,\"weight\":1,\"sequence\":3}]")
     print(decode<Array<Parcel>>(bad, JSON.UnknownFields.Ignore) == null)
-    const extra = try! JSON.parseValue("[{\"name\":\"bag\",\"ready\":true,\"weight\":1.5,\"sequence\":2,\"extra\":true}]")
+    const wrongParts = try! JSON.parseValue("[{\"name\":\"good\",\"parts\":[4,8],\"ready\":true,\"weight\":1.5,\"sequence\":2},{\"name\":\"bad\",\"parts\":[4,8.0],\"ready\":true,\"weight\":1.5,\"sequence\":2}]")
+    print(decode<Array<Parcel>>(wrongParts, JSON.UnknownFields.Ignore) == null)
+    const extra = try! JSON.parseValue("[{\"name\":\"bag\",\"parts\":[4,8],\"ready\":true,\"weight\":1.5,\"sequence\":2,\"extra\":true}]")
     print(decode<Array<Parcel>>(extra, JSON.UnknownFields.Reject) == null)
     print(constructions())
     print(len(decode<Array<Parcel>>(try! JSON.parseValue("[]"), JSON.UnknownFields.Reject)!))

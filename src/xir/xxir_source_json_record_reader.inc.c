@@ -143,9 +143,10 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
                 XrHirNominalField field;
                 if (!source_request_poll(ctx, site) ||
                     !source_hir_nominal_field(ctx, site, shape, f, &field)) return false;
-                if (!xr_xir_json_implicit_scalar(field.type))
+                if (!xr_xir_json_implicit_scalar(field.type) &&
+                    !(materialized && xir_json_array_element(&ctx->types, field.type) == XR_XIR_I64))
                     return source_fail(ctx, site, XR_XIR_UNSUPPORTED,
-                        "generic JSON class arrays require scalar fields");
+                        "generic JSON class array field has no verified reader");
             }
         }
     } else {

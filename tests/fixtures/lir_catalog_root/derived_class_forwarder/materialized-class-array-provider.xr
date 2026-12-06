@@ -3,12 +3,14 @@ var constructors = 0
 @derive(JSON)
 export class Parcel {
     const name: string
+    const parts: Array<i64>
     const ready: bool
     const weight: f64
     const sequence: i64
-    init(weight: f64, sequence: i64, name: string, ready: bool) {
+    init(weight: f64, sequence: i64, parts: Array<i64>, name: string, ready: bool) {
         constructors += 1
         this.name = name
+        this.parts = parts
         this.ready = ready
         this.weight = weight
         this.sequence = sequence
