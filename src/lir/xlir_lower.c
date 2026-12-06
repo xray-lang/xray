@@ -245,7 +245,7 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
         id - XR_XIR_CONSTRUCTED_TYPE_BASE < c->source->types->count
         ? c->constructed_types[id - XR_XIR_CONSTRUCTED_TYPE_BASE] : XR_LIR_TYPE_INVALID;
 }
-static bool lower_is_fieldless_error_enum(const Lower *, XrXirType);
+static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 
 /* A handle's physical type is its result lane. An observer rebuilds a
  * worker's business error from its variant ordinal, so only a fieldless
@@ -253,7 +253,7 @@ static bool lower_is_fieldless_error_enum(const Lower *, XrXirType);
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
     if (task && task->kind == XR_XIR_TYPE_TASK &&
-        (task->result == XR_XIR_NEVER || lower_is_fieldless_error_enum(c,task->result))) {
+        (task->result == XR_XIR_NEVER || lower_is_fieldless_nominal_enum(c,task->result))) {
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
@@ -267,7 +267,7 @@ static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f,
     XrXirTaskResultType outcome = {0};
     if (op->op != XR_XIR_ENUM_GET || op->immediate != XR_XIR_TASK_RESULT_ERROR || op->args[1] ||
         !xr_xir_task_result_type_info(c->source->types, xr_xir_operand_type(f, op->args[0]), &outcome) ||
-        !lower_is_fieldless_error_enum(c, outcome.error)) return XR_XIR_UNIT;
+        !lower_is_fieldless_nominal_enum(c, outcome.error)) return XR_XIR_UNIT;
     return outcome.error;
 }
 static XrXirType lower_task_error(const Lower *c, XrXirType type) {
@@ -2860,7 +2860,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 XrLirScopePlan scope;
                 const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
                 /* The join rebuilds a member error from its variant ordinal. */
-                if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_error_enum(c, scope.error))
+                if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_nominal_enum(c, scope.error))
                     reason = "task scope whose error carries fields";
                 if (reason) { good = lower_unsupported(c, reason); break; }
                 continue;
@@ -6347,7 +6347,7 @@ static bool lower_is_plain_error_enum(const Lower *c,XrXirType type) {
     return lower_error_enum_kind(c,type)==LOWER_ERROR_PLAIN;
 }
 
-static bool lower_is_fieldless_error_enum(const Lower *c,XrXirType type) {
+static bool lower_is_fieldless_nominal_enum(const Lower *c,XrXirType type) {
     const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description={0};
     return xr_xir_compile_type_description(context,c->source->types,type,&description)==XR_XIR_OK &&

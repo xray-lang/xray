@@ -131,9 +131,7 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
         bool json_value = xrt_value_image_json_scalar(type);
         bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
             type->kind == XRT_VALUE_NULLABLE);
-        bool payloadless_sum = type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) &&
-            !type->field_count && !type->sum_tag && type->sum_payload == type->sum_tag_size &&
-            xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment);
+        bool payloadless_sum = xrt_value_image_payloadless_sum(type);
         if (type->kind == XRT_VALUE_ARRAY_BOOL ||
             (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !json_value) ||
             slot->size != type->size || slot->alignment != type->alignment ||
