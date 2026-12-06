@@ -38,7 +38,8 @@ typedef struct JsonEncodingCheck {
 
 static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType type, unsigned depth) {
     if (type == XR_XIR_JSON_VALUE || xr_xir_json_inject_arm(check->types, type) != XR_XIR_JSON_ARM_COUNT ||
-        xr_xir_json_scalar_array_element(check->types, type) != XR_XIR_UNIT) return XR_XIR_OK;
+        xr_xir_json_scalar_array_element(check->types, type) != XR_XIR_UNIT ||
+        xr_xir_json_scalar_map_element(check->types, type) != XR_XIR_UNIT) return XR_XIR_OK;
     if (!depth || !check->remaining) return XR_XIR_BUDGET;
     XrXirType payload = xr_xir_nullable_element(check->types, type);
     if (payload != XR_XIR_UNIT) {

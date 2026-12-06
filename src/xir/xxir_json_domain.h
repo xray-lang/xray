@@ -19,6 +19,11 @@ static inline bool xr_xir_json_string_map_type(const XrXirTypes *types,XrXirType
 static inline bool xr_xir_json_object_type(const XrXirTypes *types,XrXirType type) {
     return xr_xir_json_string_map_type(types,type,XR_XIR_JSON_VALUE);
 }
+static inline XrXirType xr_xir_json_scalar_map_element(const XrXirTypes *types, XrXirType type) {
+    if (xr_xir_json_string_map_type(types, type, XR_XIR_I64)) return XR_XIR_I64;
+    if (xr_xir_json_string_map_type(types, type, XR_XIR_STRING)) return XR_XIR_STRING;
+    return XR_XIR_UNIT;
+}
 static inline XrXirType xir_json_array_element(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_ARRAY &&

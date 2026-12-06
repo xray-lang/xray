@@ -1,0 +1,44 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+struct Catalog {
+    counts: Map<string, i64>
+    words: Map<string, string>
+}
+
+fn label(start: string) -> string { return start + "海" }
+
+struct Update { before: JSON.Value; after: Map<string, i64> }
+
+fn update() -> Update {
+    var counts: Map<string, i64> = {"z": 1, "雪": 9007199254740993, "a": -2}
+    const before = box(counts)
+    counts.set("z", 4)
+    counts.set("新", 8)
+    return Update{before: before, after: counts}
+}
+
+fn run() {
+    const changed = update()
+    const counts = changed.after
+    print(try! write(changed.before))
+    print(try! forward(counts))
+    print(counts.keys()[0])
+    print(counts["z"])
+
+    const words: Map<string, string> = {"雪": label("山"), "empty": "", "q\"": "a\nb"}
+    print(try! forward(words))
+    const object = JSON.asObject(box<Map<string, string>>(words))!
+    print(object.keys()[0])
+    print(words.get("雪")!)
+
+    const packet = Catalog{counts: counts, words: words}
+    print(try! write(packet))
+    const present: Map<string, string>? = words
+    const absent: Map<string, string>? = null
+    print(try! write(present))
+    print(try! write(absent))
+    const empty: Map<string, i64> = {}
+    print(try! write(empty))
+}
+
+run()

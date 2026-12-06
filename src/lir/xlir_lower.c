@@ -127,6 +127,8 @@ typedef struct Lower {
     XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp;
     XrLirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
+    XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
+    XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
     LowerJsonNullable *json_nullable;
     uint32_t math_lerp_source;
     uint8_t *active;
@@ -2138,6 +2140,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
@@ -3620,6 +3623,7 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 #include "xlir_lower_nullable_equality.inc.c"
 #include "xlir_lower_json_scalar_array.inc.c"
 #include "xlir_lower_json_record.inc.c"
+#include "xlir_lower_json_scalar_map.inc.c"
 #include "xlir_lower_json_nullable.inc.c"
 
 /* Read the member a proven `is T` selected. A Class-only union is one handle
@@ -3805,6 +3809,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
         if (item != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
+        XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
+        if (entry != XR_XIR_JSON_ARM_COUNT)
+            return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
         if (xr_xir_type_is_nullable(c->source->types, type))
             return lower_emit_json_nullable(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
@@ -6439,6 +6446,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
         if (c.json_scalar_array_element[arm])
             good = lower_define_json_scalar_array(&c, c.json_scalar_array_element[arm], arm);
+    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
+        if (c.json_scalar_map_type[arm])
+            good = lower_define_json_scalar_map(&c, c.json_scalar_map_type[arm], arm);
     if (good && c.json_nullable) good = lower_define_json_nullable_encoders(&c);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)

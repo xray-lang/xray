@@ -222,9 +222,9 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input->type);
     if (shape && shape->kind == XR_XIR_TYPE_DATA_UNION)
         return source_json_encode_union(ctx, site, *input, budget, input);
-    if (shape && shape->kind == XR_XIR_TYPE_MAP && shape->element == XR_XIR_STRING &&
-        (shape->result == XR_XIR_I64 || shape->result == XR_XIR_STRING) &&
-        !source_json_encode_scalar_map(ctx, site, *input, shape->result, input)) return false;
+    XrXirType map_element = xr_xir_json_scalar_map_element(&ctx->types, input->type);
+    if (map_element != XR_XIR_UNIT && !source_json_encode_scalar_map(ctx, site, *input, map_element, input))
+        return false;
     if ((xr_xir_type_is_struct(&ctx->types, input->type) || xr_xir_type_is_class(&ctx->types, input->type)) &&
         !source_json_encode_record(ctx, site, *input, budget, input)) return false;
     if (xr_xir_type_is_array(&ctx->types, input->type) &&
