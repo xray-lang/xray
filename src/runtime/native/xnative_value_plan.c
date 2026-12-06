@@ -123,6 +123,10 @@ static bool nullable_array_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || array_backing_kind(kind) != XRT_BACKING_ARRAY_COUNT;
 }
 
+static bool nullable_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+}
+
 static bool managed_nullable(const XrtValuePlan *plan, bool named) {
     while (plan->view.kind == XRT_VALUE_NULLABLE) plan = plan->view.nullable.element;
     XrtValueKind kind = plan->view.kind;
@@ -139,7 +143,7 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
-            element->view.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+            nullable_map_kind(element->view.kind);
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
@@ -302,7 +306,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
-        kind != XRT_VALUE_PANIC_INFO && kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && kind != XRT_VALUE_MAP_STRING_I64 &&
+        kind != XRT_VALUE_PANIC_INFO && !nullable_map_kind(kind) &&
         !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||

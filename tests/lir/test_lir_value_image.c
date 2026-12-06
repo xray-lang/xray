@@ -576,8 +576,9 @@ static void nested_class_owners_are_checked_before_publication(void) {
 }
 static void nullable_i64_map_keeps_its_backing_plan(void) {
     typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
+    typedef struct NestedOptionalMap { uint8_t tag; OptionalMap payload; } NestedOptionalMap;
     XrLirModule *module = NULL;
-    XrLirType type;
+    XrLirType type, nested_type;
     LIR(xr_lir_module_create(NULL, &module));
     CHECK(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_STRING, &type) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(module);
@@ -585,21 +586,74 @@ static void nullable_i64_map_keeps_its_backing_plan(void) {
     module = NULL;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_I64, &type));
+    LIR(xr_lir_nullable_type(module, type, &nested_type));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
-    XrLirValueLayoutKey root = {type, 0, 0};
+    XrLirValueLayoutKey root = {nested_type, 0, 0};
     LAYOUT(xr_lir_value_layouts_create(module, &root, 1, owner.billing, &layouts));
-    const XrtValuePlan *plan = NULL;
+    const XrtValuePlan *plan = NULL, *nested = NULL;
     uint32_t id = 0;
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, root, &plan, &id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, root, &nested, &id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){type,0,0}, &plan, &id));
     XrtValuePlanSpec optional, backing;
     MANAGED(xrt_value_plan_view(plan, &optional));
     MANAGED(xrt_value_plan_view(optional.nullable.element, &backing));
     CHECK(optional.kind == XRT_VALUE_NULLABLE && optional.size == sizeof(OptionalMap) &&
         optional.nullable.payload_offset == offsetof(OptionalMap, payload) && optional.owned_count == 1 &&
         backing.kind == XRT_VALUE_MAP_STRING_I64 && backing.owned_count == 1);
+    XrtManagedRoot *storage = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtBackingTypes types = {0};
+    XrtManagedOps *string_map = NULL;
+    MANAGED(xrt_managed_root_new(owner.billing, &storage));
+    MANAGED(xrt_managed_frame_enter(storage, 2, &frame));
+    MANAGED(xrt_backing_types_init(owner.billing, &types));
+    MANAGED(xrt_map_string_value_ops(owner.billing, &string_map));
+    MANAGED(xrt_map_backing_create(frame, 0, &types, NULL, NULL, 0));
+    MANAGED(xrt_map_string_create(frame, 1, string_map, NULL, NULL, 0));
+    XrtManagedHeader *actual = NULL, *wrong = NULL;
+    MANAGED(xrt_managed_slot_take(frame, 0, &actual));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
+
+    OptionalMap none = {0}, received = {0};
+    MANAGED(xrt_value_copy_empty(plan, &none, &received));
+    MANAGED(xrt_value_move_empty(plan, &none, &received));
+    MANAGED(xrt_value_publish(plan, &received, owner.billing));
+    CHECK(!none.tag && !none.payload && !received.tag && !received.payload);
+
+    OptionalMap rejected[] = {{1, wrong}, {0, actual}, {2, actual}, {1, NULL}};
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
+        const OptionalMap original = rejected[i];
+        CHECK(xrt_value_copy_empty(plan, &rejected[i], &received) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(plan, &rejected[i], &received) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(plan, &rejected[i], owner.billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(!received.tag && !received.payload && rejected[i].tag == original.tag &&
+            rejected[i].payload == original.payload);
+        CHECK(xr_signed_rc_read(&actual->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
+    }
+
+    NestedOptionalMap bad_inner = {1, {1, wrong}}, nested_out = {0};
+    CHECK(xrt_value_copy_empty(nested, &bad_inner, &nested_out) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(nested, &bad_inner, &nested_out) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(nested, &bad_inner, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(!nested_out.tag && !nested_out.payload.tag && !nested_out.payload.payload);
+    CHECK(bad_inner.tag == 1 && bad_inner.payload.tag == 1 && bad_inner.payload.payload == wrong);
+    CHECK(xr_signed_rc_read(&wrong->references) == 1);
+
+    OptionalMap some = {1, actual}, moved = {0};
+    MANAGED(xrt_value_copy_empty(plan, &some, &received));
+    CHECK(received.tag == 1 && received.payload == actual && xr_signed_rc_read(&actual->references) == 2);
+    MANAGED(xrt_value_move_empty(plan, &received, &moved));
+    CHECK(!received.tag && !received.payload && moved.tag == 1 && moved.payload == actual);
+    xrt_value_drop(plan, &some);
+    CHECK(xr_signed_rc_read(&actual->references) == 1);
+    MANAGED(xrt_value_publish(plan, &moved, owner.billing));
+    xrt_value_drop(plan, &moved);
+    MANAGED(xrt_managed_root_destroy(&storage));
+    xrt_managed_ops_drop(string_map);
+    xrt_backing_types_drop(&types);
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
     owner_drop(&owner);
