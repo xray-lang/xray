@@ -1,0 +1,44 @@
+import {defaultsUsed, parseReport} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const report = try parseReport(text)
+        print(len(report.labels))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn checkRecord() {
+    reject("{\"flags\":[[true],[1]],\"readings\":[],\"labels\":[]}", JSON.ParseError.TypeMismatch)
+    reject("{\"flags\":[[false]],\"readings\":[[0.125],[1e999]],\"labels\":[]}", JSON.ParseError.OutOfRange)
+    reject("{\"flags\":[[false]],\"readings\":[[0.125]],\"labels\":[[\"valid\"],[false]]}", JSON.ParseError.TypeMismatch)
+    reject("{\"flags\":[],\"readings\":[],\"labels\":[],\"\\u006cabels\":[[]]}", JSON.ParseError.DuplicateField)
+    reject("{\"flags\":[],\"readings\":[],\"labels\":[],\"unknown\":[1,]}", JSON.ParseError.InvalidSyntax)
+    print(defaultsUsed())
+
+    const report = try! parseReport(
+        "{\"labels\":[[\"雪\",\"a\\u0000b\"],[]],\"readings\":[[4,-0.0],[0.125]],\"flags\":[[],[true,false]],\"trace\":7}",
+        JSON.UnknownFields.Ignore)
+    print(len(report.flags[0]))
+    print(report.flags[1][0])
+    print(report.flags[1][1])
+    print(report.readings[0][0])
+    print(1.0 / report.readings[0][1] < 0.0)
+    print(report.readings[1][0])
+    print(report.labels[0][0])
+    print(len(report.labels[0][1]))
+    print(len(report.labels[1]))
+    print(report.notes == null)
+    print(report.backup![0][0])
+
+    const supplied = try! parseReport(
+        "{\"flags\":[],\"readings\":[],\"labels\":[],\"notes\":[[\"林\"]],\"backup\":null}")
+    print(supplied.notes![0][0])
+    print(supplied.backup == null)
+    print(defaultsUsed())
+}
+
+checkRecord()

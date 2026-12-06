@@ -1,0 +1,4 @@
+import {Hidden, read} from "./generic-forward"
+
+const result = try! read<Hidden>("{\"labels\":[[\"雪\"]]}")
+print(1)

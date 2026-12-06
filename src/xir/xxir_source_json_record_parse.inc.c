@@ -141,9 +141,9 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
 }
 
 typedef struct SourceJsonFieldDecoder {
-    XrXirType type, payload, map_element;
+    XrXirType type, payload, map_element, nested_scalar;
     uint32_t reader, index;
-    bool has_default, nested_array, record_map_fields;
+    bool has_default, record_map_fields;
 } SourceJsonFieldDecoder;
 
 static bool source_json_parse_record_value(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
@@ -160,10 +160,12 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
         return decoder->indexed ? source_json_parse_pending_indexed_map(ctx, node, decoder, field, token, depth, deferred) :
             source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
             token, decoder->unknown, depth, deferred);
-    if (field->nested_array) {
+    if (field->nested_scalar) {
+        XrXirType row_type;
         uint32_t scalar_reader;
-        if (!source_json_record_field_reader(ctx, node, decoder, decoder->flags, &scalar_reader)) return false;
-        const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.scalar=scalar_reader,.leaf=XR_XIR_I64,
+        if (!source_array_element_type(ctx, field->nested_scalar, &row_type) ||
+            !source_json_record_field_reader(ctx, node, decoder, row_type, &scalar_reader)) return false;
+        const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.scalar=scalar_reader,.leaf=field->nested_scalar,
             .bytes=decoder->bytes,.index=decoder->index,.indexed=decoder->indexed};
         return source_json_parse_nested_rows(ctx, node, token, field->payload, &reader,
             (XrHirBodySignature){0}, depth, value);
@@ -358,7 +360,9 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
             .record_map_fields=input->record_map_fields &&
                 xr_xir_type_is_struct(&ctx->types, payload)};
-        if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
+        XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
+            xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
+        if (nested_scalar && (!decoder->indexed || nested_scalar == XR_XIR_I64)) {
             if (decoder->indexed) {
                 members[i].reader = decoder->array_entries_reader;
             } else {
@@ -366,7 +370,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
                 if (!scanner) return false;
                 members[i].reader = scanner->index;
             }
-            members[i].nested_array = true;
+            members[i].nested_scalar = nested_scalar;
         } else if (!map && !xr_xir_type_is_struct(&ctx->types, payload) && !xr_xir_type_is_class(&ctx->types, payload) &&
             !source_json_record_field_reader(ctx, node, decoder, payload, &members[i].reader)) return false;
         if (!source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||

@@ -1167,6 +1167,15 @@ def run_json_lexical_nested_record_array(args, work):
                                  (fixtures / "nested-matrix-array-consumer.out").read_bytes())
 
 
+def run_json_lexical_scalar_matrix_fields(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    case = "lexical-scalar-matrix-fields"
+    consumer = fixtures / f"{case}-consumer.xr"
+    run_json_class_forwarder_case(args, work / case, fixtures / f"{case}-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 unowned=fixtures / f"{case}-private.xr")
+
+
 def run_json_generic_nested_integer_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "nested-integer-generic-provider.xr"
@@ -2213,6 +2222,7 @@ def main():
         "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
         "json_generic_class_array_materialized_third_module": run_json_generic_class_array_materialized_third_module,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
+        "json_lexical_scalar_matrix_fields": run_json_lexical_scalar_matrix_fields,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
         "json_generic_nested_scalar_array": run_json_generic_nested_scalar_array,
         "json_generic_nullable_nested_integer_array": run_json_generic_nullable_nested_integer_array,

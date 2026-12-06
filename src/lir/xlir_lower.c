@@ -789,12 +789,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
-    XrXirType nested = xr_xir_nested_i64_array_element(c->source->types, type);
-    if (!nested) {
-        XrXirType element = xr_xir_array_element(c->source->types, type);
-        XrXirType leaf = xr_xir_array_element(c->source->types, element);
-        if (leaf == XR_XIR_F64 || leaf == XR_XIR_BOOL || leaf == XR_XIR_STRING) nested = element;
-    }
+    XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
     XrXirType map_cell = xr_xir_cell_element(c->source->types, type);
     if (lower_local_map_type(c, map_cell)) {
