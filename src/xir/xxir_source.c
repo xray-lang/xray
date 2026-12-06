@@ -2246,7 +2246,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
         }
         if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, result_context, value);
-        if (!source_static_select(ctx, callee, &selected)) return false;
+        if (!source_static_select(ctx, callee, false, &selected)) return false;
         if (selected.method) {
             binding = target = selected.method;
         } else if (base && base->kind == SOURCE_MODULE) {

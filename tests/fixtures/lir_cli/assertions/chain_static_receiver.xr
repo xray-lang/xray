@@ -1,0 +1,23 @@
+struct Input {
+    value: i64
+
+    static create(value: i64) -> Input {
+        print(value)
+        return Input{value: value}
+    }
+
+    add(other: Input) -> Wide {
+        return Wide{value: this.value + other.value}
+    }
+}
+
+struct Wide {
+    value: i64
+
+    total() -> u64 {
+        return this.value as u64
+    }
+}
+
+assertEqual(Input.create(20).add(Input.create(22)).total(), 42)
+print("checked")
