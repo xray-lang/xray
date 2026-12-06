@@ -297,12 +297,18 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
     CHECK(!probe.blocks && !probe.bytes && probe.leases == 1);
 }
 
-typedef struct StrictUtf8Storage { XrtHostNullableOwner result, temporary; } StrictUtf8Storage;
+typedef struct StrictUtf8Storage { XrtHostNullableOwner result; } StrictUtf8Storage;
 
-static XrtManagedStatus strict_utf8(XrtManagedFrame *frame, size_t temporary,
-    const XrtReadonlyArraySlice *slice) {
-    return xrt_array_slice_strict_utf8(frame, 0, temporary, offsetof(StrictUtf8Storage, result),
-        offsetof(StrictUtf8Storage, temporary.owner), slice, 0);
+/* Like generated code: only a successful call stores the String or None. */
+static XrtManagedStatus strict_utf8(StrictUtf8Storage *storage, const XrtReadonlyArraySlice *slice) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_array_slice_strict_utf8(slice, 0, &made);
+    CHECK(status == XRT_MANAGED_OK || !made);
+    if (status == XRT_MANAGED_OK) {
+        xrt_managed_home_replace(&storage->result.owner, made);
+        storage->result.present = made != NULL;
+    }
+    return status;
 }
 
 static void strict_utf8_transaction(void *context) {
@@ -311,8 +317,7 @@ static void strict_utf8_transaction(void *context) {
     const XrtBackingTypes *types = NULL;
     OK(xrt_native_values_prepare(execution, &billing));
     OK(xrt_native_values_backings(execution, &types));
-    const size_t offsets[] = {offsetof(StrictUtf8Storage, result.owner),
-        offsetof(StrictUtf8Storage, temporary.owner), SIZE_MAX, SIZE_MAX};
+    const size_t offsets[] = {offsetof(StrictUtf8Storage, result.owner), SIZE_MAX, SIZE_MAX, SIZE_MAX};
     const XrtManagedFrameSpec spec = {.slot_count=4, .payload_size=sizeof(StrictUtf8Storage),
         .payload_alignment=_Alignof(StrictUtf8Storage), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(0);
@@ -332,21 +337,20 @@ static void strict_utf8_transaction(void *context) {
     OK(xrt_managed_slot_borrow(frame, 3, &wrong));
     const XrtReadonlyArraySlice valid = {(const XrtArrayBacking *)bytes, 1, 4};
     const XrtReadonlyArraySlice invalid = {(const XrtArrayBacking *)bytes, 0, 1};
-    CHECK(strict_utf8(frame, 1, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)wrong, 0, 1}) == XRT_MANAGED_ARGUMENT);
-    CHECK(strict_utf8(frame, 1, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
-    CHECK(strict_utf8(frame, 0, &valid) == XRT_MANAGED_ARGUMENT);
+    CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)wrong, 0, 1}) == XRT_MANAGED_ARGUMENT);
+    CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(strict_utf8(frame, 1, &valid) == XRT_MANAGED_OOM);
+    CHECK(strict_utf8(storage, &valid) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(storage->result.present == 1 && storage->result.owner == old && !storage->temporary.owner);
+    CHECK(storage->result.present == 1 && storage->result.owner == old);
 
-    OK(strict_utf8(frame, 1, &invalid));
-    CHECK(!storage->result.present && !storage->result.owner && !storage->temporary.owner);
-    OK(strict_utf8(frame, 1, &valid));
+    OK(strict_utf8(storage, &invalid));
+    CHECK(!storage->result.present && !storage->result.owner);
+    OK(strict_utf8(storage, &valid));
     OK(xrt_managed_slot_drop(frame, 2));
     const XrtStringBacking *text = (const XrtStringBacking *)storage->result.owner;
     CHECK(storage->result.present == 1 && text && text->length == 4 && text->runes == 3 &&
-        !memcmp(text->bytes, content + 1, 4) && !storage->temporary.owner);
+        !memcmp(text->bytes, content + 1, 4));
     OK(xrt_managed_frame_leave(root, frame));
 }
 

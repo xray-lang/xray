@@ -142,30 +142,18 @@ XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind kind, cons
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     return made;
 }
-XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *frame, size_t destination,
-    size_t temporary, size_t offset, size_t temporary_owner_offset,
-    const XrtReadonlyWindow *bytes, uint32_t source) {
+XRAY_API XrtManagedStatus xrt_window_strict_utf8(const XrtReadonlyWindow *bytes, uint32_t source,
+    XrtManagedHeader **empty) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
     const unsigned char *data = NULL;
     XrtManagedStatus status = slice_span(bytes, XRT_BACKING_ARRAY_U8, &data);
     if (status != XRT_MANAGED_OK) return status;
-
-    const XrtHostNullableSlots output = {frame, destination, temporary, offset, temporary_owner_offset};
-    XrtHostNullablePlaces places;
-    status = xrt_host_nullable_prepare(&output, xrt_native_managed_root(source), &places);
-    if (status != XRT_MANAGED_OK) return status;
-    if (places.current && !xrt_backing_string_matches(places.current)) return XRT_MANAGED_ARGUMENT;
-
     const XrtBackingTypes *types = NULL;
     status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *made = NULL;
-    status = xrt_string_backing_create(types, (const char *)data, bytes->count, 0, &made);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_slot_deliver(places.temporary.frame, places.temporary.slot, status, made);
-    if (status != XRT_MANAGED_OK && status != XRT_MANAGED_BAD_UTF8) return status;
-    XR_CHECK(xrt_host_nullable_publish(&places, status == XRT_MANAGED_OK) == XRT_MANAGED_OK,
-        "strict decoding keeps its preflighted nullable home");
-    return XRT_MANAGED_OK;
+    /* Validation precedes allocation, so invalid input leaves *empty NULL. */
+    status = xrt_string_backing_create(types, (const char *)data, bytes->count, 0, empty);
+    return status == XRT_MANAGED_BAD_UTF8 ? XRT_MANAGED_OK : status;
 }
 
 XRAY_API XrtManagedStatus xrt_window_lossy_utf8(const XrtReadonlyWindow *bytes, uint32_t source,
@@ -230,10 +218,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(
     if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
     return xrt_window_copy_create(types, kind, &window, empty);
 }
-XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *frame, size_t destination,
-    size_t temporary, size_t offset, size_t temporary_owner_offset,
-    const XrtReadonlyArraySlice *bytes, uint32_t source) {
+XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(const XrtReadonlyArraySlice *bytes, uint32_t source,
+    XrtManagedHeader **empty) {
     const XrtReadonlyWindow window = array_window(bytes);
     if (!xrt_backing_array_matches(window.owner, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_strict_utf8(frame, destination, temporary, offset, temporary_owner_offset, &window, source);
+    return xrt_window_strict_utf8(&window, source, empty);
 }

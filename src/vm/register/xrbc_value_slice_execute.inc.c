@@ -78,8 +78,9 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         return xrt_window_rebind(&destination,kind,&slice);
     if (access.index==XR_LIR_SLICE_OP_STRICT_UTF8) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        return xrt_window_strict_utf8(activation->frame,home->first_owner,home->temporary_first_owner,
-            home->offset,home->temporary_offset + offsetof(XrtHostNullableOwner, owner),&slice,source);
+        XrtManagedHeader *made=NULL;
+        status=xrt_window_strict_utf8(&slice,source,&made);
+        return rbc_value_store_nullable(activation,home,status,made);
     }
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);

@@ -51,9 +51,12 @@ XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
 XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind, const XrtReadonlyWindow *,
     uint32_t source_id);
-XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *, size_t destination,
-    size_t temporary, size_t offset, size_t temporary_owner_offset,
-    const XrtReadonlyWindow *, uint32_t source_id);
+/* Valid UTF-8 puts a fresh String in the true-empty output; invalid UTF-8
+ * also returns OK and leaves the output empty for None. Any other status is
+ * a failure with an empty output. The caller stores the result in its
+ * Nullable<String> home. */
+XRAY_API XrtManagedStatus xrt_window_strict_utf8(const XrtReadonlyWindow *, uint32_t source_id,
+    XrtManagedHeader **empty);
 /* The live window keeps its bytes immutable through this call. Success puts a
  * fresh String in the true-empty output for the caller to store; failure
  * leaves the output empty and the source unchanged. */

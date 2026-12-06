@@ -68,11 +68,10 @@ XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, 
 XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *, int64_t *);
 XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
-/* Strict decoding uses an already admitted byte loan and the result's real
- * Nullable<String> owner places. Only invalid UTF-8 publishes absence. */
-XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(XrtManagedFrame *, size_t destination,
-    size_t temporary, size_t offset, size_t temporary_owner_offset,
-    const XrtReadonlyArraySlice *, uint32_t source_id);
+/* Strict decoding of an already admitted byte loan, with the output contract
+ * of the window form: only invalid UTF-8 yields None. */
+XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(const XrtReadonlyArraySlice *, uint32_t source_id,
+    XrtManagedHeader **empty);
 #ifdef __cplusplus
 }
 #endif
