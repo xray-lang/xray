@@ -10,6 +10,8 @@
  *   Unknown type arguments retain only the capabilities their declarations prove.
  */
 #include "xxir_generic.h"
+#include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_receive_control.h"
@@ -56,6 +58,19 @@ XrXirStatus xr_xir_compile_type_constraints(const XrXirCompileContext *compile_c
     if (status!=XR_XIR_OK) return status;
     if (borrowed) return XR_XIR_BAD_TYPE;
     return xr_xir_compile_type_markers_prove(remaining, &context, type, constraints.markers);
+}
+XrXirStatus xr_xir_compile_json_encoding_bound(const XrXirCompileContext *compile_context,
+    const XrXirModule *module, uint32_t function, XrXirType type) {
+    uint32_t id = (uint32_t)type;
+    if (!module || !module->generics || function >= module->function_count ||
+        id < XR_XIR_TYPE_PARAMETER_BASE || id >= XR_XIR_TYPE_PARAMETER_LIMIT)
+        return XR_XIR_BAD_TYPE;
+    const XrXirGeneric *generic = &module->generics[function];
+    uint32_t parameter = id - XR_XIR_TYPE_PARAMETER_BASE;
+    if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE)
+        return XR_XIR_BAD_TYPE;
+    return xr_xir_compile_type_constraints(compile_context, module, function, type,
+        (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_JSON_ENCODABLE});
 }
 XrXirStatus xr_xir_compile_type_satisfies(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XrXirConstraint constraints) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
@@ -163,7 +178,9 @@ XrXirStatus xr_xir_compile_generics_clone(const XrXirCompileContext *compile_con
     if (allocation_status!=XR_XIR_OK) {xr_xir_compile_generics_free(copy,module->function_count);return allocation_status;}
     *output = copy; return XR_XIR_OK;
 }
-XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call) {
+XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileContext *compile_context,
+    const XrXirModule *module, const XrXirConstruction *construction, uint32_t caller,
+    const XrXirInstruction *call, XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *remaining = &compile_state;
@@ -172,6 +189,8 @@ XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_conte
     uint32_t first = call->type_arguments[0], count = call->type_arguments[1];
     if (count != to->parameter_count || first > from->argument_count ||
         count > from->argument_count - first || (!count && first)) return XR_XIR_BAD_STRUCTURE;
+    const bool default_site = call->op == XR_XIR_CALL_DEFAULT || call->op == XR_XIR_INVOKE_DEFAULT;
+    uint32_t target = (uint32_t)call->immediate;
     for (uint32_t a = 0; a < count; ++a) {
         XrXirType argument = from->arguments[first+a];
         XrXirStatus status = xr_xir_binder_kind(to,a) == XR_XIR_BINDER_RESULT_VARIABLE ?
@@ -184,9 +203,30 @@ XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_conte
         XrXirConstraintUse use = {module,{XR_XIR_CONTEXT_FUNCTION,(uint32_t)call->immediate,0}, a,
             from->arguments + first, count};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
+        if (status == XR_XIR_UNSUPPORTED && construction &&
+            xir_json_class_forwarder_access(module, caller, target)) {
+            bool lexical_json = (default_site || (call->op == XR_XIR_INVOKE && call->type == argument)) &&
+                xir_json_class_forwarder_result_parameter(module, target) == a;
+            /* The default helper returns the omitted formal using the owner binder. */
+            bool rest = (default_site || (call->op == XR_XIR_CALL &&
+                xir_json_with_rest_payload(module->types, call->type) == argument)) &&
+                xir_json_rest_forwarder_parameter(module, target) == a;
+            bool materialized = call->op == XR_XIR_CALL &&
+                xr_xir_nullable_element(module->types, call->type) == argument &&
+                xir_json_class_array_element(module->types, argument) &&
+                xir_json_class_materialized_parameter(module, target) == a;
+            if (lexical_json || rest || materialized) {
+                status = xir_json_class_reader_prove(remaining, module, construction, argument, target, control);
+                if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
+            }
+        }
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
+}
+XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t caller, const XrXirInstruction *call) {
+    return xir_compile_generic_call_with_reader(context, module, NULL, caller, call, NULL);
 }
 XR_FUNC XrXirStatus xir_metadata_call_type_matches(const XrXirCompileContext *compile_context,
     const XirMetadataDomain *domain,uint32_t caller,const XrXirInstruction *call,

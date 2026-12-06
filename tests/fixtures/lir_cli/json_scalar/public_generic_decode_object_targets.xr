@@ -1,0 +1,79 @@
+import {decodeObject} from "./generic_object_target_reader"
+
+var policies = 0
+
+fn ignore() -> JSON.UnknownFields {
+    policies += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verifyMaps() {
+    var words = try! JSON.parseObject("{\"雪\":\"first\",\"a\":\"second\",\"\":\"empty\"}")
+    const decoded = decodeObject<bool, Map<string, string>>(true, words, ignore())!
+    print(policies)
+    const keys = decoded.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    words.set("雪", "changed")
+    words.set("new", "added")
+    print(decoded.get("雪")!)
+    print(decoded.get("new") == null)
+    const nestedStrings = decodeObject<bool, Map<string, string>?>(false, words)!
+    print(nestedStrings!.get("雪")!)
+
+    const counts: JSON.Object = {"a": 9007199254740993, "b": 9}
+    const integers = decodeObject<i64, Map<string, i64>>(42, counts)!
+    print(integers.get("a")!)
+    const nestedIntegers = decodeObject<bool, Map<string, i64>?>(false, counts)!
+    print(nestedIntegers!.get("b")!)
+    const empty: JSON.Object = {}
+    print(len(decodeObject<bool, Map<string, string>>(false, empty)!))
+
+    const bad: JSON.Object = {"early": "owned", "late": false}
+    print(decodeObject<bool, Map<string, string>>(false, bad) == null)
+    print(decodeObject<bool, Map<string, string>?>(false, bad) == null)
+    print(decodeObject<bool, Map<string, i64>?>(false, bad) == null)
+    print(decoded.get("")!)
+}
+
+fn verifyCanonical() {
+    var original: JSON.Object = {"a": 7}
+    const object = decodeObject<bool, JSON.Object>(false, original)!
+    const value = decodeObject<bool, JSON.Value>(false, original)!
+    original.set("b", true)
+    print(object.containsKey("b"))
+    print(JSON.kindOf(value))
+    print(JSON.asObject(value)!.containsKey("b"))
+    const nullableObject = decodeObject<bool, JSON.Object?>(true, original)!
+    const nullableValue = decodeObject<bool, JSON.Value?>(true, original)!
+    print(nullableObject!.containsKey("b"))
+    print(JSON.kindOf(nullableValue!))
+}
+
+fn verifyMismatches(object: JSON.Object) {
+    print(decodeObject<bool, i64>(false, object, ignore()) == null)
+    print(policies)
+    print(decodeObject<bool, f64>(false, object) == null)
+    print(decodeObject<bool, bool>(false, object) == null)
+    print(decodeObject<bool, string>(false, object) == null)
+    print(decodeObject<bool, Array<i64>>(false, object) == null)
+    print(decodeObject<bool, Array<f64>>(false, object) == null)
+    print(decodeObject<bool, Array<bool>>(false, object) == null)
+    print(decodeObject<bool, Array<string>>(false, object) == null)
+    print(decodeObject<bool, Array<JSON.Value>>(false, object) == null)
+    print(decodeObject<bool, i64?>(true, object) == null)
+    print(decodeObject<bool, f64?>(true, object) == null)
+    print(decodeObject<bool, bool?>(true, object) == null)
+    print(decodeObject<bool, string?>(true, object) == null)
+    print(decodeObject<bool, Array<i64>?>(true, object) == null)
+    print(decodeObject<bool, Array<f64>?>(true, object) == null)
+    print(decodeObject<bool, Array<bool>?>(true, object) == null)
+    print(decodeObject<bool, Array<string>?>(true, object) == null)
+    print(decodeObject<bool, Array<JSON.Value>?>(true, object) == null)
+}
+
+verifyMaps()
+verifyCanonical()
+const root: JSON.Object = {}
+verifyMismatches(root)

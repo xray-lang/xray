@@ -1,0 +1,7 @@
+@derive(JSON)
+class Account {
+    private secret: string
+    init(secret: string) { this.secret = secret }
+}
+fn show() { print(Account("privacy").secret) }
+show()

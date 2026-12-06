@@ -24,7 +24,7 @@ static bool rbc_state_register_kind(uint32_t kind, XrRbcRegisterKind *payload) {
 static bool xr_rbc_state_payload_kind(uint32_t kind) {
     XrRbcRegisterKind payload;
     return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
-        kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
+        kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
         xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) ||
         rbc_state_register_kind(kind,&payload);
 }
@@ -46,7 +46,7 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
         !rbc_state_vector(image->names,image->name_bytes,1)) return false;
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
-        if ((uint32_t)type->kind > XRT_VALUE_ITERATOR_I64 || !rbc_state_alignment(type->alignment) ||
+        if ((uint32_t)type->kind > XRT_VALUE_MAP_STRING_F64 || !rbc_state_alignment(type->alignment) ||
             type->size % type->alignment ||
             !rbc_state_span(type->first_owned,type->owned_count,image->owned_count) ||
             !rbc_state_span(type->first_field,type->field_count,image->slot_count) ||
@@ -56,15 +56,21 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
-        if (type->kind == XRT_VALUE_ARRAY_INLINE) {
-            if (!type->element) return false;
-            const XrtValueImageType *element = &image->types[type->element - 1];
-            if (!xrt_value_inline_array_element_supported(element->kind, element->class_storage)) return false;
-        }
-        if ((type->kind == XRT_VALUE_MAP_STRING_STRING || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
+        if (type->kind == XRT_VALUE_ARRAY_INLINE &&
+            (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
+        if (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+            !xrt_value_image_json_scalar_map_shape(image,i)) return false;
+        if (type->kind == XRT_VALUE_MAP_STRING_RECORD &&
+            !xrt_value_image_record_map_shape(image, i)) return false;
+        if ((type->kind == XRT_VALUE_MAP_STRING_STRING || type->kind == XRT_VALUE_MAP_STRING_BOOL ||
+             type->kind == XRT_VALUE_MAP_STRING_F64 ||
+             type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
              type->kind == XRT_VALUE_ITERATOR_I64 || xrt_value_kind_is_task_array(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
              type->owned_count != 1 || image->owned_offsets[type->first_owned])) return false;
+        if ((type->kind == XRT_VALUE_MAP_STRING_BOOL || type->kind == XRT_VALUE_MAP_STRING_F64) &&
+            (type->flags || type->element || type->dynamic_owners))
+            return false;
         if (type->kind == XRT_VALUE_CLASS &&
             (!type->element || image->types[type->element-1].kind != XRT_VALUE_RECORD ||
                 type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
@@ -122,12 +128,14 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
             (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return false;
         const XrtValueImageType *type = &spec->values->types[slot->type - 1];
         /* The image check has already validated the complete marked JSON layout. */
+        bool json_value = xrt_value_image_json_scalar(type);
         bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
-            type->kind == XRT_VALUE_NULLABLE || xrt_value_image_json_scalar(type));
+            type->kind == XRT_VALUE_NULLABLE);
         bool payloadless_sum = type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) &&
             !type->field_count && !type->sum_tag && type->sum_payload == type->sum_tag_size &&
             xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment);
-        if ((!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum) ||
+        if (type->kind == XRT_VALUE_ARRAY_BOOL ||
+            (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !json_value) ||
             slot->size != type->size || slot->alignment != type->alignment ||
             slot->alignment > spec->payload_alignment || slot->offset % slot->alignment || slot->offset < end ||
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;

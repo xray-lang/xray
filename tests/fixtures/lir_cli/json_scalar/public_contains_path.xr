@@ -1,0 +1,25 @@
+fn observedRoot() -> JSON.Object {
+    print("root")
+    return {"a": null}
+}
+fn observedPath() -> JSON.Path {
+    print("path")
+    return ["a"]
+}
+
+fn check() {
+    const document = try! JSON.parseValue("{\"a.b\":[null, {\"雪\":17}],\"x\":false}")
+    const object: JSON.Object = {"a": null}
+    print(JSON.containsPath(document, ["a.b", 1, "雪"]))
+    print(JSON.containsPath(document, ["a.b", 0]))
+    print(JSON.containsPath(path: ["a"], root: object))
+    print(JSON.containsPath(document, ["a", "b"]))
+    print(JSON.containsPath(document, ["a.b", 0, "x"]))
+    print(JSON.containsPath(document, ["a.b", -1]))
+    print(JSON.containsPath(document, ["a.b", 2]))
+    print(JSON.containsPath(document, []))
+    print(JSON.containsPath(null, []))
+    print(JSON.containsPath({"a": 1}, ["a"]))
+}
+check()
+print(JSON.containsPath(path: observedPath(), root: observedRoot()))

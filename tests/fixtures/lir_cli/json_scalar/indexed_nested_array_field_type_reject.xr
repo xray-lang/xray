@@ -1,0 +1,8 @@
+fn fallback() -> i64 {
+    print("default ran")
+    return 1
+}
+
+struct Packet { const first: i64 = fallback(); const matrix: Array<Array<i64>> }
+const parts = JSON.parseWithRest<Packet>("{\"matrix\":[[1],[],[2,true]],\"extra\":[{},[]]}")
+print(parts.value.first)

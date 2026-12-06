@@ -1,0 +1,108 @@
+fn reportRejected(root: JSON.Value) {
+    var current = root
+    var failures = 0
+    try { JSON.set(current, [], 0) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    try { JSON.set(current, ["lost", "x", 0], 7, true) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    try { JSON.set(current, ["items", 5], 7) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    try { JSON.set(current, ["name", "field"], 7, true) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    try { JSON.remove(current, ["absent", "child"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    try { JSON.remove(current, ["items", "wrong key"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        failures += 1
+    }
+    assertEqual(failures, 6)
+    print(failures)
+    print(current)
+}
+
+fn editPath() -> JSON.Path {
+    print("path")
+    return ["items", 0]
+}
+
+fn editValue() -> string {
+    print("value")
+    return "new"
+}
+
+fn verify() {
+    const items: Array<JSON.Value> = [1, "雪", 3]
+    var root = JSON.value<JSON.Object>({"items": JSON.value(items), "name": "old"})
+    const snapshot = root
+    reportRejected(root)
+    try! JSON.set(root, ["new", "key"], 7, true)
+    try! JSON.set(value: editValue(), path: editPath(), root: root)
+    print(try! JSON.remove(root, ["items", 1]))
+    print(try! JSON.remove(path: ["items", -1], root: root))
+    print(try! JSON.remove(root, ["items", 9223372036854775807]))
+    print(snapshot)
+    print(root)
+
+    var object: JSON.Object = {"a.b": 1}
+    const oldObject = object
+    try! JSON.set(object, ["a.b"], null)
+    print(JSON.value(object))
+    print(try! JSON.remove(object, ["absent"]))
+    print(try! JSON.remove(object, ["a.b"]))
+    print(JSON.value(oldObject))
+    print(JSON.value(object))
+
+    var array = JSON.value<Array<JSON.Value>>([1, 2])
+    try! JSON.set(array, [0], false)
+    print(try! JSON.remove(array, [1]))
+    print(array)
+    const failed = try? JSON.remove(array, ["wrong root kind"])
+    print(failed == null)
+    print(array)
+}
+
+verify()
+
+var currentRoot: JSON.Object = {"keep": "old"}
+fn rebindPath() -> JSON.Path {
+    currentRoot = {"keep": "rebound"}
+    return ["added"]
+}
+try! JSON.set(currentRoot, rebindPath(), 2)
+print(JSON.value(currentRoot))
+
+var indexedRoot: JSON.Object = {"entry": JSON.value<JSON.Object>({"old": 1}), "other": true}
+fn editSelector() -> string {
+    print("selector")
+    return "entry"
+}
+fn rebindIndexPath() -> JSON.Path {
+    print("rebind path")
+    indexedRoot = {"entry": JSON.value<JSON.Object>({"fresh": 2}), "other": false}
+    return ["new"]
+}
+fn verifyIndexRoot() {
+    const beforeIndexEdit = indexedRoot
+    try! JSON.set(indexedRoot[editSelector()], rebindIndexPath(), 3)
+    print(JSON.value(beforeIndexEdit))
+    print(JSON.value(indexedRoot))
+    try { JSON.remove(indexedRoot[editSelector()], ["missing", "child"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing parent")
+    }
+    print(try! JSON.remove(indexedRoot[editSelector()], ["missing"]))
+    print(JSON.value(indexedRoot))
+    print(try! JSON.remove(indexedRoot["entry"], ["fresh"]))
+    print(JSON.value(indexedRoot))
+}
+verifyIndexRoot()

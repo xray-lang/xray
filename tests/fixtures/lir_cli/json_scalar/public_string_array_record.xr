@@ -1,0 +1,20 @@
+struct Labels { const values: Array<string> }
+struct Envelope { const labels: Labels }
+
+fn verify() {
+    const flat = try! JSON.parse<Labels>("{\"values\":[\"\",\"\\uD83D\\uDE80\"]}")
+    print(len(flat.values[0]))
+    print(flat.values[1])
+    const wrong = try? JSON.parse<Labels>("{\"values\":[\"雪\",null]}")
+    print(wrong == null)
+
+    const parts = JSON.parseWithRest<Envelope>(
+        "{\"labels\":{\"values\":[\"null\",\"雪\"],\"skip\":0},\"extra\":true}",
+        JSON.UnknownFields.Ignore)
+    print(parts.value.labels.values[0])
+    print(parts.value.labels.values[1])
+    print(JSON.value(parts.rest))
+    const empty = JSON.parseWithRest<Labels>("{\"values\":[]}")
+    print(len(empty.value.values))
+}
+verify()

@@ -47,6 +47,11 @@
     "stdout": "on=true\n",
     "stderr": ""
   },
+  "align_field_update": {
+    "exit": 0,
+    "stdout": "接続,8\nold,5\nchanged,9\nlocal,7\nchanged,0\nlocal,0\n",
+    "stderr": ""
+  },
   "align_heap": {
     "exit": 0,
     "stdout": "second\n42\n",

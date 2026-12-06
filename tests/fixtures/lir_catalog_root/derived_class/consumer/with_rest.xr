@@ -1,0 +1,7 @@
+import "std/time/plain_scalar_format" as model
+
+const parts = JSON.parseWithRest<model.Ticket>("{\"title\":\"雪\",\"id\":18,\"extra\":4}")
+print(parts.value.title)
+print(parts.value.id)
+print(JSON.value(parts.rest))
+print(model.constructionCount())

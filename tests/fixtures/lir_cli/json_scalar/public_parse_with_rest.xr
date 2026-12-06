@@ -1,0 +1,62 @@
+struct Child<T> { code: T }
+struct Person { name: string; points: f64; child: Child<bool> }
+struct Contact { name: string; age: i64?; note: string?; child: Child<bool>? }
+struct Webhook { data: Map<string, JSON.Value>; prior: JSON.Object? }
+struct Envelope { content: JSON.Value; prior: JSON.Value? }
+
+fn document() -> string {
+    print("text")
+    return "{\"name\":\"雪\",\"trace\":4,\"points\":9223372036854775808,\"child\":{\"code\":true,\"extra\":42},\"data\":[1,null]}"
+}
+
+fn nestedPolicy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify() {
+    const parts: JSON.WithRest<Person> = JSON.parseWithRest(nestedUnknownFields: nestedPolicy(), text: document())
+    print(parts.value.name)
+    print(parts.value.child.code)
+    print(JSON.value(parts.value))
+    print(JSON.value(parts.rest))
+    const other = JSON.parseWithRest<Person>("{\"x.y\":true,\"child\":{\"code\":false},\"points\":1.25,\"name\":\"猫\"}")
+    print(other.value.points)
+    print(JSON.value(other.rest))
+}
+
+fn verifyNullable() {
+    const parts = JSON.parseWithRest<Contact>(
+        "{\"child\":{\"code\":false},\"note\":\"null\",\"trace\":4,\"name\":\"雪\"}")
+    print(parts.value.age == null)
+    print(parts.value.note!)
+    print(parts.value.child!.code)
+    print(JSON.value(parts.rest))
+}
+
+fn verifyObjectFields() {
+    const parts = JSON.parseWithRest<Webhook>(
+        "{\"data\":{\"list\":[1,null],\"name\":\"雪\"},\"prior\":null,\"remaining\":false}")
+    print(JSON.value(parts.value.data))
+    print(parts.value.prior == null)
+    print(JSON.value(parts.rest))
+    const next = JSON.parseWithRest<Webhook>("{\"data\":{},\"prior\":{\"key\":true}}")
+    print(JSON.value(next.value.prior!))
+}
+
+fn verifyValueFields() {
+    const first = JSON.parseWithRest<Envelope>("{\"content\":null,\"prior\":null,\"remaining\":8}")
+    print(JSON.isNull(first.value.content))
+    print(first.value.prior != null)
+    print(JSON.isNull(first.value.prior!))
+    print(JSON.value(first.rest))
+    const next = JSON.parseWithRest<Envelope>("{\"content\":[{\"x\":\"雪\"},null]}")
+    print(next.value.prior == null)
+    print(next.value.content)
+    print(JSON.value(next.rest))
+}
+
+verify()
+verifyNullable()
+verifyObjectFields()
+verifyValueFields()

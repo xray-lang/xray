@@ -1359,19 +1359,27 @@ static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
 static bool root_reclaim(XrtScheduler *s, XrtTask *t);
 static bool bound_here(const XrtScheduler *s);
 
-/* Under the lock: no processor is held by a running thread other than the
- * caller, no thread waits for one or sits in a foreign call without one, and
- * no task is queued. Timers aside, nothing can happen any more. */
-static bool sched_quiet(XrtScheduler *s, const XrtRunner *self) {
+typedef enum SchedQuiescence {
+    SCHED_ACTIVE, SCHED_TIMED, SCHED_STILL
+} SchedQuiescence;
+
+/* With the core held, keep runners on the idle list until the queue and
+ * timer snapshots are complete. A waking runner can otherwise remove the
+ * last timer before publishing the task it makes ready. */
+static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) {
     XrtSchedCore *m = s->core;
+    XR_DCHECK(xrt_core_lock_held(m), "quiescence snapshots take the core before the idle lock");
     xr_mutex_lock(&m->idle_lock);
     unsigned idle = atomic_load_explicit(&m->idle, memory_order_seq_cst);
     unsigned mine = self && self->proc && !self->idle ? 1u : 0u;
-    xr_mutex_unlock(&m->idle_lock);
     unsigned held = atomic_load_explicit(&m->proc_live, memory_order_seq_cst) -
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
-    return held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !s->main_first && !m->pinned_ready && sched_queues_empty(s);
+    SchedQuiescence state = SCHED_ACTIVE;
+    if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
+        !s->main_first && !m->pinned_ready && sched_queues_empty(s))
+        state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
+    xr_mutex_unlock(&m->idle_lock);
+    return state;
 }
 
 /* Under the lock, on the entry thread: sleeps until a kick, a wake as a
@@ -1395,14 +1403,12 @@ static bool sched_entry_sleep(XrtScheduler *s, XrtRunner *self) {
      * before this listing; it holds the lock to want one. */
     bool ready = listed && (sched_proc_wanted(m) || (sched_claimable(s) && !s->unobserved &&
         (sched_work_visible(s) || !queue_empty(&self->proc->queue))));
-    bool still = false;
+    SchedQuiescence state = ready ? SCHED_ACTIVE : sched_quiescence(s, self);
+    bool still = state == SCHED_STILL;
     uint64_t timeout = 0;
-    if (!ready && sched_quiet(s, self)) {
-        if (!xrt_sched_timer_pending(s)) still = true;
-        else if (s->timer_clock.read_ns) {
-            xrt_sched_timer_step(s, true);
-            ready = true;
-        }
+    if (state == SCHED_TIMED && s->timer_clock.read_ns) {
+        xrt_sched_timer_step(s, true);
+        ready = true;
     }
     if (!still && !ready) timeout = sched_timer_wait_ns(s);
     xrt_core_unlock(m);
@@ -1622,10 +1628,28 @@ XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *s) {
     return s && s->core ? atomic_load_explicit(&s->core->monitor_rounds, memory_order_relaxed) : 0;
 }
 
+XR_FUNC bool xrt_sched_monitor_parked_rounds(const XrtScheduler *s, uint64_t *rounds) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    const unsigned parked = SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP;
+    /* The monitor publishes these bits only after the core leaves solo mode. */
+    if (!m || !rounds || (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) != parked)
+        return false;
+    xrt_core_lock(m);
+    /* The park path holds events across the core unlock and releases it in
+     * the untimed wait. Taking both locks excludes a speculative park. */
+    xr_mutex_lock(&m->events);
+    bool waiting = (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) == parked &&
+        !atomic_load_explicit(&m->closing, memory_order_seq_cst);
+    if (waiting) *rounds = atomic_load_explicit(&m->monitor_rounds, memory_order_relaxed);
+    xr_mutex_unlock(&m->events);
+    xrt_core_unlock(m);
+    return waiting;
+}
+
 /* A task that waits only for its timer keeps a finished root's execution
  * alive: every started task runs to its terminal state. */
 static bool sched_has_runnable(XrtScheduler *s) {
-    return !sched_quiet(s, sched_runner(s)) || xrt_sched_timer_pending(s);
+    return sched_quiescence(s, sched_runner(s)) != SCHED_STILL;
 }
 
 /* Retire every worker before the scheduler records they reference. A worker

@@ -12,6 +12,8 @@
  */
 #include "runtime/native/xnative_value_plan.h"
 #include "runtime/native/xnative_value_image.h"
+#include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
@@ -946,18 +948,18 @@ static void json_scalar_image(void) {
     CHECK(view.json_scalar && xrt_value_spec_owner_free(&view));
     alignas(8) unsigned char value[16] = {XR_XIR_JSON_BOOL_ARM};
     value[8] = 1;
-    OK(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value));
+    OK(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value));
     const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
 
     value[8] = 2;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_STRING_ARM;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_NULL_ARM;
     xrt_billing_owner_fail_after(f.billing, 0);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     same_bill(&f, before);
@@ -975,7 +977,7 @@ static void json_scalar_image(void) {
     OK(xrt_value_image_get(set, 4, &plan));
     OK(xrt_value_plan_view(plan, &view));
     CHECK(!view.json_scalar);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     xrt_value_image_drop(&set);
 
@@ -991,6 +993,313 @@ static void json_scalar_image(void) {
     puts("JSON scalar image and failure-atomic display passed");
 }
 
+static void path_segment_array_image(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, false);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    const size_t alignment = _Alignof(uint64_t);
+    const size_t owned[] = {0};
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)},
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_SUM,.size=2 * alignment,.alignment=alignment,.dynamic_owners=1,
+            .field_count=2,.variant_count=2,.sum_tag_size=1,.sum_payload=alignment},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=_Alignof(void *),
+            .owned_count=1,.element=3},
+    };
+    XrtValueImageSlot fields[] = {{1,0,alignment,0,0}, {2,0,alignment,0,0}};
+    XrtValueImageVariant variants[] = {{0,1}, {1,1}};
+    const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
+        .owned_offsets=owned,.owned_count=1,.variants=variants,.variant_count=2};
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_inline_array_element(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
+    same_bill(&fixture, baseline);
+
+    types[0].kind = XRT_VALUE_F64;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
+    types[0].kind = XRT_VALUE_I64;
+    types[2].sum_tag_size = 2;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
+    types[2].sum_tag_size = 1;
+    fields[0].type = 2;
+    fields[1].type = 1;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    fields[1].type = 2;
+    fields[0].type = 3;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    fields[0].type = 1;
+    variants[0].field_count = 2;
+    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    same_bill(&fixture, baseline);
+    fixture_done(&fixture);
+}
+
+static void bool_map_named_record_fields(void) {
+    typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *owner; } OptionalMap;
+    typedef struct NestedMap { uint8_t tag; OptionalMap payload; } NestedMap;
+    typedef struct Fields { XrtManagedHeader *flags; NestedMap selected; } Fields;
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    const size_t owner_at = 0;
+    const size_t optional_owner_at = offsetof(OptionalMap, owner);
+    const size_t nested_owner_at = offsetof(NestedMap, payload) + offsetof(OptionalMap, owner);
+    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_BOOL);
+    XrtValuePlan *optional = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
+        .owned_offsets=&optional_owner_at,.owned_count=1,
+        .nullable={offsetof(OptionalMap, tag),offsetof(OptionalMap, owner),map}});
+    XrtValuePlan *nested = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_NULLABLE,.size=sizeof(NestedMap),.alignment=alignof(NestedMap),
+        .owned_offsets=&nested_owner_at,.owned_count=1,
+        .nullable={offsetof(NestedMap, tag),offsetof(NestedMap, payload),optional}});
+    const size_t owners[] = {offsetof(Fields, flags), offsetof(Fields, selected) + nested_owner_at};
+    XrtValueSlotSpec fields[] = {{.type=map,.name="flags",.name_length=5},
+        {.type=nested,.offset=offsetof(Fields, selected),.name="selected",.name_length=8}};
+    const XrtValuePlanSpec record_spec = {.kind=XRT_VALUE_RECORD,.size=sizeof(Fields),.alignment=alignof(Fields),
+        .owned_offsets=owners,.owned_count=2,.fields=fields,.field_count=2};
+    XrtValuePlan *record = new_plan(&fixture, record_spec);
+    XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
+    XrtValuePlan *class_plan = new_plan(&fixture, class_spec), *rejected = NULL;
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    for (size_t i = 0; i < 2; ++i) {
+        fields[i].flags = XRT_VALUE_FIELD_MUTABLE;
+        STATUS(xrt_value_plan_new(fixture.billing, &record_spec, &rejected), XRT_MANAGED_ARGUMENT);
+        CHECK(!rejected);
+        fields[i].flags = 0;
+    }
+    class_spec.element = map;
+    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &rejected), XRT_MANAGED_ARGUMENT);
+    CHECK(!rejected);
+    same_bill(&fixture, baseline);
+
+    XrtManagedOps *map_ops = NULL, *class_ops = NULL;
+    OK(xrt_map_bool_value_ops(fixture.billing, &map_ops));
+    OK(xrt_class_backing_bind(fixture.billing, class_plan, &class_ops));
+    XrtMapLiteralDuplicate duplicate = {0};
+    const XrtMapLiteral empty_map = {0};
+    OK(xrt_map_bool_literal_create(fixture.frame, 0, map_ops, &empty_map, NULL, &duplicate));
+    Fields input = {.selected={1,{0,NULL}}};
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &input.flags));
+    OK(xrt_class_create(fixture.frame, 1, class_ops, &input));
+    XrtManagedHeader *instance = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &instance));
+    OK(xrt_map_backing_create(fixture.frame, 2, &fixture.types, NULL, NULL, 0));
+    Fields mismatch = input;
+    mismatch.flags = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &mismatch.flags));
+    STATUS(xrt_class_create(fixture.frame, 1, class_ops, &mismatch), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, &input.flags, sizeof(input.flags)), XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &current));
+    CHECK(current == instance);
+    const XrtValuePlan *read_type = NULL;
+    const void *read_value = NULL;
+    OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
+    CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == input.flags);
+    read_type = NULL; read_value = NULL;
+    OK(xrt_class_field_borrow(instance, class_plan, 1, &read_type, &read_value));
+    const NestedMap *selected = read_value;
+    CHECK(read_type == nested && selected->tag == 1 && selected->payload.tag == 0 && !selected->payload.owner);
+
+    xrt_managed_ops_drop(class_ops);
+    xrt_managed_ops_drop(map_ops);
+    xrt_value_plan_drop(class_plan);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(nested);
+    xrt_value_plan_drop(optional);
+    xrt_value_plan_drop(map);
+    fixture_done(&fixture);
+}
+
+static void nested_array_aggregate_fields(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    const size_t owner_at = 0;
+    XrtValuePlan *element = reference(&fixture, XRT_VALUE_ARRAY_I64);
+    XrtValuePlan *array = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.element=element});
+    const XrtValueSlotSpec field = {.type=array,.name="matrix",.name_length=6};
+    XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.fields=&field,.field_count=1});
+    const XrtValueSlotSpec position = {.type=array};
+    XrtValuePlan *tuple = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_TUPLE,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.fields=&position,.field_count=1});
+    const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
+    XrtValuePlan *class_plan = NULL;
+    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &class_plan), XRT_MANAGED_ARGUMENT);
+    CHECK(!class_plan);
+
+    int64_t value = 7;
+    XrtManagedHeader *inner = NULL, *outer = NULL, *copied = NULL;
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_i64_create(fixture.frame, 0, &fixture.types, &value, 1, 1));
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &inner));
+    STATUS(xrt_value_copy_empty(record, &inner, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_copy_empty(tuple, &inner, &copied), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied);
+    OK(xrt_array_backing_inline_bind(fixture.billing, element, &ops));
+    OK(xrt_array_backing_inline_create(fixture.frame, 1, ops, &inner, 1, 1));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &outer));
+    OK(xrt_value_copy_empty(record, &outer, &copied));
+    CHECK(copied == outer);
+    xrt_value_drop(record, &copied);
+    OK(xrt_value_copy_empty(tuple, &outer, &copied));
+    CHECK(copied == outer);
+    xrt_value_drop(tuple, &copied);
+    CHECK(!copied);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(tuple);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(array);
+    xrt_value_plan_drop(element);
+    fixture_done(&fixture);
+}
+
+static void matrix_record_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManagedHeader *valid,
+    XrtManagedHeader *wrong) {
+    struct MatrixRecordSum {
+        uint8_t tag;
+        XrtManagedHeader *payload;
+    };
+    const size_t owner_at = 0, payload = offsetof(struct MatrixRecordSum, payload);
+    const XrtValueSlotSpec record_field = {.type=matrix,.name="rows",.name_length=4};
+    XrtValuePlan *record = new_plan(fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
+        .fields=&record_field,.field_count=1});
+    XrtValuePlan *string = reference(fixture, XRT_VALUE_STRING);
+    const XrtValueSlotSpec fields[] = {{.type=string,.offset=payload},{.type=record,.offset=payload}};
+    const XrtValueSumVariantSpec variants[] = {{0,1},{1,1}};
+    XrtValuePlan *sum = new_plan(fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_SUM,
+        .size=sizeof(struct MatrixRecordSum),.alignment=alignof(struct MatrixRecordSum),
+        .dynamic_owners=true,.fields=fields,.field_count=2,.sum={0,1,payload,variants,2}});
+    struct MatrixRecordSum rejected = {1,wrong}, retained = {1,valid}, copied = {0};
+    int32_t wrong_refs = xr_signed_rc_read(&wrong->references);
+    STATUS(xrt_value_copy_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_publish(sum, &rejected, fixture->billing), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied.payload && rejected.payload == wrong && xr_signed_rc_read(&wrong->references) == wrong_refs);
+    OK(xrt_value_copy_empty(sum, &retained, &copied));
+    CHECK(copied.tag == 1 && copied.payload == valid);
+    xrt_value_drop(sum, &copied);
+    xrt_value_plan_drop(sum);
+    xrt_value_plan_drop(string);
+    xrt_value_plan_drop(record);
+}
+
+static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    XrtValuePlan *row_plan = reference(&fixture, kind);
+    XrtValuePlan *integer_row = reference(&fixture, XRT_VALUE_ARRAY_I64);
+    const size_t owner_at = 0;
+    XrtValuePlanSpec outer_spec = {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=row_plan};
+    XrtValuePlan *matrix = new_plan(&fixture, outer_spec), *rejected = NULL;
+    outer_spec.element = matrix;
+    STATUS(xrt_value_plan_new(fixture.billing, &outer_spec, &rejected), XRT_MANAGED_ARGUMENT);
+    CHECK(!rejected);
+    XrtManagedOps *rows = NULL, *integers = NULL;
+    OK(xrt_array_backing_inline_bind(fixture.billing, row_plan, &rows));
+    OK(xrt_array_backing_inline_bind(fixture.billing, integer_row, &integers));
+
+    const double value = -0.0;
+    const int64_t other = 0;
+    const uint8_t bit = 1;
+    if (kind == XRT_VALUE_ARRAY_STRING) {
+        XrtManagedHeader *text = NULL;
+        OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "row", 3, 3));
+        OK(xrt_managed_slot_borrow(fixture.frame, 1, &text));
+        XrtStringBacking *items[] = {(XrtStringBacking *)text};
+        OK(xrt_array_backing_string_create(fixture.frame, 0, &fixture.types, items, 1, 1));
+        OK(xrt_managed_slot_drop(fixture.frame, 1));
+        OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+    } else if (kind == XRT_VALUE_ARRAY_BOOL) {
+        OK(xrt_array_backing_bool_create(fixture.frame, 0, &fixture.types, &bit, 1, 1));
+        OK(xrt_array_backing_u8_create(fixture.frame, 1, &fixture.types, &bit, 1, 1));
+    } else {
+        OK(xrt_array_backing_f64_create(fixture.frame, 0, &fixture.types, &value, 1, 1));
+        OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+    }
+    XrtManagedHeader *row = NULL, *wrong_row = NULL, *stored = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &row));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &wrong_row));
+    const XrtValueSlotSpec position = {.type=row_plan};
+    XrtValuePlan *tuple = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_TUPLE,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
+        .fields=&position,.field_count=1});
+    XrtManagedHeader *copied_row = NULL;
+    STATUS(xrt_value_copy_empty(tuple, &wrong_row, &copied_row), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied_row && xr_signed_rc_read(&wrong_row->references) == 1);
+    OK(xrt_value_copy_empty(tuple, &row, &copied_row));
+    CHECK(copied_row == row && xr_signed_rc_read(&row->references) == 2);
+    xrt_value_drop(tuple, &copied_row);
+    CHECK(!copied_row);
+    xrt_value_plan_drop(tuple);
+
+    XrtManagedHeader *mixed[] = {row, wrong_row};
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    STATUS(xrt_array_backing_inline_create(fixture.frame, 2, rows, mixed, 2, 2), XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
+    CHECK(!stored && xr_signed_rc_read(&row->references) == 1 && xr_signed_rc_read(&wrong_row->references) == 1);
+    same_bill(&fixture, baseline);
+    OK(xrt_array_backing_inline_create(fixture.frame, 2, rows, &row, 1, 2));
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
+    const XrtPlace binding = {.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
+    baseline = xrt_billing_owner_stats(fixture.billing);
+    STATUS(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &wrong_row), XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *current = NULL, *temporary = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &current));
+    OK(xrt_managed_slot_borrow(fixture.frame, 3, &temporary));
+    CHECK(!temporary && current == stored && ((const XrtArrayBacking *)current)->length == 1 &&
+        xr_signed_rc_read(&wrong_row->references) == 1);
+    same_bill(&fixture, baseline);
+    OK(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &row));
+    CHECK(((const XrtArrayBacking *)current)->length == 2);
+
+    if (kind == XRT_VALUE_ARRAY_BOOL) {
+        OK(xrt_managed_slot_drop(fixture.frame, 1));
+        wrong_row = NULL;
+        OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+        OK(xrt_managed_slot_borrow(fixture.frame, 1, &wrong_row));
+    }
+    OK(xrt_array_backing_inline_create(fixture.frame, 3, integers, &wrong_row, 1, 1));
+    XrtManagedHeader *wrong_outer = NULL, *copied = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 3, &wrong_outer));
+    XrtManagedHeader *wrong_source = wrong_outer;
+    const int32_t wrong_refs = xr_signed_rc_read(&wrong_outer->references);
+    const void *borrowed = NULL;
+    STATUS(xrt_array_backing_inline_at((const XrtArrayBacking *)wrong_outer, row_plan, 0, &borrowed),
+        XRT_MANAGED_ARGUMENT);
+    CHECK(!borrowed);
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)current, row_plan, 0, &borrowed));
+    CHECK(*(XrtManagedHeader *const *)borrowed == row);
+    STATUS(xrt_value_copy_empty(matrix, &wrong_outer, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(matrix, &wrong_source, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_publish(matrix, &wrong_outer, fixture.billing), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied && wrong_source == wrong_outer && xr_signed_rc_read(&wrong_outer->references) == wrong_refs);
+    OK(xrt_value_copy_empty(matrix, &current, &copied));
+    CHECK(copied == current);
+    xrt_value_drop(matrix, &copied);
+    matrix_record_sum_owners(&fixture, matrix, current, wrong_outer);
+    xrt_managed_ops_drop(integers);
+    xrt_managed_ops_drop(rows);
+    xrt_value_plan_drop(matrix);
+    xrt_value_plan_drop(integer_row);
+    xrt_value_plan_drop(row_plan);
+    fixture_done(&fixture);
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -998,7 +1307,11 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
-    json_scalar_image();
+    json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
+    nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
+    nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
+    bool_map_named_record_fields();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

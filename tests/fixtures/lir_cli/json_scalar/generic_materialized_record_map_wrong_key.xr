@@ -1,0 +1,8 @@
+import {Ticket, decodeRows} from "./generic-forward"
+
+fn run() {
+    const input = try! JSON.parseValue("{}")
+    const rows = decodeRows<Map<i64, Ticket>>(input)
+    print(rows == null)
+}
+run()

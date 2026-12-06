@@ -1,0 +1,6 @@
+struct Entry { title: string }
+fn attempt() {
+    var rows: Map<string, Entry> = {"x": Entry{title: "live"}}
+    print(rows.delete("x"))
+}
+attempt()

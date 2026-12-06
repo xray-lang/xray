@@ -435,9 +435,12 @@ static bool source_struct_construct(SourceContext *ctx,AstNode *node,AstNode *pa
     SourceName *symbol=NULL,*binding=NULL;
     if(path&&path->type==AST_VARIABLE) {
         binding=visible_name(ctx,path->as.variable.name);symbol=source_nominal_name(ctx,path->as.variable.name);
-    } else if(path&&path->type==AST_MEMBER_ACCESS&&path->as.member_access.object->type==AST_VARIABLE) {
-        binding=visible_name(ctx,path->as.member_access.object->as.variable.name);
+    } else if(path&&path->type==AST_MEMBER_ACCESS&&path->as.member_access.object&&
+              path->as.member_access.object->type==AST_VARIABLE) {
+        const char *space=path->as.member_access.object->as.variable.name;
+        binding=visible_name(ctx,space);
         if(binding&&binding->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,binding,path->as.member_access.name);
+        else if(!binding)symbol=source_json_nominal(ctx,space,path->as.member_access.name);
     }
     if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||type_arg_count<0||field_count<0)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"struct literal requires an admitted nominal declaration");

@@ -1,0 +1,15 @@
+name: Alice
+city: Beijing
+first tag: admin
+updated age: 31
+added phone: 123-456-7890
+typed JSON: {"name":"Alice","age":31,"email":"alice@example.com","tags":["admin","user"],"address":{"city":"Beijing","zip":"100000"},"phone":"123-456-7890"}
+x: 1
+missing salary: null
+updated: {"point":{"x":10,"y":2},"label":"origin"}
+config: {"host":"localhost","port":8080,"debug":true,"allowed":["GET","POST"]}
+config keys: ["host", "port", "debug", "allowed"]
+host: localhost
+port: 8080
+debug: true
+allowed: ["GET", "POST"]

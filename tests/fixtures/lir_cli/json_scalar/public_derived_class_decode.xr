@@ -1,0 +1,52 @@
+@derive(JSON)
+class Ticket {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        print("constructor")
+        this.title = title + "!"
+        this.id = id + 1
+    }
+}
+
+fn show(ticket: Ticket?) {
+    if (ticket == null) {
+        print("absent")
+        return
+    }
+    print(ticket!.title)
+    print(ticket!.id)
+}
+
+fn expectsError(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    var caught = false
+    try { JSON.require<Ticket>(root, path) }
+    catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const value = try! JSON.parseValue("{\"id\":7,\"title\":\"雪\"}")
+    show(JSON.decode<Ticket>(value))
+
+    const extra = try! JSON.parseObject("{\"title\":\"猫\",\"id\":9,\"extra\":null}")
+    show(JSON.decodeObject<Ticket>(extra))
+    const ignored: Ticket? = JSON.decodeObject(unknown: JSON.UnknownFields.Ignore, value: extra)
+    show(ignored)
+
+    const root = try! JSON.parseValue("{\"tickets\":[{\"title\":\"湖\",\"id\":2},{\"title\":\"末\",\"id\":false},{\"title\":\"缺\"}]}")
+    show(JSON.get<Ticket>(root, ["tickets", 0]))
+    show(JSON.get<Ticket>(root, ["tickets", 2]))
+    const found = try! JSON.require<Ticket>(root, ["tickets", 0])
+    print(found.title)
+    print(found.id)
+    expectsError(root, ["tickets", 1], JSON.PathError.TypeMismatch)
+    expectsError(root, ["tickets", 3], JSON.PathError.NotFound)
+    show(try? JSON.require<Ticket>(root, ["tickets", 1]))
+}
+verify()

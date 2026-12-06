@@ -18,6 +18,7 @@
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_operand_roles.h"
 #include "../xir/xxir_map.h"
+#include "../xir/xxir_json_domain.h"
 #include "../xir/xxir_interface.h"
 #include "../xir/xxir_compile_memory.h"
 #include "../base/xchecks.h"

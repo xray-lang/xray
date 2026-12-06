@@ -1,0 +1,16 @@
+const nested: JSON.Object = {"词": "枝"}
+const items: Array<JSON.Value> = [true, null]
+var object: JSON.Object = {"skip": 0, "z": JSON.value(nested), "a": JSON.value(items), "m": -7}
+assert(object.delete("skip"))
+var keyLog: Array<string> = []
+for (key, value in object) {
+    keyLog.push(key)
+    print("${key}=${value}")
+    if (key == "z") {
+        assert(object.delete("a"))
+        object.set("new", "added")
+    }
+}
+print(keyLog)
+print(object.keys())
+print("${object["new"]}")

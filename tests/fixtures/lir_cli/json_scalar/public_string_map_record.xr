@@ -1,0 +1,24 @@
+struct Leaf {
+    labels: Map<string, string>
+    optional: Map<string, string>?
+}
+struct Document {
+    leaf: Leaf
+    words: Map<string, string>
+}
+
+fn verify(text: string) {
+    const result = JSON.parseWithRest<Document>(text, JSON.UnknownFields.Ignore)
+    print(result.value.leaf.labels.get("雪")!)
+    const order = result.value.leaf.labels.keys()
+    if (len(order) > 1) { print(order[1]) }
+    const optional = result.value.leaf.optional
+    print(optional == null || optional!.get("key")! == "typed")
+    if (optional != null) { print(optional!.get("key")!) }
+    print(result.value.words.get("")!)
+    print(JSON.containsPath(result.rest, ["leaf"]))
+    print(JSON.decode<i64>(result.rest["extra"])!)
+}
+
+verify("{\"leaf\":{\"labels\":{\"雪\":\"winter\",\"alpha\":\"first\"},\"skip\":{\"valid\":[{}]},\"optional\":null},\"words\":{\"\":\"root\"},\"extra\":13}")
+verify("{\"leaf\":{\"labels\":{\"雪\":\"summer\"},\"optional\":{\"key\":\"typed\"}},\"words\":{\"\":\"top\"},\"extra\":31}")

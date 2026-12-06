@@ -1,0 +1,6 @@
+import "std/time/plain_scalar_format" as model
+
+const ticket = try! JSON.parse<model.Ticket>("{\"title\":\"湖\",\"id\":29}")
+print(ticket.title)
+print(ticket.id)
+print(model.constructionCount())

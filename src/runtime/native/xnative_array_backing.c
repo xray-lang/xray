@@ -31,6 +31,9 @@ static XrtManagedHeader *array_child(const XrtArrayBacking *array, size_t index)
 static XrtManagedStatus array_fill(XrtArrayBacking *array, ArrayInput input, size_t stride) {
     if (input.kind != XRT_BACKING_ARRAY_STRING) {
         const void *bytes = input.copy ? input.copy->elements : input.values;
+        if (input.kind == XRT_BACKING_ARRAY_BOOL)
+            for (size_t i = 0; i < input.count; ++i)
+                if (((const uint8_t *)bytes)[i] > 1) return XRT_MANAGED_ARGUMENT;
         if (input.count) memmove(array->elements, bytes, input.count * stride);
     } else {
         XrtStringBacking *const *strings = input.values;
@@ -115,6 +118,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFra
     case XRT_BACKING_ARRAY_U8: return xrt_array_backing_u8_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_U64: return xrt_array_backing_u64_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_F64: return xrt_array_backing_f64_create(frame, slot, types, NULL, 0, rows);
+    case XRT_BACKING_ARRAY_BOOL: return xrt_array_backing_bool_create(frame, slot, types, NULL, 0, rows);
     default: return XRT_MANAGED_ARGUMENT;
     }
 }
@@ -134,43 +138,217 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame,
     const XrtBackingTypes *types, const double *values, size_t count, size_t capacity) {
     return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_F64, values, NULL, count, capacity});
 }
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_bool_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity) {
+    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_BOOL, values, NULL, count, capacity});
+}
 
 /* These callbacks identify the Array producer, even when another physical
  * object independently owns a lease on the same inline plan. */
-static bool array_element_retain(void *element) { return xrt_value_plan_retain(element); }
+static bool array_element_retain(void *element) {
+    XrtValuePlanSpec shape;
+    return xrt_value_plan_view(element, &shape) == XRT_MANAGED_OK &&
+        xrt_value_plan_inline_array_element(&shape) && shape.size && xrt_value_plan_retain(element);
+}
 static void array_element_drop(void *element) { xrt_value_plan_drop(element); }
+
+static size_t array_inline_head_size(size_t alignment) {
+    return (sizeof(XrtArrayBacking) + alignment - 1) & ~(alignment - 1);
+}
+
+static unsigned char *array_inline_dynamic_rows(XrtManagedHeader *owner, const XrtValuePlan *plan, size_t *stride) {
+    XrtValuePlanSpec element;
+    XR_CHECK(xrt_value_plan_view(plan, &element) == XRT_MANAGED_OK && element.dynamic_owners,
+        "dynamic Array Ops own an element plan");
+    *stride = element.size;
+    return (unsigned char *)owner + array_inline_head_size(element.alignment);
+}
+
+static void array_inline_dynamic_drop(XrtManagedHeader *owner, void *plan) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    size_t stride;
+    unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
+    /* Construction can abort after retaining rows but before publishing length. */
+    for (size_t i = 0; i < array->capacity; ++i)
+        xrt_value_drop(plan, row + i * stride);
+}
+
+static XrtManagedStatus array_inline_dynamic_owners(XrtManagedHeader *owner, void *plan,
+    XrtManagedOwnerVisitor visit, void *context) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    size_t stride;
+    unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
+    for (size_t i = 0; i < array->length; ++i) {
+        XrtManagedStatus status = xrt_value_additional_owners_traverse(plan, row + i * stride, visit, context);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    return XRT_MANAGED_OK;
+}
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billing,
     const XrtValuePlan *element, XrtManagedOps **empty) {
     XrtValuePlanSpec shape;
     if (!billing || !empty || *empty || xrt_value_plan_view(element, &shape) != XRT_MANAGED_OK ||
-        !xrt_value_inline_array_element_supported(shape.kind, shape.class_storage) || !shape.size)
+        !xrt_value_plan_inline_array_element(&shape) || !shape.size)
         return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {
-        .fixed_size = (sizeof(XrtArrayBacking) + alignment - 1) & ~(alignment - 1), .alignment = alignment,
+        .fixed_size = array_inline_head_size(alignment), .alignment = alignment,
         .capacity_offset = offsetof(XrtArrayBacking, capacity), .stride = shape.size,
         .code = {(void *)element, array_element_retain, array_element_drop},
         .tail_child_offsets = shape.owned_offsets, .tail_child_count = shape.owned_count
     };
     XrtRuntimeTypePlan *plan = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new_value(billing, &spec, SIZE_MAX, &plan);
+    XrtManagedStatus status;
+    if (shape.json_scalar && shape.dynamic_owners) {
+        spec.tail_child_offsets = &shape.sum.payload_offset;
+        spec.tail_child_count = 1;
+        status = xrt_runtime_type_plan_new_tagged(billing, &spec, xrt_value_json_owned_lane, &plan);
+    } else if (shape.dynamic_owners) {
+        spec.drop_payload = array_inline_dynamic_drop;
+        status = xrt_runtime_type_plan_new_dynamic(billing, &spec, array_inline_dynamic_owners, &plan);
+    } else {
+        status = xrt_runtime_type_plan_new_value(billing, &spec, SIZE_MAX, &plan);
+    }
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
     xrt_runtime_type_plan_drop(plan);
     return status;
 }
 
+static size_t json_array_stride(void) {
+    const size_t payload = alignof(uint64_t);
+    return xrt_value_sum_size(payload + sizeof(uint64_t), payload);
+}
+
+static XrtManagedHeader *json_array_row_owner(const unsigned char *row) {
+    XrtManagedHeader *owner = NULL;
+    if (xrt_value_json_owns(row[0])) memcpy(&owner, row + alignof(uint64_t), sizeof(owner));
+    return owner;
+}
+
+XR_FUNCDEF void xrt_array_json_inputs_drop(XrtJsonArrayInputs *inputs) {
+    const size_t stride = json_array_stride();
+    while (inputs->count)
+        xrt_managed_drop(json_array_row_owner(inputs->rows + --inputs->count * stride));
+    inputs->rows = NULL;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_json_inputs_pin(const void *rows, size_t count,
+    XrtJsonArrayInputs *inputs) {
+    const size_t stride = json_array_stride();
+    if (inputs->rows || inputs->count || (count && (!rows || (uintptr_t)rows % alignof(uint64_t))))
+        return XRT_MANAGED_ARGUMENT;
+    if (count > SIZE_MAX / stride) return XRT_MANAGED_OVERFLOW;
+    inputs->rows = rows;
+    while (inputs->count < count) {
+        const unsigned char *row = inputs->rows + inputs->count * stride;
+        XrtManagedHeader *owner = json_array_row_owner(row);
+        if (!xrt_value_json_input_valid(NULL, row)) {
+            xrt_array_json_inputs_drop(inputs);
+            return XRT_MANAGED_ARGUMENT;
+        }
+        if (owner && !xrt_managed_retain(owner)) {
+            xrt_array_json_inputs_drop(inputs);
+            return XRT_MANAGED_REFCOUNT;
+        }
+        ++inputs->count;
+    }
+    return XRT_MANAGED_OK;
+}
+
+static XrtManagedStatus array_inline_type(XrtManagedOps *ops, const XrtRuntimeTypeSpec **layout,
+    XrtValuePlanSpec *element) {
+    XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, layout);
+    if (status == XRT_MANAGED_OK) {
+        status = xrt_value_plan_view((*layout)->code.context, element);
+        XR_CHECK(status == XRT_MANAGED_OK, "Array Ops keeps the bound element plan alive");
+    }
+    return status;
+}
+
+static XrtManagedStatus array_inline_json_create(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops,
+    const XrtRuntimeTypeSpec *spec, size_t capacity, XrtJsonArrayInputs *inputs) {
+    if (inputs->count > capacity) return XRT_MANAGED_ARGUMENT;
+    for (size_t row = 0; row < inputs->count; ++row)
+        if (!xrt_value_json_input_valid(spec->code.context, inputs->rows + row * spec->stride))
+            return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
+    if (!bytes) return XRT_MANAGED_OVERFLOW;
+    XrtManagedHeader *payload = NULL;
+    XrtManagedStatus status = array_prepare(frame, slot, ops, bytes, capacity, &payload);
+    if (status != XRT_MANAGED_OK) return status;
+    size_t count = inputs->count;
+    if (count) memcpy((unsigned char *)payload + spec->fixed_size, inputs->rows, count * spec->stride);
+    /* The pending backing has taken the pins, even if publishing it fails. */
+    *inputs = (XrtJsonArrayInputs){0};
+    return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_create_pinned(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, size_t capacity, XrtJsonArrayInputs *inputs) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    XrtValuePlanSpec element;
+    XrtManagedStatus status = array_inline_type(ops, &spec, &element);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!element.json_scalar || !element.dynamic_owners) return XRT_MANAGED_ARGUMENT;
+    return array_inline_json_create(frame, slot, ops, spec, capacity, inputs);
+}
+
+static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops,
+    const XrtRuntimeTypeSpec *spec, const unsigned char *rows, size_t count, size_t capacity, size_t bytes) {
+    const XrtValuePlan *plan = spec->code.context;
+    size_t pinned = 0;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (size_t row = 0; row < count && status == XRT_MANAGED_OK; ++row)
+        status = xrt_value_pin_owners(plan, rows + row * spec->stride, &pinned);
+    XrtManagedHeader *payload = NULL;
+    if (status == XRT_MANAGED_OK) status = array_prepare(frame, slot, ops, bytes, capacity, &payload);
+    if (status != XRT_MANAGED_OK) {
+        for (size_t row = 0; row < count && pinned; ++row)
+            xrt_value_unpin_prefix(plan, rows + row * spec->stride, &pinned);
+        XR_CHECK(!pinned, "Array input pins retire exactly once");
+        return status;
+    }
+    if (count) memcpy((unsigned char *)payload + spec->fixed_size, rows, count * spec->stride);
+    return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
+}
+
+static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, row, sizeof(owner));
+    switch (kind) {
+    case XRT_VALUE_ARRAY_BOOL: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_BOOL);
+    case XRT_VALUE_ARRAY_F64: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64);
+    case XRT_VALUE_ARRAY_STRING: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING);
+    default: return false;
+    }
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *rows, size_t count, size_t capacity) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &spec);
-    if (status != XRT_MANAGED_OK) return status;
     XrtValuePlanSpec element;
-    status = xrt_value_plan_view(spec->code.context, &element);
-    XR_CHECK(status == XRT_MANAGED_OK, "Array Ops keeps the bound element plan alive");
+    XrtManagedStatus status = array_inline_type(ops, &spec, &element);
+    if (status != XRT_MANAGED_OK) return status;
     if (count > capacity || (count && (!rows || (uintptr_t)rows % element.alignment))) return XRT_MANAGED_ARGUMENT;
     size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
     if (!bytes) return XRT_MANAGED_OVERFLOW;
+    if (element.json_scalar && element.dynamic_owners) {
+        XrtJsonArrayInputs inputs = {0};
+        status = xrt_array_json_inputs_pin(rows, count, &inputs);
+        if (status == XRT_MANAGED_OK)
+            status = array_inline_json_create(frame, slot, ops, spec, capacity, &inputs);
+        xrt_array_json_inputs_drop(&inputs);
+        return status;
+    }
+    if (element.dynamic_owners)
+        return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
+    if (xrt_value_kind_is_matrix_row(element.kind)) {
+        for (size_t row = 0; row < count; ++row)
+            if (!array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride))
+                return XRT_MANAGED_ARGUMENT;
+    }
     if (element.kind == XRT_VALUE_CLASS) {
         /* Class rows own the same object under the Array's exact class plan. */
         for (size_t row = 0; row < count; ++row) {
@@ -190,11 +368,66 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     return array_finish(frame, slot, array, count, status);
 }
 
+typedef struct JsonArrayConstruction {
+    XrtJsonArrayProjection projection;
+    const XrtRuntimeTypeSpec *layout;
+} JsonArrayConstruction;
+
+static XrtManagedStatus array_json_project_initialize(XrtManagedHeader *pending, void *context) {
+    const JsonArrayConstruction *construction = context;
+    const XrtJsonArrayProjection *projection = &construction->projection;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending;
+    XR_CHECK(array->capacity == projection->count, "the pending JSON Array has its exact projection capacity");
+    const XrtRuntimeTypeSpec *layout = construction->layout;
+    for (size_t i = 0; i < projection->count; ++i) {
+        const void *row = NULL;
+        XrtManagedStatus status = projection->next(projection->context,&row);
+        if (status != XRT_MANAGED_OK) return status;
+        if (!row) return XRT_MANAGED_ARGUMENT;
+        status = xrt_value_copy_empty(projection->element,row,
+            (unsigned char *)array + layout->fixed_size + i * layout->stride);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const void *row = NULL;
+    XrtManagedStatus status = projection->next(projection->context,&row);
+    if (status != XRT_MANAGED_OK) return status;
+    if (row) return XRT_MANAGED_ARGUMENT;
+    array->length = projection->count;
+    return XRT_MANAGED_OK;
+}
+
+static void array_json_project_finish(void *context) {
+    (void)context;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_project(XrtManagedFrame *frame, size_t slot,
+    const XrtJsonArrayProjection *projection) {
+    XrtValuePlanSpec element;
+    if (!projection || !projection->next ||
+        xrt_value_plan_view(projection->element,&element) != XRT_MANAGED_OK ||
+        !element.json_scalar || element.owned_count) return XRT_MANAGED_ARGUMENT;
+    const XrtRuntimeTypeSpec *spec = NULL;
+    XrtManagedStatus status = xrt_managed_ops_producer_borrow(projection->ops,
+        array_element_retain,array_element_drop,&spec);
+    if (status != XRT_MANAGED_OK) return status;
+    if (spec->code.context != projection->element) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(spec->fixed_size,spec->stride,projection->count);
+    if (!bytes) return XRT_MANAGED_OVERFLOW;
+    JsonArrayConstruction state = {*projection,spec};
+    const XrtManagedSlotConstruction construction = {array_json_project_initialize,array_json_project_finish,&state};
+    return xrt_managed_slot_construct(frame,slot,projection->ops,bytes,&construction);
+}
+
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     const XrtRuntimeTypeSpec *spec = NULL;
     if (!element || xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) != XRT_MANAGED_OK ||
         spec->code.context != element) return NULL;
     return spec;
+}
+XR_FUNCDEF const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *owner) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) == XRT_MANAGED_OK ?
+        spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_array_backing_inline_matches(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     return array_inline_spec(owner, element) != NULL;
@@ -209,15 +442,17 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *a
     return XRT_MANAGED_OK;
 }
 
-typedef struct InlineClassAppend {
+typedef struct InlineArrayEdit {
     const XrtRuntimeTypeSpec *layout;
-    XrtManagedHeader *item;
+    const void *row;
+    XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
-    bool applied;
-} InlineClassAppend;
+    int64_t index;
+    bool setting, aggregate, applied;
+} InlineArrayEdit;
 
-static XrtManagedStatus inline_class_append_try(XrtManagedHeader *owner, void *context) {
-    InlineClassAppend *edit = context;
+static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *context) {
+    InlineArrayEdit *edit = context;
     const XrtRuntimeTypeSpec *layout = array_inline_spec(owner, edit->layout->code.context);
     if (!layout || layout->fixed_size != edit->layout->fixed_size ||
         layout->stride != edit->layout->stride) return XRT_MANAGED_ARGUMENT;
@@ -225,34 +460,57 @@ static XrtManagedStatus inline_class_append_try(XrtManagedHeader *owner, void *c
     if (array->length > array->capacity || array->capacity > INT64_MAX ||
         !array_bytes(layout->fixed_size, layout->stride, array->capacity))
         return XRT_MANAGED_ARGUMENT;
-    if (array->length == INT64_MAX) return XRT_MANAGED_OVERFLOW;
+    if (edit->setting) {
+        if (edit->index < 0 || (uint64_t)edit->index >= array->length) return XRT_MANAGED_BOUNDS;
+    } else if (array->length == INT64_MAX) return XRT_MANAGED_OVERFLOW;
     edit->source = array;
 
     int32_t references = xr_signed_rc_read(&owner->references);
-    if ((references != 1 && references != -1) || array->length == array->capacity)
+    if ((references != 1 && references != -1) || (!edit->setting && array->length == array->capacity))
         return XRT_MANAGED_OK;
-    if (!xrt_managed_retain(edit->item)) return XRT_MANAGED_REFCOUNT;
-    if (!xr_signed_rc_unique(&owner->references)) {
-        xrt_managed_drop(edit->item);
+    unsigned char *tail = (unsigned char *)array + layout->fixed_size;
+    size_t index = edit->setting ? (size_t)edit->index : array->length;
+    unsigned char *slot = tail + index * layout->stride;
+    if (edit->aggregate) {
+        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, slot);
+        if (status != XRT_MANAGED_OK) return status;
+        /* An incoming owner may refer back to the source Array. */
+        if (!xr_signed_rc_unique(&owner->references)) {
+            xrt_value_drop(layout->code.context, slot);
+            return XRT_MANAGED_OK;
+        }
+        ++array->length;
+        edit->applied = true;
         return XRT_MANAGED_OK;
     }
-    unsigned char *tail = (unsigned char *)array + layout->fixed_size;
-    memcpy(tail + array->length * layout->stride, &edit->item, sizeof(edit->item));
-    ++array->length;
+    if (edit->row_owner && !xrt_managed_retain(edit->row_owner)) return XRT_MANAGED_REFCOUNT;
+    if (!xr_signed_rc_unique(&owner->references)) {
+        xrt_managed_drop(edit->row_owner);
+        return XRT_MANAGED_OK;
+    }
+    /* Replacement is only admitted for canonical JSON, whose active arm
+     * determines whether the overwritten row holds an owner. */
+    XrtManagedHeader *old = edit->setting ? json_array_row_owner(slot) : NULL;
+    memcpy(slot, edit->row, layout->stride);
+    if (!edit->setting) ++array->length;
     edit->applied = true;
+    xrt_managed_drop(old);
     return XRT_MANAGED_OK;
 }
 
-static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *replacement,
-    XrtManagedOps *ops, const InlineClassAppend *edit) {
+static XrtManagedStatus inline_array_edit_create(const XrtPlaceReplacement *replacement,
+    XrtManagedOps *ops, const InlineArrayEdit *edit) {
     const XrtRuntimeTypeSpec *layout = edit->layout;
     const XrtArrayBacking *source = edit->source;
-    size_t length = source->length + 1, capacity = 0;
-    XrtManagedStatus status = xrt_array_backing_growth_capacity(layout->fixed_size,
-        source->capacity, length, layout->stride, &capacity);
-    if (status != XRT_MANAGED_OK) return status;
+    size_t length = source->length + (edit->setting ? 0 : 1), capacity = source->capacity;
+    if (!edit->setting) {
+        XrtManagedStatus status = xrt_array_backing_growth_capacity(layout->fixed_size,
+            source->capacity, length, layout->stride, &capacity);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    size_t index = edit->setting ? (size_t)edit->index : source->length;
     XrtManagedHeader *pending = NULL;
-    status = xrt_managed_slot_reserved_prepare(replacement, ops,
+    XrtManagedStatus status = xrt_managed_slot_reserved_prepare(replacement, ops,
         array_bytes(layout->fixed_size, layout->stride, capacity), &pending);
     if (status != XRT_MANAGED_OK) return status;
 
@@ -262,7 +520,7 @@ static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *re
     unsigned char *output = (unsigned char *)array + layout->fixed_size;
     for (size_t row = 0; row < length; ++row) {
         size_t offset = row * layout->stride;
-        const void *element = row < source->length ? input + offset : (const void *)&edit->item;
+        const void *element = row == index ? edit->row : input + offset;
         status = xrt_value_copy_empty(layout->code.context, element, output + offset);
         if (status != XRT_MANAGED_OK) return status;
         array->length = row + 1;
@@ -270,28 +528,57 @@ static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *re
     return xrt_managed_slot_reserved_commit(replacement);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
+static XrtManagedStatus inline_array_edit(XrtPlace binding, size_t temporary,
+    XrtManagedOps *ops, InlineArrayEdit edit) {
     if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
         return XRT_MANAGED_ARGUMENT;
+    XrtPlaceReplacement replacement = {0};
+    XrtManagedStatus status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+    if (status != XRT_MANAGED_OK) return status;
+    status = xrt_managed_slot_reserved_apply(&replacement, inline_array_edit_try, &edit);
+    if (status == XRT_MANAGED_OK && !edit.applied) {
+        status = inline_array_edit_create(&replacement, ops, &edit);
+        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
+    }
+    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
+        "every inline Array edit releases its real domains after cleanup");
+    return status;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &layout);
     if (status != XRT_MANAGED_OK) return status;
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, temporary, ops,
+        (InlineArrayEdit){.layout=layout, .row=&item, .row_owner=item});
+}
 
-    XrtPlaceReplacement replacement = {0};
-    status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, const void *row) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    InlineClassAppend edit = {.layout=layout, .item=item};
-    status = xrt_managed_slot_reserved_apply(&replacement, inline_class_append_try, &edit);
-    if (status == XRT_MANAGED_OK && !edit.applied) {
-        status = inline_class_append_create(&replacement, ops, &edit);
-        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
-    }
-    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
-        "every inline Class append releases its real domains after cleanup");
-    return status;
+    if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
+        !xrt_value_plan_nested_array_element(&shape)) ||
+        (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
+        return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtJsonArrayInputs *input, bool setting, int64_t index) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec element;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &element);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!input || input->count != 1 || !element.json_scalar ||
+        !xrt_value_json_input_valid(layout->code.context, input->rows)) return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout,
+        .row=input->rows, .row_owner=json_array_row_owner(input->rows), .setting=setting, .index=index});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(XrtManagedFrame *frame, size_t slot,
@@ -324,9 +611,12 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *a
     size_t stride = xrt_backing_array_stride(kind);
     if (!array || !output || !stride || kind == XRT_BACKING_ARRAY_STRING ||
         array->length > array->capacity || index >= array->length) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_BOOL && !xrt_backing_array_matches(&array->managed, kind))
+        return XRT_MANAGED_ARGUMENT;
     uint64_t bits = 0;
-    if (kind == XRT_BACKING_ARRAY_U8) bits = array->elements[index];
+    if (kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_BOOL) bits = array->elements[index];
     else memcpy(&bits, array->elements + index * stride, sizeof(bits));
+    if (kind == XRT_BACKING_ARRAY_BOOL && bits > 1) return XRT_MANAGED_ARGUMENT;
     *output = bits;
     return XRT_MANAGED_OK;
 }

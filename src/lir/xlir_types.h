@@ -28,7 +28,13 @@ typedef enum XrLirTypeKind {
     /* Tagged sum: one stored tag plus one active variant payload. Variant
      * fields are flattened in declaration order and each variant owns one
      * contiguous range; every variant payload starts at the same offset. */
-    XR_LIR_TYPE_SUM
+    XR_LIR_TYPE_SUM,
+    XR_LIR_TYPE_JSON_SCALAR_MAP,
+    /* An element identity for Array<Array<T>>. Values still use XR_LIR_ARRAY
+     * and carry the token in their Array shape, never as a value type. */
+    XR_LIR_TYPE_ARRAY_ELEMENT,
+    XR_LIR_TYPE_RECORD_MAP,
+    XR_LIR_TYPE_LOCAL_MAP_BINDING
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
@@ -173,6 +179,8 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
+/* Scalar optionals use the canonical inline POD field layout in value records. */
+XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* The readonly natural family admits exact I64 and U8 Array windows. Its bytes
  * have no owned leaves; loan validity and private keepers are separate facts. */
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirType *output);

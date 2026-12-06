@@ -9,13 +9,6 @@
  * KEY CONCEPT:
  *   Read the old field before RHS effects and commit to the current root value.
  */
-typedef struct SourceMemberPlace {
-    SourceValue place;
-    XrHirBodyPlace typed;
-    XrXirType type;
-    uint32_t field;
-    bool constructor;
-} SourceMemberPlace;
 static bool source_member_place(SourceContext *ctx, AstNode *node, AstNode *object,
     const char *name, unsigned access, SourceMemberPlace *member) {
     if (source_constructor_receiver(ctx, object)) {

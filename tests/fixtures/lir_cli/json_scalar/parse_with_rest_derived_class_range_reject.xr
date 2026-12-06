@@ -1,0 +1,12 @@
+@derive(JSON)
+class Parcel {
+    title: string
+
+    init(title: string) {
+        print("constructor")
+        this.title = title + "!"
+    }
+}
+
+const invalid = JSON.parseWithRest<Parcel>("{\"title\":\"雪\",\"extra\":1e400}")
+print(invalid.value.title)

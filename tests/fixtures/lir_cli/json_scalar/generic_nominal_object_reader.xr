@@ -1,0 +1,28 @@
+export fn read<T: JSON.Decodable>(value: JSON.Object) -> T? {
+    return JSON.decodeObject(value)
+}
+
+export fn withPolicy<T: JSON.Decodable>(value: JSON.Object, policy: JSON.UnknownFields) -> T? {
+    return JSON.decodeObject<T>(unknown: policy, value: value)
+}
+
+export fn readValue<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode(value)
+}
+
+export fn withValuePolicy<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownFields) -> T? {
+    return JSON.decode<T>(unknown: policy, value: value)
+}
+
+export fn restore<Marker, T: JSON.Decodable>(marker: Marker, object: JSON.Object,
+    rules: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return JSON.decodeObject<T>(unknown: rules, value: object)
+}
+
+fn restoreTaggedValue<Tag, T: JSON.Decodable>(tag: Tag, value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+export fn restoreValue<T: JSON.Decodable, Tag>(value: JSON.Value, tag: Tag) -> T? {
+    return restoreTaggedValue<Tag, T>(tag, value)
+}
