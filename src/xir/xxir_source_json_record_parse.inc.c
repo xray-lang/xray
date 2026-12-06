@@ -331,12 +331,6 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !input->deferred)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
-    SourceJsonRecordDecoder class_fields;
-    if (class_plan && decoder->indexed) {
-        class_fields = *decoder;
-        class_fields.bool_map_reader = UINT32_MAX;
-        decoder = &class_fields;
-    }
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
