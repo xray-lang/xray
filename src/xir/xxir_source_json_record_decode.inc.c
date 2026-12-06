@@ -457,7 +457,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     SourceJsonDecodeRecord decode = {0};
     if (direct_matrix) {
-        if (input.type != XR_XIR_JSON_VALUE || !xir_json_direct_matrix_leaf(&ctx->types, type))
+        if (input.type != XR_XIR_JSON_VALUE || xir_json_direct_matrix_leaf(&ctx->types, type) == XR_XIR_UNIT)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON matrix decoding requires a Value and exact target");
     } else if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
@@ -545,10 +545,10 @@ static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXir
     SourceName *reader, bool deferred, SourceValue *value) {
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;
-    const bool float_matrix = xir_json_float_matrix(&ctx->types, target);
+    const bool direct_matrix = xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
     if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
         !(deferred ? source_json_deferred_projection(ctx, node, target, raw, NULL, &decoded) :
-            source_json_decode_checked(ctx, node, target, raw, NULL, float_matrix, &decoded)) ||
+            source_json_decode_checked(ctx, node, target, raw, NULL, direct_matrix, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
             .args={decoded.id}}, &matched) ||
         !source_json_record_call(ctx, node, check->index, &matched, 1, &result, NULL)) return false;

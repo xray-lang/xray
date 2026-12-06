@@ -238,9 +238,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             bool nested_integer = ((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
                 xr_xir_nested_i64_array_element(c->source->types, dependency);
-            bool optional_float_matrix = node->kind == XR_XIR_TYPE_NULLABLE &&
-                xir_json_float_matrix(c->source->types, dependency);
-            if (nested_integer || optional_float_matrix) {
+            bool optional_direct_matrix = node->kind == XR_XIR_TYPE_NULLABLE &&
+                xir_json_direct_matrix_leaf(c->source->types, dependency) != XR_XIR_UNIT;
+            if (nested_integer || optional_direct_matrix) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;

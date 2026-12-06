@@ -2019,8 +2019,8 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool float_matrix = xir_json_float_matrix(&ctx->types, target);
-    const bool schema = float_matrix || source_json_schema_decoding(&ctx->types, target, true);
+    const bool direct_matrix = xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
+    const bool schema = direct_matrix || source_json_schema_decoding(&ctx->types, target, true);
     bool deferred;
     if (!source_json_deferred_decode(ctx, node, target,
             "JSON.get requires a JSON.Decodable type parameter", &deferred)) return false;
@@ -2046,7 +2046,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
             .args={found.id}}, &payload)) return false;
     bool decoded = deferred ? source_json_deferred_projection(ctx, node, target, payload, NULL, &matching) :
-        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, float_matrix, &matching) :
+        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, direct_matrix, &matching) :
         source_json_project_optional(ctx, payload, arm, target, &matching);
     if (!decoded) return false;
     uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
@@ -2095,7 +2095,8 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
     if (!source_json_deferred_decode(ctx, node, target,
             "JSON.require requires a JSON.Decodable type parameter", &deferred)) return false;
     const bool project = deferred || (!array_reader &&
-        (source_json_schema_decoding(&ctx->types, target, true) || xir_json_float_matrix(&ctx->types, target)));
+        (source_json_schema_decoding(&ctx->types, target, true) ||
+            xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT));
     const char *name = array_reader ? array_reader :
         (target == XR_XIR_JSON_VALUE || project) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;
