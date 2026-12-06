@@ -18,18 +18,26 @@ static inline bool xr_xir_json_string_map_type(const XrXirTypes *types,XrXirType
 static inline bool xr_xir_json_object_type(const XrXirTypes *types,XrXirType type) {
     return xr_xir_json_string_map_type(types,type,XR_XIR_JSON_VALUE);
 }
-static inline bool xr_xir_json_array_type(const XrXirTypes *types,XrXirType type) {
+static inline XrXirType xir_json_array_element(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    return node && node->kind==XR_XIR_TYPE_ARRAY && node->element==XR_XIR_JSON_VALUE &&
+    return node && node->kind==XR_XIR_TYPE_ARRAY &&
         !node->result && !node->parameters && !node->parameter_count &&
         !node->flags && !node->parameter_span && !node->nominal.declaration &&
         !node->nominal.arguments && !node->nominal.argument_count &&
-        !node->nominal.fields && !node->nominal.field_count;
+        !node->nominal.fields && !node->nominal.field_count ? node->element : XR_XIR_UNIT;
+}
+static inline bool xr_xir_json_array_type(const XrXirTypes *types,XrXirType type) {
+    return xir_json_array_element(types,type)==XR_XIR_JSON_VALUE;
 }
 /* Scalar widening is exact. Unit is never JSON null; JSON_NULL constructs that
  * arm directly. Typed composites require the explicit JSON.value API. */
 static inline bool xr_xir_json_implicit_scalar(XrXirType type) {
     return type==XR_XIR_BOOL || type==XR_XIR_I64 || type==XR_XIR_F64 || type==XR_XIR_STRING;
+}
+/* These arrays need element-wise encoding before construction of a JSON arm. */
+static inline XrXirType xr_xir_json_scalar_array_element(const XrXirTypes *types,XrXirType type) {
+    XrXirType element=xir_json_array_element(types,type);
+    return xr_xir_json_implicit_scalar(element) ? element : XR_XIR_UNIT;
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */

@@ -1,0 +1,7 @@
+fn box<T: JSON.Encodable>(value: T) -> JSON.Value {
+    return JSON.value<T>(value)
+}
+
+const input: Array<i64> = [5, -2, 3]
+print(JSON.isArray(box<Array<i64>>(input)))
+print(input[1])

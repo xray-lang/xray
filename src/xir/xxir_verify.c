@@ -1323,7 +1323,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         expected=xr_xir_operand_type(function,op->args[0]);
         if (op->type != XR_XIR_JSON_VALUE) return XR_XIR_BAD_TYPE;
         if (expected != XR_XIR_JSON_VALUE &&
-            xr_xir_json_inject_arm(context->module->types, expected) == XR_XIR_JSON_ARM_COUNT) {
+            xr_xir_json_inject_arm(context->module->types, expected) == XR_XIR_JSON_ARM_COUNT &&
+            xr_xir_json_scalar_array_element(context->module->types, expected) == XR_XIR_UNIT) {
             XrXirStatus status = xr_xir_compile_json_encoding_bound(&context->remaining,
                 context->module, context->location.function, expected);
             if (status != XR_XIR_OK) return status;

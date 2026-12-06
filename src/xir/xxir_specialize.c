@@ -479,7 +479,8 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     }
     if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
         XrXirType input = xr_xir_operand_type(&function, op->args[0]);
-        if (input != XR_XIR_JSON_VALUE && xr_xir_json_inject_arm(&c->types, input) == XR_XIR_JSON_ARM_COUNT) {
+        if (input != XR_XIR_JSON_VALUE && xr_xir_json_inject_arm(&c->types, input) == XR_XIR_JSON_ARM_COUNT &&
+            xr_xir_json_scalar_array_element(&c->types, input) == XR_XIR_UNIT) {
             c->diagnostic.status = XR_XIR_UNSUPPORTED;
             return false;
         }

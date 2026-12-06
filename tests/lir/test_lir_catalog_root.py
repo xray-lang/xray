@@ -978,6 +978,8 @@ def run_json_encode_controls(args, work):
 def run_json_generic_encode_controls(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     run_public_json_document(args, work / "warm", "public_generic_encode")
+    run_public_json_document(args, work / "warm-scalar-arrays", "public_generic_array_encode")
+    run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
         b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
@@ -1003,6 +1005,13 @@ def run_json_generic_encode_controls(args, work):
     consumer.parent.mkdir()
     shutil.copyfile(fixture, consumer)
     run_cold_pair(args, work / "cold", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_array_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-scalar-arrays", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 

@@ -121,6 +121,8 @@ typedef struct Lower {
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp;
+    XrLirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
+    XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     uint32_t math_lerp_source;
     uint8_t *active;
     uint32_t *queue, queued;
@@ -2124,6 +2126,16 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
 }
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op == XR_XIR_JSON_VALUE_INJECT) {
+        XrXirType input = xr_xir_operand_type(f, op->args[0]);
+        XrXirType element = xr_xir_json_scalar_array_element(c->source->types, input);
+        if (element != XR_XIR_UNIT) {
+            c->arrays = true;
+            c->json_scalar_array_element[xr_xir_json_inject_arm(c->source->types, element)] = lower_type(c, element);
+            return lower_receive_type(c, input) && lower_receive_type(c, XR_XIR_JSON_VALUE) &&
+                lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar));
+        }
+    }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
         op->op == XR_XIR_ITERATOR_NTH) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -3601,6 +3613,7 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 }
 
 #include "xlir_lower_nullable_equality.inc.c"
+#include "xlir_lower_json_scalar_array.inc.c"
 
 /* Read the member a proven `is T` selected. A Class-only union is one handle
  * whose runtime class is already the member, so the read is a retaining retag.
@@ -3782,6 +3795,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
         if (type == XR_XIR_JSON_VALUE)
             return lower_managed_copy(f, b, payload, &f->values[result]);
+        XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
+        if (item != XR_XIR_JSON_ARM_COUNT)
+            return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
         XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,
@@ -6409,6 +6425,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             good = lower_define_nullable_equality(&c, optional, payload);
         }
     }
+    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
+        if (c.json_scalar_array_element[arm])
+            good = lower_define_json_scalar_array(&c, c.json_scalar_array_element[arm], arm);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))
