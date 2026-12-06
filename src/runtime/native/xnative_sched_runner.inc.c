@@ -1679,9 +1679,8 @@ static bool sched_has_runnable(XrtScheduler *s) {
     return sched_quiescence(s, sched_runner(s)) != SCHED_STILL;
 }
 
-/* Retire every worker before the scheduler records they reference. A worker
- * finishes the step it is running; sleeping and spare workers wake to leave.
- * The entry thread is then the only one left, and the lock only counts. */
+/* Retire the runners and external producers before the records they reference.
+ * A runner finishes its step, and sleeping and spare runners wake to leave. */
 static void sched_retire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
@@ -1718,6 +1717,7 @@ static void sched_retire(XrtScheduler *s) {
     resolve_service_join(s);
     connect_service_join(s);
     accept_service_join(s);
+    external_retire(s);
     XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);

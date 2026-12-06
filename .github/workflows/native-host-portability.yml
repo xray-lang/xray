@@ -458,10 +458,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/xray-msvc-ccache-objects
           key: ${{ steps.windows-cache-restore.outputs.cache-primary-key }}
-      - name: Verify owned pipe transfers and endpoint closure
+      - name: Verify owned pipe transfers and scheduler wakeup
         run: >-
           python scripts/ci_build_log.py --log current-evidence/pipe-probe.log --
-          ctest --test-dir build --output-on-failure --no-tests=error -R '^os_pipe_owned$'
+          ctest --test-dir build --output-on-failure --no-tests=error -R '^(os_pipe_owned|native_host_pipe_wait)$'
       - name: Prepare Windows Array performance gates
         if: runner.os == 'Windows'
         shell: cmd

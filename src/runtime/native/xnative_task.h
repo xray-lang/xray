@@ -359,6 +359,26 @@ typedef struct XrtTaskPark {
  * the root or when this thread holds no processor; a caller may hold it,
  * but never a channel queue lock. */
 XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+/* A host operation can finish on a thread outside the scheduler. Its stable
+ * wait is counted while its result is pending. The host retires that thread
+ * before releasing the wait. If execution stops first, retire takes over:
+ * it must stop and join the producer and leave the wait storage alive. The
+ * scheduler clears the wait before any frame drops its storage. */
+typedef struct XrtExternalWait {
+    struct XrtExternalWait *next;
+    XrtScheduler *scheduler;
+    XrtTaskPark park;
+    XrtTaskFrameDrop retire;
+    void *context;
+    bool pending;
+} XrtExternalWait;
+/* The running task or root arms the wait before starting the producer. */
+XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *, XrtParkRevoke, XrtTaskFrameDrop,
+    void *context, XrtExternalWait *empty);
+/* The producer publishes the result before calling this notification. */
+XR_FUNC void xrt_sched_external_complete(void *wait);
+/* The wait's owner calls this after joining, or if no producer started. */
+XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait);
 /* How many times tasks and the root suspended, for tests. */
 XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *);
 /* Tasks whose records are in use: running, waiting, or held by a handle. */
