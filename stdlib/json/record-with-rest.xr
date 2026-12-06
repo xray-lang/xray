@@ -2,19 +2,20 @@ import {jsonObjectAndRestTokens} from "./object-field-decoding"
 import {jsonParseBoolDocument, jsonParseFloatDocument, jsonParseIntegerDocument, jsonParseRecordTokens, jsonParseStringDocument} from "./scalar-document-decoding"
 import {jsonParseDynamicValue} from "./dynamic-document"
 
-fn jsonCheckedRestTokens(text: string, fields: Array<string>) throws(JSON.ParseError) -> Array<string> {
+fn jsonCheckedRestTokens(text: string, fields: Array<string>, nullable: Array<i64>) throws(JSON.ParseError) -> Array<string> {
     var tokens: Array<string> = []
-    const error = jsonObjectAndRestTokens(text, fields, ref tokens)
+    const error = jsonObjectAndRestTokens(text, fields, nullable, ref tokens)
     if (error != null) { throw error! }
     return tokens
 }
 
-export fn jsonParseWithRestTokens(text: string, fields: Array<string>) -> Array<string> {
-    return try! jsonCheckedRestTokens(text, fields)
+export fn jsonParseWithRestTokens(text: string, fields: Array<string>, nullable: Array<i64>) -> Array<string> {
+    return try! jsonCheckedRestTokens(text, fields, nullable)
 }
 
-export fn jsonParseRestNestedTokens(text: string, fields: Array<string>, unknown: JSON.UnknownFields) -> Array<string> {
-    return try! jsonParseRecordTokens(text, fields, unknown)
+export fn jsonParseRestNestedTokens(text: string, fields: Array<string>, nullable: Array<i64>,
+                                    unknown: JSON.UnknownFields) -> Array<string> {
+    return try! jsonParseRecordTokens(text, fields, nullable, unknown)
 }
 
 export fn jsonParseRestString(text: string) -> string { return try! jsonParseStringDocument(text) }

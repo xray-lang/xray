@@ -9,6 +9,8 @@ struct Reading {
     ready: bool
 }
 
+struct OptionalReading { note: string?; rate: f64?; ready: bool? }
+
 fn readCity(text: string) throws(JSON.ParseError) -> NamedCity {
     return try JSON.parse(text)
 }
@@ -69,4 +71,19 @@ fn main() {
     print(other.city)
 }
 
+fn verifyNullableReading() {
+    const reading = try! JSON.parse<OptionalReading>("{\"note\":\"雪\",\"rate\":null,\"ready\":true}")
+    print(reading.note!)
+    print(reading.rate == null)
+    print(reading.ready!)
+    const omitted = try! JSON.parse<OptionalReading>("{}")
+    print(omitted.note == null)
+    print(omitted.ready == null)
+    try { JSON.parse<OptionalReading>("{\"note\":9}") } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.TypeMismatch)
+        print("optional mismatch")
+    }
+}
+
 main()
+verifyNullableReading()

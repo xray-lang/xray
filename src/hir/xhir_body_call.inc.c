@@ -501,7 +501,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     if (public->finished || !worker->finished || (public->binding_open && !public->binding_sealed) ||
         public->declaration.family != XR_HIR_CALL_FUNCTION || worker->declaration.family != XR_HIR_CALL_FUNCTION ||
         public->declaration.count != 2 || public->argument_count != 2 ||
-        worker->declaration.count != 3 || worker->argument_count != 3 ||
+        worker->declaration.count != 4 || worker->argument_count != 4 ||
         public->declaration.origin.function != worker->declaration.origin.function ||
         public->declaration.origin.module != worker->declaration.origin.module ||
         public->group.type != XR_XIR_UNIT || worker->group.type != XR_XIR_UNIT)
@@ -519,10 +519,10 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
         return XR_XIR_BAD_STRUCTURE;
 
     uint32_t source = public->first_argument, emitted = worker->first_argument;
-    for (uint32_t parameter = 0; parameter < 3; ++parameter) {
+    for (uint32_t parameter = 0; parameter < 4; ++parameter) {
         if (emitted >= body->count) return XR_XIR_BAD_STRUCTURE;
         const HirBodyUse *actual = &body->uses[emitted];
-        if (parameter != 1) {
+        if (parameter == 0 || parameter == 3) {
             if (source >= body->count) return XR_XIR_BAD_STRUCTURE;
             const HirBodyUse *bound = &body->uses[source];
             if (bound->source_value != actual->source_value || bound->action.target != actual->action.target)

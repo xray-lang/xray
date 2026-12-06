@@ -7,7 +7,7 @@ fn jsonTokenText(bytes: Array<u8>, start: i64, end: i64) -> string? {
 
 // Collect full field tokens in schema order. Only publish the result once the
 // complete object and its fields have been checked.
-fn jsonCollectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
+fn jsonCollectFieldTokens(text: string, keys: Array<string>, nullable: Array<i64>, unknown: JSON.UnknownFields,
                           output: ref Array<string>, keepRest: bool) -> JSON.ParseError? {
     const bytes = text.copyBytes()
     const size = len(bytes)
@@ -30,7 +30,6 @@ fn jsonCollectFieldTokens(text: string, keys: Array<string>, unknown: JSON.Unkno
     var frames: Array<i64> = []
     var error: JSON.ParseError? = null
     pos = jsonWhitespaceEnd(bytes, pos + 1)
-    var count = 0
     while (pos < size && bytes[pos] != 125) {
         if (bytes[pos] != 34) { return JSON.ParseError.InvalidSyntax }
         const keyEnd = jsonScalarEnd(bytes, pos)
@@ -61,7 +60,6 @@ fn jsonCollectFieldTokens(text: string, keys: Array<string>, unknown: JSON.Unkno
             const value = jsonTokenText(bytes, pos, end)
             if (value == null) { return JSON.ParseError.InvalidSyntax }
             values[slot!] = value!
-            count++
         }
 
         pos = jsonWhitespaceEnd(bytes, end)
@@ -72,17 +70,27 @@ fn jsonCollectFieldTokens(text: string, keys: Array<string>, unknown: JSON.Unkno
     }
     if (pos == size || jsonWhitespaceEnd(bytes, pos + 1) != size) { return JSON.ParseError.InvalidSyntax }
     if (error != null) { return error }
-    if (count != len(keys)) { return JSON.ParseError.MissingField }
+    for (var i = 0; i < len(keys); i++) {
+        if (values[i] == "") {
+            if (i >= len(nullable) || nullable[i] == 0) { return JSON.ParseError.MissingField }
+            values[i] = "null"
+        }
+    }
     output = values
     return null
 }
 
 export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
                                output: ref Array<string>) -> JSON.ParseError? {
-    return jsonCollectFieldTokens(text, keys, unknown, ref output, false)
+    return jsonCollectFieldTokens(text, keys, [], unknown, ref output, false)
 }
 
-export fn jsonObjectAndRestTokens(text: string, keys: Array<string>,
+export fn jsonObjectSelectedFieldTokens(text: string, keys: Array<string>, nullable: Array<i64>,
+                                       unknown: JSON.UnknownFields, output: ref Array<string>) -> JSON.ParseError? {
+    return jsonCollectFieldTokens(text, keys, nullable, unknown, ref output, false)
+}
+
+export fn jsonObjectAndRestTokens(text: string, keys: Array<string>, nullable: Array<i64>,
                                  output: ref Array<string>) -> JSON.ParseError? {
-    return jsonCollectFieldTokens(text, keys, JSON.UnknownFields.Ignore, ref output, true)
+    return jsonCollectFieldTokens(text, keys, nullable, JSON.UnknownFields.Ignore, ref output, true)
 }

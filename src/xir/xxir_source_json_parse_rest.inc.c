@@ -2,7 +2,7 @@
  * Read a concrete record and preserve only unknown top-level members. */
 typedef struct SourceJsonRestReader {
     const char *name;
-    XrXirType parameters[3];
+    XrXirType parameters[4];
     uint32_t count;
     XrXirType result;
     uint32_t *selected;
@@ -92,9 +92,10 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, object;
+    XrXirType record, result, strings, flags, object;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
-        !source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx) ||
+        !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
+        !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx) ||
         !source_json_object_type(ctx, &object)) return false;
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
@@ -104,10 +105,10 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         return source_fail(ctx, node, eligible == XR_XIR_OK ? XR_XIR_BAD_TYPE : eligible,
             "JSON.parseWithRest requires a JSON.Decodable struct");
 
-    SourceJsonRecordDecoder decoder = {.strings=strings};
+    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags};
     const SourceJsonRestReader readers[] = {
-        {"jsonParseWithRestTokens",{XR_XIR_STRING,strings},2,strings,&decoder.rest_scanner},
-        {"jsonParseRestNestedTokens",{XR_XIR_STRING,strings,policy->type},3,strings,&decoder.scanner},
+        {"jsonParseWithRestTokens",{XR_XIR_STRING,strings,flags},3,strings,&decoder.rest_scanner},
+        {"jsonParseRestNestedTokens",{XR_XIR_STRING,strings,flags,policy->type},4,strings,&decoder.scanner},
         {"jsonMaterializeRest",{strings,XR_XIR_I64},2,object,&decoder.rest_materializer},
         {"jsonParseRestString",{XR_XIR_STRING},1,XR_XIR_STRING,&decoder.string_reader},
         {"jsonParseRestInt",{XR_XIR_STRING},1,XR_XIR_I64,&decoder.int_reader},

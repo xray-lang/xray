@@ -1,5 +1,6 @@
 struct Child<T> { code: T }
 struct Person { name: string; points: f64; child: Child<bool> }
+struct Contact { name: string; age: i64?; note: string?; child: Child<bool>? }
 
 fn document() -> string {
     print("text")
@@ -22,4 +23,14 @@ fn verify() {
     print(JSON.value(other.rest))
 }
 
+fn verifyNullable() {
+    const parts = JSON.parseWithRest<Contact>(
+        "{\"child\":{\"code\":false},\"note\":\"null\",\"trace\":4,\"name\":\"雪\"}")
+    print(parts.value.age == null)
+    print(parts.value.note!)
+    print(parts.value.child!.code)
+    print(JSON.value(parts.rest))
+}
+
 verify()
+verifyNullable()

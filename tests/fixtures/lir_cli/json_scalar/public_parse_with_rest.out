@@ -6,3 +6,7 @@ true
 {"trace": 4, "data": [1, null]}
 1.25
 {"x.y": true}
+true
+null
+false
+{"trace": 4}
