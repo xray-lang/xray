@@ -111,7 +111,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
                 "JSON.parseWithRest requires a JSON.Decodable struct");
     }
 
-    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true};
+    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,.int_array_reader=UINT32_MAX};
     uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
         {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
@@ -128,6 +128,10 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     };
     for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
         if (!source_json_rest_reader(ctx, node, &readers[i])) return false;
+    const SourceJsonRestReader array_reader = {
+        "jsonParseRestIntArray",{bytes,flags,XR_XIR_I64},3,flags,&decoder.int_array_reader};
+    if (source_json_declaration(ctx, ctx->json_rest_module, array_reader.name) &&
+        !source_json_rest_reader(ctx, node, &array_reader)) return false;
 
     SourceValue arguments[2] = {{0}}, fields[2], root;
     if (!source_json_rest_arguments(ctx, node, policy->type, arguments) ||

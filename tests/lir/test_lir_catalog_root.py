@@ -688,7 +688,8 @@ def run_cold_json_parse_with_rest(args, work):
     consumers = set()
     for name, evidence in (("public_parse_with_rest", "public-json-parse-with-rest-cold"),
                            ("public_json_field_defaults", "public-json-field-defaults-cold"),
-                           ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold")):
+                           ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold"),
+                           ("public_integer_array_record", "public-json-integer-array-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)

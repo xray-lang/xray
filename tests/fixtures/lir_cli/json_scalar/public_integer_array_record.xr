@@ -1,0 +1,26 @@
+struct Batch {
+    const ids: Array<i64>
+    tag: string
+}
+
+struct Envelope { const batch: Batch }
+
+fn verify() {
+    const plain = try! JSON.parse<Batch>("{\"ids\":[-9223372036854775808,2],\"tag\":\"数\"}")
+    print(plain.ids[0])
+    print(plain.tag)
+    const mismatched = try? JSON.parse<Batch>("{\"ids\":[1,2.0],\"tag\":\"数\"}")
+    print(mismatched == null)
+
+    const parts = JSON.parseWithRest<Envelope>(
+        "{\"batch\":{\"ids\":[3,4],\"tag\":\"雪\",\"skip\":true},\"trace\":9}",
+        JSON.UnknownFields.Ignore)
+    print(parts.value.batch.ids[1])
+    print(parts.value.batch.tag)
+    print(JSON.value(parts.rest))
+
+    const empty = JSON.parseWithRest<Batch>("{\"ids\":[],\"tag\":\"空\"}")
+    print(len(empty.value.ids))
+    print(JSON.value(empty.rest))
+}
+verify()
