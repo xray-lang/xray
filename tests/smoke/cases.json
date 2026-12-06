@@ -429,13 +429,9 @@
       "id": "stdlib/log/log.xr",
       "path": "stdlib/log/log.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/math/math.xr",
@@ -973,13 +969,9 @@
       "id": "native:stdlib/log/log.xr",
       "path": "stdlib/log/log.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/net/net.xr",

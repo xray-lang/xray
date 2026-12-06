@@ -14,6 +14,11 @@
     "stdout": "constructed\ntemporary-method\n",
     "stderr": ""
   },
+  "local_move": {
+    "exit": 0,
+    "stdout": "17\n37\n",
+    "stderr": ""
+  },
   "state": {
     "exit": 0,
     "stdout": "42\n43\n",
@@ -68,7 +73,19 @@
     "lowering_error": ":3:42: CLASS_METHOD_REF is not supported by LIR lowering yet"
   },
   "typed_error": {
-    "lowering_error": ":7:30: CLASS_METHOD_REF is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed\n"
+  },
+  "typed_propagation": {
+    "exit": 0,
+    "stdout": "23\n12\n",
+    "stderr": ""
+  },
+  "log_json_typed_fields": {
+    "exit": 0,
+    "stdout": "encode rejected\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\nchild rejected\nfields rejected\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
+    "stderr": ""
   },
   "cleanup": {
     "lowering_error": ":8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
