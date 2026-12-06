@@ -71,6 +71,14 @@ XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *
     const XrXirProofContext *proof, const XrXirConstruction *construction,
     XrXirType type, uint32_t constructor, XrCompileRequestControl *control);
 
+/* A closed class can use the exact generic parser chain only through its
+ * declaration module's verified reader. */
+XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint32_t forwarder);
+XR_FUNC bool xir_json_class_forwarder_calls_parser(const XrXirModule *module,
+    const XrXirJsonCodecSite *site, uint32_t forwarder);
+XR_FUNC bool xir_json_class_reader_bound(const XrXirModule *module,
+    const XrXirConstruction *construction, XrXirType type, uint32_t target);
+
 /* The producer records the site before publishing its construction owner. */
 XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,
     XrXirJsonCodecSite site);

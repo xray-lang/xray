@@ -1261,10 +1261,11 @@ XR_FUNC XrXirStatus xr_xir_compile_type_markers_prove(const XrXirCompileContext 
     return xir_compile_type_markers_prove_controlled(compile_context,context,type,markers,NULL);
 }
 
-XR_FUNC XrXirStatus xir_compile_json_source_schema(const XrXirCompileContext *context,
+XR_FUNC XrXirStatus xir_compile_json_constructor_schema(const XrXirCompileContext *context,
     const XrXirProofContext *proof, XrXirType type, XirJsonSourceClassRead read_class,
     void *owner, XrCompileRequestControl *control) {
-    if (!proof || !proof->module || proof->module->stage != XR_XIR_BUILT ||
+    if (!proof || !proof->module ||
+        (proof->module->stage != XR_XIR_BUILT && proof->module->stage != XR_XIR_CHECKED) ||
         proof->owner.kind != XR_XIR_CONTEXT_FUNCTION || !read_class)
         return XR_XIR_BAD_STRUCTURE;
     const XirMetadataDomain domain = xir_metadata_domain_from_module(proof->module);

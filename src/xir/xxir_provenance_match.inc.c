@@ -225,6 +225,9 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 xr_xir_compile_type_constraints(c->remaining, c->destination, f, origin->arguments[a],
                     (XrXirConstraint){.markers=markers});
             if (status == XR_XIR_OK) status = xr_xir_compile_constraints_prove(c->remaining, &environment, &use);
+            if (status == XR_XIR_UNSUPPORTED && origin->argument_count == 1 && c->instance->source &&
+                xir_json_class_reader_bound(c->source, c->instance->source->construction,
+                    origin->arguments[a], origin->function)) status = XR_XIR_OK;
             if (status != XR_XIR_OK) return status;
         }
         const XrXirFunction *from = &c->source->functions[origin->function], *to = &c->destination->functions[f];

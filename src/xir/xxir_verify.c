@@ -236,7 +236,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     if(!xr_xir_direct_argument_range(op,&arguments,&count))return XR_XIR_BAD_STRUCTURE;
     if ((op->op != XR_XIR_FUNCTION_REF && callee->parameter_count != count) || (callee->parameter_count && !callee->parameters))
         return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus generic_status = xr_xir_compile_generic_call(remaining, module, caller_id, op);
+    XrXirStatus generic_status = xir_compile_generic_call_with_reader(remaining, module, construction, caller_id, op);
     if (generic_status != XR_XIR_OK) return generic_status;
     if (registration && module->generics) {
         const XrXirGeneric *owner = &module->generics[caller_id];

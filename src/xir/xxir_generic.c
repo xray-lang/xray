@@ -10,6 +10,7 @@
  *   Unknown type arguments retain only the capabilities their declarations prove.
  */
 #include "xxir_generic.h"
+#include "xxir_json_codec_selection.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_receive_control.h"
@@ -163,7 +164,9 @@ XrXirStatus xr_xir_compile_generics_clone(const XrXirCompileContext *compile_con
     if (allocation_status!=XR_XIR_OK) {xr_xir_compile_generics_free(copy,module->function_count);return allocation_status;}
     *output = copy; return XR_XIR_OK;
 }
-XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call) {
+XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileContext *compile_context,
+    const XrXirModule *module, const XrXirConstruction *construction, uint32_t caller,
+    const XrXirInstruction *call) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *remaining = &compile_state;
@@ -184,9 +187,18 @@ XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_conte
         XrXirConstraintUse use = {module,{XR_XIR_CONTEXT_FUNCTION,(uint32_t)call->immediate,0}, a,
             from->arguments + first, count};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
+        if (status == XR_XIR_UNSUPPORTED && construction && count == 1 && call->op == XR_XIR_INVOKE &&
+            call->type == argument && module->declarations &&
+            module->declarations->functions[caller].module == module->declarations->functions[call->immediate].module &&
+            xir_json_class_reader_bound(module, construction, argument, (uint32_t)call->immediate))
+            status = xr_xir_compile_type_access(remaining, module, caller, argument);
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
+}
+XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t caller, const XrXirInstruction *call) {
+    return xir_compile_generic_call_with_reader(context, module, NULL, caller, call);
 }
 XR_FUNC XrXirStatus xir_metadata_call_type_matches(const XrXirCompileContext *compile_context,
     const XirMetadataDomain *domain,uint32_t caller,const XrXirInstruction *call,

@@ -134,12 +134,30 @@ static XrXirStatus source_json_receive_class(void *owner, XrXirType type) {
 static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXirType type,
     const XrXirProofContext *proof, SourceJsonClassSchema **classes) {
     SourceJsonClassReceiver receiver = {.ctx=ctx,.node=node,.proof=proof};
-    XrXirStatus status = xir_compile_json_source_schema(&ctx->compile, proof, type,
+    XrXirStatus status = xir_compile_json_constructor_schema(&ctx->compile, proof, type,
         source_json_receive_class, &receiver, ctx->request);
     if (status != XR_XIR_OK)
         return source_fail(ctx, node, status, "JSON record does not satisfy JSON.Decodable");
     *classes = receiver.classes;
     return true;
+}
+
+static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
+    const XrXirProofContext *proof, uint32_t forwarder, XrXirType type) {
+    const XrXirJsonRecordReader owner = {ctx->module, 0, type};
+    if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
+        ctx->identities[ctx->function].nominal_owner ||
+        !xir_json_class_forwarder_signature(proof->module, forwarder) ||
+        ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type ||
+        ctx->identities[forwarder].module != ctx->module ||
+        !xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
+    /* Source can check constructor eligibility before the ordinary
+     * forwarder's body is complete. Checked admission still requires its
+     * actual parser edge and the declaration module's generated reader. */
+    SourceJsonClassSchema *classes = NULL;
+    if (!source_json_concrete_schema(ctx, node, type, proof, &classes)) return ctx->diagnostic.status;
+    /* Nested constructors do not yet have a complete checked reader proof. */
+    return classes && !classes->next && classes->plan.type == type ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
 }
 
 static const SourceJsonDecodeClass *source_json_find_class(const SourceJsonClassSchema *classes, XrXirType type) {
