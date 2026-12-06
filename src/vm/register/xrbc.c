@@ -101,7 +101,8 @@ typedef struct {
 typedef struct {
     XrRbcExecution *task_owner;
     XrtScheduler *scheduler;
-    XrtTaskHandle task_wait, timeout_wait, awaited_owner;
+    XrtTaskHandle task_wait, timeout_wait;
+    XrtTaskLocalOwners task_owners;
     uint32_t task_wait_source;
     bool await_result;
     bool worker_failed;
@@ -830,18 +831,11 @@ static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *
         if (module->functions[stack->frames[depth - 1].function].cleanup_only) return true;
     return false;
 }
-static XrtTaskHandle rbc_take_awaited_owner(XrRbcStack *stack) {
-    XrtTaskHandle owner = stack->awaited_owner;
-    stack->awaited_owner = NULL;
-    return owner;
-}
-
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
-    if (stack->awaited_owner)
-        (void)xrt_sched_unwind_release(stack->scheduler, rbc_take_awaited_owner(stack));
+    xrt_sched_local_owners_drop(stack->scheduler, &stack->task_owners);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1349,10 +1343,10 @@ static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
-    else if ((execution->stack.task_wait == XRT_TASK_YIELD || execution->stack.awaited_owner) &&
+    else if ((execution->stack.task_wait == XRT_TASK_YIELD || execution->stack.task_owners.slots[0]) &&
         resume->dependency.kind == XRT_TASK_CANCELLED)
         rbc_deliver_cancel(&execution->stack,resume->dependency,execution->stack.task_wait_source);
-    if (execution->stack.awaited_owner) execution->stack.resuming_wait = true;
+    if (execution->stack.task_owners.slots[0]) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
 

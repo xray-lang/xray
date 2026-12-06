@@ -578,6 +578,18 @@ static XrtManagedStatus release_owner(XrtScheduler *s, XrtTaskHandle id) {
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *s, XrtTaskHandle id) {
     return release_owner(s,id);
 }
+XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *s, XrtTaskLocalOwners *owners) {
+    for (uint32_t slot = 0; slot < XRT_TASK_LOCAL_OWNER_SLOTS; ++slot) {
+        XrtTaskHandle task = owners->slots[slot];
+        if (!task) continue;
+        owners->slots[slot] = NULL;
+        XR_CHECK(xrt_sched_unwind_release(s, task) == XRT_MANAGED_OK,
+            "local Task owner retirement releases each occupied slot once");
+    }
+}
+XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *owners) {
+    xrt_sched_local_owners_drop(xrt_execution_tasks(), owners);
+}
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *s, XrtTaskHandle id) {
     XrtManagedStatus status = release_owner(s,id);
     if (status == XRT_MANAGED_OK && !s->disposing) raise_unobserved(s);

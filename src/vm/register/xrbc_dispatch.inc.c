@@ -563,9 +563,9 @@ XR_RBC_CASE(TASK_AWAIT) {
     bool owned = xr_rbc_consuming_await(XR_RBC_C());
     XrtTaskHandle id = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
     if (owned) {
-        if (stack->awaited_owner) id = stack->awaited_owner;
+        if (stack->task_owners.slots[0]) id = stack->task_owners.slots[0];
         else {
-            stack->awaited_owner = id;
+            xrt_native_task_local_owner_store(&stack->task_owners, 0, id);
             XR_RBC_REG(XR_RBC_B()) = 0;
         }
     }
@@ -574,7 +574,7 @@ XR_RBC_CASE(TASK_AWAIT) {
     bool ready = false;
     XrtManagedStatus status = xrt_sched_poll(stack->scheduler, id, &ready, &value);
     if (status != XRT_MANAGED_OK && owned)
-        (void)xrt_sched_unwind_release(stack->scheduler, rbc_take_awaited_owner(stack));
+        xrt_sched_local_owners_drop(stack->scheduler, &stack->task_owners);
     rbc_task_status(status, XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
@@ -585,7 +585,8 @@ XR_RBC_CASE(TASK_AWAIT) {
     }
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
     if (owned) {
-        xrt_native_task_await_complete_owned(rbc_take_awaited_owner(stack), value, XR_RBC_SOURCE());
+        xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, 0),
+            value, XR_RBC_SOURCE());
         if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
             memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
         XR_RBC_NEXT();

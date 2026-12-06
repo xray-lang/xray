@@ -69,27 +69,52 @@ typedef struct XrtExecutionBinding {
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
-/* This owner belongs to the innermost generated await while it builds its
- * continuation. It never stays bound to the thread across a suspension. */
+/* Temporary local owners belong to the execution on the current thread
+ * until the generated continuation is ready to publish. */
 static XR_THREAD_LOCAL struct {
     const XrtExecutionBinding *binding;
-    XrtTaskHandle task;
-} await_transit;
+    XrtTaskLocalOwners owners;
+} task_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
 
-XRAY_API void xrt_native_task_await_hold(XrtTaskHandle task) {
-    XR_CHECK(task && current_execution && current_execution->tasks && !await_transit.task,
-        "a consuming await protects one incoming task owner");
-    await_transit.binding = current_execution;
-    await_transit.task = task;
+static bool local_task_owners_empty(const XrtTaskLocalOwners *owners) {
+    for (uint32_t slot = 0; slot < XRT_TASK_LOCAL_OWNER_SLOTS; ++slot)
+        if (owners->slots[slot]) return false;
+    return true;
 }
 
-XRAY_API XrtTaskHandle xrt_native_task_await_take(void) {
-    XR_CHECK(await_transit.task && await_transit.binding == current_execution,
-        "the awaiting activation transfers its own task owner");
-    XrtTaskHandle task = await_transit.task;
-    await_transit.task = NULL;
-    await_transit.binding = NULL;
+XRAY_API XrtTaskLocalOwners *xrt_native_task_local_owners_transit(void) {
+    XR_CHECK(current_execution && current_execution->tasks &&
+        (!task_transit.binding || task_transit.binding == current_execution),
+        "an execution activation protects its own temporary Task owners");
+    task_transit.binding = current_execution;
+    return &task_transit.owners;
+}
+
+XRAY_API void xrt_native_task_local_owners_publish(XrtTaskLocalOwners *empty) {
+    XR_CHECK(empty && empty != &task_transit.owners && local_task_owners_empty(empty) &&
+        task_transit.binding && task_transit.binding == current_execution &&
+        !local_task_owners_empty(&task_transit.owners),
+        "the continuation receives all temporary Task owners from its activation");
+    *empty = task_transit.owners;
+    task_transit.owners = (XrtTaskLocalOwners){0};
+    task_transit.binding = NULL;
+}
+
+XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners *owners, uint32_t slot, XrtTaskHandle task) {
+    XR_CHECK(owners && slot < XRT_TASK_LOCAL_OWNER_SLOTS && task && !owners->slots[slot] &&
+        (owners != &task_transit.owners || (task_transit.binding && task_transit.binding == current_execution)),
+        "a Task owner fills its vacant slot once");
+    owners->slots[slot] = task;
+}
+
+XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *owners, uint32_t slot) {
+    XR_CHECK(owners && slot < XRT_TASK_LOCAL_OWNER_SLOTS && owners->slots[slot] &&
+        (owners != &task_transit.owners || (task_transit.binding && task_transit.binding == current_execution)),
+        "an activation takes its live Task owner once");
+    XrtTaskHandle task = owners->slots[slot];
+    owners->slots[slot] = NULL;
+    if (owners == &task_transit.owners && local_task_owners_empty(owners)) task_transit.binding = NULL;
     return task;
 }
 
@@ -134,10 +159,9 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (!tasks) return;
     xrt_sched_lock_unwind(tasks, depth);
-    if (await_transit.task && await_transit.binding == current_execution) {
-        XrtTaskHandle task = xrt_native_task_await_take();
-        XR_CHECK(xrt_sched_unwind_release(tasks, task) == XRT_MANAGED_OK,
-            "an aborted consuming await retires its incoming owner");
+    if (task_transit.binding && task_transit.binding == current_execution) {
+        task_transit.binding = NULL;
+        xrt_sched_local_owners_drop(tasks, &task_transit.owners);
     }
 }
 
